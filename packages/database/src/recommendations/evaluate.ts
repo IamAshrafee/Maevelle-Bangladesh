@@ -71,7 +71,7 @@ const descriptorColumns = sql`
   coalesce((select array_agg(x.category_id::text) from catalog.product_categories x where x.organization_id=p.organization_id and x.product_id=p.id),'{}'::text[]) category_ids,
   coalesce((select array_agg(x.tag_id::text) from catalog.product_tags x where x.organization_id=p.organization_id and x.product_id=p.id),'{}'::text[]) tag_ids,
   coalesce((select array_agg(x.occasion_id::text) from catalog.product_occasions x where x.organization_id=p.organization_id and x.product_id=p.id),'{}'::text[]) occasion_ids,
-  coalesce((select array_agg(x.collection_id::text) from catalog.product_collections x where x.organization_id=p.organization_id and x.product_id=p.id),'{}'::text[]) collection_ids,
+  coalesce((select array_agg(x.collection_id::text) from catalog.collection_publication_products x where x.organization_id=p.organization_id and x.product_id=p.id),'{}'::text[]) collection_ids,
   coalesce((select array_agg(distinct definition.code || ':' || lower(coalesce(option.code,value.value_text,'')))
     from catalog.product_attribute_values value
     join catalog.attribute_definitions definition on definition.id=value.attribute_definition_id and definition.organization_id=value.organization_id and definition.status='ACTIVE'
@@ -265,7 +265,7 @@ async function candidates(
           or (${code}='pdp_similar' and (
             p.product_type_id=${source.product_type_id}::uuid
             or exists(select 1 from catalog.product_categories x where x.organization_id=p.organization_id and x.product_id=p.id and x.category_id::text=any(${source.category_ids}::text[]))
-            or exists(select 1 from catalog.product_collections x where x.organization_id=p.organization_id and x.product_id=p.id and x.collection_id::text=any(${source.collection_ids}::text[]))
+            or exists(select 1 from catalog.collection_publication_products x where x.organization_id=p.organization_id and x.product_id=p.id and x.collection_id::text=any(${source.collection_ids}::text[]))
             or exists(select 1 from catalog.product_tags x where x.organization_id=p.organization_id and x.product_id=p.id and x.tag_id::text=any(${source.tag_ids}::text[]))
             or exists(select 1 from catalog.product_attribute_values value join catalog.attribute_definitions definition
               on definition.id=value.attribute_definition_id and definition.organization_id=value.organization_id

@@ -1,3 +1,4 @@
+import { merchandisingUpgradeCase } from './merchandising/upgrade-case.js';
 import { commerceMeasurementUpgradeCase } from './analytics/commerce/upgrade-case.js';
 import { retailMoneyUpgradeCase } from './commerce/retail-money-upgrade-case.js';
 import { privacyPreferencesUpgradeCase } from './analytics/commerce/privacy-upgrade-case.js';
@@ -31,6 +32,7 @@ let archivedObjectId = '';
 let repairAssetId = '';
 
 export const upgradeCases: Record<string, UpgradeCase> = {
+  '3229_catalog_merchandising': merchandisingUpgradeCase,
   '3228_catalog_category_paths': {
     async before(db, organizationId) {
       await sql`

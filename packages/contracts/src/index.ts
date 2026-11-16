@@ -6251,3 +6251,4 @@ export * from './commerce-analytics.js';
 export type * from './privacy-preferences.js';
 export type * from './retail-money.js';
 export * from './money-presentation.js';
+export * from './merchandising.js';

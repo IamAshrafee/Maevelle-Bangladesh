@@ -43,6 +43,7 @@ import {
 import { createManagedCatalogProductType } from '@maevelle/database/catalog-product-types';
 import { rebuildStorefrontSearch } from '@maevelle/database/storefront';
 
+import { registerMerchandisingAdminRoutes } from './merchandising-admin.js';
 import { registerPublicCatalogRoutes } from './public-catalog.js';
 import { registerCatalogClassificationRoutes } from './catalog-classification.js';
 import { registerCatalogProductTypeRoutes } from './catalog-product-types.js';
@@ -132,6 +133,7 @@ export function registerCatalogRoutes(
   storefrontOrganizationCode = 'maevelle',
 ): void {
   registerCatalogClassificationRoutes(app, database, auth);
+  registerMerchandisingAdminRoutes(app, database, auth);
   registerCatalogProductTypeRoutes(app, database, auth);
   registerCatalogVariantRoutes(app, database, auth);
   registerPublicCatalogRoutes(app, database, storefrontOrganizationCode);

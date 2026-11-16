@@ -28,6 +28,10 @@
       "types": "./src/index.ts",
       "default": "./dist/src/index.js"
     },
+    "./merchandising": {
+      "types": "./src/merchandising/index.ts",
+      "default": "./dist/src/merchandising/index.js"
+    },
     "./catalog": {
       "types": "./src/catalog.ts",
       "default": "./dist/src/catalog.js"

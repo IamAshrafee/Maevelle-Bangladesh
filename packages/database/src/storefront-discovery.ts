@@ -1,5 +1,6 @@
 import {
   storefrontDiscoveryLimits,
+  type AutomaticMerchandisingSource,
   type StorefrontDiscoveryCardDto,
   type StorefrontDiscoveryFacetDto,
   type StorefrontDiscoveryResultDto,
@@ -7,7 +8,7 @@ import {
   type StorefrontDiscoverySortDto,
 } from '@maevelle/contracts';
 import { sql, type Kysely } from 'kysely';
-import { catalogProductHasCoherentActiveVariants } from './catalog-variant-integrity.js';
+import { merchandisingRead, publicProductEligibility } from './merchandising/shared.js';
 import {
   effectiveVariantPricesSql,
   sellableVariantStockSql,
@@ -29,6 +30,8 @@ export interface StorefrontDiscoveryQuery {
   facets?: readonly StorefrontDiscoverySelectionDto[];
   page?: number;
   pageSize?: number;
+  orderedProductIds?: readonly string[];
+  automaticSource?: AutomaticMerchandisingSource;
 }
 
 type DiscoveryRow = {
@@ -97,62 +100,54 @@ export async function searchStorefront(
     facets: input.facets ?? [],
   };
 
-  return db
-    .transaction()
-    .setIsolationLevel('repeatable read')
-    .setAccessMode('read only')
-    .execute(async (tx) => {
-      // Compilation time dominated this interactive query on the synthetic catalog.
-      await sql`
-        select set_config('statement_timeout', '4s', true), set_config('jit', 'off', true)
-      `.execute(tx);
-      const selector = input.categoryPath
-        ? { path: input.categoryPath }
-        : input.categoryId
-          ? { categoryId: input.categoryId }
-          : null;
-      const category = selector
-        ? await resolvePublicCategory(tx, input.organizationId, selector)
+  return merchandisingRead(db, async (tx) => {
+    const selector = input.categoryPath
+      ? { path: input.categoryPath }
+      : input.categoryId
+        ? { categoryId: input.categoryId }
         : null;
-      const row =
-        selector && !category
-          ? undefined
-          : await readDiscovery(tx, input, applied, category, page, pageSize);
-      const total = row?.total ?? 0;
-      const totalPages = Math.ceil(total / pageSize);
-      return {
-        items: row?.items ?? [],
-        total,
-        page,
-        pageSize,
-        category,
-        applied,
-        pagination: {
-          totalPages,
-          nextPage: page < Math.min(totalPages, storefrontDiscoveryLimits.page) ? page + 1 : null,
-          previousPage: page > 1 && totalPages > 0 ? Math.min(page - 1, totalPages) : null,
-          outOfRange: page > Math.max(1, totalPages),
+    const category = selector
+      ? await resolvePublicCategory(tx, input.organizationId, selector)
+      : null;
+    const row =
+      selector && !category
+        ? undefined
+        : await readDiscovery(tx, input, applied, category, page, pageSize);
+    const total = row?.total ?? 0;
+    const totalPages = Math.ceil(total / pageSize);
+    return {
+      items: row?.items ?? [],
+      total,
+      page,
+      pageSize,
+      category,
+      applied,
+      pagination: {
+        totalPages,
+        nextPage: page < Math.min(totalPages, storefrontDiscoveryLimits.page) ? page + 1 : null,
+        previousPage: page > 1 && totalPages > 0 ? Math.min(page - 1, totalPages) : null,
+        outOfRange: page > Math.max(1, totalPages),
+      },
+      filters: {
+        minimumPrice: row?.minimum_price ?? null,
+        maximumPrice: row?.maximum_price ?? null,
+        availabilityCounts: {
+          IN_STOCK: row?.in_stock_count ?? 0,
+          OUT_OF_STOCK: row?.out_of_stock_count ?? 0,
         },
-        filters: {
-          minimumPrice: row?.minimum_price ?? null,
-          maximumPrice: row?.maximum_price ?? null,
-          availabilityCounts: {
-            IN_STOCK: row?.in_stock_count ?? 0,
-            OUT_OF_STOCK: row?.out_of_stock_count ?? 0,
-          },
-          availability: [
-            ...(row?.in_stock_count ? (['IN_STOCK'] as const) : []),
-            ...(row?.out_of_stock_count ? (['OUT_OF_STOCK'] as const) : []),
-          ],
-        },
-        facets: row?.facets ?? [],
-      };
-    });
+        availability: [
+          ...(row?.in_stock_count ? (['IN_STOCK'] as const) : []),
+          ...(row?.out_of_stock_count ? (['OUT_OF_STOCK'] as const) : []),
+        ],
+      },
+      facets: row?.facets ?? [],
+    };
+  });
 }
 
 async function readDiscovery(
   db: Kysely<DatabaseSchema>,
-  { organizationId }: StorefrontDiscoveryQuery,
+  { organizationId, orderedProductIds, automaticSource }: StorefrontDiscoveryQuery,
   applied: StorefrontDiscoveryResultDto['applied'],
   category: StorefrontDiscoveryResultDto['category'],
   page: number,
@@ -167,6 +162,22 @@ async function readDiscovery(
     where tree.visible and ${category.category.id}::uuid = any(tree.lineage)
   `
     : sql`select null::uuid product_id where false`;
+  const browsePriority =
+    orderedProductIds === undefined && !query && sort === 'RECOMMENDED' && !automaticSource;
+  const priority =
+    orderedProductIds !== undefined
+      ? sql`select id product_id, ordinality position from unnest(${orderedProductIds}::uuid[]) with ordinality item(id, ordinality)`
+      : browsePriority
+        ? sql`
+      select item.product_id, item.position::bigint
+      from catalog.merchandising_rankings ranking
+      join catalog.merchandising_ranking_products item
+        on item.organization_id = ranking.organization_id and item.ranking_id = ranking.id and item.released
+      where ranking.organization_id = ${organizationId} and ranking.published_version is not null
+        and ${category ? sql`ranking.category_id = ${category.category.id}` : sql`ranking.category_id is null`}
+    `
+        : sql`select null::uuid product_id, null::bigint position where false`;
+  const sale = automaticSource === 'SALE';
   const result = await sql<DiscoveryRow>`
     with recursive
     active_organization as (
@@ -175,22 +186,24 @@ async function readDiscovery(
     ),
     category_tree as (${categoryTreeSql(organizationId)}),
     category_products as (${categoryScope}),
+    priority as (${priority}),
     ${query ? sql`text_matches as (${matchingTextSql(organizationId, query)}),` : sql``}
     products as materialized (
-      select product.id, product.product_type_id, product.published_at,
+      select product.id, product.product_type_id,
+        ${automaticSource === 'NEW_ARRIVALS' ? sql`product.first_published_at` : sql`product.published_at`} published_at,
+        priority.position editorial_position,
         ${query ? sql`text_matches.rank` : sql`0::real`} rank
       from catalog.products product
       ${query ? sql`join text_matches on text_matches.product_id = product.id` : sql``}
       ${category ? sql`join category_products on category_products.product_id = product.id` : sql``}
-      where product.organization_id = ${organizationId} and product.status = 'ACTIVE'
-        and product.publication_status = 'PUBLISHED'
+      ${orderedProductIds !== undefined ? sql`join` : sql`left join`} priority on priority.product_id = product.id
+      where product.organization_id = ${organizationId}
         and exists (select 1 from active_organization)
-        -- Evaluate coherence by product ID. Pulling the inner EXISTS into this query
-        -- can turn the tenant-wide browse into a nested-loop semi join of all variants.
-        and coalesce(${catalogProductHasCoherentActiveVariants(sql.ref('product.organization_id'), sql.ref('product.id'))}, false)
+        and ${publicProductEligibility}
+        ${automaticSource === 'NEW_ARRIVALS' ? sql`and product.first_published_at is not null` : sql``}
     ), variants as materialized (
       select variant.id variant_id, product.id product_id, product.product_type_id,
-        product.published_at, product.rank
+        product.published_at, product.rank, product.editorial_position
       from products product join catalog.product_variants variant
         on variant.product_id = product.id and variant.organization_id = ${organizationId}
         and variant.status = 'ACTIVE'
@@ -206,6 +219,7 @@ async function readDiscovery(
       select variants.*, prices.amount, prices.compare_at_amount, prices.currency_code,
         (prices.amount is not null and coalesce(stock.available_to_sell, 0) > 0) available
       from variants left join prices using (variant_id) left join stock using (variant_id)
+      ${sale ? sql`where prices.amount < prices.compare_at_amount and stock.available_to_sell > 0` : sql``}
     ), choices as materialized (${storefrontFacetChoicesSql(organizationId)}),
     requested as (
       select * from jsonb_to_recordset(${JSON.stringify(facets)}::jsonb) as filters(key text, "values" text[])
@@ -235,7 +249,7 @@ async function readDiscovery(
       select * from evaluated where cardinality(missing) = 0
     ), families as materialized (
       select distinct on (product_id) product_id, variant_id, amount, currency_code, compare_at_amount,
-        published_at, rank, matched.available,
+        published_at, rank, editorial_position, matched.available,
         coalesce(min(amount) filter (where available) over family, min(amount) over family) low,
         coalesce(max(amount) filter (where available) over family, max(amount) over family) high
       from matched
@@ -244,7 +258,8 @@ async function readDiscovery(
     ), page_rows as materialized (
       select families.*,
         row_number() over (order by
-          case when ${sort} = 'RECOMMENDED' then available end desc,
+          case when ${sort} = 'RECOMMENDED' then editorial_position end asc nulls last,
+          case when ${sort} = 'RECOMMENDED' and ${automaticSource !== 'NEW_ARRIVALS'} then available end desc,
           case when ${sort} in ('RELEVANCE', 'RECOMMENDED') then rank end desc,
           case when ${sort} = 'PRICE_ASC' then amount end asc nulls last,
           case when ${sort} = 'PRICE_DESC' then amount end desc nulls last,

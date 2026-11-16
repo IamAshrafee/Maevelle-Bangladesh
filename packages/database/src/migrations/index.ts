@@ -1,3 +1,4 @@
+import * as catalogMerchandising from './3229_catalog_merchandising.js';
 import * as catalogCategoryPaths from './3228_catalog_category_paths.js';
 import * as checkoutDeliveryAreas from './3227_checkout_delivery_areas.js';
 import * as retailMoneySettlement from './3226_retail_money_settlement.js';
@@ -158,6 +159,7 @@ export const migrations = {
   '3226_retail_money_settlement': retailMoneySettlement,
   '3227_checkout_delivery_areas': checkoutDeliveryAreas,
   '3228_catalog_category_paths': catalogCategoryPaths,
+  '3229_catalog_merchandising': catalogMerchandising,
 } satisfies Record<string, Migration>;
 
 export const migrationProvider: MigrationProvider = {

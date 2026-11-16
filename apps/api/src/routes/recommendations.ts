@@ -76,6 +76,7 @@ export function registerRecommendationRoutes(
       },
     },
     async (request, reply) => {
+      reply.header('cache-control', 'no-store');
       const query = request.query as {
         organizationId: string;
         currency: string;

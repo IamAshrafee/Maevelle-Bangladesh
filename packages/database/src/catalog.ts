@@ -5,6 +5,7 @@ import {
   catalogProductHasCoherentActiveVariants,
   catalogVariantIsStructurallyValid,
 } from './catalog-variant-integrity.js';
+import { assignProductCollections } from './merchandising/collection-membership.js';
 import { adjustInventory } from './inventory.js';
 import { syncProductMediaPlacements } from './media/product-media.js';
 import { appendAuditEvent } from './platform.js';
@@ -1505,15 +1506,12 @@ export async function createCatalogProduct(
     for (const [table, ids] of [
       ['tags', tagIds],
       ['occasions', occasionIds],
-      ['collections', collectionIds],
     ] as const) {
       if (ids.length === 0) continue;
       const source =
         table === 'tags'
           ? sql`catalog.tags`
-          : table === 'occasions'
-            ? sql`catalog.occasions`
-            : sql`catalog.collections`;
+          : sql`catalog.occasions`;
       const available = await sql<{ id: string }>`select id::text from ${source}
         where organization_id=${input.organizationId} and status='ACTIVE'
           and id=any(${ids}::uuid[])`.execute(transaction);
@@ -1572,10 +1570,7 @@ export async function createCatalogProduct(
     for (const occasionId of occasionIds)
       await sql`insert into catalog.product_occasions (organization_id,product_id,occasion_id)
         values (${input.organizationId},${product.id},${occasionId})`.execute(transaction);
-    for (const collectionId of collectionIds)
-      await sql`insert into catalog.product_collections
-        (organization_id,product_id,collection_id)
-        values (${input.organizationId},${product.id},${collectionId})`.execute(transaction);
+    await assignProductCollections(transaction, { ...input, productId: product.id, collectionIds });
 
     if (input.sizeSystemId) {
       const sizingGuideSource = input.sizeGuideId
@@ -5440,15 +5435,12 @@ export async function saveCatalogProductWorkspace(
     for (const [table, ids] of [
       ['tags', tagIds],
       ['occasions', occasionIds],
-      ['collections', collectionIds],
     ] as const) {
       if (ids.length === 0) continue;
       const source =
         table === 'tags'
           ? sql`catalog.tags`
-          : table === 'occasions'
-            ? sql`catalog.occasions`
-            : sql`catalog.collections`;
+          : sql`catalog.occasions`;
       const available = await sql<{ id: string }>`select id::text from ${source}
         where organization_id=${input.organizationId} and status='ACTIVE' and id=any(${ids}::uuid[])`.execute(
         transaction,
@@ -5476,13 +5468,8 @@ export async function saveCatalogProductWorkspace(
         transaction,
       );
     }
-    await sql`delete from catalog.product_collections where organization_id=${input.organizationId} and product_id=${targetProductId}::uuid`.execute(
-      transaction,
-    );
-    for (const [idx, colId] of collectionIds.entries()) {
-      await sql`insert into catalog.product_collections (organization_id, product_id, collection_id, position) values (${input.organizationId}, ${targetProductId}::uuid, ${colId}::uuid, ${idx})`.execute(
-        transaction,
-      );
+    if (input.collectionIds !== undefined) {
+      await assignProductCollections(transaction, { ...input, productId: targetProductId, collectionIds });
     }
 
     if (input.sizeSystemId) {

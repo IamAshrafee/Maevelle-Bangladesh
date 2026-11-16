@@ -3,6 +3,8 @@ import { sql, type Kysely } from 'kysely';
 import { CatalogDomainError } from './catalog.js';
 import type { DatabaseSchema } from './index.js';
 import { appendAuditEvent } from './platform.js';
+import { assignProductCollections } from './merchandising/collection-membership.js';
+import { createMerchandisingCollection, saveCollectionMetadata } from './merchandising/collections.js';
 
 export type CatalogClassificationStatus = 'ACTIVE' | 'INACTIVE' | 'ARCHIVED';
 export type CatalogVocabularyKind = 'TAG' | 'OCCASION' | 'COLLECTION';
@@ -430,6 +432,11 @@ export async function createCatalogVocabularyItem(
     position?: number;
   },
 ): Promise<{ id: string }> {
+  if (input.kind === 'COLLECTION') {
+    const { status, ...metadata } = input;
+    const collection = await createMerchandisingCollection(db, { ...metadata, legacyStatus: status ?? 'ACTIVE' });
+    return { id: collection.id };
+  }
   const identity = validateIdentity(input.name, input.handle);
   return withClassificationTransaction(db, async (transaction) => {
     let created: { rows: readonly { id: string }[] };
@@ -440,18 +447,11 @@ export async function createCatalogVocabularyItem(
         values (${input.organizationId},${identity.name},${identity.handle},${input.description?.trim() || null},${input.status ?? 'ACTIVE'}) returning id`.execute(
         transaction,
       );
-    else if (input.kind === 'OCCASION')
+    else
       created = await sql<{
         id: string;
       }>`insert into catalog.occasions (organization_id,name,handle,description,status)
         values (${input.organizationId},${identity.name},${identity.handle},${input.description?.trim() || null},${input.status ?? 'ACTIVE'}) returning id`.execute(
-        transaction,
-      );
-    else
-      created = await sql<{
-        id: string;
-      }>`insert into catalog.collections (organization_id,name,handle,description,status,position)
-        values (${input.organizationId},${identity.name},${identity.handle},${input.description?.trim() || null},${input.status ?? 'ACTIVE'},${input.position ?? 0}) returning id`.execute(
         transaction,
       );
     const id = created.rows[0]!.id;
@@ -481,6 +481,13 @@ export async function updateCatalogVocabularyItem(
     position?: number;
   },
 ): Promise<void> {
+  if (input.kind === 'COLLECTION') {
+    const { status, ...metadata } = input;
+    await saveCollectionMetadata(db, {
+      ...metadata, collectionId: input.itemId, version: input.expectedVersion, legacyStatus: status,
+    });
+    return;
+  }
   const identity = validateIdentity(input.name, input.handle);
   await withClassificationTransaction(db, async (transaction) => {
     let updated: { numAffectedRows?: bigint };
@@ -490,17 +497,10 @@ export async function updateCatalogVocabularyItem(
         where organization_id=${input.organizationId} and id=${input.itemId} and version=${input.expectedVersion}`.execute(
         transaction,
       );
-    else if (input.kind === 'OCCASION')
+    else
       updated =
         await sql`update catalog.occasions set name=${identity.name},handle=${identity.handle},
         description=${input.description?.trim() || null},status=${input.status},version=version+1,updated_at=now()
-        where organization_id=${input.organizationId} and id=${input.itemId} and version=${input.expectedVersion}`.execute(
-          transaction,
-        );
-    else
-      updated =
-        await sql`update catalog.collections set name=${identity.name},handle=${identity.handle},
-        description=${input.description?.trim() || null},status=${input.status},position=${input.position ?? 0},version=version+1,updated_at=now()
         where organization_id=${input.organizationId} and id=${input.itemId} and version=${input.expectedVersion}`.execute(
           transaction,
         );
@@ -532,15 +532,12 @@ export async function setCatalogProductVocabulary(
     for (const [table, ids] of [
       ['tags', [...new Set(input.tagIds)]],
       ['occasions', [...new Set(input.occasionIds)]],
-      ['collections', [...new Set(input.collectionIds)]],
     ] as const) {
       if (ids.length === 0) continue;
       const source =
         table === 'tags'
           ? sql`catalog.tags`
-          : table === 'occasions'
-            ? sql`catalog.occasions`
-            : sql`catalog.collections`;
+          : sql`catalog.occasions`;
       const valid = await sql<{ id: string }>`select id from ${source}
         where organization_id=${input.organizationId} and status='ACTIVE' and id=any(${ids}::uuid[])`.execute(
         transaction,
@@ -563,9 +560,6 @@ export async function setCatalogProductVocabulary(
     await sql`delete from catalog.product_occasions where organization_id=${input.organizationId} and product_id=${input.productId}`.execute(
       transaction,
     );
-    await sql`delete from catalog.product_collections where organization_id=${input.organizationId} and product_id=${input.productId}`.execute(
-      transaction,
-    );
     for (const id of new Set(input.tagIds))
       await sql`insert into catalog.product_tags (organization_id,product_id,tag_id) values (${input.organizationId},${input.productId},${id})`.execute(
         transaction,
@@ -574,10 +568,7 @@ export async function setCatalogProductVocabulary(
       await sql`insert into catalog.product_occasions (organization_id,product_id,occasion_id) values (${input.organizationId},${input.productId},${id})`.execute(
         transaction,
       );
-    for (const id of new Set(input.collectionIds))
-      await sql`insert into catalog.product_collections (organization_id,product_id,collection_id) values (${input.organizationId},${input.productId},${id})`.execute(
-        transaction,
-      );
+    await assignProductCollections(transaction, input);
     await emitClassificationEvent(transaction, {
       ...input,
       action: 'catalog.product.classifications_updated',

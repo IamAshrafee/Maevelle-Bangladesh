@@ -111,7 +111,13 @@ export function buildApi(options: BuildApiOptions) {
     const method = request.method.toUpperCase();
     const origin = request.headers.origin;
     const path = request.url.split('?', 1)[0] ?? '';
-    const publicDiscovery = /^\/storefront\/v1\/(?:search|products|categories(?:\/resolve)?)$/.test(
+    const merchandisingPath = path
+      .replace(/^\/storefront\/v1\/collections\/[^/]+/u, '/storefront/v1/collections/:handle')
+      .replace(/^\/storefront\/v1\/merchandising\/sources\/[^/]+$/u, '/storefront/v1/merchandising/sources/:source')
+      .replace(/^\/storefront\/v1\/merchandising\/homepage\/sections\/[^/]+\/products$/u,
+        '/storefront/v1/merchandising/homepage/sections/:id/products');
+    const publicMerchandising = /^\/storefront\/v1\/(?:collections(?:\/:handle(?:\/products)?)?|merchandising\/(?:featured|sources\/:source|homepage(?:\/sections\/:id\/products)?))$/u.test(merchandisingPath);
+    const publicDiscovery = publicMerchandising || /^\/storefront\/v1\/(?:search|products|categories(?:\/resolve)?)$/.test(
       path,
     );
     if (publicDiscovery) reply.header('cache-control', 'no-store');
@@ -181,7 +187,7 @@ export function buildApi(options: BuildApiOptions) {
       // A bearer in the reset URL must not create a separate rate bucket.
       const ratePath = path.startsWith('/shopper-auth/reset-password/')
         ? '/shopper-auth/reset-password/:token'
-        : path.replace(/\/[0-9a-f-]{36}$/i, '/:id');
+        : publicMerchandising ? merchandisingPath : path.replace(/\/[0-9a-f-]{36}$/i, '/:id');
       const clientIp = rateLimitClientIp(request, options.config.apiTrustedGatewayIp);
       if (!clientIp)
         return reply.code(503).send({
