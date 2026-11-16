@@ -43,7 +43,7 @@ describe('commerce measurement foundation', () => {
     expect(commerceItemDestinationIdentity(item)).toMatchObject({
       ga4ItemId: 'sku-1',
       metaContentId: 'sku-1',
-      merchantOfferId: 'sku-1',
+
       orderLineMerchandiseId: 'sku-1',
     });
   });

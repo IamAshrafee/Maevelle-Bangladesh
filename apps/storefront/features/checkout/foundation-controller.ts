@@ -36,6 +36,7 @@ interface Dependencies {
   orderPaymentApi?: typeof orderPaymentApi;
   journal: ReviewJournal;
   resolveOwner(signal: AbortSignal): Promise<string | null>;
+  observeInitiated?: (draft: CheckoutDraftDto) => void;
   uuid?: () => string;
   now?: () => number;
 }
@@ -576,7 +577,7 @@ export function createReviewController(deps: Dependencies) {
           if ((await identify(epoch)) !== current) throw new Error('Shopper changed');
           deps.journal.setContext(session.id);
         }
-        return execute(
+        const draft = await execute(
           {
             kind: 'create',
             key: uuid(),
@@ -587,6 +588,12 @@ export function createReviewController(deps: Dependencies) {
           },
           epoch,
         );
+        try {
+          deps.observeInitiated?.(draft);
+        } catch {
+          // Optional measurement cannot change an accepted review.
+        }
+        return draft;
       });
     },
     retry: () => {

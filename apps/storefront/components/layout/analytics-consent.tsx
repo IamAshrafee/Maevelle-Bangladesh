@@ -9,6 +9,7 @@ import {
   currentObservationAuthority,
   savePrivacyChoices,
 } from '@/lib/analytics/consent';
+import { StorefrontMeasurement } from '@/components/analytics/storefront-measurement';
 
 export function AnalyticsConsent() {
   const state = usePrivacyPreferences();
@@ -30,6 +31,7 @@ export function AnalyticsConsent() {
     : 'loading';
   return (
     <>
+      <StorefrontMeasurement />
       {!open && (
         <span className="sr-only" role="status" aria-live="polite">
           {state.message}
@@ -42,7 +44,7 @@ export function AnalyticsConsent() {
         >
           <p className="font-semibold">Your privacy choices</p>
           <p className="mt-1 text-body-sm text-on-surface-variant">
-            Optional measurement stays off until you choose. Advertising exports are inactive.
+            Optional measurement stays off until you choose.
           </p>
           <div className="mt-3 flex flex-wrap gap-3">
             <Button variant="outline" onClick={() => void savePrivacyChoices(false, false)}>
@@ -97,7 +99,9 @@ export function AnalyticsConsent() {
               {currentObservationAuthority()
                 ? 'Optional first-party analytics is permitted for this session.'
                 : 'Optional analytics is paused or not permitted here.'}{' '}
-              Third-party exports are inactive.
+              {state.snapshot.externalDispatchEnabled
+                ? 'Browser provider measurement follows your choices.'
+                : 'Third-party measurement is inactive.'}
             </p>
           ) : null}
         </div>
