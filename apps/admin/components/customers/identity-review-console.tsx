@@ -56,7 +56,7 @@ export function IdentityReviewConsole() {
       {error ? (
         <ErrorState message={error} onRetry={() => void load()} />
       ) : !result ? (
-        <PagePanel className="overflow-x-auto p-0" aria-busy="true">
+        <PagePanel className="p-0" aria-busy="true">
           <Table density="compact" stickyHeader>
             <TableHeader>
               <TableRow>
@@ -84,7 +84,7 @@ export function IdentityReviewConsole() {
           description="New candidate matches will appear here for an authorized review."
         />
       ) : (
-        <PagePanel className="overflow-x-auto p-0">
+        <PagePanel className="p-0">
           <Table density="compact" stickyHeader>
             <TableHeader>
               <TableRow>

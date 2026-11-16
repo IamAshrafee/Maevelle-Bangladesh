@@ -144,7 +144,7 @@ export function EmailActivityTab({
       </CardHeader>
 
       <CardContent className="p-0">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto overscroll-x-contain">
           <table className="w-full min-w-[900px] text-xs">
             <thead className="border-b bg-muted/40 text-left text-muted-foreground font-medium">
               <tr>

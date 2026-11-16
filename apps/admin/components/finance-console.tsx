@@ -534,7 +534,7 @@ export function FinanceConsole({
             }}
             className="w-full"
           >
-            <TabsList className="inline-flex h-9 w-full justify-start overflow-x-auto sm:w-fit">
+            <TabsList className="inline-flex h-9 w-full justify-start overflow-x-auto overscroll-x-contain sm:w-fit">
               {treasuryTabs.map((tab) => {
                 const Icon = tab.icon;
                 return (

@@ -71,7 +71,12 @@ function CommandPalette({
     if (!open) return;
     setQuery('');
     setRemote([]);
-    requestAnimationFrame(() => input.current?.focus());
+    const isHandsetTouch =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(pointer: coarse) and (max-width: 767px)').matches;
+    if (!isHandsetTouch) {
+      requestAnimationFrame(() => input.current?.focus());
+    }
   }, [open]);
 
   useEffect(() => {
@@ -139,7 +144,7 @@ function CommandPalette({
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Go to a workspace or find an order, customer, product…"
-                className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none"
+                className="flex-1 bg-transparent text-base md:text-sm pointer-coarse:text-base text-foreground placeholder:text-muted-foreground outline-none"
               />
               <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground bg-muted border border-border rounded">
                 Esc
@@ -333,7 +338,7 @@ function SidebarNavBody({
       </nav>
 
       {/* Sidebar Footer: Settings Utility & Collapse */}
-      <div className="flex flex-col gap-0.5 border-t border-sidebar-border p-2 shrink-0">
+      <div className="flex flex-col gap-0.5 border-t border-sidebar-border p-2 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] md:pb-2 shrink-0">
         {utilityItems.map((item) => {
           const active = isSidebarItemActive(pathname, item);
           return (

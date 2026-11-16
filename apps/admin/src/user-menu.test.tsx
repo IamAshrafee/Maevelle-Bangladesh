@@ -42,6 +42,6 @@ describe('UserMenu & Account Page Resilience', () => {
 
   it('renders AccountPage server component successfully', () => {
     const html = renderToStaticMarkup(<AccountPage />);
-    expect(html).toContain('Loading your account profile and credentials');
+    expect(html).toContain('Profile &amp; Work Account');
   });
 });

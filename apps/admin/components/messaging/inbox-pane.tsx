@@ -164,7 +164,7 @@ export function InboxPane() {
           </Button>
         </div>
 
-        <div className="flex gap-1 overflow-x-auto pb-1" aria-label="Inbox scope">
+        <div className="flex gap-1 overflow-x-auto overscroll-x-contain pb-1" aria-label="Inbox scope">
           {scopeOptions.map((option) => {
             if (option.value === 'all' && !canViewAll) return null;
             const count = messaging.counts?.[option.countKey];

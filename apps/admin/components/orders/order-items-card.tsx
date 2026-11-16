@@ -38,9 +38,8 @@ export function OrderItemsCard({ order, onUpdated }: OrderItemsCardProps) {
         </span>
       </div>
 
-      <div className="overflow-x-auto">
-        <Table>
-          <TableHeader>
+      <Table>
+        <TableHeader>
             <TableRow>
               <TableHead>Product / Variant</TableHead>
               <TableHead className="text-right">Unit Price</TableHead>
@@ -148,7 +147,6 @@ export function OrderItemsCard({ order, onUpdated }: OrderItemsCardProps) {
             })}
           </TableBody>
         </Table>
-      </div>
 
       {/* Pricing Breakdown */}
       <div className="flex justify-end border-t bg-muted/30 px-6 py-4">

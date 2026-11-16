@@ -11,6 +11,9 @@ import { ModuleNav } from '../components/ui/module-nav';
 import { Breadcrumb } from '../components/ui/breadcrumb';
 import { SectionAnchorNav } from '../components/ui/section-anchor-nav';
 import { SheetBody } from '../components/ui/sheet';
+import { Input } from '../components/ui/input';
+import { Textarea } from '../components/ui/textarea';
+import { NativeSelect } from '../components/ui/native-select';
 
 let mockPathname = '/orders';
 
@@ -138,5 +141,19 @@ describe('iOS Scroll Containment Architecture Contract', () => {
     expect(markup).toContain('overflow-x-hidden');
     expect(markup).toContain('overscroll-contain');
     expect(markup).toContain('touch-pan-y');
+  });
+
+  it('guarantees pointer-coarse:text-base on Input even when consumer supplies text-xs', () => {
+    const markup = renderToStaticMarkup(<Input className="h-9 text-xs" />);
+    expect(markup).toContain('pointer-coarse:text-base');
+    expect(markup).toContain('text-xs');
+  });
+
+  it('guarantees pointer-coarse:text-base on Textarea and NativeSelect', () => {
+    const textareaMarkup = renderToStaticMarkup(<Textarea className="text-xs" />);
+    expect(textareaMarkup).toContain('pointer-coarse:text-base');
+
+    const selectMarkup = renderToStaticMarkup(<NativeSelect />);
+    expect(selectMarkup).toContain('pointer-coarse:text-base');
   });
 });

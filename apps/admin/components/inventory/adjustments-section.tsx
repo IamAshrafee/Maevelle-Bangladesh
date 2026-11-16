@@ -255,7 +255,7 @@ function VariantSearch({ onSelect, selectedVariant, onClear, error }: VariantSea
         <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground pointer-events-none" />
         <Input
           placeholder="Search product by title, SKU, or option..."
-          className="pl-9 text-sm h-9"
+          className="pl-9 text-base md:text-sm pointer-coarse:text-base h-9"
           value={query}
           onChange={(e) => handleInput(e.target.value)}
           onFocus={() => {
@@ -1066,7 +1066,7 @@ export function AdjustmentsSection() {
                     <Input
                       id="adj-delta"
                       placeholder="e.g. 5 or -2"
-                      className={`h-9 text-xs font-mono ${
+                      className={`h-9 text-base md:text-xs pointer-coarse:text-base font-mono ${
                         adjWouldBeNegative || adjReservedViolation
                           ? 'border-destructive focus-visible:ring-destructive'
                           : ''
@@ -1358,7 +1358,7 @@ export function AdjustmentsSection() {
                       min="1"
                       step="1"
                       placeholder="e.g. 3"
-                      className={`h-9 text-xs font-mono ${
+                      className={`h-9 text-base md:text-xs pointer-coarse:text-base font-mono ${
                         condExceedsFrom ? 'border-destructive focus-visible:ring-destructive' : ''
                       }`}
                       {...condForm.register('quantity')}
@@ -1411,7 +1411,7 @@ export function AdjustmentsSection() {
                   <Input
                     id="cond-reason"
                     placeholder="e.g. Damaged in transit, QA inspection passed, or batch quarantined..."
-                    className="h-9 text-xs"
+                    className="h-9 text-base md:text-xs pointer-coarse:text-base"
                     {...condForm.register('reason')}
                   />
                 </div>

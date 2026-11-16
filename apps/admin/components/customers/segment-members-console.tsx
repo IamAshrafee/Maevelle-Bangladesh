@@ -63,7 +63,7 @@ export function SegmentMembersConsole({ segmentId }: { segmentId: string }) {
       {error ? (
         <ErrorState message={error} onRetry={() => void load()} />
       ) : !data ? (
-        <PagePanel className="overflow-x-auto p-0" aria-busy="true">
+        <PagePanel className="p-0" aria-busy="true">
           <Table density="compact" stickyHeader>
             <TableHeader>
               <TableRow>
@@ -90,7 +90,7 @@ export function SegmentMembersConsole({ segmentId }: { segmentId: string }) {
           description="No customers currently satisfy this segment definition."
         />
       ) : (
-        <PagePanel className="overflow-x-auto p-0">
+        <PagePanel className="p-0">
           <Table density="compact" stickyHeader>
             <TableHeader>
               <TableRow>

@@ -239,7 +239,7 @@ export function PrivacyRequestsConsole() {
       {error ? (
         <ErrorState message={error} onRetry={() => void load()} />
       ) : !data ? (
-        <PagePanel className="overflow-x-auto p-0" aria-busy="true">
+        <PagePanel className="p-0" aria-busy="true">
           <Table density="compact" stickyHeader>
             <TableHeader>
               <TableRow>
@@ -267,7 +267,7 @@ export function PrivacyRequestsConsole() {
           description="Customer data-rights requests will appear here for authorized processing."
         />
       ) : (
-        <PagePanel className="overflow-x-auto p-0">
+        <PagePanel className="p-0">
           <Table density="compact" stickyHeader>
             <TableHeader>
               <TableRow>

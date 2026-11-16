@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import {
   Sheet,
+  SheetBody,
   SheetContent,
   SheetDescription,
   SheetFooter,
@@ -85,7 +86,7 @@ export function StandardsDialogs({
             onSubmit={onSaveDomain}
             className="flex min-h-0 flex-1 flex-col"
           >
-            <div className="flex-1 space-y-4 overflow-y-auto px-6 py-4">
+            <SheetBody className="space-y-4 px-6 py-4">
               <label className="block text-xs font-medium text-foreground">
                 Domain Name
                 <Input
@@ -93,7 +94,7 @@ export function StandardsDialogs({
                   defaultValue={editingDomain?.name ?? ''}
                   required
                   placeholder="e.g. Womenswear, Menswear, Footwear"
-                  className="mt-1 h-9 text-xs"
+                  className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base"
                 />
               </label>
 
@@ -106,7 +107,7 @@ export function StandardsDialogs({
                       required
                       pattern="[a-z0-9]+(-[a-z0-9]+)*"
                       placeholder="e.g. womenswear, footwear"
-                      className="mt-1 h-9 font-mono text-xs"
+                      className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base font-mono"
                     />
                   </label>
                   <label className="block text-xs font-medium text-foreground">
@@ -114,7 +115,7 @@ export function StandardsDialogs({
                     <NativeSelect
                       name="subjectType"
                       defaultValue="GARMENT"
-                      className="mt-1 h-9 text-xs bg-card"
+                      className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base bg-card"
                     >
                       <option value="GARMENT">Garment (Measured on the product)</option>
                       <option value="BODY">Body (Measured on customer body)</option>
@@ -123,7 +124,7 @@ export function StandardsDialogs({
                   </label>
                 </>
               ) : null}
-            </div>
+            </SheetBody>
 
             <SheetFooter className="border-t border-border px-6 py-4 sm:flex-row sm:justify-end">
               <Button
@@ -156,7 +157,7 @@ export function StandardsDialogs({
             onSubmit={onSaveSystem}
             className="flex min-h-0 flex-1 flex-col"
           >
-            <div className="flex-1 space-y-4 overflow-y-auto px-6 py-4">
+            <SheetBody className="space-y-4 px-6 py-4">
               {!editingSystem ? (
                 <label className="block text-xs font-medium text-foreground">
                   Parent Domain
@@ -164,7 +165,7 @@ export function StandardsDialogs({
                     name="sizingDomainId"
                     defaultValue={systemParentDomainId}
                     required
-                    className="mt-1 h-9 text-xs bg-card"
+                    className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base bg-card"
                   >
                     {activeDomains.map((d) => (
                       <option key={d.id} value={d.id}>
@@ -182,7 +183,7 @@ export function StandardsDialogs({
                   defaultValue={editingSystem?.name ?? ''}
                   required
                   placeholder="e.g. International Alpha (XS–3XL)"
-                  className="mt-1 h-9 text-xs"
+                  className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base"
                 />
               </label>
 
@@ -194,7 +195,7 @@ export function StandardsDialogs({
                     required
                     pattern="[a-z0-9]+(-[a-z0-9]+)*"
                     placeholder="e.g. intl-alpha, eu-numeric"
-                    className="mt-1 h-9 font-mono text-xs"
+                    className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base font-mono"
                   />
                 </label>
               ) : null}
@@ -206,10 +207,10 @@ export function StandardsDialogs({
                   name="regionCode"
                   defaultValue={editingSystem?.regionCode ?? ''}
                   placeholder="e.g. INTL, EU, UK, US"
-                  className="mt-1 h-9 text-xs"
+                  className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base"
                 />
               </label>
-            </div>
+            </SheetBody>
 
             <SheetFooter className="border-t border-border px-6 py-4 sm:flex-row sm:justify-end">
               <Button
@@ -242,7 +243,7 @@ export function StandardsDialogs({
             onSubmit={onSaveSize}
             className="flex min-h-0 flex-1 flex-col"
           >
-            <div className="flex-1 space-y-4 overflow-y-auto px-6 py-4">
+            <SheetBody className="space-y-4 px-6 py-4">
               {!editingSize ? (
                 <label className="block text-xs font-medium text-foreground">
                   Size System
@@ -250,7 +251,7 @@ export function StandardsDialogs({
                     name="sizeSystemId"
                     defaultValue={sizeParentSystemId}
                     required
-                    className="mt-1 h-9 text-xs bg-card"
+                    className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base bg-card"
                   >
                     {activeSystems.map((s) => (
                       <option key={s.id} value={s.id}>
@@ -268,7 +269,7 @@ export function StandardsDialogs({
                   defaultValue={editingSize?.label ?? ''}
                   required
                   placeholder="e.g. Medium, M, EU 38, UK 10"
-                  className="mt-1 h-9 text-xs"
+                  className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base"
                 />
               </label>
 
@@ -280,7 +281,7 @@ export function StandardsDialogs({
                     required
                     pattern="[a-z0-9]+(-[a-z0-9]+)*"
                     placeholder="e.g. m, eu-38, uk-10"
-                    className="mt-1 h-9 font-mono text-xs"
+                    className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base font-mono"
                   />
                 </label>
               ) : null}
@@ -293,13 +294,13 @@ export function StandardsDialogs({
                   min="0"
                   defaultValue={editingSize?.sortOrder ?? 10}
                   required
-                  className="mt-1 h-9 font-mono text-xs tabular-nums"
+                  className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base font-mono tabular-nums"
                 />
                 <span className="mt-1 block text-[11px] text-muted-foreground">
                   Lower numbers display first (e.g. XS = 10, S = 20, M = 30, L = 40).
                 </span>
               </label>
-            </div>
+            </SheetBody>
 
             <SheetFooter className="border-t border-border px-6 py-4 sm:flex-row sm:justify-end">
               <Button
@@ -334,7 +335,7 @@ export function StandardsDialogs({
             onSubmit={onSaveMeasurement}
             className="flex min-h-0 flex-1 flex-col"
           >
-            <div className="flex-1 space-y-4 overflow-y-auto px-6 py-4">
+            <SheetBody className="space-y-4 px-6 py-4">
               {!editingMeasurement ? (
                 <label className="block text-xs font-medium text-foreground">
                   Sizing Domain
@@ -342,7 +343,7 @@ export function StandardsDialogs({
                     name="sizingDomainId"
                     defaultValue={measurementParentDomainId}
                     required
-                    className="mt-1 h-9 text-xs bg-card"
+                    className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base bg-card"
                   >
                     {activeDomains.map((d) => (
                       <option key={d.id} value={d.id}>
@@ -361,7 +362,7 @@ export function StandardsDialogs({
                     defaultValue={editingMeasurement?.name ?? ''}
                     required
                     placeholder="e.g. Chest Around, Waist, Length"
-                    className="mt-1 h-9 text-xs"
+                    className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base"
                   />
                 </label>
 
@@ -373,7 +374,7 @@ export function StandardsDialogs({
                       required
                       pattern="[a-z0-9]+(-[a-z0-9]+)*"
                       placeholder="e.g. chest, waist, length"
-                      className="mt-1 h-9 font-mono text-xs"
+                      className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base font-mono"
                     />
                   </label>
                 ) : null}
@@ -385,7 +386,7 @@ export function StandardsDialogs({
                   <NativeSelect
                     name="defaultUnit"
                     defaultValue={editingMeasurement?.defaultUnit ?? 'inch'}
-                    className="mt-1 h-9 text-xs bg-card"
+                    className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base bg-card"
                   >
                     <option value="inch">Inches (inch)</option>
                     <option value="cm">Centimeters (cm)</option>
@@ -399,7 +400,7 @@ export function StandardsDialogs({
                     <NativeSelect
                       name="subjectType"
                       defaultValue="GARMENT"
-                      className="mt-1 h-9 text-xs bg-card"
+                      className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base bg-card"
                     >
                       <option value="GARMENT">Garment</option>
                       <option value="BODY">Body</option>
@@ -415,7 +416,7 @@ export function StandardsDialogs({
                   name="description"
                   defaultValue={editingMeasurement?.description ?? ''}
                   placeholder="What this dimension represents"
-                  className="mt-1 h-9 text-xs"
+                  className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base"
                 />
               </label>
 
@@ -427,7 +428,7 @@ export function StandardsDialogs({
                   rows={2}
                   defaultValue={editingMeasurement?.instructions ?? ''}
                   placeholder="How operators or customers should measure this dimension…"
-                  className="mt-1 text-xs bg-card"
+                  className="mt-1 text-base md:text-xs pointer-coarse:text-base bg-card"
                 />
               </label>
 
@@ -438,10 +439,10 @@ export function StandardsDialogs({
                   type="number"
                   min="0"
                   defaultValue={editingMeasurement?.sortOrder ?? 10}
-                  className="mt-1 h-9 font-mono text-xs tabular-nums"
+                  className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base font-mono tabular-nums"
                 />
               </label>
-            </div>
+            </SheetBody>
 
             <SheetFooter className="border-t border-border px-6 py-4 sm:flex-row sm:justify-end">
               <Button

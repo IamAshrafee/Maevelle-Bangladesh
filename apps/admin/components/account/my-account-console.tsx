@@ -161,7 +161,7 @@ export function MyAccountConsole() {
       )}
 
       {/* Navigation Tabs */}
-      <div className="flex border-b border-border my-6 gap-1 overflow-x-auto scrollbar-none" role="tablist">
+      <div className="flex border-b border-border my-6 gap-1 overflow-x-auto overscroll-x-contain scrollbar-none" role="tablist">
         <button
           type="button"
           role="tab"

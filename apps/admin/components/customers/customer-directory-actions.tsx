@@ -7,6 +7,7 @@ import { useAdminCapability } from '@/components/admin-capabilities';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
+  SheetBody,
   SheetContent,
   SheetDescription,
   SheetFooter,
@@ -146,7 +147,7 @@ export function CustomerDirectoryActions({
             </SheetDescription>
           </SheetHeader>
           <form className="flex min-h-0 flex-1 flex-col" onSubmit={saveView}>
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            <SheetBody className="space-y-4 px-5 py-4">
               {error ? <p className="text-sm text-destructive">{error}</p> : null}
               <div className="space-y-2">
                 <Label htmlFor="saved-view-name">Name</Label>
@@ -170,7 +171,7 @@ export function CustomerDirectoryActions({
                   ) : null}
                 </NativeSelect>
               </div>
-            </div>
+            </SheetBody>
             <SheetFooter className="shrink-0 flex-row items-center justify-end gap-2 border-t border-border bg-card/50 px-5 py-3">
               <Button type="button" variant="outline" onClick={() => setSaveOpen(false)}>
                 Cancel
@@ -196,7 +197,7 @@ export function CustomerDirectoryActions({
               </SheetDescription>
             </SheetHeader>
             <form className="flex min-h-0 flex-1 flex-col" onSubmit={applyBulk}>
-              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+              <SheetBody className="space-y-4 px-5 py-4">
                 {error ? <p className="text-sm text-destructive">{error}</p> : null}
                 <div className="space-y-2">
                   <Label htmlFor="bulk-action">Action</Label>
@@ -241,7 +242,7 @@ export function CustomerDirectoryActions({
                     required
                   />
                 </div>
-              </div>
+              </SheetBody>
               <SheetFooter className="shrink-0 flex-row items-center justify-end gap-2 border-t border-border bg-card/50 px-5 py-3">
                 <Button type="button" variant="outline" onClick={() => setBulkOpen(false)}>
                   Cancel

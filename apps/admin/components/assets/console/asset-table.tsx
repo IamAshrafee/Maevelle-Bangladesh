@@ -62,7 +62,7 @@ export function AssetTable({
     <div className="grid gap-4">
       {/* Desktop Table View */}
       <Card className="hidden md:flex">
-        <CardContent className="p-0 overflow-x-auto">
+        <CardContent className="p-0">
           <Table stickyHeader>
             <TableHeader>
               <TableRow>

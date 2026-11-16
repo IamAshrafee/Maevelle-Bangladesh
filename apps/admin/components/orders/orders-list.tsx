@@ -655,7 +655,7 @@ export function OrdersList() {
               type="date"
               value={from}
               onChange={(e) => replaceQuery({ from: e.target.value, page: '1' })}
-              className="h-8 text-xs"
+              className="h-8 md:h-8 text-base md:text-xs pointer-coarse:text-base pointer-coarse:h-9"
             />
           </div>
 
@@ -669,7 +669,7 @@ export function OrdersList() {
               value={to}
               min={from || undefined}
               onChange={(e) => replaceQuery({ to: e.target.value, page: '1' })}
-              className="h-8 text-xs"
+              className="h-8 md:h-8 text-base md:text-xs pointer-coarse:text-base pointer-coarse:h-9"
             />
           </div>
         </div>

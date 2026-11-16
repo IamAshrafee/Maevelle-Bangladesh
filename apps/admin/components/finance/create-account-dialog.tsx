@@ -8,6 +8,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
+  SheetBody,
   SheetContent,
   SheetDescription,
   SheetFooter,
@@ -275,7 +276,7 @@ export function CreateFinancialAccountDialog({
           </SheetHeader>
 
           <form className="flex min-h-0 flex-1 flex-col" onSubmit={handleSubmit}>
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
+            <SheetBody className="space-y-4 px-6 py-4">
               {inDialogError ? (
                 <Alert variant="destructive">
                   <AlertCircle className="size-4" />
@@ -390,7 +391,7 @@ export function CreateFinancialAccountDialog({
               containerClassName="sm:col-span-2"
             />
           </div>
-        </div>
+        </SheetBody>
 
         <SheetFooter className="shrink-0 flex-row items-center justify-end gap-2 border-t border-border/60 bg-card/50 px-6 py-3 pb-[max(1rem,env(safe-area-inset-bottom,0px))] sm:pb-3">
           <Button

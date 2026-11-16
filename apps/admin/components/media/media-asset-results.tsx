@@ -95,10 +95,8 @@ export function MediaAssetResults({
 
     return (
       <div
-        className="overflow-x-auto rounded-lg border border-border"
         role="region"
         aria-label="Loading media asset list"
-        tabIndex={0}
       >
         <Table density="compact" stickyHeader>
           <TableHeader>
@@ -273,10 +271,8 @@ export function MediaAssetResults({
   // List View
   return (
     <div
-      className="overflow-x-auto rounded-lg border border-border"
       role="region"
       aria-label="Media asset list"
-      tabIndex={0}
     >
       <Table density="compact" stickyHeader>
         <TableHeader>

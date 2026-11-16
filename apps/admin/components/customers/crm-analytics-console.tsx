@@ -254,7 +254,7 @@ export function CrmAnalyticsConsole() {
             title="12-month acquisition cohorts"
             description="Customers are grouped by profile creation month. Converted means at least one completed order; repeat means at least two completed orders as of now."
           >
-            <PagePanel className="overflow-x-auto p-0">
+            <PagePanel className="p-0">
               <Table density="compact">
                 <TableHeader>
                   <TableRow>

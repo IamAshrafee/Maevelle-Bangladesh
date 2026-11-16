@@ -280,8 +280,7 @@ export function FindingsTab({
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <Table density="compact" stickyHeader>
+          <Table density="compact" stickyHeader>
               <TableHeader>
                 <TableRow className="bg-muted/40 hover:bg-muted/40">
                   <TableHead className="w-24 text-xs font-semibold">Severity</TableHead>
@@ -381,7 +380,6 @@ export function FindingsTab({
                 })}
               </TableBody>
             </Table>
-          </div>
         )}
 
         {/* 3. Pagination Footer */}

@@ -9,6 +9,7 @@ import type { CatalogColorDto } from '@maevelle/contracts';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
+  SheetBody,
   SheetContent,
   SheetDescription,
   SheetFooter,
@@ -156,7 +157,7 @@ export function ColorDialog({ open, color, onClose, onSaved }: ColorDialogProps)
         </SheetHeader>
 
         <form className="flex min-h-0 flex-1 flex-col" onSubmit={form.handleSubmit(onSubmit)}>
-          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
+          <SheetBody className="space-y-5 px-5 py-4">
             {error && (
               <div
                 className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
@@ -335,7 +336,7 @@ export function ColorDialog({ open, color, onClose, onSaved }: ColorDialogProps)
                 variants.
               </p>
             </div>
-          </div>
+          </SheetBody>
 
           <SheetFooter className="shrink-0 flex-row items-center justify-end gap-2 border-t border-border bg-card/50 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]">
             <Button

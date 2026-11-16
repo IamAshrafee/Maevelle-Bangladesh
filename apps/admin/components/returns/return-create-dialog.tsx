@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
+  SheetBody,
   SheetContent,
   SheetDescription,
   SheetFooter,
@@ -188,7 +189,7 @@ export function ReturnCreateDialog({ initialOrderId, onSuccess }: ReturnCreateDi
         </SheetHeader>
 
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col text-xs">
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          <SheetBody className="space-y-4 px-5 py-4">
             {error ? (
               <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive flex items-start gap-2">
                 <AlertCircle className="size-4 shrink-0 mt-0.5" />
@@ -205,7 +206,7 @@ export function ReturnCreateDialog({ initialOrderId, onSuccess }: ReturnCreateDi
                     placeholder="Search order # or customer name…"
                     value={orderSearch}
                     onChange={(e) => setOrderSearch(e.target.value)}
-                    className="pl-8 text-xs h-8"
+                    className="pl-8 text-base md:text-xs pointer-coarse:text-base h-8 md:h-8 pointer-coarse:h-9"
                   />
                 </div>
 
@@ -337,7 +338,7 @@ export function ReturnCreateDialog({ initialOrderId, onSuccess }: ReturnCreateDi
                 </div>
               </div>
             ) : null}
-          </div>
+          </SheetBody>
 
           <SheetFooter className="shrink-0 flex-row items-center justify-end gap-2 border-t border-border bg-card/50 px-5 py-3">
             <Button

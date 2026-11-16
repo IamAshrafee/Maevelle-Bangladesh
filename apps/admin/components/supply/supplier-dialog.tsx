@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Sheet,
+  SheetBody,
   SheetClose,
   SheetContent,
   SheetDescription,
@@ -269,7 +270,7 @@ export function SupplierDialog({ open, onOpenChange, supplier, onSuccess }: Supp
           </SheetHeader>
 
           <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
+            <SheetBody className="space-y-4 px-6 py-4">
               {error ? (
                 <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
                   {error}
@@ -582,9 +583,9 @@ export function SupplierDialog({ open, onOpenChange, supplier, onSuccess }: Supp
               disabled={saving}
             />
           </Field>
-            </div>
+          </SheetBody>
 
-            <SheetFooter className="shrink-0 border-t border-border/60 px-6 py-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))] sm:flex-row sm:justify-end">
+          <SheetFooter className="shrink-0 border-t border-border/60 px-6 py-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))] sm:flex-row sm:justify-end">
               <SheetClose render={<Button type="button" variant="outline" disabled={saving} />}>
                 Cancel
               </SheetClose>

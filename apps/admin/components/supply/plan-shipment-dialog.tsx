@@ -27,6 +27,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
+  SheetBody,
   SheetClose,
   SheetContent,
   SheetDescription,
@@ -499,7 +500,7 @@ export function PlanShipmentDialog({
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-4">
+            <SheetBody className="space-y-5 px-6 py-4">
               {referenceError ? (
               <div
                 role="alert"
@@ -1017,7 +1018,7 @@ export function PlanShipmentDialog({
                 </div>
               ) : null}
             </div>
-            </div>
+            </SheetBody>
 
             <SheetFooter className="shrink-0 border-t border-border/60 px-6 py-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))] sm:flex-row sm:justify-end">
               <SheetClose render={<Button variant="outline" type="button" disabled={saving} />}>

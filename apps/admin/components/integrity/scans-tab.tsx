@@ -197,8 +197,7 @@ export function ScansTab({
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <Table density="compact" stickyHeader>
+          <Table density="compact" stickyHeader>
               <TableHeader>
                 <TableRow className="bg-muted/40">
                   <TableHead className="w-24 text-xs font-semibold">Status</TableHead>
@@ -277,7 +276,6 @@ export function ScansTab({
                 ))}
               </TableBody>
             </Table>
-          </div>
         )}
 
         {/* Pagination */}

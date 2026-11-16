@@ -538,7 +538,7 @@ export function CustomersList() {
               type="date"
               value={from}
               onChange={(event) => replaceQuery({ from: event.target.value, page: '1' })}
-              className="h-9 text-xs"
+              className="h-9 text-base md:text-xs pointer-coarse:text-base"
             />
           </div>
 
@@ -551,7 +551,7 @@ export function CustomersList() {
               type="date"
               value={to}
               onChange={(event) => replaceQuery({ to: event.target.value, page: '1' })}
-              className="h-9 text-xs"
+              className="h-9 text-base md:text-xs pointer-coarse:text-base"
             />
           </div>
         </div>

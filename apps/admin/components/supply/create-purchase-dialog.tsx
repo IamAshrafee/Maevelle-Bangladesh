@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Sheet,
+  SheetBody,
   SheetClose,
   SheetContent,
   SheetDescription,
@@ -464,7 +465,7 @@ export function CreatePurchaseDialog({
 
         <form onSubmit={handleCreate} className="flex min-h-0 flex-1 flex-col">
           {/* Scrollable Form Body */}
-          <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-4">
+          <SheetBody className="space-y-6 px-5 py-4">
             {error && (
               <div
                 role="alert"
@@ -649,7 +650,7 @@ export function CreatePurchaseDialog({
                       step="1"
                       value={addingQuantity}
                       disabled={saving || referenceLoading}
-                      className="h-8 font-mono text-xs"
+                      className="h-8 md:h-8 text-base md:text-xs pointer-coarse:text-base pointer-coarse:h-9 font-mono"
                       onChange={(e) => setAddingQuantity(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
@@ -675,7 +676,7 @@ export function CreatePurchaseDialog({
                       step="0.01"
                       value={addingUnitPrice}
                       disabled={saving || referenceLoading}
-                      className="h-8 font-mono text-xs"
+                      className="h-8 md:h-8 text-base md:text-xs pointer-coarse:text-base pointer-coarse:h-9 font-mono"
                       onChange={(e) => setAddingUnitPrice(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
@@ -800,7 +801,7 @@ export function CreatePurchaseDialog({
                                 step="1"
                                 value={line.quantity}
                                 disabled={saving}
-                                className="h-7 w-20 text-right font-mono text-xs ml-auto"
+                                className="h-7 md:h-7 text-base md:text-xs pointer-coarse:text-base pointer-coarse:h-8 w-20 text-right font-mono ml-auto"
                                 onChange={(e) =>
                                   handleUpdateLine(idx, { quantity: e.target.value })
                                 }
@@ -816,7 +817,7 @@ export function CreatePurchaseDialog({
                                 step="0.01"
                                 value={line.unitPrice}
                                 disabled={saving}
-                                className="h-7 w-24 text-right font-mono text-xs ml-auto"
+                                className="h-7 md:h-7 text-base md:text-xs pointer-coarse:text-base pointer-coarse:h-8 w-24 text-right font-mono ml-auto"
                                 onChange={(e) =>
                                   handleUpdateLine(idx, { unitPrice: e.target.value })
                                 }
@@ -850,7 +851,7 @@ export function CreatePurchaseDialog({
                 </div>
               )}
             </div>
-          </div>
+          </SheetBody>
 
           {/* Sticky Footer with Workflow Actions */}
           <SheetFooter className="mt-0 shrink-0 border-t bg-muted/40 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] sm:flex-row sm:items-center sm:justify-between">

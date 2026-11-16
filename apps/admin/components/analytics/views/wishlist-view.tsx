@@ -495,8 +495,7 @@ export function WishlistView({
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="overflow-x-auto">
-                <Table density="comfortable">
+              <Table density="comfortable">
                   <TableHeader>
                     <TableRow>
                       <TableHead className="w-12 text-center">#</TableHead>
@@ -588,7 +587,6 @@ export function WishlistView({
                     })}
                   </TableBody>
                 </Table>
-              </div>
 
               {/* Server-Side Pagination Bar */}
               <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-border/70 text-xs text-muted-foreground">
