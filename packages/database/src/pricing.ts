@@ -1,3 +1,4 @@
+import { effectiveVariantPricesSql } from './commerce/public-variant-facts.js';
 import { sql, type Kysely } from 'kysely';
 export { auditFractionalRetailPrices } from './commerce/retail-price-audit.js';
 
@@ -306,15 +307,13 @@ export async function resolveVariantPrices(
     currency_code: string;
     version: string;
   }>`
-    select distinct on (variant_id) id, variant_id, amount::text, compare_at_amount::text, currency_code, version::text
-    from pricing.price_definitions
-    where organization_id = ${input.organizationId}
-      and variant_id = any(${[...input.variantIds]}::uuid[])
-      and currency_code = ${input.currency}
-      and status = 'ACTIVE'
-      and effective_from <= ${at}
-      and (effective_to is null or effective_to > ${at})
-    order by variant_id, effective_from desc, id desc
+    select id, variant_id, amount::text, compare_at_amount::text, currency_code, version::text
+    from (${effectiveVariantPricesSql({
+      organizationId: sql`${input.organizationId}`,
+      variantScope: sql`variant_id = any(${[...input.variantIds]}::uuid[])`,
+      currency: sql`${input.currency}`,
+      at: sql`${at}`,
+    })}) effective
   `.execute(db);
   return new Map(
     result.rows.map((row) => [

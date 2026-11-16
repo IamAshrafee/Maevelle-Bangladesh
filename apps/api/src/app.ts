@@ -39,7 +39,7 @@ const shopperAuthPrefix = '/shopper-auth/';
 const sensitiveRequestPath = (url: string) =>
   /^\/(?:auth|shopper-auth|invitations|storefront\/v1\/(?:analytics|checkout|checkouts|orders))(?:[/?]|$)/.test(
     url,
-  );
+  ) || /^\/storefront\/v1\/(?:search|products)(?:\?|$)/.test(url);
 
 export function buildApi(options: BuildApiOptions) {
   const rateAttempts = new Map<string, { count: number; resetAt: number }>();
@@ -108,6 +108,10 @@ export function buildApi(options: BuildApiOptions) {
     const method = request.method.toUpperCase();
     const origin = request.headers.origin;
     const path = request.url.split('?', 1)[0] ?? '';
+    const publicDiscovery = /^\/storefront\/v1\/(?:search|products|categories(?:\/resolve)?)$/.test(
+      path,
+    );
+    if (publicDiscovery) reply.header('cache-control', 'no-store');
     if (options.config && path === '/storefront/v1/analytics/events') {
       reply.header('cache-control', 'private, no-store');
       if (
@@ -159,7 +163,8 @@ export function buildApi(options: BuildApiOptions) {
           .code(415)
           .send({ error: { code: 'UNSUPPORTED_MEDIA_TYPE', message: 'JSON is required.' } });
     }
-    if (options.config && (shopperPrivate || sharePath)) {
+    if (options.config && (shopperPrivate || sharePath || publicDiscovery)) {
+      // Server-rendered storefront traffic can share an internal caller address.
       const policy = path.startsWith('/shopper-auth/sign-up/')
         ? { maximum: 5, seconds: 3600 }
         : path.startsWith('/shopper-auth/sign-in/')
@@ -169,9 +174,7 @@ export function buildApi(options: BuildApiOptions) {
             ? { maximum: 5, seconds: 3600 }
             : sharePath
               ? { maximum: path.endsWith('/open') ? 120 : 30, seconds: 3600 }
-              : path.startsWith('/storefront/v1/wishlist/items/')
-                ? { maximum: 120, seconds: 60 }
-                : { maximum: 120, seconds: 60 };
+              : { maximum: publicDiscovery ? 600 : 120, seconds: 60 };
       // A bearer in the reset URL must not create a separate rate bucket.
       const ratePath = path.startsWith('/shopper-auth/reset-password/')
         ? '/shopper-auth/reset-password/:token'
@@ -189,7 +192,9 @@ export function buildApi(options: BuildApiOptions) {
         attempts = await incrementAuthStorageValue(options.database.db, key, policy.seconds);
       } catch (error) {
         request.log.error(
-          shopperAuth ? { path: shopperAuthPrefix } : { err: error, path: ratePath },
+          shopperAuth || publicDiscovery
+            ? { path: shopperAuth ? shopperAuthPrefix : ratePath }
+            : { err: error, path: ratePath },
           'shopper rate limiter unavailable',
         );
         return reply.code(503).send({

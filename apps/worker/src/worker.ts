@@ -291,7 +291,22 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
         }),
         runJob(() => processAnalyticsExports(options.database.db, `worker:${process.pid}`, 1)),
         runJob(() => processCatalogImports(options.database.db)),
-        runJob(() => processStorefrontSearchOutbox(options.database.db)),
+        runJob(async () => {
+          const startedAt = performance.now();
+          const processed = await processStorefrontSearchOutbox(options.database.db);
+          if (processed)
+            logger?.debug(
+              { processed, durationMs: Math.round(performance.now() - startedAt) },
+              'Storefront search projection refreshed.',
+            );
+          return processed;
+        }).catch(() => {
+          logger?.info(
+            { code: 'STOREFRONT_PROJECTION_FAILED' },
+            'Storefront search projection will retry.',
+          );
+          return 0;
+        }),
         runJob(() => cleanupWishlistShares(options.database.db)),
         runJob(() => processOrderOutbox(options.database.db)),
         runJob(() => expireInventoryReservations(options.database.db)),

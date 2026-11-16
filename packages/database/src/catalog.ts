@@ -2383,6 +2383,7 @@ export async function moveCatalogCategory(
   },
 ): Promise<void> {
   await db.transaction().execute(async (transaction) => {
+    await sql`select pg_advisory_xact_lock(hashtextextended(${input.organizationId}::text, 3228))`.execute(transaction);
     if (input.parentCategoryId) {
       const invalid = await sql<{ found: boolean }>`
         with recursive descendants as (

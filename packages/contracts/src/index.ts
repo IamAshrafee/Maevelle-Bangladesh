@@ -998,44 +998,7 @@ export interface StorefrontContextDto {
   readonly announcement?: string;
 }
 
-export interface StorefrontCategoryDto {
-  readonly id: string;
-  readonly name: string;
-  readonly handle: string;
-  readonly path: string;
-  readonly parentId: string | null;
-  readonly depth: number;
-}
-
-export type StorefrontSearchSortDto = 'RELEVANCE' | 'NEWEST' | 'PRICE_ASC' | 'PRICE_DESC';
-export type StorefrontAvailabilityFilterDto = 'IN_STOCK' | 'OUT_OF_STOCK';
-
-export interface StorefrontSearchItemDto {
-  readonly id: string;
-  readonly handle: string;
-  readonly title: string;
-  readonly description: string | null;
-  readonly minimumPrice: string | null;
-  readonly currency: string | null;
-  readonly available: boolean;
-  readonly rank: number;
-  readonly primaryMediaAssetId: string | null;
-  readonly secondaryMediaAssetId: string | null;
-  readonly averageRating: string | null;
-  readonly reviewCount: number;
-}
-
-export interface StorefrontSearchResultDto {
-  readonly items: readonly StorefrontSearchItemDto[];
-  readonly total: number;
-  readonly page: number;
-  readonly pageSize: number;
-  readonly filters: {
-    readonly minimumPrice: string | null;
-    readonly maximumPrice: string | null;
-    readonly availability: readonly StorefrontAvailabilityFilterDto[];
-  };
-}
+export * from './storefront-discovery.js';
 
 export type RecommendationPlacementCodeDto = 'pdp_similar' | 'pdp_complementary';
 export type RecommendationModeDto = 'AUTOMATIC' | 'HYBRID' | 'MANUAL';

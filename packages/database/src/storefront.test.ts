@@ -8,6 +8,7 @@ import {
   processStorefrontSearchOutbox,
   rebuildStorefrontSearch,
   resolveStorefrontContext,
+  resolvePublicCategory,
   resolveProductRedirect,
   searchStorefront,
 } from './storefront.js';
@@ -15,11 +16,9 @@ import {
   createCatalogVariant,
   createProductOptionAxis,
   createProductOptionValue,
+  moveCatalogCategory,
 } from './catalog.js';
-import {
-  registerUploadedMedia,
-  syncProductMediaPlacements,
-} from './media.js';
+import { registerUploadedMedia, syncProductMediaPlacements } from './media.js';
 
 const database = createDatabase({
   connectionString: process.env.TEST_DATABASE_URL!,
@@ -77,6 +76,8 @@ async function fixture() {
   }>`insert into warehouse.locations(organization_id,code,name,location_type,status) values(${organization.id},'MAIN','Main','WAREHOUSE','ACTIVE') returning id`.execute(
     database.db,
   );
+  await sql`insert into warehouse.location_capabilities(organization_id,location_id,capability_code)
+    values (${organization.id}, ${location.rows[0]!.id}, 'STOCK_HOLDING')`.execute(database.db);
   const item = await sql<{
     id: string;
   }>`insert into inventory.inventory_items(organization_id,variant_id) values(${organization.id},${variant.rows[0]!.id}) returning id`.execute(
@@ -88,6 +89,8 @@ async function fixture() {
   return {
     organizationId: organization.id,
     productId: product.rows[0]!.id,
+    parentId: parent.rows[0]!.id,
+    variantId: variant.rows[0]!.id,
     leafId: leaf.rows[0]!.id,
   };
 }
@@ -152,11 +155,129 @@ describe('public Storefront projection', () => {
     );
     expect(
       (await searchStorefront(database.db, { organizationId: value.organizationId })).total,
-    ).toBe(0);
+    ).toBe(1);
     expect(await rebuildStorefrontSearch(database.db, value.organizationId)).toBe(1);
     expect(
       (await searchStorefront(database.db, { organizationId: value.organizationId })).total,
     ).toBe(1);
+  });
+
+  it('includes descendants once, preserves empty-page metadata, and resolves aliases safely', async () => {
+    const { organizationId, productId, parentId, leafId } = await fixture();
+    await sql`insert into catalog.product_categories(organization_id,product_id,category_id)
+      values (${organizationId}, ${productId}, ${parentId})`.execute(database.db);
+    const scoped = await searchStorefront(database.db, {
+      organizationId,
+      categoryPath: 'women',
+      page: 20,
+      sort: 'RECOMMENDED',
+    });
+    expect(scoped).toMatchObject({
+      total: 1,
+      items: [],
+      pagination: { outOfRange: true, previousPage: 1 },
+      category: { category: { id: parentId } },
+    });
+    await sql`update catalog.categories set handle = 'fashion' where id = ${parentId}`.execute(
+      database.db,
+    );
+    expect(
+      await resolvePublicCategory(database.db, organizationId, { path: 'women/dresses/summer' }),
+    ).toMatchObject({
+      category: { id: leafId, path: 'fashion/dresses/summer' },
+      ancestors: [{ path: 'fashion' }, { path: 'fashion/dresses' }],
+      redirectedFrom: 'women/dresses/summer',
+    });
+    await moveCatalogCategory(database.db, {
+      organizationId,
+      categoryId: leafId,
+      expectedVersion: 1,
+    });
+    expect(
+      await resolvePublicCategory(database.db, organizationId, { path: 'fashion/dresses/summer' }),
+    ).toMatchObject({ category: { id: leafId, path: 'summer' } });
+    await sql`insert into catalog.categories(organization_id, handle, name, status)
+      values (${organizationId}, 'women', 'Reused path', 'INACTIVE')`.execute(database.db);
+    expect(await resolvePublicCategory(database.db, organizationId, { path: 'women' })).toBeNull();
+  });
+
+  it('uses scheduled prices and publication from current rows while the projection is stale', async () => {
+    const { organizationId, productId, variantId } = await fixture();
+    await rebuildStorefrontSearch(database.db, organizationId);
+    await sql`update pricing.price_definitions set effective_from = now() - interval '2 hours',
+      effective_to = now() - interval '1 hour' where variant_id = ${variantId}`.execute(
+      database.db,
+    );
+    await sql`insert into pricing.price_definitions(organization_id,variant_id,currency_code,amount,
+      compare_at_amount,effective_from)
+      values (${organizationId}, ${variantId}, 'BDT', 999.125, 1290, now() - interval '1 hour')`.execute(
+      database.db,
+    );
+    expect(
+      (await searchStorefront(database.db, { organizationId, query: 'Sunset' })).items[0],
+    ).toMatchObject({
+      pricing: { amount: '999.1250', compareAtAmount: '1290.0000', onSale: true },
+    });
+    await sql`update catalog.products set publication_status='UNPUBLISHED' where id=${productId}`.execute(
+      database.db,
+    );
+    expect(await searchStorefront(database.db, { organizationId, query: 'Sunset' })).toMatchObject({
+      total: 0,
+      items: [],
+    });
+  });
+
+  it('rejects a cycle from concurrent category moves through the database write boundary', async () => {
+    const { organizationId, parentId } = await fixture();
+    const {
+      rows: [other],
+    } = await sql<{ id: string }>`insert into catalog.categories
+      (organization_id, handle, name) values (${organizationId}, 'accessories', 'Accessories')
+      returning id`.execute(database.db);
+    const move = (categoryId: string, parentCategoryId: string) =>
+      sql`
+      update catalog.categories set parent_category_id = ${parentCategoryId}
+      where organization_id = ${organizationId} and id = ${categoryId}
+    `.execute(database.db);
+    const results = await Promise.allSettled([
+      move(parentId, other!.id),
+      move(other!.id, parentId),
+    ]);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(results.find((result) => result.status === 'rejected')?.reason).toMatchObject({
+      code: '23514',
+      constraint: 'catalog_category_path_cycle',
+    });
+    expect(await listPublicCategories(database.db, organizationId)).toHaveLength(4);
+  });
+
+  it('finds Bangla text and uses stable price and publication ties between pages', async () => {
+    const { organizationId, productId, variantId } = await fixture();
+    const earlierId = `00000000-${crypto.randomUUID().slice(9)}`;
+    await sql`update catalog.products set title='নীল শাড়ি' where id=${productId}`.execute(
+      database.db,
+    );
+    await sql`insert into catalog.products(id,organization_id,product_type_id,handle,title,status,publication_status,published_at)
+      select ${earlierId},organization_id,product_type_id,'blue-sari','নীল শাড়ি','ACTIVE','PUBLISHED',published_at
+      from catalog.products where id=${productId}`.execute(database.db);
+    const {
+      rows: [second],
+    } = await sql<{ id: string }>`insert into catalog.product_variants
+      (organization_id,product_id,sku,sku_normalized,option_signature)
+      values (${organizationId},${earlierId},'BLUE-SARI','BLUE-SARI','default') returning id`.execute(
+      database.db,
+    );
+    await sql`insert into pricing.price_definitions(organization_id,variant_id,currency_code,amount)
+      select organization_id,${second!.id},currency_code,amount from pricing.price_definitions
+      where variant_id=${variantId}`.execute(database.db);
+    await rebuildStorefrontSearch(database.db, organizationId);
+    const input = { organizationId, query: '  শাড়ি  ', sort: 'PRICE_DESC', pageSize: 1 } as const;
+    const first = await searchStorefront(database.db, input);
+    const next = await searchStorefront(database.db, { ...input, page: 2 });
+    expect(first.items[0]?.id).toBe(earlierId);
+    expect(next.items[0]?.id).toBe(productId);
+    expect(first.pagination.nextPage).toBe(2);
+    expect(next.pagination.nextPage).toBeNull();
   });
 
   it('resolves deep category paths, canonical product redirects, and outbox replay once', async () => {
@@ -309,9 +430,15 @@ describe('public Storefront projection', () => {
     // 3. Set prices and inventory so it is coherent
     for (const vId of [variant1.id, variant2.id]) {
       await sql`insert into pricing.price_definitions(organization_id,variant_id,currency_code,amount)
-        values(${owner.id},${vId},'BDT',450)`.execute(database.db);
-      const loc = await sql<{ id: string }>`insert into warehouse.locations(organization_id,code,name,location_type,status)
-        values(${owner.id},${crypto.randomUUID().slice(0, 8)},'Main','WAREHOUSE','ACTIVE') returning id::text`.execute(database.db);
+        values(${owner.id},${vId},'BDT',${vId === variant1.id ? 450 : 800})`.execute(database.db);
+      const loc = await sql<{
+        id: string;
+      }>`insert into warehouse.locations(organization_id,code,name,location_type,status)
+        values(${owner.id},${crypto.randomUUID().slice(0, 8)},'Main','WAREHOUSE','ACTIVE') returning id::text`.execute(
+        database.db,
+      );
+      await sql`insert into warehouse.location_capabilities(organization_id,location_id,capability_code)
+        values (${owner.id}, ${loc.rows[0]!.id}, 'STOCK_HOLDING')`.execute(database.db);
       const item = await sql<{ id: string }>`select id::text from inventory.inventory_items
         where organization_id=${owner.id} and variant_id=${vId}::uuid`.execute(database.db);
       await sql`insert into inventory.inventory_levels(organization_id,inventory_item_id,location_id,sellable_quantity)
@@ -319,7 +446,9 @@ describe('public Storefront projection', () => {
     }
 
     // 4. Publish product and build search document
-    await sql`update catalog.products set publication_status='PUBLISHED' where id=${productId}`.execute(database.db);
+    await sql`update catalog.products set publication_status='PUBLISHED' where id=${productId}`.execute(
+      database.db,
+    );
     await rebuildStorefrontSearch(database.db, owner.id);
 
     // 5. Upload 3 assets: Pattern 1 photo, Pattern 2 photo, and Shared group cover photo
@@ -420,6 +549,70 @@ describe('public Storefront projection', () => {
       query: 'Bandana',
     });
     expect(fallbackResult.items[0]?.primaryMediaAssetId).toBe(pattern1Asset!.id);
+
+    await sql`update inventory.inventory_levels level set reserved_quantity=level.sellable_quantity
+      from inventory.inventory_items item
+      where item.variant_id=${variant1.id} and item.id=level.inventory_item_id`.execute(
+      database.db,
+    );
+    expect(
+      await searchStorefront(database.db, {
+        organizationId: owner.id,
+        maximumPrice: '600',
+        availability: 'IN_STOCK',
+      }),
+    ).toMatchObject({ total: 0 });
+    const filtered = await searchStorefront(database.db, {
+      organizationId: owner.id,
+      availability: 'IN_STOCK',
+      sort: 'PRICE_ASC',
+      facets: [{ key: 'option:pattern', values: ['floral', 'geometric'] }],
+    });
+    expect(filtered.items).toMatchObject([
+      {
+        minimumPrice: '800.0000',
+        available: true,
+        representative: { variantId: variant2.id, optionValueIds: [pattern2.id] },
+        primaryMediaAssetId: pattern2Asset!.id,
+      },
+    ]);
+    expect(filtered.facets).toMatchObject([
+      {
+        key: 'option:pattern',
+        options: [{ value: 'geometric', count: 1 }],
+      },
+    ]);
+
+    const {
+      rows: [material],
+    } = await sql<{ id: string }>`
+      insert into catalog.attribute_definitions(organization_id,code,name,value_type,scope,is_filterable)
+      values (${owner.id},'material','Material','TEXT','VARIANT',true) returning id
+    `.execute(database.db);
+    await sql`insert into catalog.product_type_attributes(organization_id,product_type_id,attribute_definition_id)
+      values (${owner.id},${productType.rows[0]!.id},${material!.id})`.execute(database.db);
+    await sql`insert into catalog.variant_attribute_values(organization_id,variant_id,attribute_definition_id,value_text)
+      values (${owner.id},${variant1.id},${material!.id},'Cotton'),
+        (${owner.id},${variant2.id},${material!.id},'Linen')`.execute(database.db);
+    const crossVariant = await searchStorefront(database.db, {
+      organizationId: owner.id,
+      facets: [
+        { key: 'option:pattern', values: ['floral'] },
+        { key: 'attribute:material', values: ['linen'] },
+      ],
+    });
+    expect(crossVariant.total).toBe(0);
+    expect(crossVariant.facets).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          key: 'attribute:material',
+          options: [{ value: 'cotton', label: 'Cotton', count: 1 }],
+        }),
+        expect.objectContaining({
+          key: 'option:pattern',
+          options: [{ value: 'geometric', label: 'Geometric Pattern', count: 1 }],
+        }),
+      ]),
+    );
   });
 });
-

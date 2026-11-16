@@ -1,3 +1,5 @@
+**Public catalog discovery.** Phase 01 backend contract and staging handoff are in [the discovery guide](../architecture/storefront-discovery-phase-01.md). Storefront cache integration and subsequent implementation require separate review.
+
 **Cart development closed.** The owner accepted code-level closure without further manual or device checks. [Cart implementation](../architecture/cart/README.md)
 
 **Checkout control.** Admin Settings → Checkout provides the active organization Owner with the current release block and an audited pause for new orders. Resume remains blocked pending server-side release authority. See the [operational runbook](../architecture/checkout/PHASE_09_OPERATIONAL_RUNBOOK.md#independent-controls) and [Gate 0 decision matrix](../architecture/checkout/PHASE_09_RELEASE_READINESS_REGISTER.md#phase-09b-gate-0-decision-matrix).

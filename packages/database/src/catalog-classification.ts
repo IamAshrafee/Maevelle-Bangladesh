@@ -277,6 +277,7 @@ export async function updateManagedCategory(
   },
 ): Promise<void> {
   await withClassificationTransaction(db, async (transaction) => {
+    await sql`select pg_advisory_xact_lock(hashtextextended(${input.organizationId}::text, 3228))`.execute(transaction);
     const existing = await sql<{ name: string; handle: string; version: string }>`
       select name,handle,version::text from catalog.categories
       where organization_id=${input.organizationId} and id=${input.categoryId} for update
@@ -309,7 +310,9 @@ export async function updateManagedCategory(
     if (identity.handle !== category.handle)
       await sql`insert into catalog.category_handle_history
         (organization_id,category_id,old_handle) values
-        (${input.organizationId},${input.categoryId},${category.handle})`.execute(transaction);
+        (${input.organizationId},${input.categoryId},${category.handle})
+        on conflict (organization_id, old_handle) do update
+          set category_id = excluded.category_id, changed_at = now()`.execute(transaction);
     const parentProvided = input.parentCategoryId !== undefined;
     const guideProvided = input.defaultSizeGuideId !== undefined;
     const updated = await sql`update catalog.categories set

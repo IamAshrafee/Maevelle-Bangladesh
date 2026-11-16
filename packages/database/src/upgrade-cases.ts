@@ -30,6 +30,33 @@ let archivedObjectId = '';
 let repairAssetId = '';
 
 export const upgradeCases: Record<string, UpgradeCase> = {
+  '3228_catalog_category_paths': {
+    async before(db, organizationId) {
+      await sql`
+        with parent as (
+          insert into catalog.categories(organization_id, handle, name)
+          values (${organizationId}, 'upgrade-parent', 'Upgrade parent') returning id
+        )
+        insert into catalog.categories(organization_id, handle, name, parent_category_id)
+        select ${organizationId}, 'upgrade-child', 'Upgrade child', id from parent
+      `.execute(db);
+    },
+    async after(db, organizationId) {
+      await sql`update catalog.categories set handle = 'renamed-parent'
+        where organization_id = ${organizationId} and handle = 'upgrade-parent'`.execute(db);
+      const { rows } = await sql<{ old_path: string; handle: string }>`
+        select history.old_path, category.handle
+        from catalog.category_path_history history join catalog.categories category
+          on category.organization_id = history.organization_id and category.id = history.category_id
+        where history.organization_id = ${organizationId}
+        order by history.old_path
+      `.execute(db);
+      assert.deepEqual(rows, [
+        { old_path: 'upgrade-parent', handle: 'renamed-parent' },
+        { old_path: 'upgrade-parent/upgrade-child', handle: 'upgrade-child' },
+      ]);
+    },
+  },
   '3226_retail_money_settlement': retailMoneyUpgradeCase,
   '3221_checkout_quotes': checkoutQuoteUpgradeCase,
   '3222_manual_payment_integrity': manualPaymentUpgradeCase,

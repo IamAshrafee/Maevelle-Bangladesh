@@ -20,9 +20,7 @@ import {
   createCatalogVariant,
   createCatalogVariants,
   getCatalogProductWorkspace,
-  getStorefrontCatalogProduct,
   listCatalogCategoryChoices,
-  listStorefrontCatalogProducts,
   listCatalogProductWorkItems,
   listCatalogProducts,
   listCatalogVariantChoicePage,
@@ -43,16 +41,9 @@ import {
   updateProductOptionValue,
 } from '@maevelle/database/catalog';
 import { createManagedCatalogProductType } from '@maevelle/database/catalog-product-types';
-import { getPublicSizeGuideForProduct } from '@maevelle/database/sizing';
-import { resolveVariantPrice } from '@maevelle/database/pricing';
-import {
-  listPublicCategories,
-  rebuildStorefrontSearch,
-  resolveProductRedirect,
-  searchStorefront,
-  resolveStorefrontContext,
-} from '@maevelle/database/storefront';
+import { rebuildStorefrontSearch } from '@maevelle/database/storefront';
 
+import { registerPublicCatalogRoutes } from './public-catalog.js';
 import { registerCatalogClassificationRoutes } from './catalog-classification.js';
 import { registerCatalogProductTypeRoutes } from './catalog-product-types.js';
 import { registerCatalogVariantRoutes } from './catalog-variants.js';
@@ -143,14 +134,7 @@ export function registerCatalogRoutes(
   registerCatalogClassificationRoutes(app, database, auth);
   registerCatalogProductTypeRoutes(app, database, auth);
   registerCatalogVariantRoutes(app, database, auth);
-  app.get('/storefront/v1/context', async (_request, reply) => {
-    const context = await resolveStorefrontContext(database.db, storefrontOrganizationCode);
-    if (!context)
-      return reply.code(503).send({
-        error: { code: 'STOREFRONT_UNAVAILABLE', message: 'The Storefront is not configured.' },
-      });
-    return { data: context };
-  });
+  registerPublicCatalogRoutes(app, database, storefrontOrganizationCode);
 
   app.get('/admin/catalog/product-types', async (request, reply) => {
     const context = await requireCapability(database, auth, request.headers, 'catalog.view');
@@ -1250,157 +1234,9 @@ export function registerCatalogRoutes(
     },
   );
 
-  app.get(
-    '/storefront/v1/products',
-    {
-      schema: {
-        querystring: Type.Object({
-          organizationId: organizationIdParameter,
-          q: Type.Optional(Type.String({ minLength: 2, maxLength: 120 })),
-        }),
-      },
-    },
-    async (request) => {
-      const query = request.query as { organizationId: string; q?: string };
-      return {
-        data: await listStorefrontCatalogProducts(database.db, query.organizationId, query.q),
-      };
-    },
-  );
-  app.get(
-    '/storefront/v1/categories',
-    { schema: { querystring: Type.Object({ organizationId: organizationIdParameter }) } },
-    async (request) => ({
-      data: await listPublicCategories(
-        database.db,
-        (request.query as { organizationId: string }).organizationId,
-      ),
-    }),
-  );
-  app.get(
-    '/storefront/v1/search',
-    {
-      schema: {
-        querystring: Type.Object({
-          organizationId: organizationIdParameter,
-          q: Type.Optional(Type.String({ maxLength: 120 })),
-          categoryId: Type.Optional(Type.String()),
-          minimumPrice: Type.Optional(Type.String({ pattern: '^\\d+(?:\\.\\d{1,4})?$' })),
-          maximumPrice: Type.Optional(Type.String({ pattern: '^\\d+(?:\\.\\d{1,4})?$' })),
-          availability: Type.Optional(
-            Type.Union([Type.Literal('IN_STOCK'), Type.Literal('OUT_OF_STOCK')]),
-          ),
-          sort: Type.Optional(
-            Type.Union([
-              Type.Literal('RELEVANCE'),
-              Type.Literal('NEWEST'),
-              Type.Literal('PRICE_ASC'),
-              Type.Literal('PRICE_DESC'),
-            ]),
-          ),
-          page: Type.Optional(Type.Integer({ minimum: 1 })),
-        }),
-      },
-    },
-    async (request) => {
-      const query = request.query as {
-        organizationId: string;
-        q?: string;
-        categoryId?: string;
-        minimumPrice?: string;
-        maximumPrice?: string;
-        availability?: 'IN_STOCK' | 'OUT_OF_STOCK';
-        sort?: 'RELEVANCE' | 'NEWEST' | 'PRICE_ASC' | 'PRICE_DESC';
-        page?: number;
-      };
-      return {
-        data: await searchStorefront(database.db, {
-          organizationId: query.organizationId,
-          ...(query.q ? { query: query.q } : {}),
-          ...(query.categoryId ? { categoryId: query.categoryId } : {}),
-          ...(query.minimumPrice ? { minimumPrice: query.minimumPrice } : {}),
-          ...(query.maximumPrice ? { maximumPrice: query.maximumPrice } : {}),
-          ...(query.availability ? { availability: query.availability } : {}),
-          ...(query.sort ? { sort: query.sort } : {}),
-          ...(query.page ? { page: query.page } : {}),
-        }),
-      };
-    },
-  );
   app.post('/admin/catalog/search/rebuild', async (request, reply) => {
     const context = await requireCapability(database, auth, request.headers, 'catalog.manage');
     if (!context) return reply.code(403).send({ error: 'FORBIDDEN' });
     return { data: { count: await rebuildStorefrontSearch(database.db, context.organizationId) } };
   });
-  app.get(
-    '/storefront/v1/products/:handle',
-    {
-      schema: {
-        querystring: Type.Object({
-          organizationId: organizationIdParameter,
-          currency: Type.Optional(Type.String({ pattern: '^[A-Z]{3}$' })),
-        }),
-      },
-    },
-    async (request, reply) => {
-      const query = request.query as { organizationId: string; currency?: string };
-      const product = await getStorefrontCatalogProduct(
-        database.db,
-        query.organizationId,
-        (request.params as { handle: string }).handle,
-      );
-      if (!product) {
-        const redirect = await resolveProductRedirect(
-          database.db,
-          query.organizationId,
-          (request.params as { handle: string }).handle,
-        );
-        if (redirect)
-          return reply.code(308).header('location', `/storefront/v1/products/${redirect}`).send();
-        return reply.code(404).send({ error: 'NOT_FOUND' });
-      }
-      const currency = query.currency ?? 'BDT';
-      return {
-        data: {
-          ...product,
-          variants: await Promise.all(
-            product.variants.map(async (variant) => {
-              const price = await resolveVariantPrice(database.db, {
-                organizationId: query.organizationId,
-                variantId: variant.id,
-                currency,
-              });
-              return {
-                ...variant,
-                ...(price
-                  ? {
-                      price: {
-                        amount: price.amount,
-                        compareAtAmount: price.compareAtAmount,
-                        currency: price.currency,
-                      },
-                    }
-                  : {}),
-              };
-            }),
-          ),
-        },
-      };
-    },
-  );
-
-  app.get(
-    '/storefront/v1/products/:handle/size-guide',
-    { schema: { querystring: Type.Object({ organizationId: organizationIdParameter }) } },
-    async (request, reply) => {
-      const organizationId = (request.query as { organizationId: string }).organizationId;
-      const product = await getStorefrontCatalogProduct(
-        database.db,
-        organizationId,
-        (request.params as { handle: string }).handle,
-      );
-      if (!product) return reply.code(404).send({ error: 'NOT_FOUND' });
-      return { data: await getPublicSizeGuideForProduct(database.db, organizationId, product.id) };
-    },
-  );
 }
