@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WishlistItem } from './types';
+import { measureWishlistAddition } from '@/lib/analytics/confirmed-commerce';
+
+vi.mock('@/lib/analytics/confirmed-commerce', () => ({ measureWishlistAddition: vi.fn() }));
 
 const productId = '11111111-1111-4111-8111-111111111111';
 const product: WishlistItem = {
@@ -60,6 +63,27 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('shared Wishlist controller', () => {
+  it('observes an identified account addition only after the server confirms the save', async () => {
+    const variantId = '22222222-2222-4222-8222-222222222222';
+    let completeSave!: (response: Response) => void;
+    const pendingSave = new Promise<Response>((resolve) => { completeSave = resolve; });
+    vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+      if (path.endsWith('/shopper/session')) return ok({ authenticated: true, partition: 'account-a' });
+      if (path.includes('/wishlist?')) return ok({ items: [], count: 0, version: 1, nextCursor: null });
+      if (path.endsWith('/wishlist/saved-state')) return ok({ savedProductIds: [], count: 0, version: 1 });
+      if (path.endsWith(`/wishlist/items/${productId}`)) return pendingSave;
+      throw new Error(`Unexpected request: ${path}`);
+    }));
+    const { wishlistStore } = await import('./wishlist-store');
+    const unsubscribe = wishlistStore.subscribe(() => {});
+    await vi.waitFor(() => expect(wishlistStore.getSnapshot().mode).toBe('account'));
+    await wishlistStore.hydrateSavedState([productId]);
+    wishlistStore.save(product, variantId);
+    expect(measureWishlistAddition).not.toHaveBeenCalled();
+    completeSave(ok({ version: 2, preferredVariantId: variantId }));
+    await vi.waitFor(() => expect(measureWishlistAddition).toHaveBeenCalledExactlyOnceWith(variantId, product.title));
+    unsubscribe();
+  });
   it('keeps an account-list outage retryable without calling the shopper signed out', async () => {
     let online = false;
     vi.stubGlobal('fetch', vi.fn(async (path: string) => {

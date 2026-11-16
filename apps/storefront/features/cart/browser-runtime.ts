@@ -3,6 +3,7 @@
 import { announceShopperTransition } from '@/lib/auth/shopper-transitions';
 
 import { emitCartObservation } from '@/lib/analytics/cart-telemetry';
+import { measureCartAddition } from '@/lib/analytics/confirmed-commerce';
 import { cartApi, createCartApi } from './api';
 import { createCartController, type CartController } from './controller';
 import { createCartJournal } from './pending-journal';
@@ -150,6 +151,7 @@ function createRuntime() {
     observe: (interaction) => {
       void emitCartObservation(interaction);
     },
+    observeCommittedAdd: measureCartAddition,
     sessionSignal: (phase) => {
       post({ kind: 'session', phase });
       try {

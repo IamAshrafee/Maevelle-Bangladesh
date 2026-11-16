@@ -3,10 +3,7 @@ import { Suspense } from 'react';
 
 import { storefrontDiscoveryLimits, type PublicHomepageSectionDto } from '@maevelle/contracts';
 import { ProductGrid } from '@/features/catalog/components/product-grid';
-import {
-  listPublicCollections,
-  loadReconciledHomepage,
-} from '@/lib/api/server/merchandising';
+import { listPublicCollections, loadReconciledHomepage } from '@/lib/api/server/merchandising';
 
 function sectionEyebrow(source: PublicHomepageSectionDto['source']) {
   switch (source.type) {
@@ -23,9 +20,7 @@ function sectionEyebrow(source: PublicHomepageSectionDto['source']) {
   }
 }
 
-function sectionViewAll(
-  source: PublicHomepageSectionDto['source'],
-): string | null {
+function sectionViewAll(source: PublicHomepageSectionDto['source']): string | null {
   switch (source.type) {
     case 'AUTOMATIC':
       if (source.source === 'NEW_ARRIVALS') {
@@ -81,7 +76,15 @@ export async function HomepageMerchandising() {
           <ViewAll href="/shop?sort=NEWEST" />
         </div>
         {products.length ? (
-          <ProductGrid items={products} eagerFirstImage />
+          <ProductGrid
+            items={products}
+            tracking={{
+              gridId: 'home-product-grid-fallback',
+              listId: 'home:fallback-new-arrivals',
+              listName: 'New Arrivals',
+              viewKey: 'fallback',
+            }}
+          />
         ) : (
           <p className="text-body-md text-on-surface-variant">No new arrivals to show.</p>
         )}
@@ -127,7 +130,16 @@ export async function HomepageMerchandising() {
                 viewAll && <ViewAll href={viewAll} />
               )}
             </div>
-            <ProductGrid items={products} eagerFirstImage={sectionIndex === 0} />
+            <ProductGrid
+              items={products}
+              eagerFirstImage={sectionIndex === 0}
+              tracking={{
+                gridId: `home-product-grid-${section.id}`,
+                listId: `home:${section.id}`,
+                listName: section.title,
+                viewKey: JSON.stringify([reconciled.publication?.version, section.source]),
+              }}
+            />
           </section>
         );
       })}

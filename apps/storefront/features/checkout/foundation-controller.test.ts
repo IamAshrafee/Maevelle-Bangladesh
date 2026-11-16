@@ -41,14 +41,16 @@ function fixture() {
     mutate: vi.fn(async (intent: ReviewIntent) => projection(intent)),
     revoke: vi.fn(async () => ({ revoked: true as const })),
   };
-  const journal = createReviewJournal(storage),
-    controller = createReviewController({ api, journal, resolveOwner: async () => owner });
+  const journal = createReviewJournal(storage);
+  const observeInitiated = vi.fn();
+  const controller = createReviewController({ api, journal, resolveOwner: async () => owner, observeInitiated });
   return {
     map,
     storage,
     api,
     journal,
     controller,
+    observeInitiated,
     setOwner: (next: string | null) => {
       owner = next;
     },
@@ -60,10 +62,12 @@ describe('Checkout owner partition and exact-intent recovery', () => {
     await f.controller.refresh();
     expect(f.api.establish).not.toHaveBeenCalled();
     expect(f.api.mutate).not.toHaveBeenCalled();
+    expect(f.observeInitiated).not.toHaveBeenCalled();
     const input = source();
     await Promise.all([f.controller.initiate(input), f.controller.initiate(input)]);
     expect(f.api.establish).toHaveBeenCalledTimes(1);
     expect(f.api.mutate).toHaveBeenCalledTimes(1);
+    expect(f.observeInitiated).toHaveBeenCalledExactlyOnceWith(f.controller.getSnapshot().draft);
     expect(f.controller.getSnapshot().draft?.purchaseAvailable).toBe(false);
   });
   it('preserves the exact key/body across timeout, reload and explicit retry', async () => {
@@ -71,11 +75,13 @@ describe('Checkout owner partition and exact-intent recovery', () => {
     const input = source();
     f.api.mutate.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     await expect(f.controller.initiate(input)).rejects.toThrow();
+    expect(f.observeInitiated).not.toHaveBeenCalled();
     const sent = structuredClone(f.api.mutate.mock.calls[0]![0]);
     const next = createReviewController({
       api: f.api,
       journal: createReviewJournal(f.storage),
       resolveOwner: async () => null,
+      observeInitiated: f.observeInitiated,
     });
     await next.refresh();
     expect(f.api.mutate).toHaveBeenCalledTimes(1);
@@ -83,6 +89,7 @@ describe('Checkout owner partition and exact-intent recovery', () => {
     await next.retry();
     expect(f.api.mutate.mock.calls[1]![0]).toEqual(sent);
     expect(next.getSnapshot().draft).not.toBeNull();
+    expect(f.observeInitiated).not.toHaveBeenCalled();
   });
   it('never replaces an uncertain source with a new key when another product is clicked', async () => {
     const f = fixture();

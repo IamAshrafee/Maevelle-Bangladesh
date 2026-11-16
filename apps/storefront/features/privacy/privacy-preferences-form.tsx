@@ -49,7 +49,11 @@ export function PrivacyPreferencesForm({
         <Checkbox
           className="min-h-12"
           label="Advertising"
-          description="Remember your choice for optional marketing measurement. Advertising exports are currently inactive."
+          description={
+            snapshot.externalDispatchEnabled
+              ? 'Allow optional advertising measurement in this browser.'
+              : 'Remember your choice for optional advertising measurement. External delivery is inactive.'
+          }
           checked={advertising}
           onChange={(event) => setAdvertising(event.target.checked)}
         />

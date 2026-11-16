@@ -6,7 +6,10 @@ import { BottomSheet } from './bottom-sheet';
 import { SortDrawer } from '@/components/commerce/sort-drawer';
 import { FilterDrawer } from '@/components/commerce/filter-drawer';
 
-const themeCss = readFileSync(new URL('../../styles/theme.css', import.meta.url), 'utf8');
+const themeCss = readFileSync(new URL('../../styles/theme.css', import.meta.url), 'utf8').replace(
+  /\r\n/gu,
+  '\n',
+);
 
 describe('Mobile Bottom Sheet — Premium Motion Specification', () => {
   describe('CSS Motion Tokens & Style Invariants', () => {

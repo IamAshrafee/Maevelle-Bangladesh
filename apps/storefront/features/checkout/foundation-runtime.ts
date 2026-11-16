@@ -1,6 +1,7 @@
 'use client';
 import { useSyncExternalStore } from 'react';
 import type { CheckoutSourceDto } from '@maevelle/contracts';
+import { measureCheckoutInitiation } from '@/lib/analytics/confirmed-commerce';
 import { resolveShopperPartition } from '@/lib/auth/shopper-session';
 import {
   SHOPPER_TRANSITION_EVENT,
@@ -25,6 +26,7 @@ function createRuntime() {
     api: reviewApi,
     journal,
     resolveOwner: resolveShopperPartition,
+    observeInitiated: measureCheckoutInitiation,
   });
   let clients = 0,
     activities = 0,

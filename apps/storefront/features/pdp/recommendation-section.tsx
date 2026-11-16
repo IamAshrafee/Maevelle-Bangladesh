@@ -11,6 +11,8 @@ import {
   storefrontAnalyticsSessionId,
 } from '@/lib/analytics/events';
 import { currentCommerceConsent } from '@/lib/analytics/consent';
+import { measurementReadyEvent } from '@/lib/analytics/provider-script';
+import { productLinkCard } from '@/lib/analytics/listing-observer';
 
 function commerceItem(item: RecommendationSectionDto['items'][number]): CommerceItemDto {
   return {
@@ -31,21 +33,28 @@ export function RecommendationSection({
   requestId: string;
 }) {
   const ref = useRef<HTMLElement>(null);
-  const seen = useRef(false);
+  const impression = useRef<{ requestId: string; id: string; sent: boolean } | null>(null);
   const listName =
     section.placement === 'pdp_complementary' ? 'Complete Your Look' : 'You May Also Like';
   useEffect(() => {
     const node = ref.current;
     if (!node || typeof IntersectionObserver === 'undefined') return;
+    if (impression.current?.requestId !== requestId) {
+      impression.current = { requestId, id: crypto.randomUUID(), sent: false };
+    }
+    const active = impression.current;
+    const pathname = window.location.pathname;
     let visible = false;
     const emit = () => {
-      if (seen.current || !visible) return;
+      if (!visible || window.location.pathname !== pathname) return;
       const consent = currentCommerceConsent();
       if (consent.analytics !== 'GRANTED') return;
-      seen.current = true;
+      const firstParty = !active.sent;
+      active.sent = true;
       publishCommerceEvent(
         createBrowserCommerceEvent({
           name: 'PRODUCT_LIST_VIEWED',
+          eventId: active.id,
           consent,
           sessionId: storefrontAnalyticsSessionId(),
           data: {
@@ -57,21 +66,23 @@ export function RecommendationSection({
             strategyVersion: section.strategyVersion,
           },
         }),
+        { firstParty },
       );
-      observer.disconnect();
     };
     const observer = new IntersectionObserver(
       (entries) => {
-        visible = entries.some((entry) => entry.isIntersecting);
+        visible = entries.some((entry) => entry.isIntersecting && entry.intersectionRatio >= 0.25);
         emit();
       },
       { threshold: 0.25 },
     );
     observer.observe(node);
     window.addEventListener('maevelle:consent-changed', emit);
+    window.addEventListener(measurementReadyEvent, emit);
     return () => {
       observer.disconnect();
       window.removeEventListener('maevelle:consent-changed', emit);
+      window.removeEventListener(measurementReadyEvent, emit);
     };
   }, [section, requestId, listName]);
   function selected(item: RecommendationSectionDto['items'][number]) {
@@ -93,10 +104,17 @@ export function RecommendationSection({
       }),
     );
   }
+  function onProductLink(event: React.MouseEvent<HTMLElement>) {
+    const card = productLinkCard(event.nativeEvent, event.currentTarget);
+    const item = section.items.find(({ productId }) => productId === card?.dataset.productId);
+    if (item) selected(item);
+  }
   return (
     <section
       ref={ref}
       aria-labelledby={`recommendation-${section.placement}`}
+      onClickCapture={onProductLink}
+      onAuxClickCapture={onProductLink}
       className="space-y-5"
     >
       <WishlistMembershipHydrator productIds={section.items.map((item) => item.productId)} />
@@ -123,7 +141,6 @@ export function RecommendationSection({
             price={item.price.amount}
             imageUrl={publicMediaPath(item.mediaAssetId, 'card')}
             imageAlt={item.imageAlt}
-            onClick={() => selected(item)}
             variant="auto"
           />
         ))}

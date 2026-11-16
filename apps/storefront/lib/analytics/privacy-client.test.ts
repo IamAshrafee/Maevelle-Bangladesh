@@ -140,12 +140,16 @@ it('discards a delayed previous-owner response after identity invalidation', asy
   expect(privacyClientState().snapshot?.context).toBe(next.context);
   expect(currentObservationAuthority()).toBeUndefined();
 });
-it('rejects expired client snapshots and keeps advertising inactive independently of the saved choice', () => {
+it('expires purposes independently and keeps external delivery gated by authority', () => {
   const snapshot = syntheticPrivacySnapshot('GRANTED', 'GRANTED');
   snapshot.purposes.ANALYTICS.expiresAt = new Date(Date.now() - 1).toISOString();
   acceptPrivacySnapshot(snapshot);
   expect(currentObservationAuthority()).toBeUndefined();
-  expect(currentCommerceConsent().marketing).not.toBe('GRANTED');
+  expect(currentCommerceConsent().marketing).toBe('GRANTED');
+  expect(privacyClientState().snapshot?.externalDispatchEnabled).toBe(false);
+  snapshot.purposes.ADVERTISING.expiresAt = snapshot.purposes.ANALYTICS.expiresAt;
+  acceptPrivacySnapshot(snapshot);
+  expect(currentCommerceConsent().marketing).toBe('UNKNOWN');
 });
 it('sends only minimized generic observations and suppresses authoritative names', async () => {
   acceptPrivacySnapshot(syntheticPrivacySnapshot());

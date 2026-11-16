@@ -29,6 +29,7 @@ interface Dependencies {
   wishlistChanged?(partition: string): void;
   surface?: () => string;
   observe?: (interaction: CartInteraction) => void;
+  observeCommittedAdd?: (intent: CartIntent, view: CartView) => void;
   now?: () => number;
   uuid?: () => string;
 }
@@ -422,6 +423,13 @@ export function createCartController(deps: Dependencies) {
       else if (command.kind === 'add') notice = 'Added to your bag.';
       publish({ pending: null, sync: 'idle', issue: null, notice });
       deps.notify(intent.ownerContext, view.version);
+      if (!recovering && (command.kind === 'add' || command.kind === 'wishlist-transfer')) {
+        try {
+          deps.observeCommittedAdd?.(intent, view);
+        } catch {
+          // Optional measurement cannot change the accepted command result.
+        }
+      }
       return view;
     } catch (error) {
       if (e !== epoch) throw error;

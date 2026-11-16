@@ -1,0 +1,1730 @@
+{
+  "branch": "integration/storefront-discovery-phase09-review",
+  "sourceCommitLocator": "git log -1 --format=%H -- docs/architecture/storefront-discovery-phase-09-source.json",
+  "sourceCommitParent": "02df7dfebdfef5753b52cdd8ee3582aaca011406",
+  "references": {
+    "commonBase": "a9b27c7adff37a6f975e09c159cdbba94366288c",
+    "main": "02df7dfebdfef5753b52cdd8ee3582aaca011406",
+    "phase06": "62aec287186604b6246f6d60a9c7a76e28063ecb",
+    "phase07": "8434717af5f21c62ce47a256a6ce1fff4d6fdd91",
+    "phase08": "86cc6872e38c1b0295e4c124faaa700a364f999f",
+    "phase08Worktree": "D:\\Projects FINAL\\Web Development\\Nextjs\\Maevelle-Bangladesh-phase06",
+    "excludedWorktree": "D:\\Projects FINAL\\Web Development\\Nextjs\\Maevelle-Bangladesh-phase07",
+    "excludedHead": "4ba7276bb23de05aeb83581ec8932de940866c89"
+  },
+  "reviewedPhase08Tree": "53679c3d65a8f1a9472872ece82e88e87d87dfdf",
+  "hashBasis": "SHA-256 over Git blob bytes. The commit that introduces this manifest is the immutable runtime source revision. The Phase 09 qualification report is recorded in a documentation-only child.",
+  "sourceWorktrees": {
+    "mainDirtyPaths": [
+      {
+        "state": " M",
+        "path": "apps/admin/components/catalog-classification/catalog-classification-console.tsx",
+        "sha256": "dbf4527009ac67b443bfdb64f74edb5b6d189896a4b7a87d03d27d069429d43c"
+      },
+      {
+        "state": " M",
+        "path": "apps/admin/lib/auth/access-policy.ts",
+        "sha256": "8909876c7e98d1b6f596697e04ff467c339046fe082b6b124c63cba541f02105"
+      },
+      {
+        "state": " M",
+        "path": "apps/admin/lib/navigation/route-registry.ts",
+        "sha256": "73034118dba7db124dc8b57408176835c6a337ecb826f6cc95e01c560fa0e58a"
+      },
+      {
+        "state": " M",
+        "path": "docs/product-completion/current-focus.md",
+        "sha256": "eeb4d7e59fa5279996fc42ee250d5df31beec6b209a23f2e98b5a49e25b25468"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/app/collections/[collectionId]/page.tsx",
+        "sha256": "b9d16632f9b22c116edfd97ca7810bd7243c95fea33129f9a8245214676ecab5"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/app/collections/page.tsx",
+        "sha256": "df3081a9cd5ffeb84d64db00307b52d87489b6ce951736a2ee754de1eb415d25"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/app/merchandising/categories/page.tsx",
+        "sha256": "acfa393e518b00f3c4f544cc69576397f21b331697e2c3daf4d8738b7dc051ff"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/app/merchandising/homepage/page.tsx",
+        "sha256": "a1914a104d9ca907c5c2a5ab8bbbf3fc02627da2b76cddd89636105f5409e060"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/app/merchandising/page.tsx",
+        "sha256": "f6b3c14001c99115f802b41b10fb0c5d66e4c166c24c178a29297adade70f9ff"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/components/merchandising/collection-fields.tsx",
+        "sha256": "0bd202753aba5f5cbe67a95964259b9eb8d6edb85a05c2aaf75e1e1168ac4929"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/components/merchandising/collection-page.tsx",
+        "sha256": "5c991be0d47e55f15d367065efe06092f3dbf25edd4822ee8251ff8851edb78f"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/components/merchandising/collection-source-picker.tsx",
+        "sha256": "d59f50a058c647f2177828b1942108d56e64aa0d2ff59fb5bdc9943d12b6267c"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/components/merchandising/collections-page.tsx",
+        "sha256": "2b4d21ef1a8413079dced57a4c261dc490b36effa142c38c7f7e201a3f8f4868"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/components/merchandising/create-collection.tsx",
+        "sha256": "ee6c07fe8527a88abec446fd3dc3cd4b3be6fedf6005dd2f1944afb8d7a7e0c8"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/components/merchandising/draft-preview.tsx",
+        "sha256": "be2b310c00c802f710c87b4667012a5b0fa4f87d7379fbdb4ddb274263d77ad7"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/components/merchandising/feedback.tsx",
+        "sha256": "8df501c946719ed5feac501dcc23565d6caeeaa03fb9e628a58187f8bb4d37dc"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/components/merchandising/homepage-page.tsx",
+        "sha256": "c1c86e82d4bb1afd1bc07cd36059f8039048f3e73e049dc1448f3d53efc39fa4"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/components/merchandising/homepage-section-fields.tsx",
+        "sha256": "81ff266413d9296e173a14cfccd3adfe7f16c0fcafaa6ea2e13ffdb38d25f517"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/components/merchandising/ordered-products.tsx",
+        "sha256": "34a6a55a804944d3b7652aefb2f4840af78ba633574365b2c8e1fee50c792fe1"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/components/merchandising/product-picker.tsx",
+        "sha256": "0b0285b9dd9edbc15a489d5e056969b70e8c5a7c8379f79077eee1031302bec7"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/components/merchandising/product-presentation.tsx",
+        "sha256": "4c1cebfaffbc49ae558702914e926a5c455ca62487b66145c0bd7bfcde531115"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/components/merchandising/publication-actions.tsx",
+        "sha256": "ace96dd32245070a979de7c7f1914f122ce7512865eb4351a4212d5592890b47"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/components/merchandising/ranking-page.tsx",
+        "sha256": "8389178209ad2bd7b0a9a154602540c2c9f8db270edccb4e8c463ca563e32b18"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/components/merchandising/use-merchandising-read.ts",
+        "sha256": "c8fcaea64ec6fd936f2544c98654446d9e9cb84fbfafce8c96544db9955dd4db"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/components/merchandising/use-versioned-draft.ts",
+        "sha256": "92229e9c77ac3eab72e2268c0fd77bd78b4274c20b49a4ef131f1746738d2d6b"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/components/merchandising/workspace.tsx",
+        "sha256": "39d204ea181b249b52a6e5c60575a5cc2d393b735d128e0bbdf174f4bdb060eb"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/lib/merchandising/api.ts",
+        "sha256": "8344312b73b92bf59d8068e97bb109f6181b576cf603ad892df0a37bd5d1e11e"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/lib/merchandising/collection-fields.ts",
+        "sha256": "a11043ad52d9afa3486641654c864ffa673fc988ca6e83f23bb2833731f50dd3"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/lib/merchandising/draft.ts",
+        "sha256": "296dcb86a74841de8229eb4276e39d6af28ed7903c2a2e781afac7406721e32c"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/lib/merchandising/homepage-draft.ts",
+        "sha256": "71ecfc0c741abd6ba0acad5890d98874d64e142235bf81c918e7cf991c5ef764"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/lib/merchandising/membership.ts",
+        "sha256": "ed7792bea5eecc484750c61f74a4f3b195bc8d29e02f7082e16b0a083552a52d"
+      },
+      {
+        "state": "??",
+        "path": "apps/admin/src/merchandising.test.ts",
+        "sha256": "c98e3f6ced9da8a7c965186e09d843665866d67cd5ef407dacc41107c699eab4"
+      },
+      {
+        "state": "??",
+        "path": "docs/architecture/storefront-discovery-phase-04.md",
+        "sha256": "f1295a219d04c1f5cc184d839a6ba142c6342da1351763deca375c9c2ef8e7d7"
+      }
+    ],
+    "phase08DirtyPaths": [],
+    "excludedBranch": "Admin-v2-and-Storefront-V2-Gemini",
+    "excludedDirtyPaths": [],
+    "stagedBeforeConsolidation": []
+  },
+  "mainPhase05CommittedPaths": [
+    "apps/storefront/app/categories/page.tsx",
+    "apps/storefront/app/collections/[handle]/page.tsx",
+    "apps/storefront/app/collections/page.tsx",
+    "apps/storefront/app/new-arrivals/page.tsx",
+    "apps/storefront/app/page.tsx",
+    "apps/storefront/app/sale/page.tsx",
+    "apps/storefront/app/search/page.tsx",
+    "apps/storefront/app/shop/page.tsx",
+    "apps/storefront/app/sitemap.ts",
+    "apps/storefront/components/commerce/product-card.tsx",
+    "apps/storefront/components/layout/desktop-footer.tsx",
+    "apps/storefront/components/layout/desktop-navbar.tsx",
+    "apps/storefront/components/layout/mobile-footer.tsx",
+    "apps/storefront/features/catalog/components/catalog-browser.tsx",
+    "apps/storefront/features/catalog/components/product-grid.tsx",
+    "apps/storefront/features/catalog/listing-metadata.ts",
+    "apps/storefront/features/catalog/search-params.test.ts",
+    "apps/storefront/features/merchandising/components/homepage-merchandising.tsx",
+    "apps/storefront/features/merchandising/merchandising-client.test.ts",
+    "apps/storefront/features/merchandising/sitemap.test.ts",
+    "apps/storefront/features/pdp/pdp-view.tsx",
+    "apps/storefront/features/pdp/variant-selection.test.ts",
+    "apps/storefront/lib/api/server/merchandising.ts",
+    "apps/storefront/lib/navigation/breadcrumbs.test.ts",
+    "apps/storefront/lib/navigation/breadcrumbs.ts",
+    "apps/storefront/lib/seo/route-policy.ts",
+    "apps/storefront/lib/seo/seo.test.ts",
+    "docs/architecture/storefront-discovery-phase-05.md"
+  ],
+  "phase06CommittedPaths": [
+    "apps/storefront/components/analytics/index.ts",
+    "apps/storefront/components/analytics/listing-tracker.tsx",
+    "apps/storefront/components/analytics/navigation-tracker.tsx",
+    "apps/storefront/components/analytics/search-tracker.tsx",
+    "apps/storefront/components/analytics/storefront-measurement.tsx",
+    "apps/storefront/components/layout/analytics-consent.tsx",
+    "apps/storefront/features/cart/browser-runtime.ts",
+    "apps/storefront/features/cart/controller.test.ts",
+    "apps/storefront/features/cart/controller.ts",
+    "apps/storefront/features/checkout/foundation-controller.test.ts",
+    "apps/storefront/features/checkout/foundation-controller.ts",
+    "apps/storefront/features/checkout/foundation-runtime.ts",
+    "apps/storefront/features/pdp/pdp-view-tracker.tsx",
+    "apps/storefront/features/pdp/recommendation-section.tsx",
+    "apps/storefront/features/privacy/privacy-preferences-form.tsx",
+    "apps/storefront/features/wishlist/wishlist-store.test.ts",
+    "apps/storefront/features/wishlist/wishlist-store.ts",
+    "apps/storefront/lib/analytics/adapters/ga4-adapter.ts",
+    "apps/storefront/lib/analytics/adapters/gtm-adapter.ts",
+    "apps/storefront/lib/analytics/adapters/meta-pixel-adapter.ts",
+    "apps/storefront/lib/analytics/analytics.test.ts",
+    "apps/storefront/lib/analytics/commerce-item.ts",
+    "apps/storefront/lib/analytics/config.test.ts",
+    "apps/storefront/lib/analytics/config.ts",
+    "apps/storefront/lib/analytics/confirmed-commerce.ts",
+    "apps/storefront/lib/analytics/consent-bridge.test.ts",
+    "apps/storefront/lib/analytics/consent-bridge.ts",
+    "apps/storefront/lib/analytics/consent.ts",
+    "apps/storefront/lib/analytics/deduplication.test.ts",
+    "apps/storefront/lib/analytics/deduplication.ts",
+    "apps/storefront/lib/analytics/dispatcher.test.ts",
+    "apps/storefront/lib/analytics/dispatcher.ts",
+    "apps/storefront/lib/analytics/events.ts",
+    "apps/storefront/lib/analytics/ga4-adapter.test.ts",
+    "apps/storefront/lib/analytics/gtm-adapter.test.ts",
+    "apps/storefront/lib/analytics/index.ts",
+    "apps/storefront/lib/analytics/listing-contract.ts",
+    "apps/storefront/lib/analytics/listing-observer.test.ts",
+    "apps/storefront/lib/analytics/listing-observer.ts",
+    "apps/storefront/lib/analytics/listing-permission.ts",
+    "apps/storefront/lib/analytics/measurement-location.ts",
+    "apps/storefront/lib/analytics/meta-pixel-adapter.test.ts",
+    "apps/storefront/lib/analytics/privacy-client.test.ts",
+    "apps/storefront/lib/analytics/provider-runtime.ts",
+    "apps/storefront/lib/analytics/provider-script.ts",
+    "apps/storefront/lib/analytics/session.ts",
+    "apps/storefront/lib/analytics/types.test.ts",
+    "apps/storefront/lib/analytics/types.ts",
+    "docs/architecture/storefront-discovery-phase-06.md",
+    "packages/contracts/src/privacy-preferences.ts"
+  ],
+  "reviewedOverlapPaths": [
+    "apps/storefront/app/sitemap.ts",
+    "apps/storefront/features/catalog/components/catalog-browser.tsx",
+    "apps/storefront/features/catalog/components/product-grid.tsx",
+    "apps/storefront/features/merchandising/components/homepage-merchandising.tsx",
+    "apps/storefront/features/merchandising/sitemap.test.ts"
+  ],
+  "transferredPaths": [
+    "apps/admin/app/access-status/page.tsx",
+    "apps/admin/app/collections/[collectionId]/page.tsx",
+    "apps/admin/app/collections/page.tsx",
+    "apps/admin/app/merchandising/categories/page.tsx",
+    "apps/admin/app/merchandising/homepage/page.tsx",
+    "apps/admin/app/merchandising/page.tsx",
+    "apps/admin/components/catalog-classification/catalog-classification-console.tsx",
+    "apps/admin/components/merchandising/collection-fields.tsx",
+    "apps/admin/components/merchandising/collection-page.tsx",
+    "apps/admin/components/merchandising/collection-source-picker.tsx",
+    "apps/admin/components/merchandising/collections-page.tsx",
+    "apps/admin/components/merchandising/create-collection.tsx",
+    "apps/admin/components/merchandising/draft-preview.tsx",
+    "apps/admin/components/merchandising/feedback.tsx",
+    "apps/admin/components/merchandising/homepage-page.tsx",
+    "apps/admin/components/merchandising/homepage-section-fields.tsx",
+    "apps/admin/components/merchandising/ordered-products.tsx",
+    "apps/admin/components/merchandising/product-picker.tsx",
+    "apps/admin/components/merchandising/product-presentation.tsx",
+    "apps/admin/components/merchandising/publication-actions.tsx",
+    "apps/admin/components/merchandising/ranking-page.tsx",
+    "apps/admin/components/merchandising/use-merchandising-read.ts",
+    "apps/admin/components/merchandising/use-versioned-draft.ts",
+    "apps/admin/components/merchandising/workspace.tsx",
+    "apps/admin/lib/auth/access-policy.ts",
+    "apps/admin/lib/merchandising/api.ts",
+    "apps/admin/lib/merchandising/collection-fields.ts",
+    "apps/admin/lib/merchandising/draft.ts",
+    "apps/admin/lib/merchandising/homepage-draft.ts",
+    "apps/admin/lib/merchandising/membership.ts",
+    "apps/admin/lib/navigation/route-registry.ts",
+    "apps/admin/package.json",
+    "apps/admin/proxy.ts",
+    "apps/admin/src/merchandising.test.ts",
+    "apps/storefront/app/sitemap.ts",
+    "apps/storefront/components/analytics/index.ts",
+    "apps/storefront/components/analytics/listing-tracker.tsx",
+    "apps/storefront/components/analytics/navigation-tracker.tsx",
+    "apps/storefront/components/analytics/search-tracker.tsx",
+    "apps/storefront/components/analytics/storefront-measurement.tsx",
+    "apps/storefront/components/layout/analytics-consent.tsx",
+    "apps/storefront/components/ui/bottom-sheet.test.tsx",
+    "apps/storefront/features/cart/browser-runtime.ts",
+    "apps/storefront/features/cart/controller.test.ts",
+    "apps/storefront/features/cart/controller.ts",
+    "apps/storefront/features/catalog/components/catalog-browser.tsx",
+    "apps/storefront/features/catalog/components/product-grid.tsx",
+    "apps/storefront/features/checkout/foundation-controller.test.ts",
+    "apps/storefront/features/checkout/foundation-controller.ts",
+    "apps/storefront/features/checkout/foundation-runtime.ts",
+    "apps/storefront/features/merchandising/components/homepage-merchandising.tsx",
+    "apps/storefront/features/merchandising/sitemap.test.ts",
+    "apps/storefront/features/pdp/pdp-view-tracker.tsx",
+    "apps/storefront/features/pdp/recommendation-section.tsx",
+    "apps/storefront/features/privacy/privacy-preferences-form.tsx",
+    "apps/storefront/features/wishlist/wishlist-store.test.ts",
+    "apps/storefront/features/wishlist/wishlist-store.ts",
+    "apps/storefront/lib/analytics/adapters/ga4-adapter.ts",
+    "apps/storefront/lib/analytics/adapters/gtm-adapter.ts",
+    "apps/storefront/lib/analytics/adapters/meta-pixel-adapter.ts",
+    "apps/storefront/lib/analytics/analytics.test.ts",
+    "apps/storefront/lib/analytics/commerce-item.ts",
+    "apps/storefront/lib/analytics/config.test.ts",
+    "apps/storefront/lib/analytics/config.ts",
+    "apps/storefront/lib/analytics/confirmed-commerce.ts",
+    "apps/storefront/lib/analytics/consent-bridge.test.ts",
+    "apps/storefront/lib/analytics/consent-bridge.ts",
+    "apps/storefront/lib/analytics/consent.ts",
+    "apps/storefront/lib/analytics/deduplication.test.ts",
+    "apps/storefront/lib/analytics/deduplication.ts",
+    "apps/storefront/lib/analytics/dispatcher.test.ts",
+    "apps/storefront/lib/analytics/dispatcher.ts",
+    "apps/storefront/lib/analytics/events.ts",
+    "apps/storefront/lib/analytics/ga4-adapter.test.ts",
+    "apps/storefront/lib/analytics/gtm-adapter.test.ts",
+    "apps/storefront/lib/analytics/index.ts",
+    "apps/storefront/lib/analytics/listing-contract.ts",
+    "apps/storefront/lib/analytics/listing-observer.test.ts",
+    "apps/storefront/lib/analytics/listing-observer.ts",
+    "apps/storefront/lib/analytics/listing-permission.ts",
+    "apps/storefront/lib/analytics/measurement-location.ts",
+    "apps/storefront/lib/analytics/meta-pixel-adapter.test.ts",
+    "apps/storefront/lib/analytics/privacy-client.test.ts",
+    "apps/storefront/lib/analytics/provider-runtime.ts",
+    "apps/storefront/lib/analytics/provider-script.ts",
+    "apps/storefront/lib/analytics/session.ts",
+    "apps/storefront/lib/analytics/types.test.ts",
+    "apps/storefront/lib/analytics/types.ts",
+    "apps/storefront/package.json",
+    "docs/architecture/storefront-discovery-phase-04.md",
+    "docs/architecture/storefront-discovery-phase-06.md",
+    "docs/architecture/storefront-discovery-phase-07-source.json",
+    "docs/architecture/storefront-discovery-phase-07.md",
+    "docs/architecture/storefront-discovery-phase-08-source.json",
+    "docs/architecture/storefront-discovery-phase-08.md",
+    "docs/product-completion/current-focus.md",
+    "packages/contracts/src/privacy-preferences.ts",
+    "pnpm-lock.yaml",
+    "scripts/check-hardening.mjs"
+  ],
+  "dependencies": {
+    "next": "16.4.6",
+    "react": "19.2.8",
+    "reactDom": "19.2.8",
+    "nodeVerified": "24.14.1",
+    "pnpm": "11.19.0",
+    "lockfileSha256": "8729dd9d72b73ff2325b71e04748d501c8f88b147f2bbf8be2d6cd1363a62304",
+    "lockfileBlob": "d695d6da8985c14cc2ad38bb19ccc09d186d8f38"
+  },
+  "entries": [
+    {
+      "path": "apps/admin/app/access-status/page.tsx",
+      "phases": [
+        "08"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "d2a7304f322b06dbc9a3262f25f2fbb70237b8a4ad29cbf989a07e8968e8c64a",
+      "reviewedBlob": "9a5805b06c1bd17f8acc9a4c78681da745024711",
+      "phase08HashVerification": "CRLF working-byte match"
+    },
+    {
+      "path": "apps/admin/app/collections/[collectionId]/page.tsx",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "b9d16632f9b22c116edfd97ca7810bd7243c95fea33129f9a8245214676ecab5",
+      "reviewedBlob": "2effd769c0374c668af2d7be183c6e2e9b29d3ee",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/app/collections/page.tsx",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "df3081a9cd5ffeb84d64db00307b52d87489b6ce951736a2ee754de1eb415d25",
+      "reviewedBlob": "012bcc593e05dc6cd1d3e9d9c2b37a57064e65b1",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/app/merchandising/categories/page.tsx",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "acfa393e518b00f3c4f544cc69576397f21b331697e2c3daf4d8738b7dc051ff",
+      "reviewedBlob": "075f91fe39054c5586b1fc31e5bac6ba15455f3a",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/app/merchandising/homepage/page.tsx",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "a1914a104d9ca907c5c2a5ab8bbbf3fc02627da2b76cddd89636105f5409e060",
+      "reviewedBlob": "4569f613323fad091d0c3fb75114b792d2508963",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/app/merchandising/page.tsx",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "f6b3c14001c99115f802b41b10fb0c5d66e4c166c24c178a29297adade70f9ff",
+      "reviewedBlob": "0003ce042762ac7bd823d07e695b2ea9fec1d810",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/components/catalog-classification/catalog-classification-console.tsx",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "dbf4527009ac67b443bfdb64f74edb5b6d189896a4b7a87d03d27d069429d43c",
+      "reviewedBlob": "0fc2599e2de7aa4c6a7a27daa86703f52439ed9b",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/components/merchandising/collection-fields.tsx",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "0bd202753aba5f5cbe67a95964259b9eb8d6edb85a05c2aaf75e1e1168ac4929",
+      "reviewedBlob": "c6d07f78a5e67d2ea022531df1e416c9cc2ba588",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/components/merchandising/collection-page.tsx",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "5c991be0d47e55f15d367065efe06092f3dbf25edd4822ee8251ff8851edb78f",
+      "reviewedBlob": "0f7d2a92e78f4500bf440d2aad0ed4186de0b74b",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/components/merchandising/collection-source-picker.tsx",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "d59f50a058c647f2177828b1942108d56e64aa0d2ff59fb5bdc9943d12b6267c",
+      "reviewedBlob": "8de96ac27b4a96ab61b64402255f772f71db7d9b",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/components/merchandising/collections-page.tsx",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "2b4d21ef1a8413079dced57a4c261dc490b36effa142c38c7f7e201a3f8f4868",
+      "reviewedBlob": "7cab39a1b888a32126d1eae42a553a7acc682e84",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/components/merchandising/create-collection.tsx",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "ee6c07fe8527a88abec446fd3dc3cd4b3be6fedf6005dd2f1944afb8d7a7e0c8",
+      "reviewedBlob": "1d70e33211a539975f6a8a009f5ef101f43b8a3c",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/components/merchandising/draft-preview.tsx",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "be2b310c00c802f710c87b4667012a5b0fa4f87d7379fbdb4ddb274263d77ad7",
+      "reviewedBlob": "37f9c15bee6ae0cf79ac8402c8d3aecaffa04925",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/components/merchandising/feedback.tsx",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "8df501c946719ed5feac501dcc23565d6caeeaa03fb9e628a58187f8bb4d37dc",
+      "reviewedBlob": "7fabc52b5f8a56b20c7ef45000bab9bc2eb5a605",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/components/merchandising/homepage-page.tsx",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "c1c86e82d4bb1afd1bc07cd36059f8039048f3e73e049dc1448f3d53efc39fa4",
+      "reviewedBlob": "03c7607af694d8ffe319ab4e40c1714146d9b841",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/components/merchandising/homepage-section-fields.tsx",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "81ff266413d9296e173a14cfccd3adfe7f16c0fcafaa6ea2e13ffdb38d25f517",
+      "reviewedBlob": "2c4c8d3700fcb7638bc5a160a888bcc9e6162a84",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/components/merchandising/ordered-products.tsx",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "34a6a55a804944d3b7652aefb2f4840af78ba633574365b2c8e1fee50c792fe1",
+      "reviewedBlob": "60fb8d46288b9e35a7e41580c283c820c27a3cec",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/components/merchandising/product-picker.tsx",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "0b0285b9dd9edbc15a489d5e056969b70e8c5a7c8379f79077eee1031302bec7",
+      "reviewedBlob": "83ef94213472f8e548f25de09844672a80399079",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/components/merchandising/product-presentation.tsx",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "4c1cebfaffbc49ae558702914e926a5c455ca62487b66145c0bd7bfcde531115",
+      "reviewedBlob": "75879c3a737a5cc5fa6819827f86bb55b6d9123b",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/components/merchandising/publication-actions.tsx",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "ace96dd32245070a979de7c7f1914f122ce7512865eb4351a4212d5592890b47",
+      "reviewedBlob": "48eec84edc5da968e635778c2d53fc7d9925d357",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/components/merchandising/ranking-page.tsx",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "8389178209ad2bd7b0a9a154602540c2c9f8db270edccb4e8c463ca563e32b18",
+      "reviewedBlob": "31cef8c991a4fed316f22208f698ba2529cd24ac",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/components/merchandising/use-merchandising-read.ts",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "c8fcaea64ec6fd936f2544c98654446d9e9cb84fbfafce8c96544db9955dd4db",
+      "reviewedBlob": "ca67cb469df1bfdd75ef6800659c4317efdf94a3",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/components/merchandising/use-versioned-draft.ts",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "92229e9c77ac3eab72e2268c0fd77bd78b4274c20b49a4ef131f1746738d2d6b",
+      "reviewedBlob": "45e5576415bf83c540d8036b14694d2b9a94d48c",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/components/merchandising/workspace.tsx",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "39d204ea181b249b52a6e5c60575a5cc2d393b735d128e0bbdf174f4bdb060eb",
+      "reviewedBlob": "fc6dffcd76307e7c872e2630fc9349c6ee0d91ed",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/lib/auth/access-policy.ts",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "8909876c7e98d1b6f596697e04ff467c339046fe082b6b124c63cba541f02105",
+      "reviewedBlob": "d25a335f1fe140385024fd3239991f45857bf3de",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/lib/merchandising/api.ts",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "8344312b73b92bf59d8068e97bb109f6181b576cf603ad892df0a37bd5d1e11e",
+      "reviewedBlob": "ee938affa18e6a1141c3c5400f7d5e4a3e6ce248",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/lib/merchandising/collection-fields.ts",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "a11043ad52d9afa3486641654c864ffa673fc988ca6e83f23bb2833731f50dd3",
+      "reviewedBlob": "5910d995aa10d267c0b885a1dd9fda5debe0fa57",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/lib/merchandising/draft.ts",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "296dcb86a74841de8229eb4276e39d6af28ed7903c2a2e781afac7406721e32c",
+      "reviewedBlob": "646bef1db3e4c9eeeeb649194e9d004f691deafd",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/lib/merchandising/homepage-draft.ts",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "71ecfc0c741abd6ba0acad5890d98874d64e142235bf81c918e7cf991c5ef764",
+      "reviewedBlob": "504420a98702c84b9af574b6523a226689cf1b51",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/lib/merchandising/membership.ts",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "ed7792bea5eecc484750c61f74a4f3b195bc8d29e02f7082e16b0a083552a52d",
+      "reviewedBlob": "4f566f892aa3e5f53061e63b8f5974af3e798ca1",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/lib/navigation/route-registry.ts",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "73034118dba7db124dc8b57408176835c6a337ecb826f6cc95e01c560fa0e58a",
+      "reviewedBlob": "77ed6fdd4dc62f935e414004b6e4479b6c32942f",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/package.json",
+      "phases": [
+        "08"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "eed14081d0c2541f2b08e2fd6794859c19d2843d1611f28151b8d162305ee733",
+      "reviewedBlob": "4ca46b6c48cd8747749d4f2c69796955bdfa77f3",
+      "phase08HashVerification": "exact"
+    },
+    {
+      "path": "apps/admin/proxy.ts",
+      "phases": [
+        "08"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "5ad6328d843258fea503b6edb92a616e7b062f39c48b2f91c9e02cbd2872208e",
+      "reviewedBlob": "a7c4490d3e903d9ecb1c81d47f265f498a03bf53",
+      "phase08HashVerification": "CRLF working-byte match"
+    },
+    {
+      "path": "apps/admin/src/merchandising.test.ts",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "c98e3f6ced9da8a7c965186e09d843665866d67cd5ef407dacc41107c699eab4",
+      "reviewedBlob": "66edc32ceaad076049b6e93ae3b4d228349bf3d9",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/app/categories/page.tsx",
+      "phases": [
+        "05"
+      ],
+      "resolution": "baseline blob retained",
+      "sha256": "91282c38d96e9c214ac67cc036b66891b0ede64b85d9dcecb653c94be3837e6d",
+      "reviewedBlob": "9a43d21cb172b0c1f7ca2f1149496adeeb6331f7",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/app/collections/[handle]/page.tsx",
+      "phases": [
+        "05"
+      ],
+      "resolution": "baseline blob retained",
+      "sha256": "5e7c8764a2f40ba667c58d926916c60f108a52a3ad981dc2a257b3e0a13498eb",
+      "reviewedBlob": "7bb8594cc715e6984d69c6325243fce44a201bfa",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/app/collections/page.tsx",
+      "phases": [
+        "05"
+      ],
+      "resolution": "baseline blob retained",
+      "sha256": "b86addd44e9df846df97f1cca0923bc5e543e64d141130a772ce797311a61533",
+      "reviewedBlob": "b20278017fb0dc9f994fc1cb257455ed46b2669e",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/app/new-arrivals/page.tsx",
+      "phases": [
+        "05"
+      ],
+      "resolution": "baseline blob retained",
+      "sha256": "db1cd5df8215f10dc6fbe597c33054c7ca93cba31ae53067bc2ed15d7b27e730",
+      "reviewedBlob": "aef53e944d9d29dafd46343349bb360e8808d468",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/app/page.tsx",
+      "phases": [
+        "05"
+      ],
+      "resolution": "baseline blob retained",
+      "sha256": "25b23ec501f14fec355f0f4b675c9d5ff9168590de181b654a0f7c85440cf840",
+      "reviewedBlob": "410a210f8a14299839ae3eade45c8bd624cce542",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/app/sale/page.tsx",
+      "phases": [
+        "05"
+      ],
+      "resolution": "baseline blob retained",
+      "sha256": "d191f86b102fd58f256b147c7f6229d628100f6569d139d3ec887146a24ba327",
+      "reviewedBlob": "4b37973fceeca7cc974b5605fc79cd938078011f",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/app/search/page.tsx",
+      "phases": [
+        "05"
+      ],
+      "resolution": "baseline blob retained",
+      "sha256": "11690d9893f246ebcedbba9093419e0878434ce62a365bf7f719faf47902228b",
+      "reviewedBlob": "5a09e722d9f4207c8e44e389303afac627755f1a",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/app/shop/page.tsx",
+      "phases": [
+        "05"
+      ],
+      "resolution": "baseline blob retained",
+      "sha256": "e826071908f0adf09c97493978e8306f72bb007b35a8d8c4730ca9b45141d0a8",
+      "reviewedBlob": "a8cfe73d9528eada59412937b16d94652ad7084c",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/app/sitemap.ts",
+      "phases": [
+        "05",
+        "07"
+      ],
+      "resolution": "reviewed Phase 07 reconciliation on Phase 05 path",
+      "sha256": "85ec8b0d449f591d55449e7f01955679f9202b55a5b65a4a93e893aefa5aa07b",
+      "reviewedBlob": "12f2be7dc23d9c07f1a855f07bca03db968e3b94",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/components/analytics/index.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "361ff1feccfb3e98a8d0165d4163b6f22d4ac3c14e7e189b04b02fc0a215509d",
+      "reviewedBlob": "d9e2dcd211e5dda7dcf99cd08c86414c3b5e13dd",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/components/analytics/listing-tracker.tsx",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "e8a058b1b48604883359cd6bc9debd8ecb22dcacd6d6ae4cae02dc57aff5d7c7",
+      "reviewedBlob": "308c8f0e43a8d254ad75e08b354434da25b0a123",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/components/analytics/navigation-tracker.tsx",
+      "phases": [
+        "06",
+        "07"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "6a239acadc02e840baedd03ce3689cca36fdaf4e6d0c476b2a3842af78f58cd6",
+      "reviewedBlob": "ca60a47a38e756acffcc8283b61407d527dc0414",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/components/analytics/search-tracker.tsx",
+      "phases": [
+        "06",
+        "07"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "411a36e1ff6da01f1b61805f7e62acfcfa4d83653b65ec0152a83be0901352c4",
+      "reviewedBlob": "c257a30857bdc5da5d3441e6fbd08bef38296c1d",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/components/analytics/storefront-measurement.tsx",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "d6f24fa33be33377b9647f3715c7400f96cd82a6a8794628f89a8f950e19f1d7",
+      "reviewedBlob": "1f77402c7ce7855ede0ede164ccc9c7ed13f7dbc",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/components/commerce/product-card.tsx",
+      "phases": [
+        "05"
+      ],
+      "resolution": "baseline blob retained",
+      "sha256": "3003b2136393b3f6b6ff1719510fb591d20709d856687050b9b3c079e1587574",
+      "reviewedBlob": "34a1eb5dc5b5f545d2e4bcf1e2cd100db5dfbbd7",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/components/layout/analytics-consent.tsx",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "b4989f0ddb0cb46e2d99c4673ba355e58be3416036fa3f5b1b90bb0ece38eeec",
+      "reviewedBlob": "b8f2f4372c6ca0cb7286c40800918df0ce275e0d",
+      "phase07SourceHashVerification": "CRLF working-byte match",
+      "phase07SelectedHashVerification": "CRLF working-byte match"
+    },
+    {
+      "path": "apps/storefront/components/layout/desktop-footer.tsx",
+      "phases": [
+        "05"
+      ],
+      "resolution": "baseline blob retained",
+      "sha256": "30e3aaf837b3ca1521cba08f7368be28345f4949c457cbfc3c480ca244c068fd",
+      "reviewedBlob": "caaa9993a714ac352f060576de60bb53126bcc79",
+      "phase07SourceHashVerification": "CRLF working-byte match",
+      "phase07SelectedHashVerification": "CRLF working-byte match"
+    },
+    {
+      "path": "apps/storefront/components/layout/desktop-navbar.tsx",
+      "phases": [
+        "05"
+      ],
+      "resolution": "baseline blob retained",
+      "sha256": "c9e5a29551437fe73243f6cbb94565da8e45d89ee7ba29ae165e50c2e0e5afd6",
+      "reviewedBlob": "b7490908fb83e5278e522a47c93d75c525c7fc11",
+      "phase07SourceHashVerification": "CRLF working-byte match",
+      "phase07SelectedHashVerification": "CRLF working-byte match"
+    },
+    {
+      "path": "apps/storefront/components/layout/mobile-footer.tsx",
+      "phases": [
+        "05"
+      ],
+      "resolution": "baseline blob retained",
+      "sha256": "e2917474bf2b5557647b00a2aa135b5bba55308afb85866c5092e07e4576e193",
+      "reviewedBlob": "5168a58bc4d47acf82aacbffb6d1e939bcecec33",
+      "phase07SourceHashVerification": "CRLF working-byte match",
+      "phase07SelectedHashVerification": "CRLF working-byte match"
+    },
+    {
+      "path": "apps/storefront/components/ui/bottom-sheet.test.tsx",
+      "phases": [
+        "08"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "5c4f8a31b81c24a29118d58ff1bcd54899f27f72130ddde727c9ee44db272f01",
+      "reviewedBlob": "f2d9ef5bdababd9e5421c218f77d4d6c07393243",
+      "phase08HashVerification": "CRLF working-byte match"
+    },
+    {
+      "path": "apps/storefront/features/cart/browser-runtime.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "b846ecc14e97eb381b9e70c5003018dedf1a9dd1b142ffa5a0c1376759d457f9",
+      "reviewedBlob": "dbaabc5dec8d3a6630722afb04a657ccfc0200c5",
+      "phase07SourceHashVerification": "CRLF working-byte match",
+      "phase07SelectedHashVerification": "CRLF working-byte match"
+    },
+    {
+      "path": "apps/storefront/features/cart/controller.test.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "1e59430df765f7ac351c556c8be2a2268ca95e0ff3547a13334f1780be0249ff",
+      "reviewedBlob": "4d6954dbef5676204f99430b0798c759536fd721",
+      "phase07SourceHashVerification": "CRLF working-byte match",
+      "phase07SelectedHashVerification": "CRLF working-byte match"
+    },
+    {
+      "path": "apps/storefront/features/cart/controller.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "ae4044a56503e9b15a2da014583eed774d7a9fa579c12002737c8c4f308a8f51",
+      "reviewedBlob": "94436ee8ae4c9ef0d5fdb0b1ae21ba9b2f784843",
+      "phase07SourceHashVerification": "CRLF working-byte match",
+      "phase07SelectedHashVerification": "CRLF working-byte match"
+    },
+    {
+      "path": "apps/storefront/features/catalog/components/catalog-browser.tsx",
+      "phases": [
+        "05",
+        "07"
+      ],
+      "resolution": "reviewed Phase 07 reconciliation on Phase 05 path",
+      "sha256": "10d00756913375680f433e221e3c6000ecfe6c5900f4cd5f30581126ee81bd3d",
+      "reviewedBlob": "e6301044ae93e8692c59b58c275546debd58279d",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/features/catalog/components/product-grid.tsx",
+      "phases": [
+        "05",
+        "07"
+      ],
+      "resolution": "reviewed Phase 07 reconciliation on Phase 05 path",
+      "sha256": "8296eed3fc5164f44863b08ae52ff8f1567d02ce539e4b4182c0a070747e3ec2",
+      "reviewedBlob": "dfabaf1006cc2b2b0cfe859eaf451b8de7d0a6ab",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/features/catalog/listing-metadata.ts",
+      "phases": [
+        "05"
+      ],
+      "resolution": "baseline blob retained",
+      "sha256": "4ad4fdec609c8885c72a54435bfb0a67da6345bc1c6d55f928627ef4cdaa59ee",
+      "reviewedBlob": "1d9f3c72456783f1f36b10f6064d98142e5296f4",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/features/catalog/search-params.test.ts",
+      "phases": [
+        "05"
+      ],
+      "resolution": "baseline blob retained",
+      "sha256": "2d41d8cdfe25f2a352b3566002899a32c9c51bd2768a7cc1cc98911f79af72de",
+      "reviewedBlob": "18e93acc8ee60d6a3e509644e004d1e5eb781df2",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/features/checkout/foundation-controller.test.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "6bac666f9b27af0fdd1b187b7a8302b3cfb2314ef4088e3f67aa86e64a39766b",
+      "reviewedBlob": "f0ddbeb91422536c837bca710d7e3651cac1cf75",
+      "phase07SourceHashVerification": "CRLF working-byte match",
+      "phase07SelectedHashVerification": "CRLF working-byte match"
+    },
+    {
+      "path": "apps/storefront/features/checkout/foundation-controller.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "663c27ca47370d158d84848d825b5f83846cf56ed687251d672b336c7e06ed09",
+      "reviewedBlob": "c650af814361718aa568baf44721c66acecfd055",
+      "phase07SourceHashVerification": "CRLF working-byte match",
+      "phase07SelectedHashVerification": "CRLF working-byte match"
+    },
+    {
+      "path": "apps/storefront/features/checkout/foundation-runtime.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "68f127df4462112640bace04fdc5cef93aeed9b2465b778fc186e232706e94c7",
+      "reviewedBlob": "e9b54fe56495495870ce6c0938ebc700775822ca",
+      "phase07SourceHashVerification": "CRLF working-byte match",
+      "phase07SelectedHashVerification": "CRLF working-byte match"
+    },
+    {
+      "path": "apps/storefront/features/merchandising/components/homepage-merchandising.tsx",
+      "phases": [
+        "05",
+        "07"
+      ],
+      "resolution": "reviewed Phase 07 reconciliation on Phase 05 path",
+      "sha256": "45d7de8e6f828e3093eb81b299265541dc7aec4ff33dc4355a1d6b5bbdd8ff9c",
+      "reviewedBlob": "0e60287fdd2f968cd0b1978acfb3ea225ea9e887",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/features/merchandising/merchandising-client.test.ts",
+      "phases": [
+        "05"
+      ],
+      "resolution": "baseline blob retained",
+      "sha256": "e3e12dce49f900625eb42d7354740ff62895bc8dc22f74cefaf514e889193f6a",
+      "reviewedBlob": "96d148e468ad6fdd81672dad6e264e6887bca3f6",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/features/merchandising/sitemap.test.ts",
+      "phases": [
+        "05",
+        "07"
+      ],
+      "resolution": "reviewed Phase 07 reconciliation on Phase 05 path",
+      "sha256": "903c6e5319c0b091c0cb953c4effff3e1d3ae1065e209779bfb9b30d2d0a84c0",
+      "reviewedBlob": "fa41b07acc29cee8873d162f51594a304cc951df",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/features/pdp/pdp-view-tracker.tsx",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "4911f91b13f916b15f0e9fe5f69737e908f31c5f1ec917beb78b524c16833743",
+      "reviewedBlob": "bf662f5e8fb36b3aa391555081deaeb7956cef40",
+      "phase07SourceHashVerification": "mixed Windows working bytes reconstructed",
+      "phase07SelectedHashVerification": "mixed Windows working bytes reconstructed"
+    },
+    {
+      "path": "apps/storefront/features/pdp/pdp-view.tsx",
+      "phases": [
+        "05"
+      ],
+      "resolution": "baseline blob retained",
+      "sha256": "9c56b4efe0bfdd78c7453df3068f8342f74a24bd79b36e2b7b48dcc5b2ab7edf",
+      "reviewedBlob": "67d5cd72b05471e50e587feab4acda17ad3dee8e",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/features/pdp/recommendation-section.tsx",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "e0b8c96bf893126f3f678f72717062250216b2ac2ec3cdd407f52552745e6f9c",
+      "reviewedBlob": "0c332d19e4111c6bcdebf1b33d4839913c887713",
+      "phase07SourceHashVerification": "CRLF working-byte match",
+      "phase07SelectedHashVerification": "CRLF working-byte match"
+    },
+    {
+      "path": "apps/storefront/features/pdp/variant-selection.test.ts",
+      "phases": [
+        "05"
+      ],
+      "resolution": "baseline blob retained",
+      "sha256": "02be92926e0e4b4457ba239f49907510b3b179f6bbc0ac6198850e3ddb154c44",
+      "reviewedBlob": "c35ac6448b4a13cc5ade68b461656d9f9b49c688",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/features/privacy/privacy-preferences-form.tsx",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "d82a662cb337166265e1efe714997de9aaffa0c5b9a9d78e355e91375c3a8246",
+      "reviewedBlob": "c50ddd0d7a7439609c8869fedc56de5f909c5f63",
+      "phase07SourceHashVerification": "CRLF working-byte match",
+      "phase07SelectedHashVerification": "CRLF working-byte match"
+    },
+    {
+      "path": "apps/storefront/features/wishlist/wishlist-store.test.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "2a9bcee39e02ced7e145392b3ee183c33bd43b43a137832ed95190c1bfcbdacb",
+      "reviewedBlob": "b98185940bdaa1ec763896cb1e150566d1656605",
+      "phase07SourceHashVerification": "CRLF working-byte match",
+      "phase07SelectedHashVerification": "CRLF working-byte match"
+    },
+    {
+      "path": "apps/storefront/features/wishlist/wishlist-store.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "226d285338cf20af64519ed5b0ec4d8aa81cefeaabeb63bfd62d47653ac6355d",
+      "reviewedBlob": "c8b74997a307ce4f9fa57d388a976cfc840c9bb3",
+      "phase07SourceHashVerification": "CRLF working-byte match",
+      "phase07SelectedHashVerification": "CRLF working-byte match"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/adapters/ga4-adapter.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "7d931f2a260fd19979309fd99bd8a1dcc11e70b525defc08843080c04ec6c7c1",
+      "reviewedBlob": "2e9f663865b447cb61c6e7cb307d3e4d65ccdbcc",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/adapters/gtm-adapter.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "8dbb88e1a3434a2c6c646fea06224f91617869cd25ad4ad4bf6ba1f4984f1c5b",
+      "reviewedBlob": "5f3296be84647c629612b8f322dc044464f1de5d",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/adapters/meta-pixel-adapter.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "d57afe1ddd9712b4e1f79f42bcb434b0c75a9b39d5aa062ee80cd022b9dd6d5e",
+      "reviewedBlob": "2afa6926cef00af297547a336ee0da925da7c013",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/analytics.test.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "a5e5716d63cd55d8d4d4fed0f5d2262efa8b7fd270915320bc1bf021372d5646",
+      "reviewedBlob": "c751eba58885d61d77bff013d5e915282173682e",
+      "phase07SourceHashVerification": "CRLF working-byte match",
+      "phase07SelectedHashVerification": "CRLF working-byte match"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/commerce-item.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "4b380245f16c7462188002954ba5f441fd5e3e717073160115ae315a18c12b87",
+      "reviewedBlob": "621a7fa42a872a915c1f20c08f39bfe48a80188a",
+      "phase07SourceHashVerification": "CRLF working-byte match",
+      "phase07SelectedHashVerification": "CRLF working-byte match"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/config.test.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "e8a551f93c931f03fb6828785692e6dd8a64519c5d14233c3a08e1f4a27cfd4b",
+      "reviewedBlob": "edc6428311adc11b077e97e465ca6ebb34c71ca3",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/config.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "eadd19beefdc8ee2a2d6ea324b24169a57dff86c54d83c269beab747e764b6e7",
+      "reviewedBlob": "07face68c6db2414798f2e6075b472bf65c51886",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/confirmed-commerce.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "0cecb4278b96dd1ec579351337ae76d02554fc48b079000f9a127a4b776ffe2a",
+      "reviewedBlob": "30fee1fe4de34497959e3402cbd35f40d114733a",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/consent-bridge.test.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "d3845c59dedc14f613100c940d5058678c43f54148155f46c6fcea01e2a93a8f",
+      "reviewedBlob": "b02c9beb5e706610d44264d6706861b1443f6349",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/consent-bridge.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "b2100d2674c5a298d9f56e1dd55a17fcc5b3b267761971abf7494e2e1d831106",
+      "reviewedBlob": "12e5a888542c1d9b795064b0112f761139d36d58",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/consent.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "b80863c349478141e6fa4929198c838f1932c1adbc0029ad71f26a85a65ca086",
+      "reviewedBlob": "81a239c6e7198b66b6ca0445b85d76fb4e84fa3d",
+      "phase07SourceHashVerification": "CRLF working-byte match",
+      "phase07SelectedHashVerification": "CRLF working-byte match"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/deduplication.test.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "bb537e4d650de94a05b5328bb296b5a78702797c0c83cf701baff7ebfdce348a",
+      "reviewedBlob": "fba939c16c31abe69bcf897ec92d14c5c208b3fb",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/deduplication.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "d8061fa2c9f253cd190faadc7e7744641ccdf494cd2391d8c3e3ae0900523782",
+      "reviewedBlob": "846ee31b58c695215c23fe5088b9010e6ca71e68",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/dispatcher.test.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "73995ec6793bc0b2ee88a4a9deda9f6372b65b6956dfa8bc6f220f80c475dd65",
+      "reviewedBlob": "4cc92bcd40a85322a3e4e24912900c375f2f22ad",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/dispatcher.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "b0a9bc469fd42ce63fd5c633d1ee78060036df09cd46916e3cf83512f3df7178",
+      "reviewedBlob": "0911f4775a3fa9691fc960c1377cb63b8940e966",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/events.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "67fb22d10a58a2d2f368344c78a9bdd8773562905915e9253f7e5bc1f2290d43",
+      "reviewedBlob": "f8c4577c258d0df59ca2ea53cf612ead8b7e3ea1",
+      "phase07SourceHashVerification": "mixed raw hash unavailable after normalization; verified committed blob equality",
+      "phase07SelectedHashVerification": "mixed raw hash unavailable after normalization; verified committed blob equality"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/ga4-adapter.test.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "43877ac2479885c868fa587ba0ee3a28803202393fbe9426c2e3ce180905c6f8",
+      "reviewedBlob": "a34cd0eb05b5e8f11bd9d30bbf0a01616dc124f0",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/gtm-adapter.test.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "5d9744b4719701cc5ebff0ba83557fd021230a28f8570d7cc1d841a1f8574f37",
+      "reviewedBlob": "35113ffcf63471648aa4bd506ef7bcaae04801d1",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/index.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "2cbde1e425c98449020d9487649fef998c94b2c2fac065bf830f79eb596a5ebf",
+      "reviewedBlob": "037cb6a8ddbbf17da693fa9001af6fa950a173b8",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/listing-contract.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "8dd1f1df5c24632e0b17f78870660ade2eac8c06e49bcf4b7dee3196798c126d",
+      "reviewedBlob": "8f9eac51a57c9b5e8aea1c181d4462cc6b5e174c",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/listing-observer.test.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "08972be38b607a7c23e2a453ce9b2cc932607572ba368a9fed29b53dbaf7446d",
+      "reviewedBlob": "b07442c413f627cb751cc6bb9a15a305f41d2460",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/listing-observer.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "b5b895504f774a61b3e63cba166171258c2b1f8277ea6ddbc2c0dd165a6cdad0",
+      "reviewedBlob": "75d2683c56a90305d24b7fcae137a2811568bcee",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/listing-permission.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "8c6c03c1a7e44b21dedb6f52eddccaee72b7a4671998b7d2e82ec4b3de00edd5",
+      "reviewedBlob": "58fa0ec9f42a1dd54d41164ddc91a57cabd1f77a",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/measurement-location.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "71ae216526c5aad162dc6296dad57885e351a1fe2b9615304dd4fe6841fa40ad",
+      "reviewedBlob": "5f2e7595a73dd1f16da7f860760ec756105cc864",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/meta-pixel-adapter.test.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "ed49fc43d17ee549482e04139905d38230aa6bdb30990deb2b783dafb306537f",
+      "reviewedBlob": "179717711eaf4c46fe3b19305f21611ebe0250c2",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/privacy-client.test.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "d36f84fb9e382572a97dee458c8080657351f1eacca48fc076eb0bd4d2b342cc",
+      "reviewedBlob": "105d2b42fa32661a1666438087624b60908970ff",
+      "phase07SourceHashVerification": "CRLF working-byte match",
+      "phase07SelectedHashVerification": "CRLF working-byte match"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/provider-runtime.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "32a865f161fa5b5e39727800bdd1d28ebc8a43d1911f765000a49d200ed0df17",
+      "reviewedBlob": "6eef61175136a433c001e501082eae38d0a4e8a9",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/provider-script.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "3a51e141a328d2e5fad2c4e7bed9d9894bd2bb754ccde3a0c6037e7e70f64487",
+      "reviewedBlob": "085d1f172209d1313a01b454af68e7498b218882",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/session.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "6ba34839ae482f24310a361bb40edc37abe423f2ff5dfaebcb270ee9784f8def",
+      "reviewedBlob": "b570398a66be0bdad46c3ca9761612e599d652b7",
+      "phase07SourceHashVerification": "mixed Windows working bytes reconstructed",
+      "phase07SelectedHashVerification": "mixed Windows working bytes reconstructed"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/types.test.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "6494dbe14a13c8abe4af8d615a0eb13476bad6e1546e4b1bf27bf29307fc76a8",
+      "reviewedBlob": "7a4ecda89a6cd5be0818ea48477d7cff8fc3c8f0",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/types.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "b60cdce4a6b37ff03a6021dc152215493d8d10464369666dc5ad25c9436d6bdd",
+      "reviewedBlob": "141c1264bde330a6b695c0f183c35cd04abe0c42",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/api/server/merchandising.ts",
+      "phases": [
+        "05"
+      ],
+      "resolution": "baseline blob retained",
+      "sha256": "16893eb71e0bb202853b1eb110006866daab44fbf4a24ddde035908808a58777",
+      "reviewedBlob": "216493c57fbfa6f1bd9e688aa222dc4f35fb2757",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/navigation/breadcrumbs.test.ts",
+      "phases": [
+        "05"
+      ],
+      "resolution": "baseline blob retained",
+      "sha256": "1ba3a2053174cf08ea2e5d2a9b6cbe76a9170d55355fe1e78e843af5c56674fe",
+      "reviewedBlob": "71a9c0e43e4ac6a698795e106269c3f02baabe54",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/navigation/breadcrumbs.ts",
+      "phases": [
+        "05"
+      ],
+      "resolution": "baseline blob retained",
+      "sha256": "052c05b4bf60c58dc49180eede0b9bed0f251e1eaf1f7ba62a18819e95ab47d2",
+      "reviewedBlob": "3c96302a891fabe1836047214d41577c04794a43",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/seo/route-policy.ts",
+      "phases": [
+        "05"
+      ],
+      "resolution": "baseline blob retained",
+      "sha256": "9a88300673fadb6e141839cb790724d3ca00a7f9c465dad28617a15f475a5205",
+      "reviewedBlob": "9b57c36f2ee6758645e8c09846772f4553e30a47",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/lib/seo/seo.test.ts",
+      "phases": [
+        "05"
+      ],
+      "resolution": "baseline blob retained",
+      "sha256": "e30e9a10dfdb878da45fa66503b6140843616a385499601e1235bb08afc667d0",
+      "reviewedBlob": "e23b8eaf1b84f45b25728feaa61e17d6aef6b6d5",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "apps/storefront/package.json",
+      "phases": [
+        "08"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "5229bb43cad5c0d2666d20824aca04f550131c5d6d465e62bd5c464c916b8be6",
+      "reviewedBlob": "cd74bbcaadfa9528c03322702bb15ac412c679da",
+      "phase08HashVerification": "exact"
+    },
+    {
+      "path": "docs/architecture/storefront-discovery-phase-04.md",
+      "phases": [
+        "04"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "f1295a219d04c1f5cc184d839a6ba142c6342da1351763deca375c9c2ef8e7d7",
+      "reviewedBlob": "1d8a689cc5a71100fa878a1d73aeb27b29d8a1bb",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "docs/architecture/storefront-discovery-phase-05.md",
+      "phases": [
+        "05"
+      ],
+      "resolution": "baseline blob retained",
+      "sha256": "010a3379a2c8c776b8322e46ab7adf9a0593200817683b525971831259a69527",
+      "reviewedBlob": "6a6fa3233cdba893d7fd3d79a0b202e1d88fac07",
+      "phase07SourceHashVerification": "exact",
+      "phase07SelectedHashVerification": "exact"
+    },
+    {
+      "path": "docs/architecture/storefront-discovery-phase-06.md",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "7a40bc188f31e896d900dc07b511e52108cdc391f239c7b938f8e1587b1ad400",
+      "reviewedBlob": "ffed08e69ce13ccf6844c35b2897c12d20674e65",
+      "phase07SourceHashVerification": "mixed Windows working bytes reconstructed",
+      "phase07SelectedHashVerification": "mixed Windows working bytes reconstructed"
+    },
+    {
+      "path": "docs/architecture/storefront-discovery-phase-07-source.json",
+      "phases": [
+        "07"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "a08a2f08aedb227a9b6782d6547db33fd7067f61dc738eda655d9b068afde200",
+      "reviewedBlob": "a827b0d2c4599781ebc074ace68670561f59cf07"
+    },
+    {
+      "path": "docs/architecture/storefront-discovery-phase-07.md",
+      "phases": [
+        "07"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "040f83e984ab42cb60de1d1693e51effbe35c2568126d0f53f62715d9aee3b57",
+      "reviewedBlob": "5721a939909c6a9a1ad17a954c4af81343d69742"
+    },
+    {
+      "path": "docs/architecture/storefront-discovery-phase-08-source.json",
+      "phases": [
+        "08"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "10360843b94fde712a48f64a369d5c829c3189e9979b96607c21f64060c86031",
+      "reviewedBlob": "842598f4630126b220894e058738fde8c31cacff"
+    },
+    {
+      "path": "docs/architecture/storefront-discovery-phase-08.md",
+      "phases": [
+        "08",
+        "08"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "12b2c5da7f474e159f08b147a44d1cdd9d8378357357cedc90153111768d2ea3",
+      "reviewedBlob": "71c53b3619d14242af8cbf447a686214209ff320",
+      "phase08HashVerification": "exact"
+    },
+    {
+      "path": "docs/product-completion/current-focus.md",
+      "phases": [
+        "04",
+        "07",
+        "08",
+        "09"
+      ],
+      "resolution": "phase09 resume note",
+      "sha256": "690aaca649bc4627f3d622000cbc63beedaf5a8477f48cb2a4d85c1326faff2a",
+      "phase07SourceHashVerification": "exact working bytes",
+      "phase07SelectedHashVerification": "mixed Windows working bytes reconstructed",
+      "phase08HashVerification": "mixed Windows working bytes reconstructed"
+    },
+    {
+      "path": "packages/contracts/src/privacy-preferences.ts",
+      "phases": [
+        "06"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "a343cf7d0f52f2b0f7652c36d0c94dc6da38f68e0003cdae9164035221ceb9c6",
+      "reviewedBlob": "071e9e7edb1465dbec82f5d5544949f5e805a216",
+      "phase07SourceHashVerification": "CRLF working-byte match",
+      "phase07SelectedHashVerification": "CRLF working-byte match"
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "phases": [
+        "08"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "8729dd9d72b73ff2325b71e04748d501c8f88b147f2bbf8be2d6cd1363a62304",
+      "reviewedBlob": "d695d6da8985c14cc2ad38bb19ccc09d186d8f38",
+      "phase08HashVerification": "exact"
+    },
+    {
+      "path": "scripts/check-hardening.mjs",
+      "phases": [
+        "08"
+      ],
+      "resolution": "reviewed source delta",
+      "sha256": "60d690c6f43512b134011d7487e792fdff8d96b50f227965516513158635441f",
+      "reviewedBlob": "f49fbafcdb3d49627b57ecc095aa7266c1aeb895",
+      "phase08HashVerification": "CRLF working-byte match"
+    }
+  ]
+}

@@ -55,6 +55,8 @@ const pageCapabilities: readonly (readonly [string, string])[] = [
   ['/products/price-review', 'pricing.view'],
   ['/products', 'catalog.view'],
   ['/categories', 'catalog.manage'],
+  ['/collections', 'catalog.view'],
+  ['/merchandising', 'catalog.view'],
   ['/recommendations', 'recommendations.view'],
   ['/media/settings', 'media.manage'],
   ['/media', 'media.view'],

@@ -1,0 +1,911 @@
+{
+  "commonBase": "a9b27c7adff37a6f975e09c159cdbba94366288c",
+  "integrationBranch": "integration/storefront-discovery-phase07",
+  "integrationWorktree": "D:/Projects FINAL/Web Development/Nextjs/Maevelle-Bangladesh-phase07",
+  "sourceWorktrees": {
+    "04/05": {
+      "branch": "main",
+      "path": "D:/Projects FINAL/Web Development/Nextjs/Maevelle-Bangladesh",
+      "preflightHead": "a9b27c7adff37a6f975e09c159cdbba94366288c",
+      "reconciledHead": "02df7dfebdfef5753b52cdd8ee3582aaca011406"
+    },
+    "06": {
+      "branch": "feat/storefront-discovery-phase06-analytics",
+      "path": "D:/Projects FINAL/Web Development/Nextjs/Maevelle-Bangladesh-phase06",
+      "preflightHead": "a9b27c7adff37a6f975e09c159cdbba94366288c",
+      "reconciledHead": "62aec287186604b6246f6d60a9c7a76e28063ecb"
+    }
+  },
+  "candidateSourceDigest": "0bc8543c2df934964972164b42c13224492c915d1ad4378117991f9035d34a4e",
+  "digestMethod": "SHA-256 of UTF-8 lines in entries order, formatted as candidateSha256, two spaces and path, joined by LF without a trailing LF. Report and manifest are excluded.",
+  "entries": [
+    {
+      "path": "apps/admin/app/collections/[collectionId]/page.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "b9d16632f9b22c116edfd97ca7810bd7243c95fea33129f9a8245214676ecab5",
+      "candidateSha256": "b9d16632f9b22c116edfd97ca7810bd7243c95fea33129f9a8245214676ecab5",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/app/collections/page.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "df3081a9cd5ffeb84d64db00307b52d87489b6ce951736a2ee754de1eb415d25",
+      "candidateSha256": "df3081a9cd5ffeb84d64db00307b52d87489b6ce951736a2ee754de1eb415d25",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/app/merchandising/categories/page.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "acfa393e518b00f3c4f544cc69576397f21b331697e2c3daf4d8738b7dc051ff",
+      "candidateSha256": "acfa393e518b00f3c4f544cc69576397f21b331697e2c3daf4d8738b7dc051ff",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/app/merchandising/homepage/page.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "a1914a104d9ca907c5c2a5ab8bbbf3fc02627da2b76cddd89636105f5409e060",
+      "candidateSha256": "a1914a104d9ca907c5c2a5ab8bbbf3fc02627da2b76cddd89636105f5409e060",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/app/merchandising/page.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "f6b3c14001c99115f802b41b10fb0c5d66e4c166c24c178a29297adade70f9ff",
+      "candidateSha256": "f6b3c14001c99115f802b41b10fb0c5d66e4c166c24c178a29297adade70f9ff",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/components/catalog-classification/catalog-classification-console.tsx",
+      "source": "04/05",
+      "initialChange": "modified",
+      "sourceSha256": "dbf4527009ac67b443bfdb64f74edb5b6d189896a4b7a87d03d27d069429d43c",
+      "candidateSha256": "dbf4527009ac67b443bfdb64f74edb5b6d189896a4b7a87d03d27d069429d43c",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/components/merchandising/collection-fields.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "0bd202753aba5f5cbe67a95964259b9eb8d6edb85a05c2aaf75e1e1168ac4929",
+      "candidateSha256": "0bd202753aba5f5cbe67a95964259b9eb8d6edb85a05c2aaf75e1e1168ac4929",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/components/merchandising/collection-page.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "5c991be0d47e55f15d367065efe06092f3dbf25edd4822ee8251ff8851edb78f",
+      "candidateSha256": "5c991be0d47e55f15d367065efe06092f3dbf25edd4822ee8251ff8851edb78f",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/components/merchandising/collection-source-picker.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "d59f50a058c647f2177828b1942108d56e64aa0d2ff59fb5bdc9943d12b6267c",
+      "candidateSha256": "d59f50a058c647f2177828b1942108d56e64aa0d2ff59fb5bdc9943d12b6267c",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/components/merchandising/collections-page.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "2b4d21ef1a8413079dced57a4c261dc490b36effa142c38c7f7e201a3f8f4868",
+      "candidateSha256": "2b4d21ef1a8413079dced57a4c261dc490b36effa142c38c7f7e201a3f8f4868",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/components/merchandising/create-collection.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "ee6c07fe8527a88abec446fd3dc3cd4b3be6fedf6005dd2f1944afb8d7a7e0c8",
+      "candidateSha256": "ee6c07fe8527a88abec446fd3dc3cd4b3be6fedf6005dd2f1944afb8d7a7e0c8",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/components/merchandising/draft-preview.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "be2b310c00c802f710c87b4667012a5b0fa4f87d7379fbdb4ddb274263d77ad7",
+      "candidateSha256": "be2b310c00c802f710c87b4667012a5b0fa4f87d7379fbdb4ddb274263d77ad7",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/components/merchandising/feedback.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "8df501c946719ed5feac501dcc23565d6caeeaa03fb9e628a58187f8bb4d37dc",
+      "candidateSha256": "8df501c946719ed5feac501dcc23565d6caeeaa03fb9e628a58187f8bb4d37dc",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/components/merchandising/homepage-page.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "c1c86e82d4bb1afd1bc07cd36059f8039048f3e73e049dc1448f3d53efc39fa4",
+      "candidateSha256": "c1c86e82d4bb1afd1bc07cd36059f8039048f3e73e049dc1448f3d53efc39fa4",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/components/merchandising/homepage-section-fields.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "81ff266413d9296e173a14cfccd3adfe7f16c0fcafaa6ea2e13ffdb38d25f517",
+      "candidateSha256": "81ff266413d9296e173a14cfccd3adfe7f16c0fcafaa6ea2e13ffdb38d25f517",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/components/merchandising/ordered-products.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "34a6a55a804944d3b7652aefb2f4840af78ba633574365b2c8e1fee50c792fe1",
+      "candidateSha256": "34a6a55a804944d3b7652aefb2f4840af78ba633574365b2c8e1fee50c792fe1",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/components/merchandising/product-picker.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "0b0285b9dd9edbc15a489d5e056969b70e8c5a7c8379f79077eee1031302bec7",
+      "candidateSha256": "0b0285b9dd9edbc15a489d5e056969b70e8c5a7c8379f79077eee1031302bec7",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/components/merchandising/product-presentation.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "4c1cebfaffbc49ae558702914e926a5c455ca62487b66145c0bd7bfcde531115",
+      "candidateSha256": "4c1cebfaffbc49ae558702914e926a5c455ca62487b66145c0bd7bfcde531115",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/components/merchandising/publication-actions.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "ace96dd32245070a979de7c7f1914f122ce7512865eb4351a4212d5592890b47",
+      "candidateSha256": "ace96dd32245070a979de7c7f1914f122ce7512865eb4351a4212d5592890b47",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/components/merchandising/ranking-page.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "8389178209ad2bd7b0a9a154602540c2c9f8db270edccb4e8c463ca563e32b18",
+      "candidateSha256": "8389178209ad2bd7b0a9a154602540c2c9f8db270edccb4e8c463ca563e32b18",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/components/merchandising/use-merchandising-read.ts",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "c8fcaea64ec6fd936f2544c98654446d9e9cb84fbfafce8c96544db9955dd4db",
+      "candidateSha256": "c8fcaea64ec6fd936f2544c98654446d9e9cb84fbfafce8c96544db9955dd4db",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/components/merchandising/use-versioned-draft.ts",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "92229e9c77ac3eab72e2268c0fd77bd78b4274c20b49a4ef131f1746738d2d6b",
+      "candidateSha256": "92229e9c77ac3eab72e2268c0fd77bd78b4274c20b49a4ef131f1746738d2d6b",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/components/merchandising/workspace.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "39d204ea181b249b52a6e5c60575a5cc2d393b735d128e0bbdf174f4bdb060eb",
+      "candidateSha256": "39d204ea181b249b52a6e5c60575a5cc2d393b735d128e0bbdf174f4bdb060eb",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/lib/auth/access-policy.ts",
+      "source": "04/05",
+      "initialChange": "modified",
+      "sourceSha256": "8909876c7e98d1b6f596697e04ff467c339046fe082b6b124c63cba541f02105",
+      "candidateSha256": "8909876c7e98d1b6f596697e04ff467c339046fe082b6b124c63cba541f02105",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/lib/merchandising/api.ts",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "8344312b73b92bf59d8068e97bb109f6181b576cf603ad892df0a37bd5d1e11e",
+      "candidateSha256": "8344312b73b92bf59d8068e97bb109f6181b576cf603ad892df0a37bd5d1e11e",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/lib/merchandising/collection-fields.ts",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "a11043ad52d9afa3486641654c864ffa673fc988ca6e83f23bb2833731f50dd3",
+      "candidateSha256": "a11043ad52d9afa3486641654c864ffa673fc988ca6e83f23bb2833731f50dd3",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/lib/merchandising/draft.ts",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "296dcb86a74841de8229eb4276e39d6af28ed7903c2a2e781afac7406721e32c",
+      "candidateSha256": "296dcb86a74841de8229eb4276e39d6af28ed7903c2a2e781afac7406721e32c",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/lib/merchandising/homepage-draft.ts",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "71ecfc0c741abd6ba0acad5890d98874d64e142235bf81c918e7cf991c5ef764",
+      "candidateSha256": "71ecfc0c741abd6ba0acad5890d98874d64e142235bf81c918e7cf991c5ef764",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/lib/merchandising/membership.ts",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "ed7792bea5eecc484750c61f74a4f3b195bc8d29e02f7082e16b0a083552a52d",
+      "candidateSha256": "ed7792bea5eecc484750c61f74a4f3b195bc8d29e02f7082e16b0a083552a52d",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/lib/navigation/route-registry.ts",
+      "source": "04/05",
+      "initialChange": "modified",
+      "sourceSha256": "73034118dba7db124dc8b57408176835c6a337ecb826f6cc95e01c560fa0e58a",
+      "candidateSha256": "73034118dba7db124dc8b57408176835c6a337ecb826f6cc95e01c560fa0e58a",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/admin/src/merchandising.test.ts",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "c98e3f6ced9da8a7c965186e09d843665866d67cd5ef407dacc41107c699eab4",
+      "candidateSha256": "c98e3f6ced9da8a7c965186e09d843665866d67cd5ef407dacc41107c699eab4",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/app/categories/page.tsx",
+      "source": "04/05",
+      "initialChange": "modified",
+      "sourceSha256": "91282c38d96e9c214ac67cc036b66891b0ede64b85d9dcecb653c94be3837e6d",
+      "candidateSha256": "91282c38d96e9c214ac67cc036b66891b0ede64b85d9dcecb653c94be3837e6d",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/app/collections/[handle]/page.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "5e7c8764a2f40ba667c58d926916c60f108a52a3ad981dc2a257b3e0a13498eb",
+      "candidateSha256": "5e7c8764a2f40ba667c58d926916c60f108a52a3ad981dc2a257b3e0a13498eb",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/app/collections/page.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "b86addd44e9df846df97f1cca0923bc5e543e64d141130a772ce797311a61533",
+      "candidateSha256": "b86addd44e9df846df97f1cca0923bc5e543e64d141130a772ce797311a61533",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/app/new-arrivals/page.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "db1cd5df8215f10dc6fbe597c33054c7ca93cba31ae53067bc2ed15d7b27e730",
+      "candidateSha256": "db1cd5df8215f10dc6fbe597c33054c7ca93cba31ae53067bc2ed15d7b27e730",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/app/page.tsx",
+      "source": "04/05",
+      "initialChange": "modified",
+      "sourceSha256": "25b23ec501f14fec355f0f4b675c9d5ff9168590de181b654a0f7c85440cf840",
+      "candidateSha256": "25b23ec501f14fec355f0f4b675c9d5ff9168590de181b654a0f7c85440cf840",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/app/sale/page.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "d191f86b102fd58f256b147c7f6229d628100f6569d139d3ec887146a24ba327",
+      "candidateSha256": "d191f86b102fd58f256b147c7f6229d628100f6569d139d3ec887146a24ba327",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/app/search/page.tsx",
+      "source": "04/05",
+      "initialChange": "modified",
+      "sourceSha256": "11690d9893f246ebcedbba9093419e0878434ce62a365bf7f719faf47902228b",
+      "candidateSha256": "11690d9893f246ebcedbba9093419e0878434ce62a365bf7f719faf47902228b",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/app/shop/page.tsx",
+      "source": "04/05",
+      "initialChange": "modified",
+      "sourceSha256": "e826071908f0adf09c97493978e8306f72bb007b35a8d8c4730ca9b45141d0a8",
+      "candidateSha256": "e826071908f0adf09c97493978e8306f72bb007b35a8d8c4730ca9b45141d0a8",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/app/sitemap.ts",
+      "source": "04/05",
+      "initialChange": "modified",
+      "sourceSha256": "45fa6a0d977f1b368786d29f134541f1eca6430f56209f6b35c16d173659a76d",
+      "candidateSha256": "85ec8b0d449f591d55449e7f01955679f9202b55a5b65a4a93e893aefa5aa07b",
+      "integration": "updated in Phase 07"
+    },
+    {
+      "path": "apps/storefront/components/commerce/product-card.tsx",
+      "source": "04/05",
+      "initialChange": "modified",
+      "sourceSha256": "3003b2136393b3f6b6ff1719510fb591d20709d856687050b9b3c079e1587574",
+      "candidateSha256": "3003b2136393b3f6b6ff1719510fb591d20709d856687050b9b3c079e1587574",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/components/layout/desktop-footer.tsx",
+      "source": "04/05",
+      "initialChange": "modified",
+      "sourceSha256": "7b33b4d9324ee8b841c2fe397ee7297a29ad68a077f61edd2f0b3a46897f9c0c",
+      "candidateSha256": "7b33b4d9324ee8b841c2fe397ee7297a29ad68a077f61edd2f0b3a46897f9c0c",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/components/layout/desktop-navbar.tsx",
+      "source": "04/05",
+      "initialChange": "modified",
+      "sourceSha256": "ec1bb1f7cee0bfdf9c95e5e9a246c05e8dbb809ee6b8a59ffb3cf1718e6020d7",
+      "candidateSha256": "ec1bb1f7cee0bfdf9c95e5e9a246c05e8dbb809ee6b8a59ffb3cf1718e6020d7",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/components/layout/mobile-footer.tsx",
+      "source": "04/05",
+      "initialChange": "modified",
+      "sourceSha256": "c26c808bc9aa35e8d87c621ae9f0b29405f8eea7d9e8e6e94780888178fc1613",
+      "candidateSha256": "c26c808bc9aa35e8d87c621ae9f0b29405f8eea7d9e8e6e94780888178fc1613",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/features/catalog/components/catalog-browser.tsx",
+      "source": "04/05",
+      "initialChange": "modified",
+      "sourceSha256": "29e58344569a4501691c1bbe99814da0f89d8545e80b4e8302105386173724bd",
+      "candidateSha256": "10d00756913375680f433e221e3c6000ecfe6c5900f4cd5f30581126ee81bd3d",
+      "integration": "updated in Phase 07"
+    },
+    {
+      "path": "apps/storefront/features/catalog/components/product-grid.tsx",
+      "source": "04/05",
+      "initialChange": "modified",
+      "sourceSha256": "0ba92b263f7e1eadc7a10af8d705440556d8abb392f63fc52465e0d797e61909",
+      "candidateSha256": "8296eed3fc5164f44863b08ae52ff8f1567d02ce539e4b4182c0a070747e3ec2",
+      "integration": "updated in Phase 07"
+    },
+    {
+      "path": "apps/storefront/features/catalog/listing-metadata.ts",
+      "source": "04/05",
+      "initialChange": "modified",
+      "sourceSha256": "4ad4fdec609c8885c72a54435bfb0a67da6345bc1c6d55f928627ef4cdaa59ee",
+      "candidateSha256": "4ad4fdec609c8885c72a54435bfb0a67da6345bc1c6d55f928627ef4cdaa59ee",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/features/catalog/search-params.test.ts",
+      "source": "04/05",
+      "initialChange": "modified",
+      "sourceSha256": "2d41d8cdfe25f2a352b3566002899a32c9c51bd2768a7cc1cc98911f79af72de",
+      "candidateSha256": "2d41d8cdfe25f2a352b3566002899a32c9c51bd2768a7cc1cc98911f79af72de",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/features/merchandising/components/homepage-merchandising.tsx",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "3ad4dfeaf03104792de044d690486bec5d9975d5bed779be897ea5bbecd9d7cd",
+      "candidateSha256": "45d7de8e6f828e3093eb81b299265541dc7aec4ff33dc4355a1d6b5bbdd8ff9c",
+      "integration": "updated in Phase 07"
+    },
+    {
+      "path": "apps/storefront/features/merchandising/merchandising-client.test.ts",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "e3e12dce49f900625eb42d7354740ff62895bc8dc22f74cefaf514e889193f6a",
+      "candidateSha256": "e3e12dce49f900625eb42d7354740ff62895bc8dc22f74cefaf514e889193f6a",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/features/merchandising/sitemap.test.ts",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "8c4cf1b788558c2dc41fd1aa961289e589bddaacac43d724dd585614b2704db4",
+      "candidateSha256": "903c6e5319c0b091c0cb953c4effff3e1d3ae1065e209779bfb9b30d2d0a84c0",
+      "integration": "updated in Phase 07"
+    },
+    {
+      "path": "apps/storefront/features/pdp/pdp-view.tsx",
+      "source": "04/05",
+      "initialChange": "modified",
+      "sourceSha256": "9c56b4efe0bfdd78c7453df3068f8342f74a24bd79b36e2b7b48dcc5b2ab7edf",
+      "candidateSha256": "9c56b4efe0bfdd78c7453df3068f8342f74a24bd79b36e2b7b48dcc5b2ab7edf",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/features/pdp/variant-selection.test.ts",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "02be92926e0e4b4457ba239f49907510b3b179f6bbc0ac6198850e3ddb154c44",
+      "candidateSha256": "02be92926e0e4b4457ba239f49907510b3b179f6bbc0ac6198850e3ddb154c44",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/api/server/merchandising.ts",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "16893eb71e0bb202853b1eb110006866daab44fbf4a24ddde035908808a58777",
+      "candidateSha256": "16893eb71e0bb202853b1eb110006866daab44fbf4a24ddde035908808a58777",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/navigation/breadcrumbs.test.ts",
+      "source": "04/05",
+      "initialChange": "modified",
+      "sourceSha256": "1ba3a2053174cf08ea2e5d2a9b6cbe76a9170d55355fe1e78e843af5c56674fe",
+      "candidateSha256": "1ba3a2053174cf08ea2e5d2a9b6cbe76a9170d55355fe1e78e843af5c56674fe",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/navigation/breadcrumbs.ts",
+      "source": "04/05",
+      "initialChange": "modified",
+      "sourceSha256": "052c05b4bf60c58dc49180eede0b9bed0f251e1eaf1f7ba62a18819e95ab47d2",
+      "candidateSha256": "052c05b4bf60c58dc49180eede0b9bed0f251e1eaf1f7ba62a18819e95ab47d2",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/seo/route-policy.ts",
+      "source": "04/05",
+      "initialChange": "modified",
+      "sourceSha256": "9a88300673fadb6e141839cb790724d3ca00a7f9c465dad28617a15f475a5205",
+      "candidateSha256": "9a88300673fadb6e141839cb790724d3ca00a7f9c465dad28617a15f475a5205",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/seo/seo.test.ts",
+      "source": "04/05",
+      "initialChange": "modified",
+      "sourceSha256": "e30e9a10dfdb878da45fa66503b6140843616a385499601e1235bb08afc667d0",
+      "candidateSha256": "e30e9a10dfdb878da45fa66503b6140843616a385499601e1235bb08afc667d0",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "docs/architecture/storefront-discovery-phase-04.md",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "f1295a219d04c1f5cc184d839a6ba142c6342da1351763deca375c9c2ef8e7d7",
+      "candidateSha256": "f1295a219d04c1f5cc184d839a6ba142c6342da1351763deca375c9c2ef8e7d7",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "docs/architecture/storefront-discovery-phase-05.md",
+      "source": "04/05",
+      "initialChange": "untracked",
+      "sourceSha256": "010a3379a2c8c776b8322e46ab7adf9a0593200817683b525971831259a69527",
+      "candidateSha256": "010a3379a2c8c776b8322e46ab7adf9a0593200817683b525971831259a69527",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "docs/product-completion/current-focus.md",
+      "source": "04/05",
+      "initialChange": "modified",
+      "sourceSha256": "eeb4d7e59fa5279996fc42ee250d5df31beec6b209a23f2e98b5a49e25b25468",
+      "candidateSha256": "76cb7570b3f3b5d632ebf51d0018b056ba88d70a6f14a08d5cb1f3414a93f0a7",
+      "integration": "updated in Phase 07"
+    },
+    {
+      "path": "apps/storefront/components/analytics/index.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "361ff1feccfb3e98a8d0165d4163b6f22d4ac3c14e7e189b04b02fc0a215509d",
+      "candidateSha256": "361ff1feccfb3e98a8d0165d4163b6f22d4ac3c14e7e189b04b02fc0a215509d",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/components/analytics/listing-tracker.tsx",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "e8a058b1b48604883359cd6bc9debd8ecb22dcacd6d6ae4cae02dc57aff5d7c7",
+      "candidateSha256": "e8a058b1b48604883359cd6bc9debd8ecb22dcacd6d6ae4cae02dc57aff5d7c7",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/components/analytics/navigation-tracker.tsx",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "acd0d0516fc8e2baf985c4c8fa0211cbe969ba31d239e4b04770a19f4eb23024",
+      "candidateSha256": "6a239acadc02e840baedd03ce3689cca36fdaf4e6d0c476b2a3842af78f58cd6",
+      "integration": "updated in Phase 07"
+    },
+    {
+      "path": "apps/storefront/components/analytics/search-tracker.tsx",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "66d5ac6516f5502efadc5cd56caa981e4a7e82dd15b070a3ea454ef2e439b7d3",
+      "candidateSha256": "411a36e1ff6da01f1b61805f7e62acfcfa4d83653b65ec0152a83be0901352c4",
+      "integration": "updated in Phase 07"
+    },
+    {
+      "path": "apps/storefront/components/analytics/storefront-measurement.tsx",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "d6f24fa33be33377b9647f3715c7400f96cd82a6a8794628f89a8f950e19f1d7",
+      "candidateSha256": "d6f24fa33be33377b9647f3715c7400f96cd82a6a8794628f89a8f950e19f1d7",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/components/layout/analytics-consent.tsx",
+      "source": "06",
+      "initialChange": "modified",
+      "sourceSha256": "50af6dad9d5cffd8905676f78ae29dc339ff32458898db3d41fb44d32e9e3947",
+      "candidateSha256": "50af6dad9d5cffd8905676f78ae29dc339ff32458898db3d41fb44d32e9e3947",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/features/cart/browser-runtime.ts",
+      "source": "06",
+      "initialChange": "modified",
+      "sourceSha256": "dc0e7156efd60f13abaf7c9ccf62f2b7498abe6081082b145abafa2c7c85c98f",
+      "candidateSha256": "dc0e7156efd60f13abaf7c9ccf62f2b7498abe6081082b145abafa2c7c85c98f",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/features/cart/controller.test.ts",
+      "source": "06",
+      "initialChange": "modified",
+      "sourceSha256": "19f4a09e4a03843338ac06c72fd11a3a2d7a6ec3de1ed24c11f7a25313fbeb18",
+      "candidateSha256": "19f4a09e4a03843338ac06c72fd11a3a2d7a6ec3de1ed24c11f7a25313fbeb18",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/features/cart/controller.ts",
+      "source": "06",
+      "initialChange": "modified",
+      "sourceSha256": "eedab909ef3d87cb012b6a176cb6fdde3c35411f5ad450e3021551b499a779f1",
+      "candidateSha256": "eedab909ef3d87cb012b6a176cb6fdde3c35411f5ad450e3021551b499a779f1",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/features/checkout/foundation-controller.test.ts",
+      "source": "06",
+      "initialChange": "modified",
+      "sourceSha256": "6e21b44dfc7f21a4d87cd02bc061cfe4a38f58b31b28ac295a3f8899b172cfe2",
+      "candidateSha256": "6e21b44dfc7f21a4d87cd02bc061cfe4a38f58b31b28ac295a3f8899b172cfe2",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/features/checkout/foundation-controller.ts",
+      "source": "06",
+      "initialChange": "modified",
+      "sourceSha256": "9a19138fa3f5aba8e6e68180f36caec29e4fcc6f1957d25ca31279467c192918",
+      "candidateSha256": "9a19138fa3f5aba8e6e68180f36caec29e4fcc6f1957d25ca31279467c192918",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/features/checkout/foundation-runtime.ts",
+      "source": "06",
+      "initialChange": "modified",
+      "sourceSha256": "de8a1c56b76e869042c1229f5e6d1b83dd01f547d027c57dcd3fd5c31ba4fc83",
+      "candidateSha256": "de8a1c56b76e869042c1229f5e6d1b83dd01f547d027c57dcd3fd5c31ba4fc83",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/features/pdp/pdp-view-tracker.tsx",
+      "source": "06",
+      "initialChange": "modified",
+      "sourceSha256": "f364f86997835b1b2a9dc1515ee651d50cba16c652029fb4a946eb347dc4875f",
+      "candidateSha256": "f364f86997835b1b2a9dc1515ee651d50cba16c652029fb4a946eb347dc4875f",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/features/pdp/recommendation-section.tsx",
+      "source": "06",
+      "initialChange": "modified",
+      "sourceSha256": "3daaa4c15f1e27568ca1f37ed6f1fdf8935b898b4629a999a3f8fc406c299c26",
+      "candidateSha256": "3daaa4c15f1e27568ca1f37ed6f1fdf8935b898b4629a999a3f8fc406c299c26",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/features/privacy/privacy-preferences-form.tsx",
+      "source": "06",
+      "initialChange": "modified",
+      "sourceSha256": "1fd63206c4779f4a06dc0af564f9a0e376abb60d42ecbf4e8901a52db54c773a",
+      "candidateSha256": "1fd63206c4779f4a06dc0af564f9a0e376abb60d42ecbf4e8901a52db54c773a",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/features/wishlist/wishlist-store.test.ts",
+      "source": "06",
+      "initialChange": "modified",
+      "sourceSha256": "68521b17aed86246cba9bd02b133a45782d560f741802d98ab89206a375457a8",
+      "candidateSha256": "68521b17aed86246cba9bd02b133a45782d560f741802d98ab89206a375457a8",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/features/wishlist/wishlist-store.ts",
+      "source": "06",
+      "initialChange": "modified",
+      "sourceSha256": "94b758a337f50a3e052b33956880f0e592c147e96a1289851b6a925757602c14",
+      "candidateSha256": "94b758a337f50a3e052b33956880f0e592c147e96a1289851b6a925757602c14",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/adapters/ga4-adapter.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "7d931f2a260fd19979309fd99bd8a1dcc11e70b525defc08843080c04ec6c7c1",
+      "candidateSha256": "7d931f2a260fd19979309fd99bd8a1dcc11e70b525defc08843080c04ec6c7c1",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/adapters/gtm-adapter.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "8dbb88e1a3434a2c6c646fea06224f91617869cd25ad4ad4bf6ba1f4984f1c5b",
+      "candidateSha256": "8dbb88e1a3434a2c6c646fea06224f91617869cd25ad4ad4bf6ba1f4984f1c5b",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/adapters/meta-pixel-adapter.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "d57afe1ddd9712b4e1f79f42bcb434b0c75a9b39d5aa062ee80cd022b9dd6d5e",
+      "candidateSha256": "d57afe1ddd9712b4e1f79f42bcb434b0c75a9b39d5aa062ee80cd022b9dd6d5e",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/analytics.test.ts",
+      "source": "06",
+      "initialChange": "modified",
+      "sourceSha256": "d984ce4573eb2977fac0d1b75b2fbf06ceae5f48c668a0f2de99479020917429",
+      "candidateSha256": "d984ce4573eb2977fac0d1b75b2fbf06ceae5f48c668a0f2de99479020917429",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/commerce-item.ts",
+      "source": "06",
+      "initialChange": "modified",
+      "sourceSha256": "e3b9c8fa69c04aacaf163600213cc61c880b2f473f2db360342b075812e85d5b",
+      "candidateSha256": "e3b9c8fa69c04aacaf163600213cc61c880b2f473f2db360342b075812e85d5b",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/config.test.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "e8a551f93c931f03fb6828785692e6dd8a64519c5d14233c3a08e1f4a27cfd4b",
+      "candidateSha256": "e8a551f93c931f03fb6828785692e6dd8a64519c5d14233c3a08e1f4a27cfd4b",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/config.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "eadd19beefdc8ee2a2d6ea324b24169a57dff86c54d83c269beab747e764b6e7",
+      "candidateSha256": "eadd19beefdc8ee2a2d6ea324b24169a57dff86c54d83c269beab747e764b6e7",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/confirmed-commerce.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "0cecb4278b96dd1ec579351337ae76d02554fc48b079000f9a127a4b776ffe2a",
+      "candidateSha256": "0cecb4278b96dd1ec579351337ae76d02554fc48b079000f9a127a4b776ffe2a",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/consent-bridge.test.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "d3845c59dedc14f613100c940d5058678c43f54148155f46c6fcea01e2a93a8f",
+      "candidateSha256": "d3845c59dedc14f613100c940d5058678c43f54148155f46c6fcea01e2a93a8f",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/consent-bridge.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "b2100d2674c5a298d9f56e1dd55a17fcc5b3b267761971abf7494e2e1d831106",
+      "candidateSha256": "b2100d2674c5a298d9f56e1dd55a17fcc5b3b267761971abf7494e2e1d831106",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/consent.ts",
+      "source": "06",
+      "initialChange": "modified",
+      "sourceSha256": "430e25deeabfe195661275b88c31a81e8975dbad65e4bca5ac67b0a67db9d584",
+      "candidateSha256": "430e25deeabfe195661275b88c31a81e8975dbad65e4bca5ac67b0a67db9d584",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/deduplication.test.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "bb537e4d650de94a05b5328bb296b5a78702797c0c83cf701baff7ebfdce348a",
+      "candidateSha256": "bb537e4d650de94a05b5328bb296b5a78702797c0c83cf701baff7ebfdce348a",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/deduplication.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "d8061fa2c9f253cd190faadc7e7744641ccdf494cd2391d8c3e3ae0900523782",
+      "candidateSha256": "d8061fa2c9f253cd190faadc7e7744641ccdf494cd2391d8c3e3ae0900523782",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/dispatcher.test.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "73995ec6793bc0b2ee88a4a9deda9f6372b65b6956dfa8bc6f220f80c475dd65",
+      "candidateSha256": "73995ec6793bc0b2ee88a4a9deda9f6372b65b6956dfa8bc6f220f80c475dd65",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/dispatcher.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "b0a9bc469fd42ce63fd5c633d1ee78060036df09cd46916e3cf83512f3df7178",
+      "candidateSha256": "b0a9bc469fd42ce63fd5c633d1ee78060036df09cd46916e3cf83512f3df7178",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/events.ts",
+      "source": "06",
+      "initialChange": "modified",
+      "sourceSha256": "e93ce580e45b4b39f91b2c71a623e44f058afdfedc8cc80111c6244be6b0f0a2",
+      "candidateSha256": "e93ce580e45b4b39f91b2c71a623e44f058afdfedc8cc80111c6244be6b0f0a2",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/ga4-adapter.test.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "43877ac2479885c868fa587ba0ee3a28803202393fbe9426c2e3ce180905c6f8",
+      "candidateSha256": "43877ac2479885c868fa587ba0ee3a28803202393fbe9426c2e3ce180905c6f8",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/gtm-adapter.test.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "5d9744b4719701cc5ebff0ba83557fd021230a28f8570d7cc1d841a1f8574f37",
+      "candidateSha256": "5d9744b4719701cc5ebff0ba83557fd021230a28f8570d7cc1d841a1f8574f37",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/index.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "2cbde1e425c98449020d9487649fef998c94b2c2fac065bf830f79eb596a5ebf",
+      "candidateSha256": "2cbde1e425c98449020d9487649fef998c94b2c2fac065bf830f79eb596a5ebf",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/listing-contract.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "8dd1f1df5c24632e0b17f78870660ade2eac8c06e49bcf4b7dee3196798c126d",
+      "candidateSha256": "8dd1f1df5c24632e0b17f78870660ade2eac8c06e49bcf4b7dee3196798c126d",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/listing-observer.test.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "08972be38b607a7c23e2a453ce9b2cc932607572ba368a9fed29b53dbaf7446d",
+      "candidateSha256": "08972be38b607a7c23e2a453ce9b2cc932607572ba368a9fed29b53dbaf7446d",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/listing-observer.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "b5b895504f774a61b3e63cba166171258c2b1f8277ea6ddbc2c0dd165a6cdad0",
+      "candidateSha256": "b5b895504f774a61b3e63cba166171258c2b1f8277ea6ddbc2c0dd165a6cdad0",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/listing-permission.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "8c6c03c1a7e44b21dedb6f52eddccaee72b7a4671998b7d2e82ec4b3de00edd5",
+      "candidateSha256": "8c6c03c1a7e44b21dedb6f52eddccaee72b7a4671998b7d2e82ec4b3de00edd5",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/measurement-location.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "71ae216526c5aad162dc6296dad57885e351a1fe2b9615304dd4fe6841fa40ad",
+      "candidateSha256": "71ae216526c5aad162dc6296dad57885e351a1fe2b9615304dd4fe6841fa40ad",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/meta-pixel-adapter.test.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "ed49fc43d17ee549482e04139905d38230aa6bdb30990deb2b783dafb306537f",
+      "candidateSha256": "ed49fc43d17ee549482e04139905d38230aa6bdb30990deb2b783dafb306537f",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/privacy-client.test.ts",
+      "source": "06",
+      "initialChange": "modified",
+      "sourceSha256": "700fe13fb34959b6551af71fb7d5609f07c361470f6cc5909a1ce65535511667",
+      "candidateSha256": "700fe13fb34959b6551af71fb7d5609f07c361470f6cc5909a1ce65535511667",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/provider-runtime.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "32a865f161fa5b5e39727800bdd1d28ebc8a43d1911f765000a49d200ed0df17",
+      "candidateSha256": "32a865f161fa5b5e39727800bdd1d28ebc8a43d1911f765000a49d200ed0df17",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/provider-script.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "3a51e141a328d2e5fad2c4e7bed9d9894bd2bb754ccde3a0c6037e7e70f64487",
+      "candidateSha256": "3a51e141a328d2e5fad2c4e7bed9d9894bd2bb754ccde3a0c6037e7e70f64487",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/session.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "c28fbd11bc44b0186950ebf24ab6ebaef31d8843a5253d4412abb3f628826a54",
+      "candidateSha256": "c28fbd11bc44b0186950ebf24ab6ebaef31d8843a5253d4412abb3f628826a54",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/types.test.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "6494dbe14a13c8abe4af8d615a0eb13476bad6e1546e4b1bf27bf29307fc76a8",
+      "candidateSha256": "6494dbe14a13c8abe4af8d615a0eb13476bad6e1546e4b1bf27bf29307fc76a8",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "apps/storefront/lib/analytics/types.ts",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "b60cdce4a6b37ff03a6021dc152215493d8d10464369666dc5ad25c9436d6bdd",
+      "candidateSha256": "b60cdce4a6b37ff03a6021dc152215493d8d10464369666dc5ad25c9436d6bdd",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "docs/architecture/storefront-discovery-phase-06.md",
+      "source": "06",
+      "initialChange": "untracked",
+      "sourceSha256": "3241294b92c3a83520a75fadb0c119818cfbee9a2e4acf8110ba9ce5b8c1aa04",
+      "candidateSha256": "3241294b92c3a83520a75fadb0c119818cfbee9a2e4acf8110ba9ce5b8c1aa04",
+      "integration": "unchanged from verified source transfer"
+    },
+    {
+      "path": "packages/contracts/src/privacy-preferences.ts",
+      "source": "06",
+      "initialChange": "modified",
+      "sourceSha256": "c36ecfc234705b32552e1318b8664526576f007833e096583467c3587c7c3da1",
+      "candidateSha256": "c36ecfc234705b32552e1318b8664526576f007833e096583467c3587c7c3da1",
+      "integration": "unchanged from verified source transfer"
+    }
+  ]
+}

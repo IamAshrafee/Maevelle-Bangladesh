@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import Link from 'next/link';
+import { SearchTracker } from '@/components/analytics/search-tracker';
 import { Money } from '@/components/commerce/price';
 import { CloseIcon } from '@/components/ui/icons';
 import { searchPublicCatalog } from '@/lib/api/server/catalog';
@@ -42,6 +44,20 @@ export async function CatalogBrowser({
   if (!result) return <CatalogRetry />;
 
   const { pagination, applied } = result;
+  const collection = 'collection' in result ? result.collection.collection : undefined;
+  const category = result.category?.category;
+  const search = pathname === '/search';
+  const listing = collection
+    ? { id: `collection:${collection.id}`, name: collection.name }
+    : category
+      ? { id: `category:${category.id}`, name: category.name }
+      : automaticSource
+        ? { id: automaticSource, name: automaticSource === 'sale' ? 'Sale' : 'New Arrivals' }
+        : search
+          ? { id: 'search', name: 'Search results' }
+          : { id: 'shop', name: 'Shop All' };
+  const searchKey =
+    search && applied.query ? createHash('sha256').update(applied.query).digest('base64url') : '';
   const filtered = hasCatalogFilters(query);
   const clearHref = catalogHref(pathname, clearCatalogFilters(query));
   const chipLabels = new Map<string, string>(
@@ -104,6 +120,7 @@ export async function CatalogBrowser({
   return (
     <section id="catalog-results" className="scroll-mt-24 space-y-5" aria-label="Product results">
       <h2 className="sr-only">Products</h2>
+      {searchKey && <SearchTracker searchKey={searchKey} resultCount={result.total} />}
       <CatalogToolbar
         pathname={pathname}
         query={query}
@@ -133,7 +150,21 @@ export async function CatalogBrowser({
         </nav>
       )}
       {result.items.length ? (
-        <ProductGrid items={result.items} />
+        <ProductGrid
+          items={result.items}
+          tracking={{
+            gridId: 'catalog-product-grid',
+            listId: listing.id,
+            listName: listing.name,
+            viewKey: JSON.stringify([
+              result.page,
+              result.pageSize,
+              applied,
+              collection?.publication.version,
+            ]),
+            indexOffset: (result.page - 1) * result.pageSize,
+          }}
+        />
       ) : (
         <div className="space-y-3 rounded-xl border border-border bg-surface-container-lowest p-5">
           <h3 className="text-headline-sm font-semibold">
@@ -141,7 +172,7 @@ export async function CatalogBrowser({
               ? 'This page is empty'
               : filtered || applied.query
                 ? 'No matching products'
-                : emptyHeading ?? 'No products available yet'}
+                : (emptyHeading ?? 'No products available yet')}
           </h3>
           <p className="text-body-md text-on-surface-variant">
             {pagination.outOfRange
@@ -150,7 +181,7 @@ export async function CatalogBrowser({
                 ? 'Try clearing a filter to see more products.'
                 : applied.query
                   ? 'Try another product name or SKU.'
-                  : emptyMessage ?? 'Browse another category or come back later.'}
+                  : (emptyMessage ?? 'Browse another category or come back later.')}
           </p>
           {pagination.outOfRange ? (
             <Link className={catalogLinkStyle} href={pageHref(1)} prefetch={false}>

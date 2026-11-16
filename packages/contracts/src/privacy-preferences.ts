@@ -17,7 +17,7 @@ export interface PrivacyPreferencesDto {
   purposes: Record<PrivacyPurpose, PrivacyPurposeDto>;
   observationToken: string | null;
   observationNotBefore: string | null;
-  externalDispatchEnabled: false;
+  externalDispatchEnabled: boolean;
 }
 export interface SavePrivacyPreferencesDto {
   policyVersion: string;

@@ -1,0 +1,57 @@
+{
+  "branch": "integration/storefront-discovery-phase07",
+  "baseCommit": "8434717af5f21c62ce47a256a6ce1fff4d6fdd91",
+  "phase07Manifest": "docs/architecture/storefront-discovery-phase-07-source.json",
+  "phase07ManifestSha256": "f0a723b9511472f189a621ef043787a21bea5852692b2665293fb6cd53637e05",
+  "phase07ManifestSourceCount": 111,
+  "nextVersion": "16.4.6",
+  "candidateSha256": "0722a5c32eee1ef238f54e4276e64bf2e50a6cb63bcb6a8e2756c32691d93c63",
+  "digestMethod": "SHA-256 of UTF-8 lines in entries order, formatted as sha256, two spaces and path, joined by LF without a trailing LF. The inventory itself is excluded.",
+  "entries": [
+    {
+      "path": "apps/admin/app/access-status/page.tsx",
+      "phase07Blob": "ca3536c2fd602e42fcfed2805493a2bf90228bbe",
+      "sha256": "14d6b85bfb99bedc6d96297dfafff24500b6ecdee4f05f38c95d2a6ed71f0f66"
+    },
+    {
+      "path": "apps/admin/package.json",
+      "phase07Blob": "6bfe4d5130f24cadabc840fb259424b708580921",
+      "sha256": "eed14081d0c2541f2b08e2fd6794859c19d2843d1611f28151b8d162305ee733"
+    },
+    {
+      "path": "apps/admin/proxy.ts",
+      "phase07Blob": "afc20ec0ccb92bbb9a22dd916f4595afc1451c60",
+      "sha256": "aacce1f1a873375ca672c7c2efb8550cdfc3351df0b4c71678f914d407c6e169"
+    },
+    {
+      "path": "apps/storefront/components/ui/bottom-sheet.test.tsx",
+      "phase07Blob": "5e18e594f22fad539e3c0e82661e7c68b860be56",
+      "sha256": "3c5ad45105694a8237fde20d0ba48b5d39682f501a178463654e59b2d3158428"
+    },
+    {
+      "path": "apps/storefront/package.json",
+      "phase07Blob": "4d1e7024469c866f3414e66a7e8cda18cd1784c4",
+      "sha256": "5229bb43cad5c0d2666d20824aca04f550131c5d6d465e62bd5c464c916b8be6"
+    },
+    {
+      "path": "docs/architecture/storefront-discovery-phase-08.md",
+      "phase07Blob": null,
+      "sha256": "12b2c5da7f474e159f08b147a44d1cdd9d8378357357cedc90153111768d2ea3"
+    },
+    {
+      "path": "docs/product-completion/current-focus.md",
+      "phase07Blob": "6f34ed13de2fe7ca2c85d03e2acae87e2ad95eca",
+      "sha256": "d66a3007d75373fe5d213ab21564574973754fc390dedff00567232fa132e6c8"
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "phase07Blob": "011955203e3704ea84c0b962964dc86b764dad42",
+      "sha256": "8729dd9d72b73ff2325b71e04748d501c8f88b147f2bbf8be2d6cd1363a62304"
+    },
+    {
+      "path": "scripts/check-hardening.mjs",
+      "phase07Blob": "b5a1601bc1376718a85c10e7997f33d416e0bbe0",
+      "sha256": "8c1964622b82713ee77ce03dfacf28ebfb109398ad5d9601657385cedb0b2720"
+    }
+  ]
+}

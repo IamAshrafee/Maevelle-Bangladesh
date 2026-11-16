@@ -46,12 +46,12 @@ export async function proxy(request: NextRequest) {
       safeAdminReturnUrl(`/admin${path === '/' ? '' : path}${request.nextUrl.search}`),
     );
     forwarded.set(adminPathHeader, '/access-status');
-    return privateResponse(
-      NextResponse.rewrite(destination, {
-        status: access.kind === 'ACCESS_DENIED' ? 403 : 503,
-        request: { headers: forwarded },
-      }),
-    );
+    const response = NextResponse.rewrite(destination, {
+      status: access.kind === 'ACCESS_DENIED' ? 403 : 503,
+      request: { headers: forwarded },
+    });
+    response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+    return privateResponse(response);
   }
   return privateResponse(NextResponse.next({ request: { headers: forwarded } }));
 }

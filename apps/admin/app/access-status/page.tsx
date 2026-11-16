@@ -1,5 +1,8 @@
+import type { Metadata } from 'next';
 import { AdminAccessFeedback } from '@/components/security/admin-access-feedback';
 import { safeAdminReturnUrl } from '@/lib/auth/access-policy';
+
+export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 export default async function AccessStatusPage({
   searchParams,

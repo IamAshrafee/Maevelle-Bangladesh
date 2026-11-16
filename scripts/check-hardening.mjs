@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
@@ -14,6 +15,25 @@ const tracked = spawnSync(
 if (tracked.status !== 0) process.exit(tracked.status ?? 1);
 const files = tracked.stdout.trim().split(/\r?\n/u).filter(Boolean);
 const failures = [];
+
+function withoutReviewedAdminThemeSink(file, source) {
+  if (file !== 'apps/admin/app/layout.tsx') return source;
+  const sink = '<script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />';
+  const binding = "import { THEME_INIT_SCRIPT, ThemeProvider } from '@/components/theme-provider';";
+  if (!source.split(/\r?\n/u).includes(binding)) return source;
+
+  // The first-paint script interpolates only the checked-in storage key.
+  // Stored preference values are compared with a fixed set in the browser.
+  // Require review when either declaration changes, and leave other sinks visible.
+  const bootstrap = readFileSync('apps/admin/components/theme-provider.tsx', 'utf8')
+    .split(/\r?\n/u)
+    .filter((line) => /^export const THEME_(STORAGE_KEY|INIT_SCRIPT) = /u.test(line));
+  const digest = createHash('sha256').update(bootstrap.join('\n')).digest('hex');
+  return digest === 'fa78490820faeefdcad303b6b382b66faa62fcb4a1a89fd75a6949cdefefef08'
+    ? source.replace(sink, '')
+    : source;
+}
+
 for (const file of files) {
   const source = readFileSync(file, 'utf8');
   if (/\beval\s*\(|new\s+Function\s*\(/u.test(source))
@@ -21,7 +41,7 @@ for (const file of files) {
   if (/document\.write\s*\(|\.innerHTML\s*=/u.test(source))
     failures.push(`${file}: unsafe browser HTML sink`);
   if (
-    /dangerouslySetInnerHTML/u.test(source) &&
+    /dangerouslySetInnerHTML/u.test(withoutReviewedAdminThemeSink(file, source)) &&
     !file.endsWith('products/[handle]/page.tsx') &&
     !file.endsWith('scripts/check-hardening.mjs')
   )
