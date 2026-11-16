@@ -64,7 +64,11 @@ export function PdpView({
   cartEpoch = 0,
 }: PdpViewProps) {
   const fallbackBreadcrumbs = useMemo((): readonly BreadcrumbItemDef[] => {
-    const items: BreadcrumbItemDef[] = [{ label: 'Shop', href: '/categories' }];
+    const items: BreadcrumbItemDef[] = [
+      product.primaryCategory
+        ? { label: 'Categories', href: '/categories' }
+        : { label: 'Shop All', href: '/shop' },
+    ];
     if (product.primaryCategory) {
       items.push({
         label: product.primaryCategory.name,

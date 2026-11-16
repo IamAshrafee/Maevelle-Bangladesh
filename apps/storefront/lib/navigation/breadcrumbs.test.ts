@@ -4,14 +4,14 @@ import type { StorefrontCategoryDto } from '@maevelle/contracts';
 import { buildProductBreadcrumbs } from './breadcrumbs';
 
 describe('buildProductBreadcrumbs', () => {
-  it('builds a fallback trail starting from Shop when no category is specified', () => {
+  it('builds a fallback trail starting from Shop All when no category is specified', () => {
     const crumbs = buildProductBreadcrumbs({
       title: 'Silk Velvet Scrunchie',
       handle: 'silk-velvet-scrunchie',
     });
 
     expect(crumbs).toEqual([
-      { label: 'Shop', href: '/categories' },
+      { label: 'Shop All', href: '/shop' },
       { label: 'Silk Velvet Scrunchie', current: true },
     ]);
   });
@@ -27,7 +27,7 @@ describe('buildProductBreadcrumbs', () => {
     });
 
     expect(crumbs).toEqual([
-      { label: 'Shop', href: '/categories' },
+      { label: 'Categories', href: '/categories' },
       { label: 'Earrings', href: '/categories/earrings' },
       { label: 'Moonlight Pearl Drops', current: true },
     ]);
@@ -66,7 +66,7 @@ describe('buildProductBreadcrumbs', () => {
     );
 
     expect(crumbs).toEqual([
-      { label: 'Shop', href: '/categories' },
+      { label: 'Categories', href: '/categories' },
       { label: 'Jewelry & Accessories', href: '/categories/jewelry-accessories' },
       { label: 'Earrings', href: '/categories/jewelry-accessories/earrings' },
       { label: 'Golden Lotus Drops', current: true },

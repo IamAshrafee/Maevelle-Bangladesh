@@ -10,6 +10,11 @@ import type {
   CommerceEventDto,
   CommerceEventNameDto,
 } from '@maevelle/contracts';
+import { dispatchCanonicalCommerceEvent } from './dispatcher';
+import { normalizeCommerceItem } from './types';
+import { storefrontAnalyticsSessionId } from './session';
+
+export { storefrontAnalyticsSessionId } from './session';
 
 export const COMMERCE_EVENT_CHANNEL = 'maevelle:commerce-event';
 
@@ -42,12 +47,61 @@ export function createBrowserCommerceEvent<Name extends CommerceEventNameDto>(
   } as CommerceEventDto<Name>;
 }
 
-/** Failure-isolated first-party capture; no public vendor-event handoff. */
-export function publishCommerceEvent(event: CommerceEventDto): void {
+function forwardToExternalProviders(event: CommerceEventDto): void {
+  const base = {
+    eventId: event.eventId,
+    occurredAt: event.occurredAt,
+    sessionId: event.sessionId ?? storefrontAnalyticsSessionId(),
+  };
+  switch (event.name) {
+    case 'PRODUCT_VIEWED':
+      dispatchCanonicalCommerceEvent({
+        ...base,
+        type: 'PRODUCT_VIEWED',
+        item: normalizeCommerceItem(event.data.item),
+      });
+      break;
+    case 'PRODUCT_LIST_VIEWED':
+      if (!event.data.items.length) return;
+      dispatchCanonicalCommerceEvent({
+        ...base,
+        type: 'PRODUCT_LIST_VIEWED',
+        listId: event.data.listId,
+        listName: event.data.listName,
+        items: event.data.items.map((item, index) => normalizeCommerceItem(item, index)),
+      });
+      break;
+    case 'PRODUCT_SELECTED': {
+      const position = event.data.position === undefined ? undefined : event.data.position - 1;
+      dispatchCanonicalCommerceEvent({
+        ...base,
+        type: 'PRODUCT_SELECTED',
+        listId: event.data.listId ?? '',
+        item: normalizeCommerceItem(event.data.item, position),
+        ...(position !== undefined ? { position } : {}),
+      });
+      break;
+    }
+  }
+}
+
+/** Keep first-party proof/allowlist and external purpose checks independent. */
+export function publishCommerceEvent(
+  event: CommerceEventDto,
+  { firstParty = true, external = true }: { firstParty?: boolean; external?: boolean } = {},
+): void {
   try {
+    if (event.origin !== 'BROWSER') return;
+    if (external) forwardToExternalProviders(event);
     const consent = currentCommerceConsent();
-    if (event.origin !== 'BROWSER' || !permitsAnalytics(consent)) return;
-    const data = minimalBrowserData(event.name, event.data as unknown as Record<string, unknown>);
+    if (!firstParty || !permitsAnalytics(consent)) return;
+
+    const input = event.data as unknown as Record<string, unknown>;
+    // Generic first-party observations allow UUIDs only. The recommendation
+    // request UUID groups its observation without exporting a placement label.
+    const data = minimalBrowserData(event.name, input.recommendationRequestId
+      ? { ...input, listId: input.recommendationRequestId }
+      : input);
     if (!data) return;
     const minimal = {
       schemaVersion: 1,
@@ -61,21 +115,6 @@ export function publishCommerceEvent(event: CommerceEventDto): void {
     };
     void sendStorefrontObservation(minimal);
   } catch {
-    /* Optional measurement never changes a commerce result. */
-  }
-}
-
-/** Creates the pseudonymous per-tab key used for funnel denominators. */
-export function storefrontAnalyticsSessionId(): string {
-  if (!permitsAnalytics(currentCommerceConsent())) return crypto.randomUUID();
-  const key = 'maevelle_analytics_session';
-  try {
-    const existing = window.sessionStorage.getItem(key);
-    if (existing) return existing;
-    const created = crypto.randomUUID();
-    window.sessionStorage.setItem(key, created);
-    return created;
-  } catch {
-    return crypto.randomUUID();
+    // Optional measurement never changes a commerce result.
   }
 }

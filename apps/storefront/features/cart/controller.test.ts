@@ -91,6 +91,7 @@ function setup(overrides: Partial<CartApi> = {}, storage = memory()) {
   };
   const notify = vi.fn();
   const observe = vi.fn();
+  const observeCommittedAdd = vi.fn();
   const c = createCartController({
     api,
     journal: createCartJournal(storage, () => 1000),
@@ -99,10 +100,23 @@ function setup(overrides: Partial<CartApi> = {}, storage = memory()) {
     now: () => 1000,
     notify,
     observe,
+    observeCommittedAdd,
   });
-  return { c, api, notify, storage, observe };
+  return { c, api, notify, storage, observe, observeCommittedAdd };
 }
 describe('unified Cart coordination', () => {
+  it('only notifies the addition observer for accepted add commands', async () => {
+    const { c, api, observeCommittedAdd } = setup();
+    vi.mocked(api.mutate).mockRejectedValueOnce(error('OUT_OF_STOCK', 422));
+    await expect(c.addItem(variant, 1)).rejects.toThrow();
+    expect(observeCommittedAdd).not.toHaveBeenCalled();
+    await c.refresh();
+    const result = await c.addItem(variant, 1);
+    expect(observeCommittedAdd).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ command: { kind: 'add', variantId: variant, quantity: '1' } }),
+      result,
+    );
+  });
   it('requires a fresh configuration review when the observed Cart revision changed', async () => {
     const { c, api } = setup({ get: vi.fn(async () => projection(2, 1)) });
     await c.refresh();

@@ -1,6 +1,6 @@
 'use client';
 
-import { Boxes, CalendarHeart, CircleHelp, FolderTree, Pencil, Plus, Tags } from 'lucide-react';
+import { CalendarHeart, CircleHelp, FolderTree, Pencil, Plus, Tags } from 'lucide-react';
 import { useDeferredValue, useEffect, useState } from 'react';
 
 import type {
@@ -52,7 +52,7 @@ import { categoryListPath, classificationRequest, vocabularyListPath } from './c
 import { ClassificationDialog, type ClassificationFormValue } from './classification-dialog';
 import { ClassificationHelp } from './classification-help';
 
-type TabKey = 'CATEGORY' | CatalogVocabularyKindDto;
+type TabKey = 'CATEGORY' | Exclude<CatalogVocabularyKindDto, 'COLLECTION'>;
 type EditableItem = CatalogCategoryDto | CatalogVocabularyItemDto;
 
 const tabs: readonly {
@@ -73,12 +73,6 @@ const tabs: readonly {
     label: 'Occasions',
     icon: CalendarHeart,
     help: 'Wedding, Eid, Party, and more',
-  },
-  {
-    key: 'COLLECTION',
-    label: 'Collections',
-    icon: Boxes,
-    help: 'Campaign and merchandising groups',
   },
 ];
 
@@ -255,7 +249,7 @@ export function CatalogClassificationConsole() {
       <PageHeader
         eyebrow="Catalog setup"
         title="Product organization"
-        description="Manage categories, tags, occasions, and collections in one place. Products use these values for browsing, merchandising, and fast internal workflows."
+        description="Manage categories, tags, and occasions used for browsing and product organization."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button

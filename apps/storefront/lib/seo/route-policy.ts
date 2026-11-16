@@ -3,6 +3,10 @@ export type StorefrontRouteKind =
   | 'SHOP'
   | 'CATEGORY_INDEX'
   | 'CATEGORY'
+  | 'COLLECTION_INDEX'
+  | 'COLLECTION'
+  | 'NEW_ARRIVALS'
+  | 'SALE'
   | 'PRODUCT'
   | 'SEARCH'
   | 'CART'
@@ -44,6 +48,34 @@ export const storefrontSeoPolicy: Readonly<Record<StorefrontRouteKind, Storefron
     structuredData: ['BREADCRUMB'],
   },
   CATEGORY: {
+    index: true,
+    follow: true,
+    includeInSitemap: true,
+    canonical: 'SELF',
+    structuredData: ['BREADCRUMB'],
+  },
+  COLLECTION_INDEX: {
+    index: true,
+    follow: true,
+    includeInSitemap: true,
+    canonical: 'SELF',
+    structuredData: ['BREADCRUMB'],
+  },
+  COLLECTION: {
+    index: true,
+    follow: true,
+    includeInSitemap: true,
+    canonical: 'SELF',
+    structuredData: ['BREADCRUMB'],
+  },
+  NEW_ARRIVALS: {
+    index: true,
+    follow: true,
+    includeInSitemap: true,
+    canonical: 'SELF',
+    structuredData: ['BREADCRUMB'],
+  },
+  SALE: {
     index: true,
     follow: true,
     includeInSitemap: true,

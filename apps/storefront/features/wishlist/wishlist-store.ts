@@ -9,6 +9,7 @@ import {
   type GuestSnapshot,
 } from './guest-journal';
 import { accountWishlistApi, WishlistApiError } from './account-adapter';
+import { measureWishlistAddition } from '@/lib/analytics/confirmed-commerce';
 
 type Mode = 'resolving' | 'guest' | 'account' | 'expired';
 type Sync = 'idle' | 'loading' | 'merging' | 'pending' | 'conflicted' | 'error' | 'synced';
@@ -78,6 +79,7 @@ const memoryGuestActions = new Map<
 let confirmed = new Map<string, WishlistItem>();
 const presentations = new Map<string, WishlistItem>();
 const desired = new Map<string, Intent>();
+const liveSaves = new WeakSet<Intent>();
 let draining = false;
 let mergeInFlight = false;
 let retryAt = 0;
@@ -549,6 +551,8 @@ async function drain() {
   const epoch = generation;
   while (desired.size && epoch === generation && snapshot.mode === 'account') {
     const [id, intent] = desired.entries().next().value as [string, Intent];
+    const beforeVersion = version;
+    const confirmedAbsent = knownMembership.has(id) && !savedMembership.has(id);
     try {
       const result =
         intent.kind === 'save'
@@ -576,6 +580,11 @@ async function drain() {
       if (desired.get(id) === intent) desired.delete(id);
       persistAccountIntents();
       publish({ sync: desired.size ? 'pending' : 'synced', message: null });
+      if (confirmedAbsent && liveSaves.has(intent) && result.version > beforeVersion) {
+        const title = presentations.get(id)?.title;
+        if (title && 'preferredVariantId' in result && typeof result.preferredVariantId === 'string')
+          measureWishlistAddition(result.preferredVariantId, title);
+      }
     } catch (error) {
       if (epoch !== generation) break;
       if (error instanceof WishlistApiError && error.status === 401) {
@@ -911,20 +920,29 @@ export const wishlistStore = {
     presentations.set(item.id, item);
     if (snapshot.mode === 'resolving' || snapshot.mode === 'expired') return false;
     if (snapshot.mode === 'guest') {
+      const alreadySaved = guest.items.some(({ productId }) => productId === item.id);
+      let saved: boolean;
       try {
-        if (guestMemoryOnly) return memoryGuestChange(item.id, 'save', preferredVariantId ?? null);
-        guest = writeGuestOperation(localStorage, item.id, 'save', preferredVariantId ?? null);
-        publish({ sync: 'synced', message: null });
-        return true;
+        if (guestMemoryOnly) {
+          saved = memoryGuestChange(item.id, 'save', preferredVariantId ?? null);
+        } else {
+          guest = writeGuestOperation(localStorage, item.id, 'save', preferredVariantId ?? null);
+          saved = guest.items.some(({ productId }) => productId === item.id);
+          publish({ sync: 'synced', message: null });
+        }
       } catch {
-        return memoryGuestChange(item.id, 'save', preferredVariantId ?? null);
+        saved = memoryGuestChange(item.id, 'save', preferredVariantId ?? null);
       }
+      if (saved && !alreadySaved) measureWishlistAddition(preferredVariantId, item.title);
+      return saved;
     }
-    desired.set(item.id, {
+    const intent: Intent = {
       kind: 'save',
       ...(preferredVariantId !== undefined ? { preference: preferredVariantId } : {}),
       attempts: 0,
-    });
+    };
+    liveSaves.add(intent);
+    desired.set(item.id, intent);
     const retained = persistAccountIntents();
     publish({
       sync: recoveredAccountIntent ? 'conflicted' : retained ? 'pending' : 'error',

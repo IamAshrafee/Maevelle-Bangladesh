@@ -41,7 +41,7 @@ export function commerceItemDestinationIdentity(item: CommerceItemDto) {
     internalSkuId: item.skuId,
     ga4ItemId: item.skuId,
     metaContentId: item.skuId,
-    merchantOfferId: item.skuId,
+
     orderLineMerchandiseId: item.skuId,
     inventoryIdentity: item.skuId,
   } as const;

@@ -9,21 +9,27 @@ import {
   type StorefrontSearchParams,
 } from '@/features/catalog/search-params';
 
-export const metadata: Metadata = {
-  title: 'Search',
-  description: 'Search Maevelle products by title, SKU, or category.',
-  robots: { index: false, follow: true },
-  alternates: { canonical: '/search' },
+type SearchRoute = {
+  readonly searchParams: Promise<StorefrontSearchParams>;
 };
 
-export default async function SearchPage({
-  searchParams,
-}: {
-  readonly searchParams: Promise<StorefrontSearchParams>;
-}) {
+export async function generateMetadata({ searchParams }: SearchRoute): Promise<Metadata> {
   const query = parseCatalogSearchParams(await searchParams);
+  const title = query.query ? `Search: ${query.query}` : 'Search';
+  return {
+    title,
+    description: 'Search Maevelle products by title, SKU, or category.',
+    robots: { index: false, follow: true },
+    alternates: { canonical: '/search' },
+  };
+}
+
+export default async function SearchPage({ searchParams }: SearchRoute) {
+  const query = parseCatalogSearchParams(await searchParams);
+  const heading = query.query ? `Results for “${query.query}”` : 'Search Maevelle';
+  const breadcrumbs = query.query ? [{ label: 'Search', href: '/search' }] : [];
   return (
-    <ListingPageFrame title="Search Maevelle" breadcrumbs={[]}>
+    <ListingPageFrame title={heading} breadcrumbs={breadcrumbs}>
       <form
         action="/search"
         className="flex max-w-xl gap-2"

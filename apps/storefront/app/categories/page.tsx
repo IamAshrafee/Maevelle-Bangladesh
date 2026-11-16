@@ -35,7 +35,7 @@ async function CategoryDirectory() {
         return (
           <li
             key={root.id}
-            className="min-w-0 rounded-xl border border-border bg-surface-container-lowest px-4 pb-2"
+            className="group min-w-0 rounded-xl border border-border bg-surface-container-lowest px-4 pb-2 transition-colors hover:border-primary/40"
           >
             <h2 className="text-headline-md font-semibold">
               <Link
@@ -85,9 +85,15 @@ export default async function CategoriesPage({
     );
   return (
     <ListingPageFrame title="Categories" breadcrumbs={[]}>
-      <Link className={catalogLinkStyle} href="/shop" prefetch={false}>
-        Shop All
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
+        <p className="max-w-xl text-body-md text-on-surface-variant">
+          Explore our curated collections, artisan jewelry, silk scarves, and everyday staples.
+        </p>
+        <Link className={catalogLinkStyle} href="/shop" prefetch={false}>
+          <span>Shop All Products</span>
+          <ChevronRightIcon aria-hidden="true" className="ml-1.5 size-4 text-primary" />
+        </Link>
+      </div>
       <Suspense
         fallback={
           <div className={directoryGrid} role="status">

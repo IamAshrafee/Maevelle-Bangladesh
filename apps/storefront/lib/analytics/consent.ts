@@ -72,7 +72,7 @@ export function acceptPrivacySnapshot(snapshot: PrivacyPreferencesDto, confirmed
   if (
     snapshot.schemaVersion !== 1 ||
     !/^[A-Za-z0-9_-]{43}$/.test(snapshot.context) ||
-    snapshot.externalDispatchEnabled !== false
+    typeof snapshot.externalDispatchEnabled !== 'boolean'
   )
     throw new Error('Invalid privacy response');
   if (confirmedSave) {
@@ -165,7 +165,7 @@ export async function savePrivacyChoices(
     publish({
       phase: 'ready',
       snapshot: saved,
-      message: 'Privacy choices saved. Advertising exports remain inactive.',
+      message: 'Privacy choices saved.',
     });
     return true;
   } catch (error) {
@@ -202,20 +202,30 @@ export function unknownConsentState(
 export function currentCommerceConsent(): CommerceConsentStateDto {
   const snapshot = state.snapshot;
   if (!snapshot || !['ready', 'conflict'].includes(state.phase)) return unknownConsentState();
-  const expiry = snapshot.purposes.ANALYTICS.expiresAt;
-  if (!expiry || !Number.isFinite(Date.parse(expiry)) || Date.parse(expiry) <= Date.now())
-    return unknownConsentState();
+  const decision = (purpose: 'ANALYTICS' | 'ADVERTISING') => {
+    const { effectiveDecision, expiresAt } = snapshot.purposes[purpose];
+    if (paused || guardPresent()) return 'DENIED';
+    return expiresAt && Date.parse(expiresAt) > Date.now() ? effectiveDecision : 'UNKNOWN';
+  };
   return {
     necessary: 'GRANTED',
-    analytics: paused ? 'DENIED' : snapshot.purposes.ANALYTICS.effectiveDecision,
-    marketing: 'DENIED',
+    analytics: decision('ANALYTICS'),
+    marketing: decision('ADVERTISING'),
     preferences: 'DENIED',
     recordedAt: snapshot.observationNotBefore ?? new Date().toISOString(),
   };
 }
+export function externalMeasurementAllowed(): boolean {
+  return (
+    !paused &&
+    (state.phase === 'ready' || state.phase === 'conflict') &&
+    state.snapshot?.externalDispatchEnabled === true
+  );
+}
 export const permitsAnalytics = (consent: CommerceConsentStateDto) =>
   consent.analytics === 'GRANTED';
-export const permitsMarketing = () => false;
+export const permitsMarketing = (consent?: CommerceConsentStateDto) =>
+  (consent ?? currentCommerceConsent()).marketing === 'GRANTED';
 export function currentObservationAuthority() {
   const snapshot = state.snapshot;
   return snapshot &&

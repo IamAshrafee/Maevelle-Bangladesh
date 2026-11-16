@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 
 import { cx } from '@/components/ui/classnames';
 import { BellIcon, BoltIcon, ShoppingBagIcon, StarIcon } from '@/components/ui/icons';
@@ -163,6 +164,7 @@ export function ProductCard({
   title,
   variant = 'auto',
 }: ProductCardProps) {
+  const router = useRouter();
   const { membership, toggleWishlist, pendingIds } = useWishlist();
   const [callbackWishlist, setCallbackWishlist] = useState(initialWishlist);
   const saved = onWishlistToggle ? callbackWishlist : membership(id);
@@ -199,9 +201,13 @@ export function ProductCard({
     });
   };
 
-  const handleCardClick = () => {
+  const handleCardClick = (e: React.MouseEvent) => {
     if (onClick) {
       onClick();
+      return;
+    }
+    if (href && !(e.target as HTMLElement).closest('button, a, input, select')) {
+      router.push(href);
     }
   };
 
@@ -209,7 +215,7 @@ export function ProductCard({
     <article
       aria-label={title}
       className={cx(
-        'group relative flex min-w-0 flex-col cursor-pointer select-none',
+        'group relative flex min-w-0 flex-col cursor-pointer',
         isSoldOut && 'opacity-90',
         className,
       )}
@@ -224,9 +230,11 @@ export function ProductCard({
         {href ? (
           <Link
             aria-label={`View ${title}`}
+            aria-hidden="true"
             className="absolute inset-0 z-[1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             href={href}
             prefetch={false}
+            tabIndex={-1}
           />
         ) : null}
         {/* Primary Product Artwork */}
@@ -236,7 +244,9 @@ export function ProductCard({
             className={cx(
               'size-full object-cover transition-[transform,opacity] duration-300 ease-out motion-reduce:transition-none',
               isSoldOut && 'filter grayscale-[30%]',
-              readyAlternate === secondaryImageUrl && readyAlternate && !isSoldOut &&
+              readyAlternate === secondaryImageUrl &&
+                readyAlternate &&
+                !isSoldOut &&
                 'group-hover:opacity-0',
             )}
             loading={eagerImage ? 'eager' : 'lazy'}
@@ -255,12 +265,18 @@ export function ProductCard({
         )}
 
         {/* Secondary Image for Desktop Hover Crossfade */}
-        {alternateRequested && secondaryImageUrl && currentImage && failedImage !== currentImage && !isSoldOut ? (
+        {alternateRequested &&
+        secondaryImageUrl &&
+        currentImage &&
+        failedImage !== currentImage &&
+        !isSoldOut ? (
           <img
             alt={imageAlt || title}
             aria-hidden="true"
-            className={cx('absolute inset-0 size-full object-cover opacity-0 transition-opacity duration-300 motion-reduce:transition-none pointer-events-none',
-              readyAlternate === secondaryImageUrl && 'group-hover:opacity-100')}
+            className={cx(
+              'absolute inset-0 size-full object-cover opacity-0 transition-opacity duration-300 motion-reduce:transition-none pointer-events-none',
+              readyAlternate === secondaryImageUrl && 'group-hover:opacity-100',
+            )}
             onLoad={() => setReadyAlternate(secondaryImageUrl)}
             onError={() => setReadyAlternate(undefined)}
             src={secondaryImageUrl}
@@ -443,7 +459,7 @@ export function ProductCard({
         <h3
           className={cx(
             'font-headline-sm text-headline-sm font-semibold leading-snug wrap-anywhere',
-            variant === 'desktop' ? 'line-clamp-2' : 'line-clamp-1 md:line-clamp-2',
+            'line-clamp-2',
             isSoldOut ? 'text-on-surface-variant' : 'text-on-surface',
           )}
         >
@@ -480,8 +496,13 @@ export function ProductCard({
               isSoldOut ? 'text-on-surface-variant' : 'text-on-surface',
             )}
           >
-            {price === null ? 'Price unavailable' : (
-              <>{pricePrefix && <span className="font-sans text-body-sm">{pricePrefix} </span>}<Money amount={price} currency={currency} /></>
+            {price === null ? (
+              'Price unavailable'
+            ) : (
+              <>
+                {pricePrefix && <span className="font-sans text-body-sm">{pricePrefix} </span>}
+                <Money amount={price} currency={currency} />
+              </>
             )}
           </span>
 

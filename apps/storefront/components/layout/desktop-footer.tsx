@@ -124,28 +124,28 @@ export function DesktopFooter({
             </span>
             <ul className="space-y-2 text-xs font-label-md text-on-surface-variant">
               <li>
-                <Link className="transition-colors duration-150 hover:text-primary" href="/categories/fine-jewelry">
-                  Freshwater Pearl Jewelry
+                <Link className="transition-colors duration-150 hover:text-primary" href="/collections">
+                  All Collections
                 </Link>
               </li>
               <li>
-                <Link className="transition-colors duration-150 hover:text-primary" href="/categories/fine-jewelry">
-                  18K Micro-Gold Vermeil
+                <Link className="transition-colors duration-150 hover:text-primary" href="/new-arrivals">
+                  New Arrivals
                 </Link>
               </li>
               <li>
-                <Link className="transition-colors duration-150 hover:text-primary" href="/categories/silk-scarves">
-                  Mulberry Silk Scarves
+                <Link className="transition-colors duration-150 hover:text-primary" href="/sale">
+                  Sale &amp; Special Offers
                 </Link>
               </li>
               <li>
-                <Link className="transition-colors duration-150 hover:text-primary" href="/categories/hair-accents">
-                  Plush Velvet Hair Ribbons
+                <Link className="transition-colors duration-150 hover:text-primary" href="/categories">
+                  Category Directory
                 </Link>
               </li>
               <li>
-                <Link className="transition-colors duration-150 hover:text-primary" href="/categories/handbags">
-                  Travertine &amp; Crossbody Bags
+                <Link className="transition-colors duration-150 hover:text-primary" href="/shop">
+                  Shop All Products
                 </Link>
               </li>
             </ul>
