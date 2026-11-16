@@ -1,0 +1,381 @@
+{
+  "formatVersion": 1,
+  "status": "proposed",
+  "builtAt": "2026-11-16T22:54:31.014488239Z",
+  "commitSha": "f8f3ccfedd0c1748c80b4742fbe50972330c245b",
+  "shortSha": "f8f3ccfedd0c",
+  "reviewCommitSha": "517017819f8df67e09cbce3eae2526fe89178742",
+  "reviewBranch": "integration/storefront-discovery-phase09-review",
+  "preflightBranch": "release/storefront-discovery-phase10-preflight",
+  "lockfile": {
+    "path": "pnpm-lock.yaml",
+    "gitBlob": "d695d6da8985c14cc2ad38bb19ccc09d186d8f38",
+    "sha256": "8729dd9d72b73ff2325b71e04748d501c8f88b147f2bbf8be2d6cd1363a62304"
+  },
+  "build": {
+    "context": "Canonical Git archive of commitSha, repository root",
+    "trackedContextFilesVerified": 2868,
+    "phase09InventoryEntriesVerified": 122,
+    "platform": "linux/amd64",
+    "nodeVersion": "24.22.3",
+    "pnpmVersion": "11.19.0",
+    "frozenLockfile": true,
+    "dockerEngine": "29.8.2",
+    "buildx": "0.37.2",
+    "buildArguments": {},
+    "secretMounts": [],
+    "revisionLabel": "f8f3ccfedd0c1748c80b4742fbe50972330c245b",
+    "base": {
+      "repository": "docker.io/library/node",
+      "tag": "24-bookworm-slim",
+      "indexDigest": "sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54",
+      "platformManifestDigest": "sha256:0e2646ab57e77b7a384a0cb59b6815b182c77e1f9c3ba36bd8435bd9c4e6680e",
+      "createdAt": "2026-11-11T18:43:08.365736666Z"
+    }
+  },
+  "images": {
+    "api": {
+      "repository": "ghcr.io/iamashrafee/maevelle-api",
+      "digest": null,
+      "ref": null,
+      "publicationStatus": "pending-authorization",
+      "dockerfile": "infrastructure/docker/Dockerfile.api",
+      "localRef": "maevelle-phase10/api:f8f3ccfe",
+      "localImageId": "sha256:359cc8822394aa57e4a647db4aab0006913d4ab9bdc15456c3ea0d53f27161bc",
+      "localOciIndexDigest": "sha256:359cc8822394aa57e4a647db4aab0006913d4ab9bdc15456c3ea0d53f27161bc",
+      "platformManifestDigest": "sha256:97991bbf52844a8dd58ba638a5e5732833f46d1bce7685e2ab3f32f3c901ec9d",
+      "configDigest": "sha256:c8f42fbf7da8c2d81b6d1e91d809aa21f78f43e480200f4a95011820e9a81362",
+      "createdAt": "2026-11-16T22:51:25.049457309Z",
+      "sizeBytes": 1327425416,
+      "entrypoint": [
+        "node",
+        "apps/api/dist/src/server.js"
+      ],
+      "uid": 1001,
+      "nodeVersion": "24.22.3",
+      "versions": {
+        "application": "0.0.0"
+      },
+      "buildStatus": "passed",
+      "runtimeSmokeStatus": "passed",
+      "artifactCredentialScanStatus": "passed-targeted",
+      "projectTestOrFixturePaths": 116,
+      "health": [
+        "/health/live",
+        "/health/ready",
+        "/api/health/live (gateway)",
+        "/api/health/ready (gateway)"
+      ]
+    },
+    "worker": {
+      "repository": "ghcr.io/iamashrafee/maevelle-worker",
+      "digest": null,
+      "ref": null,
+      "publicationStatus": "pending-authorization",
+      "dockerfile": "infrastructure/docker/Dockerfile.worker",
+      "localRef": "maevelle-phase10/worker:f8f3ccfe",
+      "localImageId": "sha256:0a53dd424075266183f8af0935f4c3b2768844dbb9cf437210fd9ba21ee3b983",
+      "localOciIndexDigest": "sha256:0a53dd424075266183f8af0935f4c3b2768844dbb9cf437210fd9ba21ee3b983",
+      "platformManifestDigest": "sha256:ff4b692df1a2a50a8e6b652f95ea3bcc554bc3cc765086f2b4174938f0e7a38d",
+      "configDigest": "sha256:f6e9ee9a7ee3fa8125801638578f462e366fa4c51a3acc5dabe20b1a877946bb",
+      "createdAt": "2026-11-16T22:52:04.965654606Z",
+      "sizeBytes": 1320864694,
+      "entrypoint": [
+        "node",
+        "apps/worker/dist/src/server.js"
+      ],
+      "uid": 1001,
+      "nodeVersion": "24.22.3",
+      "versions": {
+        "application": "0.0.0"
+      },
+      "buildStatus": "passed",
+      "runtimeSmokeStatus": "passed",
+      "artifactCredentialScanStatus": "passed-targeted",
+      "projectTestOrFixturePaths": 86,
+      "health": [
+        "process state",
+        "PostgreSQL startup probe",
+        "processing logs and queue progress"
+      ]
+    },
+    "admin": {
+      "repository": "ghcr.io/iamashrafee/maevelle-admin",
+      "digest": null,
+      "ref": null,
+      "publicationStatus": "pending-authorization",
+      "dockerfile": "infrastructure/docker/Dockerfile.admin",
+      "localRef": "maevelle-phase10/admin:f8f3ccfe",
+      "localImageId": "sha256:cb28038019adaf90bf3de9a698e25747f5b38a3bd1d76663291faf0a9041d6a4",
+      "localOciIndexDigest": "sha256:cb28038019adaf90bf3de9a698e25747f5b38a3bd1d76663291faf0a9041d6a4",
+      "platformManifestDigest": "sha256:e615ea328da50bea4d0f95689ec380c5a922082a7566ab97c270daed2e6ac680",
+      "configDigest": "sha256:efc0702c2a1b0a484ae59647cfabe1dec434bff449585ce769cbfa3b2e06b762",
+      "createdAt": "2026-11-16T22:53:39.49122223Z",
+      "sizeBytes": 1394765944,
+      "entrypoint": [
+        "node",
+        "apps/admin/server.js"
+      ],
+      "uid": 1001,
+      "nodeVersion": "24.22.3",
+      "versions": {
+        "next": "16.4.6",
+        "react": "19.2.8",
+        "reactDom": "19.2.8"
+      },
+      "buildStatus": "passed",
+      "runtimeSmokeStatus": "passed",
+      "artifactCredentialScanStatus": "passed-targeted",
+      "projectTestOrFixturePaths": 0,
+      "health": [
+        "/admin/login",
+        "/admin/_next/static/*",
+        "protected redirect and auth session"
+      ]
+    },
+    "storefront": {
+      "repository": "ghcr.io/iamashrafee/maevelle-storefront",
+      "digest": null,
+      "ref": null,
+      "publicationStatus": "pending-authorization",
+      "dockerfile": "infrastructure/docker/Dockerfile.storefront",
+      "localRef": "maevelle-phase10/storefront:f8f3ccfe",
+      "localImageId": "sha256:6b429686ff5f9ef2be90cbc24efb6c23b40f9bf8a0dc5622f3f8e871aac06a9d",
+      "localOciIndexDigest": "sha256:6b429686ff5f9ef2be90cbc24efb6c23b40f9bf8a0dc5622f3f8e871aac06a9d",
+      "platformManifestDigest": "sha256:263928fde2a0ef5ec634b208b452cd7e7b30e80d4d09b72c49cd078a6a348257",
+      "configDigest": "sha256:62f15f856b7eb7ab94b48bbe5e1f601aa8c89e8c4ea2de0e57838bdff61b1c87",
+      "createdAt": "2026-11-16T22:54:31.014488239Z",
+      "sizeBytes": 1354631100,
+      "entrypoint": [
+        "node",
+        "apps/storefront/server.js"
+      ],
+      "uid": 1001,
+      "nodeVersion": "24.22.3",
+      "versions": {
+        "next": "16.4.6",
+        "react": "19.2.8",
+        "reactDom": "19.2.8"
+      },
+      "buildStatus": "passed",
+      "runtimeSmokeStatus": "passed",
+      "artifactCredentialScanStatus": "passed-targeted",
+      "projectTestOrFixturePaths": 0,
+      "health": [
+        "/",
+        "/_next/static/*",
+        "/shop",
+        "/sitemap.xml",
+        "API-backed discovery"
+      ]
+    }
+  },
+  "schema": {
+    "baselineRelease": "ccd405c1e6fa8c827307977b947a4a3dbce859f5",
+    "migrationNames": [
+      "0000_extensions_and_database_baseline",
+      "0001_platform_core",
+      "0002_audit_foundation",
+      "0003_platform_operations",
+      "0004_iam_and_authentication",
+      "0005_iam_user_normalization",
+      "0200_catalog",
+      "0300_sizing",
+      "0301_sizing_category_defaults",
+      "0400_media",
+      "0500_warehouse",
+      "0600_inventory",
+      "0601_inventory_stocktake_session_timestamp",
+      "0650_geography",
+      "0700_customers",
+      "0800_pricing",
+      "0900_promotions",
+      "1000_cart",
+      "1001_geography_source_code_nulls",
+      "1100_orders_checkout_cod",
+      "1200_payments",
+      "1201_checkout_payment_default",
+      "1202_refund_allocations",
+      "1300_fulfillment",
+      "1400_delivery",
+      "1500_procurement",
+      "1600_inbound_shipment",
+      "1700_receiving",
+      "1800_landed_cost",
+      "1900_costing",
+      "1901_costing_adjustment_effects",
+      "2000_returns",
+      "2100_return_cost_recovery",
+      "2101_return_cost_layer_provenance",
+      "2200_finance",
+      "2300_reviews",
+      "2400_notifications_integrations",
+      "2500_analytics",
+      "2600_admin_operations",
+      "2601_notifications_integrations_operations",
+      "2602_analytics_reporting_operations",
+      "2603_admin_operations_complete",
+      "2700_storefront_search",
+      "2701_operational_controls",
+      "2800_supply_operations",
+      "2900_asset_management",
+      "3000_centralized_runtime_settings",
+      "3100_unit_traceability",
+      "3200_messaging_core",
+      "3201_messaging_reconciliation",
+      "3202_messaging_performance",
+      "3203_media_purge_recovery",
+      "3204_media_purge_reference_indexes",
+      "3205_external_media_imports",
+      "3206_media_rendition_repair",
+      "3207_product_recommendations",
+      "3208_wishlist_sharing",
+      "3209_account_wishlist",
+      "3210_wishlist_share_lifecycle",
+      "3211_wishlist_share_receipt_tombstones",
+      "3212_wishlist_analytics",
+      "3213_cart_foundation",
+      "3214_cart_credential_retirement",
+      "3215_cart_integrity",
+      "3216_account_cart",
+      "3217_cart_analytics",
+      "3218_cart_observations",
+      "3219_checkout_foundation",
+      "3220_checkout_delivery",
+      "3221_checkout_quotes",
+      "3222_manual_payment_integrity",
+      "3223_checkout_placement",
+      "3224_commerce_measurement",
+      "3225_privacy_preferences",
+      "3226_retail_money_settlement",
+      "3227_checkout_delivery_areas",
+      "3228_catalog_category_paths",
+      "3229_catalog_merchandising"
+    ],
+    "immutableBaselineCount": 51,
+    "baselineLast": "3202_messaging_performance",
+    "postgresMinimumMajor": 18,
+    "localPostgresVersion": "18.7",
+    "localPostgresImageRef": "postgres@sha256:2ea8630df176ad090ec92136dee850397c5af8781e4bcf2e4162593691c61bbc",
+    "localFreshStatus": "passed",
+    "localUpgradeStatus": "passed",
+    "populatedUpgradeCount": 27,
+    "localApplied": 78,
+    "localPending": 0,
+    "stagedLedger": null,
+    "requiresCoordinatedWriterCutoverWhenPending": true
+  },
+  "runtimeRequirements": {
+    "api": [
+      "DATABASE_URL",
+      "BETTER_AUTH_SECRET",
+      "AUTH_ENCRYPTION_KEY",
+      "BETTER_AUTH_URL",
+      "AUTH_TRUSTED_ORIGINS",
+      "API_HOST",
+      "API_PORT",
+      "API_TRUSTED_GATEWAY_IP",
+      "STOREFRONT_BASE_URL",
+      "STOREFRONT_ORGANIZATION_CODE",
+      "MEDIA_STORAGE_PROVIDER",
+      "MEDIA_STORAGE_PATH"
+    ],
+    "worker": [
+      "DATABASE_URL",
+      "BETTER_AUTH_URL",
+      "BETTER_AUTH_SECRET",
+      "AUTH_ENCRYPTION_KEY",
+      "WORKER_HEARTBEAT_INTERVAL_MS",
+      "MEDIA_STORAGE_PROVIDER",
+      "MEDIA_STORAGE_PATH",
+      "EMAIL_ENABLED",
+      "SMS_ENABLED"
+    ],
+    "sharedBackendCapacity": [
+      "DATABASE_POOL_MAX",
+      "LOG_LEVEL"
+    ],
+    "admin": [
+      "ADMIN_INTERNAL_API_URL",
+      "HOSTNAME",
+      "PORT"
+    ],
+    "storefront": [
+      "STOREFRONT_BASE_URL",
+      "STOREFRONT_INTERNAL_API_URL",
+      "HOSTNAME",
+      "PORT"
+    ],
+    "ingress": [
+      "MAEVELLE_NGINX_PEER",
+      "Canonical HTTPS origin with /api stripped and /admin preserved"
+    ],
+    "databaseMount": "/var/lib/postgresql",
+    "localMediaMount": "/app/var/media"
+  },
+  "analytics": {
+    "providerBuildVariablesUnset": [
+      "NEXT_PUBLIC_GA4_MEASUREMENT_ID",
+      "NEXT_PUBLIC_GTM_CONTAINER_ID",
+      "NEXT_PUBLIC_META_PIXEL_ID",
+      "NEXT_PUBLIC_ANALYTICS_DEBUG"
+    ],
+    "storefrontClientFilesScanned": 56,
+    "providerIdMatches": 0,
+    "externalDispatchEnabled": false,
+    "externalDispatchFalseVerifiedAfterBothGrants": true,
+    "browserPurchaseEnabled": false,
+    "browserWireCapture": "not-run-in-phase10",
+    "activationAuthorized": false
+  },
+  "recovery": {
+    "databaseMediaCoordinatedBackupRequired": true,
+    "offHostReadbackRequired": true,
+    "isolatedRestoreRequired": true,
+    "backupSetId": null,
+    "restoreReportId": null,
+    "schemaCompatibleRollbackRef": null,
+    "migrationDownSupportedFor3229": false,
+    "status": "blocked-unverified"
+  },
+  "localVerification": {
+    "builds": "passed",
+    "runtimeSmoke": "passed",
+    "freshAndPopulatedMigrations": "passed",
+    "sourceScans": "passed",
+    "finalImageCredentialScan": "passed-targeted",
+    "productionLockAuditAdvisories": 0,
+    "testFixtureExclusion": "failed-api-and-worker",
+    "restartTransientApi502Observed": true,
+    "appSigtermExitCodes": {
+      "api": 0,
+      "worker": 0,
+      "admin": 143,
+      "storefront": 143
+    }
+  },
+  "target": {
+    "currentInventory": "not-run",
+    "platform": null,
+    "canonicalOrigin": null,
+    "dns": null,
+    "tls": null,
+    "liveImages": null,
+    "postgresVersion": null,
+    "ledger": null,
+    "volumeMappings": null,
+    "capacity": null,
+    "timerState": null,
+    "ingressAuthCspAcceptance": "not-run",
+    "deviceCommerceMediaLoadAcceptance": "not-run"
+  },
+  "publication": {
+    "authorized": false,
+    "releaseManifestRepository": "ghcr.io/iamashrafee/maevelle-release",
+    "releaseManifestDigest": null,
+    "releaseManifestRef": null,
+    "readyMarker": null
+  },
+  "stagingDecision": "blocked",
+  "phaseVerdict": "partially-complete"
+}
