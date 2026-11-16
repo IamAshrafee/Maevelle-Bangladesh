@@ -159,7 +159,7 @@ export function AssetDetail({ assetId }: { readonly assetId: string }) {
 
       {/* Tabs navigation */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="w-full justify-start overflow-x-auto">
+        <TabsList className="w-full justify-start overflow-x-auto overscroll-x-contain">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="financial">Acquisition & Finance</TabsTrigger>
           <TabsTrigger value="maintenance">

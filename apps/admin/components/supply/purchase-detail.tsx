@@ -491,7 +491,7 @@ export function PurchaseDetail({ purchaseId }: { purchaseId: string }) {
 
         {/* Tabbed Focused Workspaces */}
         <Tabs value={activeTab} onValueChange={changeTab} className="space-y-4">
-          <TabsList variant="default" className="w-full justify-start overflow-x-auto">
+          <TabsList variant="default" className="w-full justify-start overflow-x-auto overscroll-x-contain">
             <TabsTrigger value="items" className="gap-2">
               <Package className="size-4" />
               <span>Purchase Items</span>

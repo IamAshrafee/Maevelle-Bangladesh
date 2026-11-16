@@ -368,7 +368,7 @@ export function ShipmentDetail({ shipmentId }: ShipmentDetailProps) {
       >
         <TabsList
           variant="line"
-          className="w-full justify-start overflow-x-auto border-b rounded-none px-0"
+          className="w-full justify-start overflow-x-auto overscroll-x-contain border-b rounded-none px-0"
         >
           <TabsTrigger value="items" className="gap-1.5">
             <Package className="size-3.5" />
