@@ -107,33 +107,29 @@ export function QuotePanel({
       className="min-w-0 space-y-5 rounded-2xl border border-border-subtle bg-surface-container-lowest p-4 sm:p-6"
     >
       <header className="space-y-2">
-        <p className="text-xs font-semibold uppercase tracking-widest text-primary">
-          Your evaluated selection
-        </p>
         <h2
           ref={heading}
           tabIndex={-1}
           id="quote-heading"
           className="font-serif text-2xl font-semibold"
         >
-          Amounts to review
+          Order summary
         </h2>
         <p className="text-sm leading-relaxed text-on-surface-variant">
-          Review merchandise, discounts and delivery together. This is not a purchase or a final
-          payable amount.
+          Check your items, discounts and delivery before choosing a payment method.
         </p>
       </header>
       <div ref={feedback} tabIndex={-1} className="space-y-3" aria-live="polite" aria-atomic="true">
         {s.phase === 'loading' && (
           <p role="status" className="text-sm text-on-surface-variant">
-            Checking the latest evaluation…
+            Checking your order summary…
           </p>
         )}
         {s.phase === 'saving' && (
           <p role="status" className="text-sm text-on-surface-variant">
             {s.pending?.kind === 'acknowledge'
               ? 'Recording your review…'
-              : 'Evaluating your selection…'}
+              : 'Updating your order summary…'}
           </p>
         )}
         {s.notice && (
@@ -150,9 +146,7 @@ export function QuotePanel({
           <Notice
             variant="warning"
             title={
-              s.phase === 'unknown'
-                ? 'Evaluation awaiting confirmation'
-                : 'Evaluation needs attention'
+              s.phase === 'unknown' ? 'Update awaiting confirmation' : 'Check your order summary'
             }
           >
             {s.issue.message}
@@ -169,7 +163,7 @@ export function QuotePanel({
               disabled={busy || clock < (s.issue?.retryAt ?? 0)}
               onClick={() => void action(actions.retry, true)}
             >
-              Retry same evaluation request
+              Retry update
             </Button>
           </div>
         )}
@@ -187,7 +181,7 @@ export function QuotePanel({
                 )
               }
             >
-              {s.conflictReady ? 'I checked the latest details' : 'Check latest evaluation'}
+              {s.conflictReady ? 'I checked the latest details' : 'Check latest total'}
             </Button>
           </div>
         )}
@@ -198,29 +192,26 @@ export function QuotePanel({
             <p className="font-semibold">
               {eligible
                 ? q.acknowledged
-                  ? 'Evaluated components reviewed'
-                  : 'Current evaluation'
+                  ? 'Order summary reviewed'
+                  : 'Current subtotal and delivery'
                 : q.status === 'SUPERSEDED'
-                  ? 'A newer evaluation is available'
+                  ? 'An updated total is available'
                   : q.status === 'EXPIRED' || localExpiry
-                    ? 'Evaluation needs refreshing'
-                    : 'Previous evaluation — check before continuing'}
+                    ? 'Update your total'
+                    : 'Check the latest total before continuing'}
             </p>
             <p className="text-xs text-on-surface-variant">
-              Evaluated{' '}
+              Updated{' '}
               <time dateTime={q.evaluatedAt}>
                 {new Intl.DateTimeFormat('en-BD', {
                   dateStyle: 'medium',
                   timeStyle: 'short',
                 }).format(new Date(q.evaluatedAt))}
               </time>
-              . Validity is checked again by Maevelle.
+              .
             </p>
             {(q.status !== 'CURRENT' || !checked || localExpiry) && (
-              <p>
-                This evaluation cannot be acknowledged as current. Check the latest conditions or
-                request a fresh evaluation after reviewing your inputs.
-              </p>
+              <p>Check your delivery details and update the total before continuing.</p>
             )}
             {q.issues.length > 0 && (
               <ul className="list-inside list-disc space-y-1">
@@ -241,9 +232,7 @@ export function QuotePanel({
                       {c.code}
                     </span>
                     <span className="ml-2 text-on-surface-variant">
-                      {c.status === 'EFFECTIVE'
-                        ? 'Effective in this evaluation'
-                        : 'No current benefit'}
+                      {c.status === 'EFFECTIVE' ? 'Applied to this total' : 'No current benefit'}
                     </span>
                   </li>
                 ))}
@@ -271,7 +260,7 @@ export function QuotePanel({
                   disabled={busy || pending}
                   onClick={() => void action(actions.previous)}
                 >
-                  Compare with previous evaluation
+                  Compare with previous total
                 </Button>
               )}
             </div>
@@ -280,7 +269,7 @@ export function QuotePanel({
             <div className="space-y-3 border-t border-border-subtle pt-4">
               {couponEditing && (
                 <p className="text-sm text-on-surface-variant">
-                  Evaluate your changed coupon entries before acknowledging these amounts.
+                  Update the total to apply your coupon changes.
                 </p>
               )}
               <Button
@@ -288,7 +277,7 @@ export function QuotePanel({
                 disabled={locked || couponEditing}
                 onClick={() => void action(actions.acknowledge, true)}
               >
-                I’ve reviewed these amounts
+                Continue to payment
               </Button>
             </div>
           )}
@@ -296,9 +285,7 @@ export function QuotePanel({
       )}
       {!q && s.phase !== 'loading' && (
         <p className="text-sm text-on-surface-variant">
-          {s.phase === 'idle'
-            ? 'Check for a saved evaluation, or save your delivery details and evaluate this selection.'
-            : 'No evaluation is saved yet. Save your delivery details, then evaluate this selection.'}
+          Save your delivery details to calculate your total.
         </p>
       )}
       {inputNeedsReview && (
@@ -333,21 +320,23 @@ export function QuotePanel({
               fullWidth
               disabled={locked || inputNeedsReview}
               loading={s.phase === 'saving' && s.pending?.kind === 'create'}
-              loadingLabel="Evaluating amounts"
+              loadingLabel="Updating total"
               onClick={() => void action(() => actions.create(), true)}
             >
-              {q ? 'Evaluate current bag again' : 'Evaluate current bag'}
+              {q ? 'Update total' : 'Calculate total'}
             </Button>
           </>
         )}
         <div className="flex flex-wrap gap-3">
-          <Button
-            variant="ghost"
-            disabled={busy || pending || clock < (s.issue?.retryAt ?? 0)}
-            onClick={() => void action(actions.refresh)}
-          >
-            Check latest evaluation
-          </Button>
+          {(s.issue || (q && !eligible)) && (
+            <Button
+              variant="ghost"
+              disabled={busy || pending || clock < (s.issue?.retryAt ?? 0)}
+              onClick={() => void action(actions.refresh)}
+            >
+              Check latest total
+            </Button>
+          )}
           <Link
             className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline underline-offset-4"
             href="/cart"
@@ -356,10 +345,6 @@ export function QuotePanel({
           </Link>
         </div>
       </div>
-      <p className="text-xs leading-relaxed text-on-surface-variant">
-        Reviewing these components does not place an order, guarantee prices or hold stock. Courier
-        compatibility is not confirmed. Purchasing remains unavailable.
-      </p>
     </section>
   );
 }

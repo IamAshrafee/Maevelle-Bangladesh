@@ -1,6 +1,7 @@
 import type {
   CheckoutAreaPageDto,
   CheckoutDeliveryInput,
+  CheckoutDeliveryRatesDto,
   CheckoutDeliveryStateDto,
   ShopperAddressDto,
   ShopperAddressInput,
@@ -190,3 +191,22 @@ export const deliveryApi = {
     return value;
   },
 };
+
+export async function getCheckoutDeliveryRates(signal: AbortSignal) {
+  const value = await requestWithDeadline<CheckoutDeliveryRatesDto>(
+    `${base}/checkout/delivery-rates`,
+    { signal, cache: 'no-store' },
+  );
+  if (!value) invalid();
+  for (const rate of [value.dhaka, value.nationwide]) {
+    if (
+      rate !== null &&
+      (typeof rate?.amount !== 'string' ||
+        !/^\d{1,16}(?:\.\d{1,4})?$/.test(rate.amount) ||
+        typeof rate.currency !== 'string' ||
+        !/^[A-Z]{3}$/.test(rate.currency))
+    )
+      invalid();
+  }
+  return value;
+}

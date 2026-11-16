@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { CheckoutSourceDto } from '@maevelle/contracts';
 import { Button } from '@/components/ui/button';
-import { checkoutPreviewEnabled } from '../availability';
+import { useCheckoutAvailability } from '../use-checkout-availability';
 import { reviewIssue } from '../foundation-errors';
 
 export function CheckoutEntry({
@@ -25,8 +25,10 @@ export function CheckoutEntry({
     lock = useRef(false);
   const [busy, setBusy] = useState(false),
     [message, setMessage] = useState('');
+  const { methods, loading } = useCheckoutAvailability();
+  const available = methods.length > 0;
   async function begin() {
-    if (lock.current || !source || disabled || !checkoutPreviewEnabled) return;
+    if (lock.current || !source || disabled || !available) return;
     lock.current = true;
     setBusy(true);
     onPendingChange?.(true);
@@ -44,26 +46,33 @@ export function CheckoutEntry({
       onPendingChange?.(false);
     }
   }
+  if (!available && !message)
+    return !loading && label === 'Checkout' ? (
+      <p role="status" className="text-sm text-on-surface-variant">
+        Checkout is temporarily unavailable. Your bag is saved.
+      </p>
+    ) : null;
   return (
     <div className="min-w-0 space-y-2">
-      <Button
-        variant="outline"
-        fullWidth
-        disabled={!checkoutPreviewEnabled || disabled || !source}
-        loading={busy}
-        onClick={() => void begin()}
-      >
-        {checkoutPreviewEnabled ? `${label} · Review preview` : label}
-      </Button>
-      <p role="status" aria-live="polite" className="text-sm text-on-surface-variant">
-        {message ||
-          (checkoutPreviewEnabled
-            ? 'Development review only. Ordering is unavailable.'
-            : 'Online checkout is currently unavailable.')}
-      </p>
-      {message && checkoutPreviewEnabled && (
+      {available && (
+        <Button
+          variant={label === 'Checkout' ? 'primary' : 'outline'}
+          fullWidth
+          disabled={disabled || !source}
+          loading={busy}
+          onClick={() => void begin()}
+        >
+          {label}
+        </Button>
+      )}
+      {message && (
+        <p role="status" className="text-sm text-on-surface-variant">
+          {message}
+        </p>
+      )}
+      {message && (
         <Button variant="ghost" onClick={() => router.push('/checkout')}>
-          Recover review
+          Return to checkout
         </Button>
       )}
     </div>

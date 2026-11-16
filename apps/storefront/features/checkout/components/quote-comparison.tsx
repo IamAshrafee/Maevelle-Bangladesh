@@ -7,7 +7,7 @@ const labels = {
   MERCHANDISE: 'Item details or prices',
   DISCOUNTS: 'Discounts',
   SHIPPING: 'Delivery charge',
-  CONFIGURATION: 'Commercial conditions',
+  CONFIGURATION: 'Checkout settings',
 };
 export function QuoteComparison({
   current,
@@ -20,9 +20,9 @@ export function QuoteComparison({
   const sameCurrency = current.facts.currency === previous.facts.currency;
   return (
     <div className="space-y-3 rounded-xl border border-border-subtle p-4">
-      <h3 className="font-semibold">Compared with your previous evaluation</h3>
+      <h3 className="font-semibold">Changes to your order summary</h3>
       <p className="text-xs text-on-surface-variant">
-        Previous and latest evaluated components. Neither is a final payable amount.
+        Compare the previous and current estimates before continuing.
       </p>
       {current.changes.length > 0 && (
         <p className="text-sm">Review: {current.changes.map((c) => labels[c]).join(' · ')}.</p>
@@ -39,7 +39,7 @@ export function QuoteComparison({
                       merchandiseSubtotal: 'Merchandise',
                       discountTotal: 'Discounts',
                       shipping: 'Delivery',
-                      evaluatedTotal: 'Evaluated components total',
+                      evaluatedTotal: 'Estimated total',
                     }[key]
                   }
                 </dt>
@@ -89,7 +89,7 @@ export function QuoteComparison({
                   )}
                 </>
               ) : (
-                <p>Added to this evaluation.</p>
+                <p>Added to this summary.</p>
               )}
             </li>
           );
@@ -98,14 +98,13 @@ export function QuoteComparison({
           .filter((old) => !current.facts.lines.some((l) => l.variantId === old.variantId))
           .map((old) => (
             <li className="break-words" key={old.id}>
-              {old.title} · No longer in this evaluation.
+              {old.title} · Removed from this summary.
             </li>
           ))}
       </ul>
       {current.changes.length === 0 && (
         <p className="text-sm">
-          No evaluated component changes were reported. This is still a separate evaluation to
-          review.
+          The amounts stayed the same. Review the updated summary before continuing.
         </p>
       )}
     </div>

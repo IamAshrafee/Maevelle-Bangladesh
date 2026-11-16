@@ -16,7 +16,7 @@ export function FinalTermsSummary({
       terms.discountTotal === '0.0000' ? terms.discountTotal : `-${terms.discountTotal}`,
     ],
     ['Delivery', terms.shipping],
-    ['Tax', terms.tax],
+    [terms.taxTreatment === 'INCLUDED' ? 'Additional tax (tax included)' : 'Tax', terms.tax],
     ['Payment charges', terms.paymentFees],
     ['Rounding adjustment', terms.roundingAdjustment],
   ] as const;
@@ -40,8 +40,6 @@ export function FinalTermsSummary({
             </dd>
           </div>
         ))}
-        <dt>Tax treatment</dt>
-        <dd className="break-words text-right">{terms.taxTreatment}</dd>
       </dl>
       <div className="space-y-1 rounded-xl bg-surface-container-low p-4">
         <p className="text-sm font-medium">

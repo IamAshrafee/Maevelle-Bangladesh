@@ -153,7 +153,7 @@ describe('Phase 05A placement protocol and confirmation UI', () => {
     const markup = renderToStaticMarkup(
       <PlacementPanel review={EMPTY_REVIEW} clock={Date.now()} />,
     );
-    expect(markup).toContain('No payment is due');
+    expect(markup).toContain('Review your order summary');
     expect(markup).not.toMatch(/Place order|Final payable|Transaction ID|receiving number/);
   });
 

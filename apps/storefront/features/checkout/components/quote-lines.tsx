@@ -16,7 +16,7 @@ export const QuoteLines = memo(function QuoteLines({
   products: Readonly<Record<string, StorefrontProductDto>>;
 }) {
   return (
-    <ol className="divide-y divide-border-subtle" aria-label="Evaluated items">
+    <ol className="divide-y divide-border-subtle" aria-label="Order items">
       {quote.facts.lines.map((line) => {
         const handle = handles[line.variantId];
         const product = handle ? products[handle] : undefined;

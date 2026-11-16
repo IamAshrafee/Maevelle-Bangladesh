@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
+import { Spinner } from '@/components/ui/spinner';
+import { CheckoutEmptyState } from './checkout-empty-state';
 import { reviewActions, useReviewSnapshot } from '../foundation-runtime';
 import { DeliveryPanel } from './delivery-panel';
 import { ReviewItems } from './review-items';
@@ -58,6 +60,42 @@ export function CheckoutReview() {
       setActionError('The action could not be confirmed. Check the review before continuing.');
     }
   }
+
+  const isEmpty =
+    !draft &&
+    !orderStage &&
+    !busy &&
+    !pending &&
+    !state.guestCandidate &&
+    !state.issue;
+
+  if (!draft && !orderStage && !state.guestCandidate && !state.issue && busy) {
+    return (
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto flex min-h-[60vh] max-w-6xl items-center justify-center px-4 py-12"
+      >
+        <div className="flex flex-col items-center gap-3 text-center">
+          <Spinner size="lg" variant="primary" />
+          <p className="text-sm text-on-surface-variant">Checking your checkout session…</p>
+        </div>
+      </main>
+    );
+  }
+
+  if (isEmpty) {
+    return (
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto min-h-[60vh] max-w-6xl px-4 py-8 sm:px-6 sm:py-12"
+      >
+        <CheckoutEmptyState />
+      </main>
+    );
+  }
+
   return (
     <main
       id="main-content"
@@ -65,10 +103,9 @@ export function CheckoutReview() {
       className="mx-auto min-h-[60vh] max-w-6xl space-y-6 px-4 py-8 sm:px-6 sm:py-12"
     >
       <header className="space-y-2">
-        <p className="text-sm font-semibold uppercase tracking-widest text-primary">
-          Development preview
-        </p>
-        <h1 className="font-serif text-3xl font-semibold">Your checkout</h1>
+        <h1 className="font-serif text-3xl font-semibold">
+          {orderStage ? 'Your order' : 'Checkout'}
+        </h1>
         <p className="text-on-surface-variant">
           {orderStage
             ? 'Check the order connected to this checkout.'
@@ -270,11 +307,6 @@ export function CheckoutReview() {
             <PlacementPanel key={`${state.partition}:${draft.id}`} review={state} clock={clock} />
           </div>
         </div>
-      )}
-      {!draft && !busy && !pending && !state.guestCandidate && (
-        <p className="rounded-2xl border border-border-subtle p-6">
-          No review is open for this shopper. Start with a product or your bag.
-        </p>
       )}
       {state.partition === 'guest' && !orderStage && (
         <div className="flex flex-wrap gap-3">

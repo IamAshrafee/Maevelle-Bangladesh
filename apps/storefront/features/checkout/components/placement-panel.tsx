@@ -52,16 +52,32 @@ function FinalApproval({ terms, submit }: { terms: CheckoutFinalTermsDto; submit
   );
 }
 
-export function PlacementPanel({ review, clock }: { review: ReviewSnapshot; clock: number }) {
-  const [method, setMethod] = useState<CheckoutPlacementMethod | ''>('');
+export function PlacementPanel({
+  review,
+  clock,
+  methods = checkoutPlacementMethods,
+}: {
+  review: ReviewSnapshot;
+  clock: number;
+  methods?: readonly CheckoutPlacementMethod[];
+}) {
+  const [selectedMethod, setMethod] = useState<CheckoutPlacementMethod | ''>('');
+  const method = methods.length === 1 ? methods[0]! : selectedMethod;
+  const canChoosePayment = methods.some((option) => !!reviewedTermsInput(review, option, clock));
   const p = review.placement;
   const busy = placementBusy(p);
   const final =
-    p.terms && p.terms.method === method && !busy && usableTerms(review, p.terms, clock)
+    p.terms &&
+    p.terms.method === method &&
+    methods.includes(method) &&
+    !busy &&
+    usableTerms(review, p.terms, clock)
       ? p.terms
       : null;
   const canCheck =
-    !!reviewedTermsInput(review, method || 'COD', clock) &&
+    !!method &&
+    methods.includes(method) &&
+    !!reviewedTermsInput(review, method, clock) &&
     !busy &&
     clock >= (p.issue?.retryAt ?? 0);
   return (
@@ -72,60 +88,56 @@ export function PlacementPanel({ review, clock }: { review: ReviewSnapshot; cloc
       <h2 id="checkout-final-payment" className="font-serif text-xl font-semibold">
         Payment
       </h2>
-      {!final && (
-        <Notice variant="info">
-          Ordering is unavailable without approved final terms. No payment is due from this review.
-        </Notice>
+      {!canChoosePayment && (
+        <Notice variant="info">Review your order summary before choosing how to pay.</Notice>
       )}
-      <p className="text-sm text-on-surface-variant">
-        Check a payment method after reviewing your delivery details and evaluated amounts. Maevelle
-        will never ask for your wallet PIN, OTP or password.
-      </p>
-      <form
-        className="grid gap-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (method && canCheck)
-            void reviewActions
-              .placement()
-              .check(method)
-              .catch(() => undefined);
-        }}
-      >
-        <label className="text-sm font-semibold" htmlFor="checkout-payment-method">
-          Payment method to check
-        </label>
-        <Select
-          name="paymentMethod"
-          id="checkout-payment-method"
-          sizeVariant="lg"
-          value={method}
-          disabled={busy}
-          onChange={(event) => {
-            const next = checkoutPlacementMethods.find((item) => item === event.target.value);
-            setMethod(next ?? '');
-            reviewActions.placement().clearTerms();
+      {canChoosePayment && (
+        <form
+          className="grid gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (method && canCheck)
+              void reviewActions
+                .placement()
+                .check(method)
+                .catch(() => undefined);
           }}
         >
-          <option value="">Choose a method</option>
-          {checkoutPlacementMethods.map((item) => (
-            <option key={item} value={item}>
-              {paymentMethodLabel[item]}
-            </option>
-          ))}
-        </Select>
-        {!final && (
-          <Button
-            className="justify-self-start"
-            size="lg"
-            variant="outline"
-            type="submit"
-            disabled={!method || !canCheck}
+          <label className="text-sm font-semibold" htmlFor="checkout-payment-method">
+            Payment method
+          </label>
+          <Select
+            name="paymentMethod"
+            id="checkout-payment-method"
+            sizeVariant="lg"
+            value={method}
+            disabled={busy}
+            onChange={(event) => {
+              const next = methods.find((item) => item === event.target.value);
+              setMethod(next ?? '');
+              reviewActions.placement().clearTerms();
+            }}
           >
-            Check availability
-          </Button>
-        )}
-      </form>
+            {methods.length > 1 && <option value="">Choose a method</option>}
+            {methods.map((item) => (
+              <option key={item} value={item}>
+                {paymentMethodLabel[item]}
+              </option>
+            ))}
+          </Select>
+          {!final && (
+            <Button
+              className="justify-self-start"
+              size="lg"
+              variant="outline"
+              type="submit"
+              disabled={!method || !canCheck}
+            >
+              Review final total
+            </Button>
+          )}
+        </form>
+      )}
       <div role="status" aria-live="polite" className="text-sm">
         {busy
           ? 'Checking final terms…'
@@ -136,7 +148,7 @@ export function PlacementPanel({ review, clock }: { review: ReviewSnapshot; cloc
       </div>
       {p.phase === 'review' && (
         <p className="text-sm text-on-surface-variant">
-          Check your bag and delivery details, then request and review a new evaluation.
+          Check your bag and delivery details, then review your updated total.
         </p>
       )}
       {final && (

@@ -256,7 +256,7 @@ export function DeliveryPanel({ review, clock }: { review: ReviewSnapshot; clock
           }
         >
           {confirmed.eligibility.status === 'ELIGIBLE'
-            ? 'Accepted by the current delivery policy. Final availability and charges will be checked in the next checkout stage.'
+            ? 'Review your delivery charge with the order total before placing your order.'
             : 'Choose another supported area or contact us. Your other delivery details are still here.'}
           {confirmed.configurationChanged &&
             confirmed.savedAddress?.status !== 'CHANGED' &&
@@ -305,6 +305,7 @@ export function DeliveryPanel({ review, clock }: { review: ReviewSnapshot; clock
             prefix="checkout-delivery"
             value={value}
             errors={errors}
+            showDeliveryEstimate
             disabled={busy || pending || expired}
             onChange={(next) => {
               setValue(next);
@@ -331,8 +332,7 @@ export function DeliveryPanel({ review, clock }: { review: ReviewSnapshot; clock
         </form>
       </div>
       <p className="text-xs leading-relaxed text-on-surface-variant">
-        Saving these details does not place an order or reserve stock. Payment, final prices and
-        ordering are not available yet.
+        After saving, you can review your order and payment options.
       </p>
     </section>
   );

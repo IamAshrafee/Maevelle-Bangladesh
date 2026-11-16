@@ -14,24 +14,16 @@ export function QuoteBreakdown({ facts }: { facts: CheckoutQuoteFactsDto }) {
         <dd className="break-all text-right font-mono tabular-nums">
           −{amount(facts.discountTotal)}
         </dd>
-        <dt>Evaluated delivery charge</dt>
+        <dt>Delivery</dt>
         <dd className="break-all text-right font-mono tabular-nums">{amount(facts.shipping)}</dd>
-        <dt>Tax</dt>
-        <dd className="text-right text-on-surface-variant">Not determined</dd>
-        <dt>Payment-related fees</dt>
-        <dd className="text-right text-on-surface-variant">Not determined</dd>
       </dl>
       <div className="space-y-1 rounded-xl bg-surface-container-low p-4">
-        <p className="text-sm font-semibold">Evaluated components total</p>
+        <p className="text-sm font-semibold">Estimated total</p>
         <p className="break-all font-mono text-xl font-semibold tabular-nums">
           {amount(facts.evaluatedTotal)}
         </p>
-        <p className="text-sm text-on-surface-variant">Not final payable</p>
+        <p className="text-sm text-on-surface-variant">Your final total appears at payment.</p>
       </div>
-      <p className="text-xs leading-relaxed text-on-surface-variant">
-        These are the evaluated merchandise and delivery components. Tax, payment-related fees and
-        the final payable amount are not determined yet. No payment is due.
-      </p>
     </div>
   );
 }

@@ -1,21 +1,10 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
+import { availableCheckoutMethods } from './availability';
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.resetModules();
+it('shows only recognized payment methods reported by the API', () => {
+  expect(availableCheckoutMethods(['BKASH_MANUAL', 'unknown', 'BKASH_MANUAL'])).toEqual([
+    'BKASH_MANUAL',
+  ]);
+  expect(availableCheckoutMethods(undefined)).toEqual([]);
+  expect(availableCheckoutMethods([])).toEqual([]);
 });
-
-it.each([
-  ['production', 'true', false],
-  ['production', 'false', false],
-  ['development', undefined, false],
-  ['development', 'true', true],
-] as const)(
-  'keeps purchase preview gated in %s with flag %s',
-  async (environment, flag, enabled) => {
-    vi.stubEnv('NODE_ENV', environment);
-    vi.stubEnv('NEXT_PUBLIC_CHECKOUT_DRAFT_PREVIEW', flag);
-    vi.resetModules();
-    expect((await import('./availability')).checkoutPreviewEnabled).toBe(enabled);
-  },
-);

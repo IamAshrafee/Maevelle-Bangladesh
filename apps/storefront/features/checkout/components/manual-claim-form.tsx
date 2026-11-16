@@ -76,12 +76,12 @@ export function ManualClaimForm({
           Submit Transaction Reference
         </h3>
         <p className="text-xs text-on-surface-variant">
-          Enter the transaction reference from your bKash or Nagad confirmation SMS.
+          Enter the transaction ID from your wallet app or confirmation message.
         </p>
       </div>
 
       <div role="status" aria-live="polite" className="text-xs text-on-surface-variant">
-        {isSubmitting ? 'Submitting payment claim for management review…' : ''}
+        {isSubmitting ? 'Submitting your transaction ID…' : ''}
       </div>
 
       {issue && (
@@ -174,8 +174,8 @@ export function ManualClaimForm({
       </div>
 
       <Notice variant="neutral">
-        Submitting this form requests management verification. Money is verified only after our team
-        confirms receipt against provider records. Maevelle will never request your PIN or OTP.
+        Our team will check the transfer. Your payment stays pending until we confirm we received
+        it. Maevelle will never request your PIN or OTP.
       </Notice>
 
       <Button

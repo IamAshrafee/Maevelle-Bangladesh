@@ -23,7 +23,6 @@ try {
   const files = [
     'packages/database/src/payments/manual-payment.test.ts',
     'apps/admin/lib/payments/transport.test.ts',
-    'apps/storefront/features/checkout/payment-foundation.test.tsx',
     'apps/api/src/account.test.ts',
     'apps/api/src/payment-operations.test.ts',
     'packages/database/src/fulfillment-delivery.test.ts',

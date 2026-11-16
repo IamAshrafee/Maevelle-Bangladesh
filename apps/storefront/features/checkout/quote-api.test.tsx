@@ -123,8 +123,8 @@ describe('exact quote transport and component presentation', () => {
     );
     expect(markup).toContain('&lt;script&gt;private title&lt;/script&gt;');
     expect(markup).not.toContain('<script>');
-    expect(markup).toContain('Not final payable');
-    expect(markup).toContain('Not determined');
+    expect(markup).toContain('Your final total appears at payment.');
+    expect(markup).toContain('Estimated total');
     expect(markup).toContain('৳0');
     expect(markup).not.toMatch(/Place order|Pay now|Transfer|Total Payable|stock reserved/i);
   });
@@ -132,7 +132,7 @@ describe('exact quote transport and component presentation', () => {
     const previous = sampleQuote(),
       current = { ...sampleQuote(previous.draftId), previousQuoteId: previous.id };
     const markup = renderToStaticMarkup(<QuoteComparison current={current} previous={previous} />);
-    expect(markup).toContain('still a separate evaluation');
+    expect(markup).toContain('The amounts stayed the same.');
     expect(
       renderToStaticMarkup(<QuoteComparison current={current} previous={sampleQuote()} />),
     ).toBe('');

@@ -60,11 +60,11 @@ export function QuoteCouponForm({
         }}
       />
       <p id={`${id}-hint`} className="text-xs text-on-surface-variant">
-        Separate codes with commas. Up to ten codes; eligibility is checked when you evaluate.
+        Separate multiple codes with commas.
       </p>
       {value !== initialCodes.join(', ') && (
         <p role="status" className="text-xs text-on-surface-variant">
-          These coupon entries have not been evaluated.
+          Update the total to apply your coupon changes.
         </p>
       )}
       {error && (
@@ -77,9 +77,9 @@ export function QuoteCouponForm({
         fullWidth
         disabled={disabled}
         loading={loading}
-        loadingLabel="Evaluating amounts"
+        loadingLabel="Updating total"
       >
-        {initialCodes.length ? 'Update evaluated amounts' : 'Evaluate selection'}
+        {initialCodes.length ? 'Update total' : 'Calculate total'}
       </Button>
     </form>
   );

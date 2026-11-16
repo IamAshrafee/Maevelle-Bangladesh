@@ -1,10 +1,16 @@
 'use client';
-import { useState } from 'react';
-import type { CheckoutDeliveryInput } from '@maevelle/contracts';
+import { useEffect, useState } from 'react';
+import {
+  checkoutDeliveryAreas,
+  type CheckoutDeliveryInput,
+  type CheckoutDeliveryRatesDto,
+} from '@maevelle/contracts';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Field } from '@/components/ui/field';
-import { DeliveryAreaPicker } from './delivery-area-picker';
+import { Select } from '@/components/ui/select';
+import { formatMoney } from '@/lib/format/money';
+import { getCheckoutDeliveryRates } from '../delivery-api';
 
 export const blankDelivery: CheckoutDeliveryInput = {
   recipientName: '',
@@ -25,7 +31,7 @@ export function validateDelivery(value: CheckoutDeliveryInput): DeliveryErrors {
     if (!value[key].trim()) errors[key] = `Enter your ${label}.`;
     else if ([...value[key]].length > max) errors[key] = `Use ${max} characters or fewer.`;
   }
-  if (!value.geographyNodeId) errors.geographyNodeId = 'Choose a delivery area from the results.';
+  if (!value.geographyNodeId) errors.geographyNodeId = 'Choose a delivery area.';
   for (const [key, max] of [
     ['addressLine2', 300],
     ['instructions', 500],
@@ -39,14 +45,34 @@ export function DeliveryFields({
   onChange,
   errors = {},
   disabled = false,
+  showDeliveryEstimate = false,
 }: {
   prefix: string;
   value: CheckoutDeliveryInput;
   onChange(value: CheckoutDeliveryInput): void;
   errors?: DeliveryErrors;
   disabled?: boolean;
+  showDeliveryEstimate?: boolean;
 }) {
   const [expanded, setExpanded] = useState(Boolean(value.addressLine2 || value.instructions));
+  const [rates, setRates] = useState<CheckoutDeliveryRatesDto | null>(null);
+  useEffect(() => {
+    if (!showDeliveryEstimate) return;
+    const controller = new AbortController();
+    void getCheckoutDeliveryRates(controller.signal).then(
+      (result) => {
+        if (!controller.signal.aborted) setRates(result);
+      },
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, [showDeliveryEstimate]);
+  const areas = Object.entries(checkoutDeliveryAreas) as [
+    keyof CheckoutDeliveryRatesDto,
+    (typeof checkoutDeliveryAreas)[keyof CheckoutDeliveryRatesDto],
+  ][];
+  const hasLegacyArea =
+    value.geographyNodeId && !areas.some(([, area]) => area.id === value.geographyNodeId);
   const change = (field: keyof CheckoutDeliveryInput, text: string) =>
     onChange({ ...value, [field]: text });
   return (
@@ -85,13 +111,34 @@ export function DeliveryFields({
           />
         </Field>
       </div>
-      <Field id={`${prefix}-area`} label="Delivery area" required error={errors.geographyNodeId}>
-        <DeliveryAreaPicker
+      <Field
+        id={`${prefix}-area`}
+        label="Delivery area"
+        required
+        error={errors.geographyNodeId}
+        description={
+          showDeliveryEstimate
+            ? 'Delivery charges are estimated here. Maevelle will contact you if your address needs a different charge.'
+            : undefined
+        }
+      >
+        <Select
           value={value.geographyNodeId}
-          onSelect={(area) => onChange({ ...value, geographyNodeId: area?.id ?? '' })}
-          id={`${prefix}-area`}
-          disabled={disabled}
-        />
+          onChange={(event) => change('geographyNodeId', event.target.value)}
+          aria-required="true"
+        >
+          <option value="">Select a delivery area</option>
+          {hasLegacyArea && <option value={value.geographyNodeId}>Previously saved area</option>}
+          {areas.map(([key, area]) => {
+            const rate = rates?.[key];
+            return (
+              <option key={area.id} value={area.id}>
+                {area.label}
+                {rate ? ` · ${formatMoney(rate.amount, rate.currency)}` : ''}
+              </option>
+            );
+          })}
+        </Select>
       </Field>
       <Field
         id={`${prefix}-address`}

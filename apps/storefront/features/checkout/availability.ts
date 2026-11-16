@@ -1,4 +1,7 @@
-/** Public boolean only; production is closed regardless of build-time flags. */
-export const checkoutPreviewEnabled =
-  process.env.NODE_ENV !== 'production' &&
-  process.env.NEXT_PUBLIC_CHECKOUT_DRAFT_PREVIEW === 'true';
+import { checkoutPlacementMethods } from './placement-labels';
+
+export function availableCheckoutMethods(methods: unknown) {
+  return Array.isArray(methods)
+    ? checkoutPlacementMethods.filter((method) => methods.includes(method))
+    : [];
+}

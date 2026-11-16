@@ -10,7 +10,6 @@ import {
 import { cartStore } from '@/features/cart/browser-runtime';
 import { cartIsBusy } from '@/features/cart/types';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
-import { checkoutPreviewEnabled } from './availability';
 import { reviewApi } from './foundation-api';
 import { createReviewController } from './foundation-controller';
 import { createReviewJournal } from './foundation-journal';
@@ -140,8 +139,6 @@ function createRuntime() {
   };
 }
 function instance() {
-  if (!checkoutPreviewEnabled)
-    throw new StorefrontClientApiError(503, 'CHECKOUT_DISABLED', 'Checkout is unavailable.');
   return (runtime ??= createRuntime());
 }
 const subscribeReview = (fn: () => void) => instance().subscribe(fn);

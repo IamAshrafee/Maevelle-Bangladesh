@@ -119,7 +119,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         [resolve(`apps/${app}/node_modules/next/dist/bin/next`), 'build'],
         {
           cwd: `apps/${app}`,
-          env: { ...env, NODE_ENV: 'production', NEXT_PUBLIC_CHECKOUT_DRAFT_PREVIEW: 'false' },
+          env: { ...env, NODE_ENV: 'production' },
           stdio: 'inherit',
           shell: false,
         },

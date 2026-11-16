@@ -123,7 +123,9 @@ describe('Phase 02A delivery adapter and shared field semantics', () => {
     );
     expect(html).toMatch(/autocomplete="shipping name"/i);
     expect(html).toContain('inputMode="tel"');
-    expect(html).toContain('role="combobox"');
+    expect(html).toContain('<select');
+    expect(html).toContain('Inside Dhaka City');
+    expect(html).toContain('Nationwide (outside Dhaka City)');
     expect(html).toContain('aria-required="true"');
     expect(html).not.toMatch(/type="email"|pattern=|billing|secondPhone/);
   });
