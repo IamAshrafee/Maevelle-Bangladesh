@@ -13,14 +13,16 @@ export interface ProductBreadcrumbSource {
 /**
  * Builds an accessible, hierarchical breadcrumb trail for a product details page.
  * Uses the product's primary category and full catalog categories tree when available,
- * and falls back cleanly to Shop > Product Title.
+ * and falls back cleanly to Shop All > Product Title.
  */
 export function buildProductBreadcrumbs(
   product: ProductBreadcrumbSource,
   categories?: readonly StorefrontCategoryDto[],
 ): BreadcrumbItemDef[] {
   const items: BreadcrumbItemDef[] = [
-    { label: 'Shop', href: '/categories' },
+    product.primaryCategory
+      ? { label: 'Categories', href: '/categories' }
+      : { label: 'Shop All', href: '/shop' },
   ];
 
   if (product.primaryCategory) {

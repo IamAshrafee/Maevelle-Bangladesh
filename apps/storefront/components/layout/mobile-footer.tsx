@@ -82,6 +82,33 @@ export function MobileFooter({
           >
             <Link
               className="px-2 py-1.5 transition-colors duration-150 hover:text-primary active:scale-95"
+              href="/collections"
+            >
+              Collections
+            </Link>
+            <span aria-hidden="true" className="text-border/60 text-[10px] select-none">
+              •
+            </span>
+            <Link
+              className="px-2 py-1.5 transition-colors duration-150 hover:text-primary active:scale-95"
+              href="/new-arrivals"
+            >
+              New Arrivals
+            </Link>
+            <span aria-hidden="true" className="text-border/60 text-[10px] select-none">
+              •
+            </span>
+            <Link
+              className="px-2 py-1.5 transition-colors duration-150 hover:text-primary active:scale-95"
+              href="/sale"
+            >
+              Sale
+            </Link>
+            <span aria-hidden="true" className="text-border/60 text-[10px] select-none">
+              •
+            </span>
+            <Link
+              className="px-2 py-1.5 transition-colors duration-150 hover:text-primary active:scale-95"
               href="/orders/track"
             >
               Track Order

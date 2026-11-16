@@ -42,10 +42,7 @@ export default async function ShopPage({ searchParams }: ShopRoute) {
         <ShopCategories />
       </Suspense>
       <Suspense fallback={<ListingLoading />}>
-        <CatalogBrowser
-          pathname="/shop"
-          query={{ ...query, sort: query.sort ?? 'RECOMMENDED' }}
-        />
+        <CatalogBrowser pathname="/shop" query={query} />
       </Suspense>
     </ListingPageFrame>
   );

@@ -3,14 +3,19 @@ import { catalogHref, hasCatalogFilters, type CatalogQuery } from './search-para
 import { storefrontSeoPolicy } from '@/lib/seo/route-policy';
 
 export function listingMetadata(
-  kind: 'SHOP' | 'CATEGORY',
+  kind: 'SHOP' | 'CATEGORY' | 'COLLECTION' | 'NEW_ARRIVALS' | 'SALE',
   pathname: string,
   title: string,
   description: string,
   query: CatalogQuery,
 ): Metadata {
   const policy = storefrontSeoPolicy[kind];
-  const defaultSort = kind === 'SHOP' ? 'RECOMMENDED' : 'NEWEST';
+  const defaultSort =
+    kind === 'NEW_ARRIVALS'
+      ? 'NEWEST'
+      : kind === 'CATEGORY'
+        ? 'NEWEST'
+        : 'RECOMMENDED';
   const filtered =
     hasCatalogFilters(query) ||
     Boolean(

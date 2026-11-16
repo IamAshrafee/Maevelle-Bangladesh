@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Suspense } from 'react';
 
-import { FeaturedCatalog } from '@/features/catalog/components/catalog-browser';
 import { ProductGridSkeleton } from '@/features/catalog/components/product-grid';
+import { HomepageMerchandising } from '@/features/merchandising/components/homepage-merchandising';
 
 export const metadata: Metadata = {
   alternates: { canonical: '/' },
@@ -21,10 +21,10 @@ export default function StorefrontHomePage() {
             designed for Bangladesh.
           </p>
           <div className="hero-actions">
-            <Link className="button-link" href="/categories">
+            <Link className="button-link" href="/shop">
               Shop the collection
             </Link>
-            <Link className="text-link" href="/search?sort=NEWEST">
+            <Link className="text-link" href="/shop?sort=NEWEST">
               See what is new <span aria-hidden="true">→</span>
             </Link>
           </div>
@@ -48,20 +48,15 @@ export default function StorefrontHomePage() {
           <span>Track every meaningful step</span>
         </div>
       </section>
-      <section className="home-section shell wide">
-        <div className="section-heading">
-          <div>
-            <p className="eyebrow">Just in</p>
-            <h2>New arrivals</h2>
-          </div>
-          <Link href="/search?sort=NEWEST">
-            View all <span aria-hidden="true">→</span>
-          </Link>
-        </div>
-        <Suspense fallback={<ProductGridSkeleton />}>
-          <FeaturedCatalog />
-        </Suspense>
-      </section>
+      <Suspense
+        fallback={
+          <section className="home-section shell wide">
+            <ProductGridSkeleton />
+          </section>
+        }
+      >
+        <HomepageMerchandising />
+      </Suspense>
       <section className="editorial-split">
         <div className="editorial-art" aria-hidden="true">
           <span>01</span>

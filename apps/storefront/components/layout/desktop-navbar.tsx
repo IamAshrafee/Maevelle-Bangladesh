@@ -327,42 +327,47 @@ export function DesktopNavbar({
   };
 
   const menuItems: {
-    id: string; label: string; path: string; hasDropdown?: boolean; isNew?: boolean; badge?: string;
-  }[] = categories ? [
-    ...categories.filter((category) => category.parentId === null).slice(0, 4).map((category) => ({
-      id: category.id, label: category.name, path: categoryHref(category.path),
-    })),
-    { id: 'directory', label: 'Categories', path: '/categories' },
-    { id: 'all', label: 'Shop All', path: '/shop' },
-  ] : [
-    {
-      id: 'fine-jewelry',
-      label: 'Fine Jewelry',
-      path: '/categories/fine-jewelry',
-      hasDropdown: true,
-    },
-    {
-      id: 'silk-scarves',
-      label: 'Silk Scarves',
-      path: '/categories/silk-scarves',
-      hasDropdown: true,
-    },
-    {
-      id: 'handbags',
-      label: 'Handbags & Clutches',
-      path: '/categories/handbags',
-      hasDropdown: true,
-    },
-    {
-      id: 'hair-accents',
-      label: 'Hair Accents',
-      path: '/categories/hair-accents',
-      hasDropdown: true,
-    },
-    { id: 'new-arrivals', label: 'New Arrivals', path: '/categories/new-arrivals', isNew: true },
-    { id: 'curated-drops', label: 'Curated Drops', path: '/categories/curated', badge: 'Curated' },
-    { id: 'all', label: 'Shop All', path: '/shop' },
-  ];
+    id: string;
+    label: string;
+    path: string;
+    hasDropdown?: boolean;
+    isNew?: boolean;
+    badge?: string;
+  }[] = categories
+    ? [
+        ...categories
+          .filter((category) => category.parentId === null)
+          .slice(0, 3)
+          .map((category) => ({
+            id: category.id,
+            label: category.name,
+            path: categoryHref(category.path),
+          })),
+        { id: 'collections', label: 'Collections', path: '/collections' },
+        { id: 'new-arrivals', label: 'New Arrivals', path: '/new-arrivals', isNew: true },
+        { id: 'sale', label: 'Sale', path: '/sale', badge: 'Sale' },
+        { id: 'directory', label: 'Categories', path: '/categories' },
+        { id: 'all', label: 'Shop All', path: '/shop' },
+      ]
+    : [
+        {
+          id: 'fine-jewelry',
+          label: 'Fine Jewelry',
+          path: '/categories/fine-jewelry',
+          hasDropdown: true,
+        },
+        {
+          id: 'silk-scarves',
+          label: 'Silk Scarves',
+          path: '/categories/silk-scarves',
+          hasDropdown: true,
+        },
+        { id: 'collections', label: 'Collections', path: '/collections' },
+        { id: 'new-arrivals', label: 'New Arrivals', path: '/new-arrivals', isNew: true },
+        { id: 'sale', label: 'Sale', path: '/sale', badge: 'Sale' },
+        { id: 'directory', label: 'Categories', path: '/categories' },
+        { id: 'all', label: 'Shop All', path: '/shop' },
+      ];
 
   return (
     <>

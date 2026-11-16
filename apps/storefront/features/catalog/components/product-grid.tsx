@@ -6,14 +6,20 @@ import { WishlistMembershipHydrator } from '@/features/wishlist/wishlist-members
 const grid =
   'grid min-w-0 grid-cols-2 gap-x-3 gap-y-6 sm:gap-x-5 md:grid-cols-3 lg:gap-y-8 xl:grid-cols-4';
 
-export function ProductGrid({ items }: { readonly items: readonly StorefrontDiscoveryCardDto[] }) {
+export function ProductGrid({
+  items,
+  eagerFirstImage = true,
+}: {
+  readonly items: readonly StorefrontDiscoveryCardDto[];
+  readonly eagerFirstImage?: boolean;
+}) {
   return (
     <>
       <WishlistMembershipHydrator productIds={items.map((item) => item.id)} />
       <ul className={grid} aria-label="Products">
         {items.map((item, index) => (
           <li key={item.id} className="min-w-0">
-            <ProductCard item={item} eagerImage={index === 0} />
+            <ProductCard item={item} eagerImage={eagerFirstImage && index === 0} />
           </li>
         ))}
       </ul>
