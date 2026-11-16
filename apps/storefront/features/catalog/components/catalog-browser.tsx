@@ -1,218 +1,204 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
-
-import { ProductCard } from '@/features/catalog/components/product-card';
-import { WishlistMembershipHydrator } from '@/features/wishlist/wishlist-membership-hydrator';
+import { Money } from '@/components/commerce/price';
+import { CloseIcon } from '@/components/ui/icons';
+import { searchPublicCatalog } from '@/lib/api/server/catalog';
 import {
+  availabilityLabels,
   catalogHref,
-  parseCatalogSearchParams,
-  type StorefrontSearchParams,
-} from '@/features/catalog/search-params';
-import {
-  loadPublicCategories,
-  loadPublicStorefrontContext,
-  searchPublicCatalog,
-  type StorefrontSearchQuery,
-} from '@/lib/api/server/catalog';
+  clearCatalogFilters,
+  hasCatalogFilters,
+  type CatalogQuery,
+} from '../search-params';
+import { CatalogRetry } from './catalog-retry';
+import { CatalogToolbar } from './catalog-toolbar';
+import { catalogLinkStyle } from './listing-layout';
+import { ProductGrid } from './product-grid';
 
-interface CatalogBrowserProps {
-  readonly categoryPath?: string;
-  readonly pathname?: string;
-  readonly searchParams?: StorefrontSearchParams;
-}
-
-interface CatalogResultsProps extends CatalogBrowserProps {
-  readonly mode: 'BROWSE' | 'FEATURED';
-}
-
-const filterKeys = ['query', 'minimumPrice', 'maximumPrice', 'availability'] as const;
-
-function filterLabel(key: (typeof filterKeys)[number], value: string): string {
-  if (key === 'query') return `Search: ${value}`;
-  if (key === 'minimumPrice') return `From ৳${value}`;
-  if (key === 'maximumPrice') return `Up to ৳${value}`;
-  return value === 'IN_STOCK' ? 'In stock' : 'Out of stock';
-}
-
-async function CatalogResults({
+export async function CatalogBrowser({
+  pathname,
+  query,
   categoryPath,
-  mode,
-  pathname = '/categories',
-  searchParams = {},
-}: CatalogResultsProps) {
-  const featured = mode === 'FEATURED';
-  const context = await loadPublicStorefrontContext();
-  const categories =
-    categoryPath || !featured ? await loadPublicCategories(context.organizationId) : [];
-  const currentCategory = categoryPath
-    ? categories.find((category) => category.path === categoryPath)
-    : undefined;
-  if (categoryPath && !currentCategory) notFound();
+}: {
+  readonly pathname: string;
+  readonly query: CatalogQuery;
+  readonly categoryPath?: string;
+}) {
+  const result = await searchPublicCatalog(
+    query,
+    categoryPath ? { categoryPath } : undefined,
+  ).catch(() => null);
+  if (!result) return <CatalogRetry />;
 
-  const parsed = featured ? ({ sort: 'NEWEST' } as const) : parseCatalogSearchParams(searchParams);
-  const query: StorefrontSearchQuery = {
-    ...parsed,
-    ...(currentCategory ? { categoryId: currentCategory.id } : {}),
-  };
-  const result = await searchPublicCatalog(context.organizationId, query);
-  const items = featured ? result.items.slice(0, 8) : result.items;
-
-  if (featured)
-    return (
-      <div className="product-grid">
-        <WishlistMembershipHydrator productIds={items.map((item) => item.id)} />
-        {items.map((item) => (
-          <ProductCard item={item} key={item.id} />
-        ))}
-      </div>
-    );
-
-  const children = categories.filter((category) =>
-    currentCategory ? category.parentId === currentCategory.id : category.depth === 0,
+  const { pagination, applied } = result;
+  const filtered = hasCatalogFilters(query);
+  const clearHref = catalogHref(pathname, clearCatalogFilters(query));
+  const chipLabels = new Map<string, string>(
+    result.facets.flatMap((facet) =>
+      facet.options.map(
+        (option) => [`${facet.key}=${option.value}`, `${facet.label}: ${option.label}`] as const,
+      ),
+    ),
   );
-  const activeFilters = filterKeys.flatMap((key) => {
-    const value = parsed[key];
-    return value ? [{ key, label: filterLabel(key, String(value)) }] : [];
-  });
-  const totalPages = Math.max(1, Math.ceil(result.total / result.pageSize));
+  const pageHref = (page: number) => `${catalogHref(pathname, query, { page })}#catalog-results`;
+  const appliedChips = [
+    ...(query.minimumPrice
+      ? [
+          {
+            label: (
+              <>
+                Minimum <Money amount={query.minimumPrice} precision="exact" />
+              </>
+            ),
+            name: 'Minimum price',
+            href: catalogHref(pathname, query, { minimumPrice: undefined, page: undefined }),
+          },
+        ]
+      : []),
+    ...(query.maximumPrice
+      ? [
+          {
+            label: (
+              <>
+                Maximum <Money amount={query.maximumPrice} precision="exact" />
+              </>
+            ),
+            name: 'Maximum price',
+            href: catalogHref(pathname, query, { maximumPrice: undefined, page: undefined }),
+          },
+        ]
+      : []),
+    ...(query.availability
+      ? [
+          {
+            label: availabilityLabels[query.availability],
+            name: 'Availability',
+            href: catalogHref(pathname, query, { availability: undefined, page: undefined }),
+          },
+        ]
+      : []),
+    ...(query.facet ?? []).map((value) => {
+      const name = chipLabels.get(value) ?? value.slice(value.indexOf('=') + 1);
+      return {
+        label: name,
+        name,
+        href: catalogHref(pathname, query, {
+          facet: query.facet?.filter((selection) => selection !== value),
+          page: undefined,
+        }),
+      };
+    }),
+  ];
 
   return (
-    <section className="catalog-browser" aria-label="Product collection">
-      {children.length ? (
-        <nav className="subcategory-row" aria-label="Subcategories">
-          {children.map((category) => (
-            <Link key={category.id} href={`/categories/${category.path}`}>
-              {category.name}
-              <span aria-hidden="true">→</span>
-            </Link>
-          ))}
-        </nav>
-      ) : null}
-
-      <div className="catalog-toolbar">
-        <p aria-live="polite">
-          {result.total} product{result.total === 1 ? '' : 's'}
-        </p>
-        <details className="relative">
-          <summary className="filter-trigger cursor-pointer list-none">Filter and sort</summary>
-          <form
-            action={pathname}
-            className="absolute right-0 z-20 mt-2 grid w-[min(22rem,calc(100vw-2rem))] gap-4 rounded border border-stone-200 bg-white p-4 shadow-lg"
-            method="get"
-          >
-            <label>
-              Search
-              <input
-                name="q"
-                type="search"
-                defaultValue={parsed.query ?? ''}
-                placeholder="Product name or SKU"
-              />
-            </label>
-            <div className="price-fields">
-              <label>
-                Minimum price
-                <input
-                  inputMode="decimal"
-                  name="minimumPrice"
-                  defaultValue={parsed.minimumPrice ?? ''}
-                />
-              </label>
-              <label>
-                Maximum price
-                <input
-                  inputMode="decimal"
-                  name="maximumPrice"
-                  defaultValue={parsed.maximumPrice ?? ''}
-                />
-              </label>
-            </div>
-            <label>
-              Availability
-              <select name="availability" defaultValue={parsed.availability ?? ''}>
-                <option value="">All products</option>
-                <option value="IN_STOCK">In stock</option>
-                <option value="OUT_OF_STOCK">Out of stock</option>
-              </select>
-            </label>
-            <label>
-              Sort
-              <select
-                name="sort"
-                defaultValue={parsed.sort ?? (parsed.query ? 'RELEVANCE' : 'NEWEST')}
-              >
-                <option value="RELEVANCE">Relevance</option>
-                <option value="NEWEST">Newest</option>
-                <option value="PRICE_ASC">Price: low to high</option>
-                <option value="PRICE_DESC">Price: high to low</option>
-              </select>
-            </label>
-            <button type="submit">Show results</button>
-          </form>
-        </details>
-      </div>
-
-      {activeFilters.length ? (
-        <div className="filter-chips" aria-label="Applied filters">
-          {activeFilters.map((filter) => (
+    <section id="catalog-results" className="scroll-mt-24 space-y-5" aria-label="Product results">
+      <h2 className="sr-only">Products</h2>
+      <CatalogToolbar
+        pathname={pathname}
+        query={query}
+        sort={applied.sort}
+        total={result.total}
+        facets={result.facets}
+        availability={result.filters.availabilityCounts}
+      />
+      {filtered && (
+        <nav className="flex flex-wrap items-center gap-2" aria-label="Applied filters">
+          {appliedChips.map(({ label, name, href }) => (
             <Link
-              key={filter.key}
-              href={catalogHref(pathname, parsed, { [filter.key]: undefined, page: undefined })}
+              key={href}
+              href={href}
+              aria-label={`Remove filter: ${name}`}
+              scroll={false}
+              prefetch={false}
+              className="inline-flex min-h-12 max-w-full items-center gap-2 rounded-full bg-secondary-fixed px-3 text-label-md font-semibold text-on-secondary-fixed wrap-anywhere hover:bg-secondary-fixed-dim focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             >
-              {filter.label} <span aria-hidden="true">×</span>
+              <span className="min-w-0">{label}</span>
+              <CloseIcon aria-hidden="true" size={14} className="shrink-0" />
             </Link>
           ))}
-          <Link href={pathname}>Clear all</Link>
-        </div>
-      ) : null}
-
-      {items.length ? (
-        <div className="product-grid">
-          <WishlistMembershipHydrator productIds={items.map((item) => item.id)} />
-          {items.map((item) => (
-            <ProductCard item={item} key={item.id} />
-          ))}
-        </div>
+          <Link href={clearHref} className={catalogLinkStyle} prefetch={false} scroll={false}>
+            Clear filters
+          </Link>
+        </nav>
+      )}
+      {result.items.length ? (
+        <ProductGrid items={result.items} />
       ) : (
-        <div className="catalog-message empty-state">
-          <h2>No products matched</h2>
-          <p>Try a broader search, remove a filter, or browse all categories.</p>
-          <div>
-            <Link className="button-link" href={pathname}>
+        <div className="space-y-3 rounded-xl border border-border bg-surface-container-lowest p-5">
+          <h3 className="text-headline-sm font-semibold">
+            {pagination.outOfRange
+              ? 'This page is empty'
+              : filtered || applied.query
+                ? 'No matching products'
+                : 'No products available yet'}
+          </h3>
+          <p className="text-body-md text-on-surface-variant">
+            {pagination.outOfRange
+              ? 'Start again at the first page.'
+              : filtered
+                ? 'Try clearing a filter to see more products.'
+                : applied.query
+                  ? 'Try another product name or SKU.'
+                  : 'Browse another category or come back later.'}
+          </p>
+          {pagination.outOfRange ? (
+            <Link className={catalogLinkStyle} href={pageHref(1)} prefetch={false}>
+              Go to first page
+            </Link>
+          ) : filtered ? (
+            <Link className={catalogLinkStyle} href={clearHref} prefetch={false} scroll={false}>
               Clear filters
             </Link>
-            <Link className="button-secondary" href="/categories">
-              Browse categories
+          ) : (
+            <Link
+              className={catalogLinkStyle}
+              href={pathname === '/shop' ? '/categories' : '/shop'}
+              prefetch={false}
+            >
+              {pathname === '/shop' ? 'Browse categories' : 'Shop All'}
             </Link>
-          </div>
+          )}
         </div>
       )}
-
-      {totalPages > 1 ? (
-        <nav className="pagination" aria-label="Product pages">
-          {result.page > 1 ? (
-            <Link href={catalogHref(pathname, parsed, { page: result.page - 1 })}>Previous</Link>
-          ) : (
-            <span aria-disabled="true">Previous</span>
+      {!pagination.outOfRange && pagination.totalPages > 1 && (
+        <nav
+          className="flex flex-wrap items-center justify-center gap-3 border-t border-border pt-5"
+          aria-label="Product pages"
+        >
+          {pagination.previousPage && (
+            <Link
+              className={catalogLinkStyle}
+              rel="prev"
+              href={pageHref(pagination.previousPage)}
+              prefetch={false}
+            >
+              Previous
+            </Link>
           )}
-          <span>
-            Page {result.page} of {totalPages}
+          <span aria-current="page" className="text-label-md tabular-nums">
+            Page {result.page} of {pagination.totalPages}
           </span>
-          {result.page < totalPages ? (
-            <Link href={catalogHref(pathname, parsed, { page: result.page + 1 })}>Next</Link>
-          ) : (
-            <span aria-disabled="true">Next</span>
+          {pagination.nextPage && (
+            <Link
+              className={catalogLinkStyle}
+              rel="next"
+              href={pageHref(pagination.nextPage)}
+              prefetch={false}
+            >
+              Next
+            </Link>
           )}
         </nav>
-      ) : null}
+      )}
     </section>
   );
 }
 
-export function CatalogBrowser(props: CatalogBrowserProps) {
-  return <CatalogResults {...props} mode="BROWSE" />;
-}
-
-export function FeaturedCatalog() {
-  return <CatalogResults mode="FEATURED" />;
+export async function FeaturedCatalog() {
+  const result = await searchPublicCatalog({ sort: 'NEWEST', pageSize: 8 }).catch(() => null);
+  if (!result) return <CatalogRetry />;
+  return result.items.length ? (
+    <ProductGrid items={result.items} />
+  ) : (
+    <p className="text-body-md text-on-surface-variant">No new arrivals to show.</p>
+  );
 }

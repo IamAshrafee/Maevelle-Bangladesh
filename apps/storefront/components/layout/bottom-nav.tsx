@@ -43,7 +43,7 @@ export function BottomNav({
     activeTab ||
     (pathname === '/'
       ? 'explore'
-      : pathname?.startsWith('/categories')
+      : pathname === '/shop' || pathname?.startsWith('/categories')
         ? 'categories'
         : pathname?.startsWith('/wishlist')
           ? 'wishlist'

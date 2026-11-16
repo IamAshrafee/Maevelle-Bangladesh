@@ -19,6 +19,7 @@ import { useCartCount } from '@/features/cart/use-cart-count';
 import { useWishlist } from '@/features/wishlist/use-wishlist';
 import { SEARCH_PLACEHOLDER } from './search-constants';
 import { SearchDropdownPanel } from './search-dropdown-panel';
+import { categoryHref } from '@/features/catalog/search-params';
 import { useRecentSearches } from './use-recent-searches';
 import { AnnouncementBar } from './announcement-bar';
 
@@ -192,6 +193,7 @@ const MEGA_MENUS: Record<string, MegaMenuSection> = {
 
 export function DesktopNavbar({
   announcement,
+  categories,
   cartCount: initialCartCount,
   className,
   onOpenCart,
@@ -324,7 +326,15 @@ export function DesktopNavbar({
     setIsSearchFocused(false);
   };
 
-  const menuItems = [
+  const menuItems: {
+    id: string; label: string; path: string; hasDropdown?: boolean; isNew?: boolean; badge?: string;
+  }[] = categories ? [
+    ...categories.filter((category) => category.parentId === null).slice(0, 4).map((category) => ({
+      id: category.id, label: category.name, path: categoryHref(category.path),
+    })),
+    { id: 'directory', label: 'Categories', path: '/categories' },
+    { id: 'all', label: 'Shop All', path: '/shop' },
+  ] : [
     {
       id: 'fine-jewelry',
       label: 'Fine Jewelry',
@@ -351,7 +361,7 @@ export function DesktopNavbar({
     },
     { id: 'new-arrivals', label: 'New Arrivals', path: '/categories/new-arrivals', isNew: true },
     { id: 'curated-drops', label: 'Curated Drops', path: '/categories/curated', badge: 'Curated' },
-    { id: 'all', label: 'Shop All', path: '/categories' },
+    { id: 'all', label: 'Shop All', path: '/shop' },
   ];
 
   return (
@@ -550,7 +560,7 @@ export function DesktopNavbar({
         <div className="relative bg-surface/90" ref={menuContainerRef}>
           <div className="mx-auto flex h-12 max-w-7xl items-center justify-between px-6 lg:px-8">
             {/* Category Navigation Links */}
-            <nav aria-label="Store categories" className="flex items-center gap-1 sm:gap-2">
+            <nav aria-label="Store categories" className="flex min-w-0 items-center gap-1 sm:gap-2">
               {menuItems.map((item) => {
                 const isOpen = activeMenu === item.id;
                 const isCurrent = pathname === item.path || pathname.startsWith(`${item.path}/`);
@@ -558,13 +568,14 @@ export function DesktopNavbar({
 
                 return (
                   <div
-                    className="relative"
+                    className="relative min-w-0"
                     key={item.id}
                     onMouseEnter={() => hasDropdown && handleMouseEnterMenu(item.id)}
                     onMouseLeave={handleMouseLeaveMenu}
                   >
                     <Link
-                      aria-expanded={isOpen}
+                      aria-expanded={hasDropdown ? isOpen : undefined}
+                      aria-current={pathname === item.path ? 'page' : undefined}
                       className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-label-md text-[13px] font-medium transition-[background-color,color] ${
                         isOpen
                           ? 'bg-primary-fixed/25 text-primary font-semibold'
@@ -573,9 +584,10 @@ export function DesktopNavbar({
                             : 'text-on-surface hover:text-primary hover:bg-surface-container-low'
                       }`}
                       href={item.path}
-                      onClick={() => setActiveMenu((prev) => (prev === item.id ? null : item.id))}
+                      prefetch={false}
+                      onClick={() => setActiveMenu((prev) => (hasDropdown && prev !== item.id ? item.id : null))}
                     >
-                      <span>{item.label}</span>
+                      <span className="truncate">{item.label}</span>
 
                       {item.isNew && (
                         <span className="flex h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
@@ -702,7 +714,7 @@ export function DesktopNavbar({
                   className="group flex items-center gap-1 font-label-md text-xs font-semibold text-primary hover:underline transition-colors"
                   href="/categories"
                 >
-                  <span>All Collections</span>
+                  <span>All Categories</span>
                   <ArrowRightIcon
                     className="transition-transform group-hover:translate-x-0.5"
                     size={13}

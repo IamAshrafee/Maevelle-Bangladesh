@@ -4,6 +4,7 @@ import { compareMoneyAmounts } from '@maevelle/contracts';
 import { CheckoutEntry } from '@/features/checkout/components/checkout-entry';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { initialVariantOptions } from './variant-selection';
 import Link from 'next/link';
 import { QuantityStepper } from '@/components/commerce/quantity-stepper';
 import type {
@@ -28,6 +29,7 @@ import type { PriceDisplay } from './pdp-commercial-header';
 import { formatTaka } from './pdp-money';
 
 export interface PdpViewProps {
+  readonly initialVariantId?: string | undefined;
   readonly product: StorefrontProductDto;
   readonly guide: PublicSizeGuideDto | null;
   readonly organizationId: string;
@@ -45,6 +47,7 @@ export interface PdpViewProps {
 }
 
 export function PdpView({
+  initialVariantId,
   product,
   guide,
   organizationId,
@@ -74,7 +77,9 @@ export function PdpView({
 
   const effectiveBreadcrumbs = breadcrumbs ?? fallbackBreadcrumbs;
 
-  const [selected, setSelected] = useState<Record<string, string>>({});
+  const [selected, setSelected] = useState<Record<string, string>>(() =>
+    initialVariantOptions(product, initialVariantId),
+  );
 
   const [activeMedia, setActiveMedia] = useState(0);
   const [quantity, setQuantity] = useState(1);
@@ -127,7 +132,7 @@ export function PdpView({
     [product, selected],
   );
 
-  const [hasInteractedWithVisual, setHasInteractedWithVisual] = useState(false);
+  const [hasInteractedWithVisual, setHasInteractedWithVisual] = useState(Boolean(initialVariantId));
 
   const visualAxis = useMemo(() => product.options.find((opt) => opt.isVisual), [product.options]);
 

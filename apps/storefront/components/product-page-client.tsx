@@ -16,6 +16,7 @@ import type { BreadcrumbItemDef } from '@/components/ui/breadcrumb';
 
 export interface ProductPageClientProps {
   readonly initialProduct: StorefrontProductDto;
+  readonly initialVariantId?: string | undefined;
   readonly initialGuide: PublicSizeGuideDto | null;
   readonly organizationId: string;
   readonly currency: string;
@@ -26,6 +27,7 @@ export interface ProductPageClientProps {
 
 export function ProductPageClient({
   initialProduct,
+  initialVariantId,
   initialGuide,
   organizationId,
   currency,
@@ -69,6 +71,7 @@ export function ProductPageClient({
   return (
     <PdpView
       product={initialProduct}
+      initialVariantId={initialVariantId}
       guide={initialGuide}
       organizationId={organizationId}
       currency={currency}

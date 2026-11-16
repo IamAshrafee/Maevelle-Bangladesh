@@ -9,63 +9,45 @@ import type {
   StorefrontCategoryDto,
   StorefrontContextDto,
   StorefrontProductDto,
-  StorefrontSearchResultDto,
-  StorefrontSearchSortDto,
+  StorefrontCategoryResolutionDto,
+  StorefrontDiscoveryResultDto,
 } from '@maevelle/contracts';
 
+import { catalogParameters, type CatalogQuery } from '@/features/catalog/search-params';
 import { requestStorefrontApi, StorefrontApiError } from '@/lib/api/server/http';
 
-export interface StorefrontSearchQuery {
-  readonly query?: string;
-  readonly categoryId?: string;
-  readonly minimumPrice?: string;
-  readonly maximumPrice?: string;
-  readonly availability?: 'IN_STOCK' | 'OUT_OF_STOCK';
-  readonly sort?: StorefrontSearchSortDto;
-  readonly page?: number;
-}
+export const loadPublicStorefrontContext = cache(() =>
+  requestStorefrontApi<StorefrontContextDto>('/storefront/v1/context', { cache: 'no-store' }),
+);
 
-function catalogTag(organizationId: string): string {
-  return `storefront:catalog:${organizationId}`;
-}
-
-export const loadPublicStorefrontContext = cache(async (): Promise<StorefrontContextDto> =>
-  requestStorefrontApi<StorefrontContextDto>('/storefront/v1/context', {
-    cache: 'force-cache',
-    next: { revalidate: 300, tags: ['storefront:context'] },
+export const loadPublicCategories = cache(() =>
+  requestStorefrontApi<readonly StorefrontCategoryDto[]>('/storefront/v1/categories', {
+    cache: 'no-store',
   }),
 );
 
-export const loadPublicCategories = cache(
-  async (organizationId: string): Promise<readonly StorefrontCategoryDto[]> =>
-    requestStorefrontApi<readonly StorefrontCategoryDto[]>(
-      `/storefront/v1/categories?organizationId=${encodeURIComponent(organizationId)}`,
-      {
-        cache: 'force-cache',
-        next: { revalidate: 300, tags: [catalogTag(organizationId)] },
-      },
-    ),
-);
+export const resolvePublicCategory = cache(async (path: string) => {
+  const parameters = new URLSearchParams({ path });
+  try {
+    return await requestStorefrontApi<StorefrontCategoryResolutionDto>(
+      `/storefront/v1/categories/resolve?${parameters}`,
+      { cache: 'no-store' },
+    );
+  } catch (error) {
+    if (error instanceof StorefrontApiError && error.status === 404) return null;
+    throw error;
+  }
+});
 
 export async function searchPublicCatalog(
-  organizationId: string,
-  query: StorefrontSearchQuery = {},
-): Promise<StorefrontSearchResultDto> {
-  const parameters = new URLSearchParams({ organizationId });
-  if (query.query) parameters.set('q', query.query);
-  if (query.categoryId) parameters.set('categoryId', query.categoryId);
-  if (query.minimumPrice) parameters.set('minimumPrice', query.minimumPrice);
-  if (query.maximumPrice) parameters.set('maximumPrice', query.maximumPrice);
-  if (query.availability) parameters.set('availability', query.availability);
-  if (query.sort) parameters.set('sort', query.sort);
-  if (query.page) parameters.set('page', String(query.page));
-
-  return requestStorefrontApi<StorefrontSearchResultDto>(
-    `/storefront/v1/search?${parameters.toString()}`,
-    {
-      cache: 'force-cache',
-      next: { revalidate: 60, tags: [catalogTag(organizationId)] },
-    },
+  query: CatalogQuery,
+  scope?: { categoryPath: string },
+): Promise<StorefrontDiscoveryResultDto> {
+  const parameters = catalogParameters(query);
+  if (scope) parameters.set('categoryPath', scope.categoryPath);
+  return requestStorefrontApi<StorefrontDiscoveryResultDto>(
+    `/storefront/v1/search?${parameters}`,
+    { cache: 'no-store' },
   );
 }
 
@@ -91,7 +73,7 @@ export const loadPublicSizeGuide = cache(
         `/storefront/v1/products/${encodeURIComponent(handle)}/size-guide?organizationId=${encodeURIComponent(organizationId)}`,
         {
           cache: 'force-cache',
-          next: { revalidate: 300, tags: [catalogTag(organizationId)] },
+          next: { revalidate: 300, tags: [`storefront:catalog:${organizationId}`] },
         },
       );
     } catch {

@@ -1,6 +1,6 @@
 import type { MetadataRoute } from 'next';
 
-import { loadPublicCategories, loadPublicStorefrontContext } from '@/lib/api/server/catalog';
+import { loadPublicCategories } from '@/lib/api/server/catalog';
 import { absoluteStorefrontUrl } from '@/lib/seo/url';
 
 export const dynamic = 'force-dynamic';
@@ -8,6 +8,7 @@ export const dynamic = 'force-dynamic';
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticEntries: MetadataRoute.Sitemap = [
     '',
+    '/shop',
     '/categories',
     '/policies/shipping',
     '/policies/returns',
@@ -20,8 +21,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }));
 
   try {
-    const context = await loadPublicStorefrontContext();
-    const categories = await loadPublicCategories(context.organizationId);
+    const categories = await loadPublicCategories();
     return [
       ...staticEntries,
       ...categories.map((category) => ({

@@ -1,9 +1,16 @@
-import type { StorefrontSearchItemDto } from '@maevelle/contracts';
+import { compareMoneyAmounts, type StorefrontDiscoveryCardDto } from '@maevelle/contracts';
 
 import { ProductCard as CommerceProductCard } from '@/components/commerce/product-card';
 import { publicMediaPath } from '@/lib/media/url';
+import { productHref } from '@/features/pdp/variant-selection';
 
-export function ProductCard({ item }: { readonly item: StorefrontSearchItemDto }) {
+export function ProductCard({
+  item,
+  eagerImage,
+}: {
+  readonly item: StorefrontDiscoveryCardDto;
+  readonly eagerImage: boolean;
+}) {
   const imageUrl = item.primaryMediaAssetId
     ? publicMediaPath(item.primaryMediaAssetId, 'card')
     : '';
@@ -21,15 +28,34 @@ export function ProductCard({ item }: { readonly item: StorefrontSearchItemDto }
 
   return (
     <CommerceProductCard
-      href={`/products/${item.handle}`}
+      href={productHref(
+        item.handle,
+        item.representative.optionValueIds.length ? item.representative.variantId : undefined,
+      )}
       id={item.id}
       imageUrl={imageUrl}
+      imageSourceSet={
+        item.primaryMediaAssetId
+          ? `${publicMediaPath(item.primaryMediaAssetId, 'thumbnail')} 320w, ${imageUrl} 640w`
+          : undefined
+      }
+      imageSizes="(min-width: 80rem) 300px, (min-width: 48rem) 31vw, 46vw"
+      eagerImage={eagerImage}
       isSoldOut={!item.available}
-      price={item.minimumPrice}
-      selectionLinkLabel="Choose options"
+      soldOutLabel={item.pricing ? 'Sold out' : 'Unavailable'}
+      price={item.pricing?.amount ?? null}
+      currency={item.pricing?.currency}
+      originalPrice={item.pricing?.compareAtAmount ?? undefined}
+      badge={item.pricing?.onSale ? 'Sale' : undefined}
+      badgeType="sale"
+      pricePrefix={
+        item.pricing &&
+        compareMoneyAmounts(item.pricing.rangeMinimum, item.pricing.rangeMaximum) < 0
+          ? 'From'
+          : undefined
+      }
       rating={rating}
       secondaryImageUrl={secondaryImageUrl}
-      subtitle={item.description ?? undefined}
       title={item.title}
     />
   );

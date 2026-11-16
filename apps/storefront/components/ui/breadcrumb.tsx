@@ -58,7 +58,7 @@ export function Breadcrumb({
                   ) : (
                     <Link
                       href={item.href}
-                      className="text-on-surface-variant hover:text-primary transition-colors duration-150 whitespace-nowrap focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-primary rounded-xs"
+                      className="min-w-0 wrap-anywhere text-on-surface-variant hover:text-primary transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-primary rounded-xs"
                     >
                       {item.label}
                     </Link>

@@ -1,64 +1,86 @@
-import type { Metadata } from 'next';
-import Link from 'next/link';
-import { notFound } from 'next/navigation';
-
+import { notFound, permanentRedirect } from 'next/navigation';
+import { Suspense } from 'react';
+import { storefrontDiscoveryLimits } from '@maevelle/contracts';
+import { resolvePublicCategory } from '@/lib/api/server/catalog';
 import { CatalogBrowser } from '@/features/catalog/components/catalog-browser';
-import type { StorefrontSearchParams } from '@/features/catalog/search-params';
-import { loadPublicCategories, loadPublicStorefrontContext } from '@/lib/api/server/catalog';
+import { CatalogRetry } from '@/features/catalog/components/catalog-retry';
+import {
+  CategoryShortcuts,
+  ListingLoading,
+  ListingPageFrame,
+} from '@/features/catalog/components/listing-layout';
+import { listingMetadata } from '@/features/catalog/listing-metadata';
+import {
+  catalogHref,
+  categoryHref,
+  parseCatalogSearchParams,
+  type StorefrontSearchParams,
+} from '@/features/catalog/search-params';
 
 type CategoryRoute = {
   readonly params: Promise<{ path: string[] }>;
   readonly searchParams: Promise<StorefrontSearchParams>;
 };
 
-async function resolveCategory(path: readonly string[]) {
-  const context = await loadPublicStorefrontContext();
-  const categories = await loadPublicCategories(context.organizationId);
-  const categoryPath = path.join('/');
-  return {
-    categoryPath,
-    category: categories.find((entry) => entry.path === categoryPath),
-  };
+const categoryIndex = { label: 'Categories', href: '/categories' };
+
+function getCategory(segments: readonly string[]) {
+  const path = segments.join('/');
+  if (
+    path.length > storefrontDiscoveryLimits.pathLength ||
+    !segments.every((segment) => /^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(segment))
+  )
+    return null;
+  return resolvePublicCategory(path);
 }
 
-export async function generateMetadata({ params }: CategoryRoute): Promise<Metadata> {
-  const { path } = await params;
-  const { category, categoryPath } = await resolveCategory(path);
-  if (!category) return { title: 'Category unavailable', robots: { index: false, follow: true } };
-
-  return {
-    title: category.name,
-    description: `Browse published products in ${category.name}.`,
-    alternates: { canonical: `/categories/${categoryPath}` },
-  };
+export async function generateMetadata({ params, searchParams }: CategoryRoute) {
+  const [{ path }, rawQuery] = await Promise.all([params, searchParams]);
+  try {
+    const result = await getCategory(path);
+    if (!result) return { title: 'Category unavailable', robots: { index: false, follow: true } };
+    return listingMetadata(
+      'CATEGORY',
+      categoryHref(result.category.path),
+      result.category.name,
+      `Browse ${result.category.name} at Maevelle.`,
+      parseCatalogSearchParams(rawQuery),
+    );
+  } catch {
+    return { title: 'Categories', robots: { index: false, follow: true } };
+  }
 }
 
 export default async function CategoryPage({ params, searchParams }: CategoryRoute) {
-  const { path } = await params;
-  const { category, categoryPath } = await resolveCategory(path);
-  if (!category) notFound();
-
+  const [{ path }, rawQuery] = await Promise.all([params, searchParams]);
+  // Validate before any route Suspense fallback commits the HTTP status.
+  const result = await Promise.resolve(getCategory(path)).catch(() => undefined);
+  if (result === undefined) {
+    return (
+      <ListingPageFrame title="Categories" breadcrumbs={[]}>
+        <CatalogRetry />
+      </ListingPageFrame>
+    );
+  }
+  if (!result) notFound();
+  const query = parseCatalogSearchParams(rawQuery);
+  const pathname = categoryHref(result.category.path);
+  if (result.category.path !== path.join('/')) permanentRedirect(catalogHref(pathname, query));
   return (
-    <main>
-      <section className="shell wide">
-        <nav className="breadcrumbs" aria-label="Breadcrumb">
-          <Link href="/">Home</Link>
-          <span aria-hidden="true">/</span>
-          <Link href="/categories">Shop</Link>
-          <span aria-hidden="true">/</span>
-          <span>{category.name}</span>
-        </nav>
-        <div className="collection-heading">
-          <p className="eyebrow">Collection</p>
-          <h1>{category.name}</h1>
-          <p>Explore current styles and available variants in this collection.</p>
-        </div>
-        <CatalogBrowser
-          categoryPath={categoryPath}
-          pathname={`/categories/${categoryPath}`}
-          searchParams={await searchParams}
-        />
-      </section>
-    </main>
+    <ListingPageFrame
+      title={result.category.name}
+      breadcrumbs={[
+        categoryIndex,
+        ...result.ancestors.map((category) => ({
+          label: category.name,
+          href: categoryHref(category.path),
+        })),
+      ]}
+    >
+      <CategoryShortcuts categories={result.children} />
+      <Suspense fallback={<ListingLoading />}>
+        <CatalogBrowser pathname={pathname} categoryPath={result.category.path} query={query} />
+      </Suspense>
+    </ListingPageFrame>
   );
 }

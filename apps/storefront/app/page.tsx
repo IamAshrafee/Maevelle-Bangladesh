@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { Suspense } from 'react';
 
 import { FeaturedCatalog } from '@/features/catalog/components/catalog-browser';
+import { ProductGridSkeleton } from '@/features/catalog/components/product-grid';
 
 export const metadata: Metadata = {
   alternates: { canonical: '/' },
@@ -56,7 +58,9 @@ export default function StorefrontHomePage() {
             View all <span aria-hidden="true">→</span>
           </Link>
         </div>
-        <FeaturedCatalog />
+        <Suspense fallback={<ProductGridSkeleton />}>
+          <FeaturedCatalog />
+        </Suspense>
       </section>
       <section className="editorial-split">
         <div className="editorial-art" aria-hidden="true">

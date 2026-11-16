@@ -4,7 +4,6 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
-  useCallback,
   useEffect,
   useId,
   useRef,
@@ -70,6 +69,7 @@ export function BottomSheet({
   const [isDragging, setIsDragging] = useState(false);
 
   const surfaceRef = useRef<HTMLElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const previousActiveElementRef = useRef<HTMLElement | null>(null);
   const pointerStartYRef = useRef(0);
@@ -116,6 +116,7 @@ export function BottomSheet({
     if (!isMounted) return;
 
     const originalOverflow = document.body.style.overflow;
+    const originalRootOverflow = document.documentElement.style.overflow;
     const originalPaddingRight = document.body.style.paddingRight;
     const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
 
@@ -123,6 +124,7 @@ export function BottomSheet({
       document.body.style.paddingRight = `${scrollbarWidth}px`;
     }
     document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
 
     // Focus surface container (not child text fields) to avoid triggering mobile virtual keyboard
     if (surfaceRef.current) {
@@ -131,10 +133,30 @@ export function BottomSheet({
 
     return () => {
       document.body.style.overflow = originalOverflow;
+      document.documentElement.style.overflow = originalRootOverflow;
       document.body.style.paddingRight = originalPaddingRight;
       if (previousActiveElementRef.current && previousActiveElementRef.current.isConnected) {
         previousActiveElementRef.current.focus({ preventScroll: true });
       }
+    };
+  }, [isMounted]);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const container = viewportRef.current;
+    if (!isMounted || !viewport || !container) return;
+
+    // A mobile keyboard can resize the visual viewport without resizing the layout.
+    const syncViewport = () => {
+      container.style.height = viewport.scale === 1 ? `${viewport.height}px` : '';
+      container.style.top = viewport.scale === 1 ? `${viewport.offsetTop}px` : '';
+    };
+    syncViewport();
+    viewport.addEventListener('resize', syncViewport);
+    viewport.addEventListener('scroll', syncViewport);
+    return () => {
+      viewport.removeEventListener('resize', syncViewport);
+      viewport.removeEventListener('scroll', syncViewport);
     };
   }, [isMounted]);
 
@@ -235,7 +257,7 @@ export function BottomSheet({
     ariaLabel ?? (typeof title === 'string' ? title : 'Bottom sheet dialog');
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex flex-col justify-end pointer-events-none">
+    <div ref={viewportRef} className="fixed inset-0 z-50 flex flex-col justify-end pointer-events-none">
       {/* Decoupled Scrim Backdrop: fades opacity without movement */}
       <div
         aria-hidden="true"
@@ -251,7 +273,7 @@ export function BottomSheet({
         aria-labelledby={title && typeof title === 'string' ? titleId : undefined}
         aria-modal="true"
         className={cx(
-          'pointer-events-auto relative z-10 mx-auto flex max-h-[92vh] max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-surface-container-lowest shadow-2xl border-t border-border/40 outline-none bottom-sheet-surface',
+          'pointer-events-auto relative z-10 mx-auto flex max-h-[92%] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-surface-container-lowest shadow-2xl border-t border-border/40 outline-none bottom-sheet-surface',
           className,
         )}
         data-state={dataState}

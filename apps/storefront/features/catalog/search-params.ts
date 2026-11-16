@@ -1,53 +1,126 @@
-import type { StorefrontAvailabilityFilterDto, StorefrontSearchSortDto } from '@maevelle/contracts';
-
-import type { StorefrontSearchQuery } from '@/lib/api/server/catalog';
+import {
+  compareMoneyAmounts,
+  storefrontDiscoveryLimits as limits,
+  type StorefrontAvailabilityFilterDto,
+  type StorefrontDiscoverySortDto,
+} from '@maevelle/contracts';
 
 export type StorefrontSearchParams = Record<string, string | string[] | undefined>;
+export type CatalogQuery = {
+  query?: string | undefined;
+  minimumPrice?: string | undefined;
+  maximumPrice?: string | undefined;
+  availability?: StorefrontAvailabilityFilterDto | undefined;
+  sort?: StorefrontDiscoverySortDto | undefined;
+  facet?: readonly string[] | undefined;
+  page?: number | undefined;
+  pageSize?: number | undefined;
+};
 
-const moneyPattern = /^\d+(?:\.\d{1,4})?$/;
-const sorts = new Set<StorefrontSearchSortDto>(['RELEVANCE', 'NEWEST', 'PRICE_ASC', 'PRICE_DESC']);
-const availabilityValues = new Set<StorefrontAvailabilityFilterDto>(['IN_STOCK', 'OUT_OF_STOCK']);
+export const catalogMoneyPattern = '\\d{1,16}(?:\\.\\d{1,4})?';
+export const availabilityLabels = { IN_STOCK: 'Available', OUT_OF_STOCK: 'Unavailable' };
+const moneyPattern = new RegExp(`^${catalogMoneyPattern}$`, 'u');
+const sorts = new Set(['RELEVANCE', 'RECOMMENDED', 'NEWEST', 'PRICE_ASC', 'PRICE_DESC']);
 
 export function firstParameter(value: string | string[] | undefined): string | undefined {
-  const first = Array.isArray(value) ? value[0] : value;
-  const trimmed = first?.trim();
-  return trimmed || undefined;
+  return (Array.isArray(value) ? value[0] : value)?.trim() || undefined;
 }
 
-export function parseCatalogSearchParams(
-  parameters: StorefrontSearchParams,
-): StorefrontSearchQuery {
-  const query = firstParameter(parameters.q)?.slice(0, 120);
-  const minimumPrice = firstParameter(parameters.minimumPrice);
-  const maximumPrice = firstParameter(parameters.maximumPrice);
-  const availability = firstParameter(parameters.availability) as
-    StorefrontAvailabilityFilterDto | undefined;
-  const sort = firstParameter(parameters.sort) as StorefrontSearchSortDto | undefined;
-  const pageValue = Number(firstParameter(parameters.page));
+function positiveInteger(value: string | undefined, maximum: number) {
+  if (!value || !/^\d+$/u.test(value)) return;
+  const numeric = Number(value);
+  if (numeric >= 1 && numeric <= maximum) return numeric;
+}
 
+function parseFacets(input: StorefrontSearchParams['facet']) {
+  const groups = new Set<string>();
+  const selected = new Set<string>();
+  for (const facet of typeof input === 'string' ? [input] : (input ?? [])) {
+    if (selected.size >= limits.facetSelections) break;
+    const separator = facet.indexOf('=');
+    const key = facet.slice(0, separator);
+    const value = facet.slice(separator + 1).normalize('NFC');
+    if (
+      separator < 1 ||
+      !/^(?:color|(?:option|attribute):[a-z0-9]+(?:-[a-z0-9]+)*)$/u.test(key) ||
+      !value.trim() ||
+      /\p{Cc}/u.test(value) ||
+      [...value].length > limits.facetValueLength ||
+      [...facet].length > 220 ||
+      (!groups.has(key) && groups.size >= limits.facetGroups)
+    )
+      continue;
+    groups.add(key);
+    selected.add(`${key}=${value}`);
+  }
+  return [...selected].sort();
+}
+
+export function parseCatalogSearchParams(parameters: StorefrontSearchParams): CatalogQuery {
+  const query = [
+    ...(firstParameter(parameters.q)
+      ?.normalize('NFC')
+      .replace(/\p{Cc}+/gu, ' ')
+      .replace(/\s+/gu, ' ')
+      .trim() ?? ''),
+  ]
+    .slice(0, limits.queryLength)
+    .join('');
+  const rawMin = firstParameter(parameters.minimumPrice);
+  const rawMax = firstParameter(parameters.maximumPrice);
+  const minimumPrice = rawMin && moneyPattern.test(rawMin) ? rawMin : undefined;
+  const maximumPrice = rawMax && moneyPattern.test(rawMax) ? rawMax : undefined;
+  const inverted =
+    minimumPrice && maximumPrice && compareMoneyAmounts(minimumPrice, maximumPrice) > 0;
+  const sort = firstParameter(parameters.sort) as StorefrontDiscoverySortDto | undefined;
+  const availability = firstParameter(parameters.availability);
+  const page = positiveInteger(firstParameter(parameters.page), limits.page);
+  const pageSize = positiveInteger(firstParameter(parameters.pageSize), limits.pageSize);
+  const facet = parseFacets(parameters.facet);
   return {
     ...(query ? { query } : {}),
-    ...(minimumPrice && moneyPattern.test(minimumPrice) ? { minimumPrice } : {}),
-    ...(maximumPrice && moneyPattern.test(maximumPrice) ? { maximumPrice } : {}),
-    ...(availability && availabilityValues.has(availability) ? { availability } : {}),
+    ...(!inverted && minimumPrice ? { minimumPrice } : {}),
+    ...(!inverted && maximumPrice ? { maximumPrice } : {}),
+    ...(availability === 'IN_STOCK' || availability === 'OUT_OF_STOCK' ? { availability } : {}),
     ...(sort && sorts.has(sort) ? { sort } : {}),
-    ...(Number.isInteger(pageValue) && pageValue > 1 ? { page: pageValue } : {}),
+    ...(page && page > 1 ? { page } : {}),
+    ...(pageSize ? { pageSize } : {}),
+    ...(facet.length ? { facet } : {}),
   };
+}
+
+export function catalogParameters(query: CatalogQuery): URLSearchParams {
+  const parameters = new URLSearchParams();
+  if (query.query) parameters.set('q', query.query);
+  if (query.minimumPrice) parameters.set('minimumPrice', query.minimumPrice);
+  if (query.maximumPrice) parameters.set('maximumPrice', query.maximumPrice);
+  if (query.availability) parameters.set('availability', query.availability);
+  if (query.sort) parameters.set('sort', query.sort);
+  if (query.page && query.page > 1) parameters.set('page', String(query.page));
+  if (query.pageSize) parameters.set('pageSize', String(query.pageSize));
+  for (const facet of query.facet ?? []) parameters.append('facet', facet);
+  return parameters;
 }
 
 export function catalogHref(
   pathname: string,
-  query: StorefrontSearchQuery,
-  overrides: Partial<Record<keyof StorefrontSearchQuery, string | number | undefined>> = {},
-): string {
-  const values = { ...query, ...overrides };
-  const parameters = new URLSearchParams();
-  if (values.query) parameters.set('q', String(values.query));
-  if (values.minimumPrice) parameters.set('minimumPrice', String(values.minimumPrice));
-  if (values.maximumPrice) parameters.set('maximumPrice', String(values.maximumPrice));
-  if (values.availability) parameters.set('availability', String(values.availability));
-  if (values.sort) parameters.set('sort', String(values.sort));
-  if (values.page && Number(values.page) > 1) parameters.set('page', String(values.page));
-  const suffix = parameters.toString();
+  query: CatalogQuery,
+  overrides: Partial<CatalogQuery> = {},
+) {
+  const suffix = catalogParameters({ ...query, ...overrides }).toString();
   return suffix ? `${pathname}?${suffix}` : pathname;
+}
+
+export function clearCatalogFilters(query: CatalogQuery): CatalogQuery {
+  return { query: query.query, sort: query.sort, pageSize: query.pageSize };
+}
+
+export function hasCatalogFilters(query: CatalogQuery) {
+  return Boolean(
+    query.minimumPrice || query.maximumPrice || query.availability || query.facet?.length,
+  );
+}
+
+export function categoryHref(path: string) {
+  return `/categories/${path.split('/').map(encodeURIComponent).join('/')}`;
 }

@@ -1,5 +1,6 @@
 export type StorefrontRouteKind =
   | 'HOME'
+  | 'SHOP'
   | 'CATEGORY_INDEX'
   | 'CATEGORY'
   | 'PRODUCT'
@@ -27,6 +28,13 @@ export const storefrontSeoPolicy: Readonly<Record<StorefrontRouteKind, Storefron
     includeInSitemap: true,
     canonical: 'SELF',
     structuredData: [],
+  },
+  SHOP: {
+    index: true,
+    follow: true,
+    includeInSitemap: true,
+    canonical: 'SELF',
+    structuredData: ['BREADCRUMB'],
   },
   CATEGORY_INDEX: {
     index: true,

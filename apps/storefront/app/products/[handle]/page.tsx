@@ -16,8 +16,12 @@ import {
 import { buildProductBreadcrumbs } from '@/lib/navigation/breadcrumbs';
 import { PdpRecommendations } from '@/features/pdp/pdp-recommendations';
 import { PdpViewTracker } from '@/features/pdp/pdp-view-tracker';
+import { productHref, resolveInitialVariant } from '@/features/pdp/variant-selection';
 
-type ProductRoute = { readonly params: Promise<{ handle: string }> };
+type ProductRoute = {
+  readonly params: Promise<{ handle: string }>;
+  readonly searchParams: Promise<{ variant?: string | string[] }>;
+};
 
 export async function generateMetadata({ params }: ProductRoute): Promise<Metadata> {
   const { handle } = await params;
@@ -53,19 +57,20 @@ export async function generateMetadata({ params }: ProductRoute): Promise<Metada
   };
 }
 
-export default async function ProductPage({ params }: ProductRoute) {
+export default async function ProductPage({ params, searchParams }: ProductRoute) {
   const { handle } = await params;
   const [context, product] = await Promise.all([
     loadPublicStorefrontContext(),
     loadPublicProduct(handle),
   ]);
   if (!product) notFound();
-  if (product.handle !== handle) permanentRedirect(`/products/${product.handle}`);
+  const initialVariant = resolveInitialVariant(product, (await searchParams).variant);
+  if (product.handle !== handle) permanentRedirect(productHref(product.handle, initialVariant?.id));
 
   const [reviewsData, sizeGuide, categories] = await Promise.all([
     loadPublicProductReviews(product.id, context.organizationId, 5),
     loadPublicSizeGuide(product.handle, context.organizationId),
-    loadPublicCategories(context.organizationId).catch(() => []),
+    loadPublicCategories().catch(() => []),
   ]);
 
   const canonical = absoluteStorefrontUrl(`/products/${encodeURIComponent(product.handle)}`);
@@ -80,7 +85,7 @@ export default async function ProductPage({ params }: ProductRoute) {
 
   const breadcrumbItems = buildProductBreadcrumbs(product, categories);
   const viewVariant =
-    product.variants.find((variant) => variant.available && variant.price) ??
+    initialVariant ?? product.variants.find((variant) => variant.available && variant.price) ??
     product.variants.find((variant) => variant.price);
 
   const breadcrumb = breadcrumbJsonLd(
@@ -109,7 +114,9 @@ export default async function ProductPage({ params }: ProductRoute) {
         dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }}
       />
       <ProductPageClient
+        key={`${product.id}:${initialVariant?.id ?? ''}`}
         initialProduct={product}
+        initialVariantId={initialVariant?.id}
         initialGuide={sizeGuide}
         organizationId={context.organizationId}
         currency={context.currency}

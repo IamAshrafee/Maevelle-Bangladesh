@@ -1,4 +1,4 @@
-**Public catalog discovery.** Phase 01 backend contract and staging handoff are in [the discovery guide](../architecture/storefront-discovery-phase-01.md). Storefront cache integration and subsequent implementation require separate review.
+**Public catalog discovery.** [Phase 01 backend contract](../architecture/storefront-discovery-phase-01.md) and [Phase 02 Storefront integration](../architecture/storefront-discovery-phase-02.md) cover core browsing. Staging and subsequent phases require separate review.
 
 **Cart development closed.** The owner accepted code-level closure without further manual or device checks. [Cart implementation](../architecture/cart/README.md)
 

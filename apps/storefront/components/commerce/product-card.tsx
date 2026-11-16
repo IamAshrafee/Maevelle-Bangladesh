@@ -47,6 +47,9 @@ export interface ProductCardProps {
   imageAlt?: string | undefined;
   /** Primary 3:4 product hero image URL */
   imageUrl: string;
+  imageSourceSet?: string | undefined;
+  imageSizes?: string | undefined;
+  eagerImage?: boolean | undefined;
   /** Initial wishlist toggle state */
   initialWishlist?: boolean | undefined;
   /** Hide the control when this surface has no working wishlist action. */
@@ -69,6 +72,8 @@ export interface ProductCardProps {
   originalPrice?: number | string | undefined;
   /** Current retail selling price */
   price: number | string | null;
+  currency?: string | undefined;
+  pricePrefix?: string | undefined;
   /** Star rating and count */
   rating?: ProductCardRating | undefined;
   /** Secondary image URL for desktop hover crossfade */
@@ -134,6 +139,9 @@ export function ProductCard({
   id,
   imageAlt,
   imageUrl,
+  imageSourceSet,
+  imageSizes,
+  eagerImage,
   initialWishlist = false,
   showWishlist = true,
   isSoldOut = false,
@@ -144,6 +152,8 @@ export function ProductCard({
   onWishlistToggle,
   originalPrice,
   price,
+  currency = 'BDT',
+  pricePrefix,
   rating,
   secondaryImageUrl,
   shippingTag,
@@ -158,6 +168,9 @@ export function ProductCard({
   const saved = onWishlistToggle ? callbackWishlist : membership(id);
   const wishlistPending = !onWishlistToggle && pendingIds.includes(id);
   const [selectedFinishIdx, setSelectedFinishIdx] = useState(0);
+  const [failedImage, setFailedImage] = useState<string>();
+  const [alternateRequested, setAlternateRequested] = useState(false);
+  const [readyAlternate, setReadyAlternate] = useState<string>();
 
   const activeDeliveryPill = deliveryPill || shippingTag;
   const currentImage =
@@ -174,7 +187,7 @@ export function ProductCard({
     if (!href?.startsWith('/products/')) return;
     toggleWishlist({
       id,
-      handle: href.slice('/products/'.length),
+      handle: href.slice('/products/'.length).split('?')[0] ?? '',
       title,
       subtitle: subtitle ?? '',
       category: 'all',
@@ -196,12 +209,15 @@ export function ProductCard({
     <article
       aria-label={title}
       className={cx(
-        'group relative flex flex-col cursor-pointer select-none',
+        'group relative flex min-w-0 flex-col cursor-pointer select-none',
         isSoldOut && 'opacity-90',
         className,
       )}
       data-product-id={id}
       onClick={handleCardClick}
+      onPointerEnter={(event) => {
+        if (secondaryImageUrl && event.pointerType === 'mouse') setAlternateRequested(true);
+      }}
     >
       {/* 3:4 Aspect Ratio Hero Container */}
       <div className="relative w-full aspect-[3/4] rounded-xl overflow-hidden bg-surface-container-low shadow-[0_4px_16px_rgba(26,22,23,0.04)]">
@@ -210,20 +226,26 @@ export function ProductCard({
             aria-label={`View ${title}`}
             className="absolute inset-0 z-[1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             href={href}
+            prefetch={false}
           />
         ) : null}
         {/* Primary Product Artwork */}
-        {currentImage ? (
+        {currentImage && failedImage !== currentImage ? (
           <img
             alt={imageAlt || title}
             className={cx(
-              'size-full object-cover transition-transform duration-500 ease-out group-hover:scale-105',
+              'size-full object-cover transition-[transform,opacity] duration-300 ease-out motion-reduce:transition-none',
               isSoldOut && 'filter grayscale-[30%]',
-              secondaryImageUrl &&
-                !isSoldOut &&
-                'group-hover:opacity-0 transition-opacity duration-300',
+              readyAlternate === secondaryImageUrl && readyAlternate && !isSoldOut &&
+                'group-hover:opacity-0',
             )}
-            loading="lazy"
+            loading={eagerImage ? 'eager' : 'lazy'}
+            fetchPriority={eagerImage ? 'high' : undefined}
+            width={640}
+            height={853}
+            sizes={currentImage === imageUrl ? imageSizes : undefined}
+            srcSet={currentImage === imageUrl ? imageSourceSet : undefined}
+            onError={() => setFailedImage(currentImage)}
             src={currentImage}
           />
         ) : (
@@ -233,12 +255,14 @@ export function ProductCard({
         )}
 
         {/* Secondary Image for Desktop Hover Crossfade */}
-        {secondaryImageUrl && !isSoldOut ? (
+        {alternateRequested && secondaryImageUrl && currentImage && failedImage !== currentImage && !isSoldOut ? (
           <img
             alt={imageAlt || title}
             aria-hidden="true"
-            className="absolute inset-0 size-full object-cover opacity-0 transition-opacity duration-300 group-hover:opacity-100 group-hover:scale-105 pointer-events-none"
-            loading="lazy"
+            className={cx('absolute inset-0 size-full object-cover opacity-0 transition-opacity duration-300 motion-reduce:transition-none pointer-events-none',
+              readyAlternate === secondaryImageUrl && 'group-hover:opacity-100')}
+            onLoad={() => setReadyAlternate(secondaryImageUrl)}
+            onError={() => setReadyAlternate(undefined)}
             src={secondaryImageUrl}
           />
         ) : null}
@@ -300,13 +324,13 @@ export function ProductCard({
 
         {/* Sold-Out Atelier Scrim & Notify Action */}
         {isSoldOut ? (
-          <div className="absolute inset-0 z-20 bg-inverse-surface/35 backdrop-blur-[1px] flex flex-col items-center justify-center p-3 text-center">
+          <div className="pointer-events-none absolute inset-0 z-5 bg-inverse-surface/35 backdrop-blur-[1px] flex flex-col items-center justify-center p-3 text-center">
             <span className="font-label-sm text-[11px] font-bold uppercase tracking-wider text-surface-container-lowest bg-on-surface/80 px-2.5 py-1 rounded shadow-xs">
               {soldOutLabel}
             </span>
             {onNotifyMe ? (
               <button
-                className="mt-2 text-[11px] font-label-sm font-semibold text-on-primary bg-primary/95 px-3 py-1.5 rounded-lg active:scale-95 hover:bg-primary transition-[background-color,transform] duration-150 flex items-center gap-1.5 shadow-sm"
+                className="pointer-events-auto mt-2 text-[11px] font-label-sm font-semibold text-on-primary bg-primary/95 px-3 py-1.5 rounded-lg active:scale-95 hover:bg-primary transition-[background-color,transform] duration-150 flex items-center gap-1.5 shadow-sm"
                 onClick={(e) => {
                   e.stopPropagation();
                   onNotifyMe?.();
@@ -418,7 +442,7 @@ export function ProductCard({
         {/* Row 2: Product Title */}
         <h3
           className={cx(
-            'font-headline-sm text-headline-sm font-semibold leading-snug',
+            'font-headline-sm text-headline-sm font-semibold leading-snug wrap-anywhere',
             variant === 'desktop' ? 'line-clamp-2' : 'line-clamp-1 md:line-clamp-2',
             isSoldOut ? 'text-on-surface-variant' : 'text-on-surface',
           )}
@@ -427,6 +451,7 @@ export function ProductCard({
             <Link
               className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
               href={href}
+              prefetch={false}
             >
               {title}
             </Link>
@@ -448,19 +473,21 @@ export function ProductCard({
         ) : null}
 
         {/* Row 4: Price & Savings Row */}
-        <div className="flex items-baseline gap-1.5 mt-0.5">
+        <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 wrap-anywhere">
           <span
             className={cx(
               'font-label-lg text-label-lg font-bold tabular-nums font-mono',
               isSoldOut ? 'text-on-surface-variant' : 'text-on-surface',
             )}
           >
-            {price === null ? 'Price unavailable' : <Money amount={price} />}
+            {price === null ? 'Price unavailable' : (
+              <>{pricePrefix && <span className="font-sans text-body-sm">{pricePrefix} </span>}<Money amount={price} currency={currency} /></>
+            )}
           </span>
 
           {originalPrice ? (
             <span className="font-body-sm text-[11px] text-outline line-through tabular-nums font-mono">
-              <Money amount={originalPrice} />
+              <Money amount={originalPrice} currency={currency} />
             </span>
           ) : null}
         </div>
@@ -468,6 +495,7 @@ export function ProductCard({
         {href && selectionLinkLabel && !isSoldOut && (
           <Link
             href={href}
+            prefetch={false}
             aria-label={`${selectionLinkLabel} for ${title}`}
             className="inline-flex min-h-12 items-center font-semibold text-primary underline underline-offset-4"
           >
