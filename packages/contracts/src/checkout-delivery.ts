@@ -1,3 +1,16 @@
+/** Stable references to the two Bangladesh Checkout pricing areas. */
+export const checkoutDeliveryAreas = {
+  dhaka: { id: '00000000-0000-4000-8000-000000003271', label: 'Inside Dhaka City' },
+  nationwide: {
+    id: '00000000-0000-4000-8000-000000003272',
+    label: 'Nationwide (outside Dhaka City)',
+  },
+} as const;
+
+export type CheckoutDeliveryRatesDto = Readonly<
+  Record<keyof typeof checkoutDeliveryAreas, { amount: string; currency: string } | null>
+>;
+
 /** Purchase contact only. Saving an account address always requires a separate explicit command. */
 export interface CheckoutDeliveryInput {
   readonly recipientName: string;

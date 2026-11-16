@@ -9,6 +9,7 @@ import { checkoutUpgradeCases } from './checkout/upgrade-cases.js';
 import { cartUpgradeCases } from './cart/upgrade-cases.js';
 import { wishlistUpgradeCases } from './wishlist/upgrade-cases.js';
 import assert from 'node:assert/strict';
+import { checkoutDeliveryAreas } from '@maevelle/contracts';
 import { randomUUID } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
 import type { DatabaseSchema } from './index.js';
@@ -55,6 +56,28 @@ export const upgradeCases: Record<string, UpgradeCase> = {
         { old_path: 'upgrade-parent', handle: 'renamed-parent' },
         { old_path: 'upgrade-parent/upgrade-child', handle: 'upgrade-child' },
       ]);
+    },
+  },
+  '3227_checkout_delivery_areas': {
+    async before(db) {
+      await sql`insert into geography.nodes(node_type,canonical_name,source_code,country_code)
+        values('COUNTRY','Bangladesh','BD','BD') on conflict do nothing`.execute(db);
+    },
+    async after(db) {
+      const { rows } = await sql<{ id: string; canonical_name: string }>`
+        select id,canonical_name from geography.nodes
+        where id in (${checkoutDeliveryAreas.dhaka.id},${checkoutDeliveryAreas.nationwide.id})
+        order by id`.execute(db);
+      assert.deepEqual(
+        rows.map(({ id, canonical_name }) => [id, canonical_name]),
+        [
+          [checkoutDeliveryAreas.dhaka.id, checkoutDeliveryAreas.dhaka.label],
+          [checkoutDeliveryAreas.nationwide.id, checkoutDeliveryAreas.nationwide.label],
+        ],
+      );
+      const existing = await sql`select id from geography.nodes
+        where node_type='COUNTRY' and country_code='BD' and source_code='BD'`.execute(db);
+      assert.ok(existing.rows.length > 0);
     },
   },
   '3226_retail_money_settlement': retailMoneyUpgradeCase,

@@ -1,7 +1,7 @@
 import { sql, type Kysely } from 'kysely';
 import type { CheckoutAreaPageDto } from '@maevelle/contracts';
 import type { DatabaseSchema } from './index.js';
-import { deliveryCoverageRules } from './orders/delivery-pricing.js';
+import { deliveryCoverageRules, deliveryNeedsSubarea } from './orders/delivery-pricing.js';
 
 /** Bounded prefix search over existing data, including aliases; no network/provider lookup. */
 export async function searchDeliveryAreas(
@@ -34,7 +34,9 @@ export function deliveryAreasQuery(input: {
     select distinct on (r.geography_node_id) r.geography_node_id,r.checkout_serviceability
     from (${deliveryCoverageRules(input)}) r order by r.geography_node_id,r.priority desc,r.id
   ), areas as (
-    select n.*,array[n.id] path,0 depth,null::text coverage from geography.nodes n where node_type='COUNTRY' and country_code='BD' and status='ACTIVE' and parent_id is null
+    select n.*,array[n.id] path,0 depth,
+      (select checkout_serviceability from policies where geography_node_id is null) coverage
+    from geography.nodes n where node_type='COUNTRY' and country_code='BD' and status='ACTIVE' and parent_id is null
     union all
     select n.*,a.path||n.id,a.depth+1,coalesce(p.checkout_serviceability,a.coverage)
       from areas a join lateral (
@@ -48,6 +50,7 @@ export function deliveryAreasQuery(input: {
     and (lower(a.canonical_name) like ${needle} or lower(a.local_name) like ${needle}
       or exists(select 1 from geography.node_aliases x where x.node_id=a.id and x.normalized_alias like ${needle}))
     and a.coverage='SUPPORTED'
+    and (a.node_type<>'DISTRICT' or not ${deliveryNeedsSubarea(input, 'a.id')})
     and exists(select 1 from delivery.delivery_methods where organization_id=${input.organizationId} and code='HOME_DELIVERY' and status='ACTIVE' and customer_visibility)
   order by a.canonical_name,a.id limit 21 offset ${input.offset}
   ) select a.id,a.canonical_name name,a.local_name as "localName",a.node_type as "nodeType",p.canonical_name as "parentName"

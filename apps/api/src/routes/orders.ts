@@ -55,6 +55,10 @@ import { checkoutCartContext } from './checkout-cart-context.js';
 import { containLegacyCheckoutRoutes } from './checkout-legacy.js';
 import type { CartShopperResolver } from './cart-context.js';
 const checkoutCookie = 'maevelle_checkout';
+// A nullable UUID must preserve null without coercing it through a string branch.
+const deliveryPricingArea = Type.Optional(
+  Type.Unsafe<string | null>({ type: ['string', 'null'], format: 'uuid' }),
+);
 type Auth = ReturnType<typeof createAuth>;
 type OrderListQuery = NonNullable<Parameters<typeof listOrders>[2]>;
 
@@ -329,7 +333,7 @@ export function registerOrderRoutes(
           version: Type.Integer({ minimum: 1 }),
           name: Type.String({ minLength: 1, maxLength: 160 }),
           countryCode: Type.String({ pattern: '^[A-Z]{2}$' }),
-          geographyNodeId: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+          geographyNodeId: deliveryPricingArea,
           flatAmount: Type.String({ pattern: '^(?:0|[1-9]\\d*)(?:\\.\\d{1,4})?$' }),
           currency: Type.String({ pattern: '^[A-Z]{3}$' }),
           priority: Type.Integer(),
@@ -352,7 +356,7 @@ export function registerOrderRoutes(
           version: number;
           name: string;
           countryCode: string;
-          geographyNodeId?: string;
+          geographyNodeId?: string | null;
           flatAmount: string;
           currency: string;
           priority: number;
@@ -566,7 +570,7 @@ export function registerOrderRoutes(
         body: Type.Object({
           countryCode: Type.String({ pattern: '^[A-Z]{2}$' }),
           currency: Type.String({ pattern: '^[A-Z]{3}$' }),
-          geographyNodeId: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+          geographyNodeId: deliveryPricingArea,
         }),
       },
     },
@@ -579,7 +583,7 @@ export function registerOrderRoutes(
         const body = request.body as {
           countryCode: string;
           currency: string;
-          geographyNodeId?: string;
+          geographyNodeId?: string | null;
         };
         const result = await simulateDeliveryPricingRuleQuote(database.db, {
           organizationId: active.organizationId,
@@ -600,7 +604,7 @@ export function registerOrderRoutes(
         body: Type.Object({
           name: Type.String({ minLength: 1, maxLength: 160 }),
           countryCode: Type.String({ pattern: '^[A-Z]{2}$' }),
-          geographyNodeId: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+          geographyNodeId: deliveryPricingArea,
           flatAmount: Type.String({ pattern: '^(?:0|[1-9]\\d*)(?:\\.\\d{1,4})?$' }),
           currency: Type.String({ pattern: '^[A-Z]{3}$' }),
           priority: Type.Optional(Type.Integer()),
@@ -618,16 +622,15 @@ export function registerOrderRoutes(
       const active = await admin(database, auth, request.headers, 'orders.manage');
       if (!active) return reply.code(403).send({ error: 'FORBIDDEN' });
       try {
-        return reply.code(201).send({
-          data: await createDeliveryPricingRule(database.db, {
-            organizationId: active.organizationId,
-            actorId: active.actorId,
-            ...(request.body as Omit<
-              Parameters<typeof createDeliveryPricingRule>[1],
-              'organizationId' | 'actorId'
-            >),
-          }),
+        const data = await createDeliveryPricingRule(database.db, {
+          ...(request.body as Omit<
+            Parameters<typeof createDeliveryPricingRule>[1],
+            'organizationId' | 'actorId'
+          >),
+          organizationId: active.organizationId,
+          actorId: active.actorId,
         });
+        return reply.code(201).send({ data });
       } catch (caught) {
         return sendError(reply, caught);
       }

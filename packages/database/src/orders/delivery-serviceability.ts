@@ -2,13 +2,30 @@ import { sql, type Kysely } from 'kysely';
 import { hashToken } from '@maevelle/security';
 import type { CheckoutDeliveryEligibilityDto } from '@maevelle/contracts';
 import type { DatabaseSchema } from '../index.js';
-import { deliveryPricingSelection, deliveryCoverageSelection } from './delivery-pricing.js';
+import {
+  deliveryPricingSelection,
+  deliveryCoverageSelection,
+  deliveryNeedsSubarea,
+  checkoutAreaScope,
+} from './delivery-pricing.js';
 
 /** One statement gives a coherent nonfinal policy observation; final quotes must reevaluate. */
 export async function deliveryServiceability(
   db: Kysely<DatabaseSchema>,
   input: { organizationId: string; currency: string; geographyNodeId: string },
 ): Promise<CheckoutDeliveryEligibilityDto> {
+  const areaScope = checkoutAreaScope(input.geographyNodeId);
+  const validArea = areaScope
+    ? sql`exists(select 1 from ancestry where depth=0 and node_type='OTHER' and status='ACTIVE')`
+    : sql`(exists(select 1 from ancestry where depth=0 and node_type in
+      ('DISTRICT','UPAZILA','THANA','CITY_CORPORATION','MUNICIPALITY','UNION','WARD','LOCALITY','VILLAGE')
+      and (node_type<>'DISTRICT' or not ${deliveryNeedsSubarea(input, 'ancestry.id')}))
+     and exists(select 1 from ancestry where node_type='COUNTRY' and country_code='BD' and parent_id is null)
+     and (select count(*) from ancestry where node_type='COUNTRY')=1
+     and not exists(select 1 from ancestry where status<>'ACTIVE'))`;
+  const coverage = areaScope
+    ? sql`select checkout_serviceability from selected`
+    : deliveryCoverageSelection(input);
   const result = await sql<{
     valid: boolean;
     covered: boolean;
@@ -24,18 +41,14 @@ export async function deliveryServiceability(
       where a.depth<32 and not n.id=any(a.path)
   ), selected as (${deliveryPricingSelection({ ...input, countryCode: 'BD' })})
   select
-    (exists(select 1 from ancestry where depth=0 and node_type in
-      ('DISTRICT','UPAZILA','THANA','CITY_CORPORATION','MUNICIPALITY','UNION','WARD','LOCALITY','VILLAGE'))
-     and exists(select 1 from ancestry where node_type='COUNTRY' and country_code='BD' and parent_id is null)
-     and (select count(*) from ancestry where node_type='COUNTRY')=1
-     and not exists(select 1 from ancestry where status<>'ACTIVE')) valid,
-    (${deliveryCoverageSelection(input)})='SUPPORTED' covered,
+    ${validArea} valid,
+    (${coverage})='SUPPORTED' covered,
     exists(select 1 from delivery.delivery_methods where organization_id=${input.organizationId}
       and code='HOME_DELIVERY' and status='ACTIVE' and customer_visibility) method_active,
     jsonb_build_object('geography',(select jsonb_agg(jsonb_build_array(id,version::text,status,parent_id,country_code,node_type) order by depth) from ancestry),
       'tariffs',(select jsonb_agg(jsonb_build_array(id,version::text,status,priority,flat_amount::text,geography_node_id,checkout_serviceability) order by id)
         from orders.delivery_pricing_rules where organization_id=${input.organizationId} and country_code='BD'
-          and currency_code=${input.currency} and (geography_node_id is null or geography_node_id in(select id from ancestry))),
+          and currency_code=${input.currency} and (${areaScope ?? sql`geography_node_id is null or geography_node_id in(select id from ancestry)`})),
       'methods',(select jsonb_agg(jsonb_build_array(id,version::text,status,customer_visibility,configuration) order by id)
         from delivery.delivery_methods where organization_id=${input.organizationId} and code='HOME_DELIVERY')) provenance,
     (select id from selected) rule_id,(select version from selected) rule_revision,

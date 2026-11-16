@@ -1,4 +1,5 @@
 import { sql, type Kysely } from 'kysely';
+import { checkoutDeliveryAreas } from '@maevelle/contracts';
 
 import type { DatabaseSchema } from '../index.js';
 import { appendAuditEvent } from '../platform.js';
@@ -8,13 +9,36 @@ import { decimal4Minor, decimalPattern, OrderDomainError, type DeliveryQuote } f
 /** Coverage is an explicit merchant decision, independently of the rate selection. */
 export function deliveryCoverageRules(input: { organizationId: string; currency: string }) {
   return sql`select r.geography_node_id,r.priority,r.id,r.checkout_serviceability
-    from orders.delivery_pricing_rules r join geography.nodes n on n.id=r.geography_node_id
+    from orders.delivery_pricing_rules r left join geography.nodes n on n.id=r.geography_node_id
     where r.organization_id=${input.organizationId} and r.status='ACTIVE' and r.country_code='BD' and r.currency_code=${input.currency}
-      and r.checkout_serviceability<>'UNVERIFIED' and n.node_type not in ('COUNTRY','DIVISION')`;
+      and r.checkout_serviceability<>'UNVERIFIED'
+      and (r.geography_node_id is null or n.node_type not in ('COUNTRY','DIVISION'))`;
 }
 export function deliveryCoverageSelection(input: { organizationId: string; currency: string }) {
-  return sql`select r.checkout_serviceability from (${deliveryCoverageRules(input)}) r join ancestry a on a.id=r.geography_node_id
-    order by a.depth,r.priority desc,r.id limit 1`;
+  return sql`select r.checkout_serviceability from (${deliveryCoverageRules(input)}) r
+    left join ancestry a on a.id=r.geography_node_id
+    where r.geography_node_id is null or a.id is not null
+    order by a.depth nulls last,r.priority desc,r.id limit 1`;
+}
+
+export function checkoutAreaScope(geographyNodeId?: string) {
+  if (geographyNodeId === checkoutDeliveryAreas.dhaka.id)
+    return sql`geography_node_id = ${geographyNodeId}::uuid`;
+  if (geographyNodeId === checkoutDeliveryAreas.nationwide.id)
+    return sql`geography_node_id is null`;
+  return null;
+}
+
+/** District-only addresses are ambiguous when a city inside that district has its own tariff. */
+export function deliveryNeedsSubarea(
+  input: { organizationId: string; currency: string },
+  districtId: string,
+) {
+  return sql`exists(select 1 from geography.nodes city
+    join orders.delivery_pricing_rules r on r.geography_node_id=city.id
+    where city.parent_id=${sql.ref(districtId)} and city.node_type='CITY_CORPORATION' and city.status='ACTIVE'
+      and r.organization_id=${input.organizationId} and r.status='ACTIVE'
+      and r.country_code='BD' and r.currency_code=${input.currency})`;
 }
 
 /** Shared tariff priority: priority descending, then nearest ancestor, then stable ID. */
@@ -22,14 +46,17 @@ export function deliveryPricingSelection(input: {
   organizationId: string;
   currency: string;
   countryCode: string;
+  geographyNodeId?: string;
 }) {
-  return sql`    select rule.id, rule.name, rule.flat_amount::text, rule.currency_code, rule.version::text, rule.geography_node_id
+  const areaScope = checkoutAreaScope(input.geographyNodeId);
+  return sql`    select rule.id, rule.name, rule.flat_amount::text, rule.currency_code, rule.version::text,
+      rule.geography_node_id, rule.checkout_serviceability
     from orders.delivery_pricing_rules rule
     where rule.organization_id = ${input.organizationId}
       and rule.status = 'ACTIVE'
       and rule.country_code = ${input.countryCode.toUpperCase()}
       and rule.currency_code = ${input.currency}
-      and (rule.geography_node_id is null or rule.geography_node_id in (select id from ancestry))
+      and (${areaScope ?? sql`rule.geography_node_id is null or rule.geography_node_id in (select id from ancestry)`})
     order by rule.priority desc,
       case when rule.geography_node_id is null then 1000000 else coalesce((select depth from ancestry where id = rule.geography_node_id), 1000000) end,
       rule.id
@@ -225,7 +252,7 @@ export async function createDeliveryPricingRule(
     actorId: string;
     name: string;
     countryCode: string;
-    geographyNodeId?: string;
+    geographyNodeId?: string | null;
     flatAmount: string;
     currency: string;
     priority?: number;
@@ -267,7 +294,7 @@ export async function createDeliveryPricingRule(
     if (conflicting.rows[0])
       throw new OrderDomainError(
         'VALIDATION_FAILED',
-        'An active delivery pricing rule already has this country, geography, and priority.',
+        'An active delivery rule already covers this area, currency, and priority. Edit the existing rule to change its rate.',
       );
     const result = await sql<{ id: string; version: string }>`
       insert into orders.delivery_pricing_rules (organization_id,name,country_code,geography_node_id,flat_amount,currency_code,priority,checkout_serviceability)
@@ -345,7 +372,7 @@ export async function updateDeliveryPricingRule(
       if (conflicting.rows[0])
         throw new OrderDomainError(
           'VALIDATION_FAILED',
-          'An active delivery pricing rule already has this country, geography, and priority.',
+          'An active delivery rule already covers this area, currency, and priority. Edit the existing rule to change its rate.',
         );
     }
     const updated = await sql<{ version: string }>`

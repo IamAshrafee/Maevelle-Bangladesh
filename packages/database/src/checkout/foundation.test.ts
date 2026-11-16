@@ -32,6 +32,7 @@ describe('Checkout additive migration and database invariants', () => {
       '3224_commerce_measurement',
       '3225_privacy_preferences',
       '3226_retail_money_settlement',
+      '3227_checkout_delivery_areas',
     ]);
     await checkoutUpgradeCases['3219_checkout_foundation']!.after(
       isolation.database.db,

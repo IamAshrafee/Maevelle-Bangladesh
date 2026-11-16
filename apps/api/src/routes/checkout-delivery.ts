@@ -2,13 +2,19 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { Type } from 'typebox';
 import type { RuntimeConfig } from '@maevelle/config';
 import type { DatabaseClient } from '@maevelle/database';
-import type { ShopperAddressInput, UpdateCheckoutDeliveryDto } from '@maevelle/contracts';
+import {
+  checkoutDeliveryAreas,
+  type CheckoutDeliveryRatesDto,
+  type ShopperAddressInput,
+  type UpdateCheckoutDeliveryDto,
+} from '@maevelle/contracts';
 import {
   getCheckoutDelivery,
   updateCheckoutDelivery,
   listShopperAddresses,
   mutateShopperAddress,
   searchDeliveryAreas,
+  deliveryServiceability,
 } from '@maevelle/database/checkout';
 import { CustomerDomainError } from '@maevelle/database/customers';
 import { resolveStorefrontContext } from '@maevelle/database/storefront';
@@ -139,6 +145,23 @@ export function registerCheckoutDeliveryRoutes(
       };
     },
   );
+  app.get('/storefront/v1/checkout/delivery-rates', async () => {
+    const context = await resolveStorefrontContext(database.db, config.storefrontOrganizationCode);
+    if (!context)
+      throw new CheckoutRequestError('UNAVAILABLE', 503, 'Delivery configuration is unavailable.');
+    const estimate = async (geographyNodeId: string) => {
+      const result = await deliveryServiceability(database.db, { ...context, geographyNodeId });
+      return result.tariff
+        ? { amount: result.tariff.amount, currency: result.tariff.currency }
+        : null;
+    };
+    const [dhaka, nationwide] = await Promise.all([
+      estimate(checkoutDeliveryAreas.dhaka.id),
+      estimate(checkoutDeliveryAreas.nationwide.id),
+    ]);
+    const data: CheckoutDeliveryRatesDto = { dhaka, nationwide };
+    return { data };
+  });
   app.get(
     '/storefront/v1/checkout/delivery-areas',
     {

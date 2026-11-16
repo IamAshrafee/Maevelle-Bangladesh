@@ -1,4 +1,5 @@
 import * as catalogCategoryPaths from './3228_catalog_category_paths.js';
+import * as checkoutDeliveryAreas from './3227_checkout_delivery_areas.js';
 import * as retailMoneySettlement from './3226_retail_money_settlement.js';
 import * as privacyPreferences from './3225_privacy_preferences.js';
 import * as commerceMeasurement from './3224_commerce_measurement.js';
@@ -155,6 +156,7 @@ export const migrations = {
   '3224_commerce_measurement': commerceMeasurement,
   '3225_privacy_preferences': privacyPreferences,
   '3226_retail_money_settlement': retailMoneySettlement,
+  '3227_checkout_delivery_areas': checkoutDeliveryAreas,
   '3228_catalog_category_paths': catalogCategoryPaths,
 } satisfies Record<string, Migration>;
 

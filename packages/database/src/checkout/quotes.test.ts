@@ -746,6 +746,7 @@ describe('Phase 03A populated 3220 upgrade', () => {
         '3224_commerce_measurement',
         '3225_privacy_preferences',
         '3226_retail_money_settlement',
+        '3227_checkout_delivery_areas',
       ]);
       await checkoutDeliveryUpgradeCase.after(isolated.database.db, fixture.organizationId);
       expect(

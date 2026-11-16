@@ -27,6 +27,7 @@ describe('Phase 02A populated 3219 upgrade and referential integrity', () => {
       '3224_commerce_measurement',
       '3225_privacy_preferences',
       '3226_retail_money_settlement',
+      '3227_checkout_delivery_areas',
     ]);
     await checkoutDeliveryUpgradeCase.after(isolation.database.db, f.organizationId);
   }, 60000);
