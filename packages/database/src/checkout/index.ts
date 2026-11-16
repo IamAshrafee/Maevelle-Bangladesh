@@ -19,12 +19,21 @@ export { deliveryServiceability } from '../orders/delivery-serviceability.js';
 
 export { createCheckoutQuote, getCheckoutQuote, acknowledgeCheckoutQuote } from './quotes.js';
 export { evaluateCheckoutInTransaction } from './quote-evaluation.js';
-export { placeReviewedCheckout, reviewCheckoutFinalTerms } from './placement.js';
+export {
+  checkoutPlacementEngine,
+  placeReviewedCheckout,
+  reviewCheckoutFinalTerms,
+} from './placement.js';
+export type { PlacementPolicy } from './final-terms.js';
+export { approvedCheckoutTax } from './approved-tax.js';
+export { checkoutPaymentConfiguration } from '../payments/checkout-obligation.js';
+export type { CheckoutCollectionAuthorization } from '../payments/checkout-order-payment.js';
 export { getCommittedCheckoutOrder } from './placement-status.js';
-export { pauseCheckoutOrders } from './operational-control.js';
+export { changeCheckoutOrderPause } from './operational-control.js';
 export { checkoutGuestOrderCredential } from './guest-order-credential.js';
 export {
   getCheckoutOrderPayment,
   submitCheckoutPaymentClaim,
   recoverCheckoutPaymentClaim,
+  checkoutOrderPaymentEngine,
 } from './order-payment.js';

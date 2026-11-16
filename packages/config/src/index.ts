@@ -9,6 +9,7 @@ export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 export interface RuntimeConfig {
   /** Isolated development only. Never enables purchases. */
   readonly checkoutDraftsEnabled?: boolean;
+  readonly checkoutPurchasePolicy?: string;
   readonly nodeEnv: NodeEnvironment;
   readonly databaseUrl: string;
   readonly testDatabaseUrl?: string;
@@ -499,7 +500,12 @@ export function parseConfig(environment: Environment): RuntimeConfig {
 
   return Object.freeze({
     nodeEnv,
-    checkoutDraftsEnabled: boolean(environment, 'CHECKOUT_DRAFTS_ENABLED', false),
+    ...(nodeEnv === 'test'
+      ? { checkoutDraftsEnabled: boolean(environment, 'CHECKOUT_DRAFTS_ENABLED', false) }
+      : {}),
+    ...(environment.CHECKOUT_PURCHASE_POLICY?.trim()
+      ? { checkoutPurchasePolicy: environment.CHECKOUT_PURCHASE_POLICY.trim() }
+      : {}),
     databaseUrl,
     ...(testDatabaseUrl ? { testDatabaseUrl } : {}),
     databasePoolMax: integer(environment, 'DATABASE_POOL_MAX', 10, 1, 50),

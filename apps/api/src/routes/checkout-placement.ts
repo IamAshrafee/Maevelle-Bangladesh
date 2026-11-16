@@ -5,19 +5,17 @@ import type { DatabaseClient } from '@maevelle/database';
 import type { PlaceCheckoutDto, SubmitCheckoutPaymentClaimDto } from '@maevelle/contracts';
 import {
   checkoutGuestOrderCredential,
+  checkoutOrderPaymentEngine,
+  checkoutPlacementEngine,
   getCheckoutDraft,
   getCommittedCheckoutOrder,
-  getCheckoutOrderPayment,
-  submitCheckoutPaymentClaim,
-  recoverCheckoutPaymentClaim,
-  placeReviewedCheckout,
-  reviewCheckoutFinalTerms,
 } from '@maevelle/database/checkout';
 import { guestCookiePrefix, type CartShopperResolver } from './cart-context.js';
 import { checkoutRequestContext } from './checkout-context.js';
 import { CheckoutRequestError } from './checkout-errors.js';
 import { intentKey, strictBody } from './checkout-input.js';
 import { publicFinalTerms } from './checkout-public-money.js';
+import type { CheckoutCommerce } from './checkout-commerce.js';
 
 const uuid = Type.String({ format: 'uuid' });
 const params = Type.Object({ id: uuid }, { additionalProperties: false });
@@ -59,7 +57,10 @@ export function registerCheckoutPlacementRoutes(
   database: DatabaseClient,
   config: RuntimeConfig,
   resolveShopper: CartShopperResolver,
+  commerce: CheckoutCommerce,
 ) {
+  const placementEngine = checkoutPlacementEngine(commerce.placementPolicy);
+  const paymentEngine = checkoutOrderPaymentEngine(commerce.collection);
   const context = async (request: FastifyRequest, source: boolean) => {
     const { owner } = await checkoutRequestContext(database, config, request, resolveShopper);
     const draftId = (request.params as { id: string }).id.toLowerCase();
@@ -93,7 +94,7 @@ export function registerCheckoutPlacementRoutes(
       const body = request.body as Omit<PlaceCheckoutDto, 'finalTermsFingerprint'>;
       return {
         data: publicFinalTerms(
-          await reviewCheckoutFinalTerms(database.db, await context(request, true), {
+          await placementEngine.review(database.db, await context(request, true), {
             ...body,
             quoteId: body.quoteId.toLowerCase(),
           }),
@@ -114,7 +115,7 @@ export function registerCheckoutPlacementRoutes(
       const key = intentKey(request);
       const body = request.body as PlaceCheckoutDto;
       const cmd = await context(request, true);
-      const result = await placeReviewedCheckout(
+      const result = await placementEngine.place(
         database.db,
         cmd,
         { ...body, quoteId: body.quoteId.toLowerCase() },
@@ -157,7 +158,7 @@ export function registerCheckoutPlacementRoutes(
     '/storefront/v1/checkouts/:id/order-payment',
     { schema: { params } },
     async (request) => ({
-      data: await getCheckoutOrderPayment(database.db, await paymentAccess(request)),
+      data: await paymentEngine.get(database.db, await paymentAccess(request)),
     }),
   );
 
@@ -167,7 +168,7 @@ export function registerCheckoutPlacementRoutes(
     async (request) => {
       const key = intentKey(request);
       return {
-        data: await recoverCheckoutPaymentClaim(database.db, await paymentAccess(request), key),
+        data: await paymentEngine.recover(database.db, await paymentAccess(request), key),
       };
     },
   );
@@ -198,7 +199,7 @@ export function registerCheckoutPlacementRoutes(
     async (request) => {
       const key = intentKey(request);
       return {
-        data: await submitCheckoutPaymentClaim(
+        data: await paymentEngine.submit(
           database.db,
           await paymentAccess(request),
           request.body as SubmitCheckoutPaymentClaimDto,

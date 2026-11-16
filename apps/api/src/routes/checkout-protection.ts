@@ -13,13 +13,20 @@ export function protectCheckoutRoutes(
   app: FastifyInstance,
   database: DatabaseClient,
   config: RuntimeConfig,
+  draftsAllowed: () => boolean,
 ) {
   app.addHook('onRequest', async (request, reply) => {
     reply
       .header('cache-control', 'private, no-store')
       .header('vary', 'Cookie, X-Checkout-Context, X-Shopper-Partition')
       .header('referrer-policy', 'no-referrer');
-    if (!config.checkoutDraftsEnabled || config.nodeEnv === 'production')
+    const route = request.routeOptions.url;
+    const mutation = !['GET', 'HEAD'].includes(request.method);
+    const orderPayment = route?.startsWith('/storefront/v1/checkouts/:id/order-payment');
+    const placement = route === '/storefront/v1/checkouts/:id/placement';
+    const recoveryDraft = !mutation && route === '/storefront/v1/checkouts/:id';
+    const availability = route === '/storefront/v1/checkout/availability';
+    if (!draftsAllowed() && !orderPayment && !placement && !recoveryDraft && !availability)
       throw new CheckoutRequestError(
         'CHECKOUT_DISABLED',
         503,
@@ -37,11 +44,9 @@ export function protectCheckoutRoutes(
         400,
         'Checkout does not accept query fields.',
       );
-    const mutation = !['GET', 'HEAD'].includes(request.method);
-    const orderPayment = request.routeOptions.url?.includes('/order-payment');
     if (
       !mutation &&
-      orderPayment &&
+      (orderPayment || placement || recoveryDraft) &&
       (request.headers['sec-fetch-site'] === 'cross-site' ||
         (request.headers.origin &&
           request.headers.origin !== new URL(config.storefrontBaseUrl).origin))

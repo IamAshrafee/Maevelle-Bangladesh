@@ -25,6 +25,7 @@ export type PlacementPolicy = (
   paymentFees: string;
   rounding: 'EXACT_BDT_2' | 'BDT_2_HALF_UP' | 'WHOLE_BDT_V1';
   wholeTakaPolicy?: WholeTakaPolicyDto;
+  approvalReferences?: { tax: string; delivery: string; method: string };
   payment: CheckoutPaymentSelection;
 }>;
 
@@ -101,6 +102,7 @@ export async function finalCheckoutTerms(
   } as const;
   const evidence = {
     policyRevision: policy.revision,
+    ...(policy.approvalReferences ? { approvals: policy.approvalReferences } : {}),
     rounding: policy.rounding,
     methodId: payment.method.id,
     methodRevision: payment.method.revision,

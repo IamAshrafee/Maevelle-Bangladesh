@@ -11,6 +11,7 @@ import type {
   CreateCheckoutDraftDto,
   UpdateCheckoutDraftDto,
   AdoptCheckoutDraftDto,
+  CheckoutAvailabilityDto,
   CheckoutSourceDto,
 } from '@maevelle/contracts';
 import {
@@ -22,6 +23,7 @@ import {
   revokeCheckoutGuestSession,
 } from '@maevelle/database/checkout';
 import { resolveStorefrontContext } from '@maevelle/database/storefront';
+import { isOperationalControlEnabled } from '@maevelle/database/platform';
 import { cartCookies, guestCookiePrefix, type CartShopperResolver } from './cart-context.js';
 import { hasShopperSessionCookie } from '../auth/shopper-partition.js';
 import {
@@ -30,6 +32,7 @@ import {
   checkoutGuestCookieName,
 } from './checkout-context.js';
 import { protectCheckoutRoutes } from './checkout-protection.js';
+import { checkoutCommerce, type CheckoutCommerce } from './checkout-commerce.js';
 
 const uuid = Type.String({ format: 'uuid' });
 const revision = Type.String({ pattern: '^[1-9][0-9]{0,18}$', maxLength: 19 });
@@ -53,12 +56,30 @@ export function registerCheckoutRoutes(
   database: DatabaseClient,
   config: RuntimeConfig,
   resolveShopper: CartShopperResolver,
+  testCommerce?: CheckoutCommerce,
 ) {
+  const commerce =
+    config.nodeEnv === 'test' && testCommerce ? testCommerce : checkoutCommerce(config);
+  const draftsAllowed = () =>
+    commerce.reviewEnabled() ||
+    (config.nodeEnv === 'test' && config.checkoutDraftsEnabled === true);
   app.register(async (checkout) => {
-    protectCheckoutRoutes(checkout, database, config);
+    protectCheckoutRoutes(checkout, database, config, draftsAllowed);
     registerCheckoutDeliveryRoutes(checkout, database, config, resolveShopper);
     registerCheckoutQuoteRoutes(checkout, database, config, resolveShopper);
-    registerCheckoutPlacementRoutes(checkout, database, config, resolveShopper);
+    registerCheckoutPlacementRoutes(checkout, database, config, resolveShopper, commerce);
+    checkout.get('/storefront/v1/checkout/availability', async () => {
+      if (!commerce.reviewEnabled()) return { data: { methods: [] } };
+      const store = await resolveStorefrontContext(database.db, config.storefrontOrganizationCode);
+      const methods =
+        store?.currency === 'BDT' &&
+        (await isOperationalControlEnabled(database.db, store.organizationId, 'checkout_enabled'))
+          ? await (commerce.readyMethods?.(database.db, store.organizationId) ??
+              commerce.methods(store.organizationId))
+          : [];
+      const data: CheckoutAvailabilityDto = { methods };
+      return { data };
+    });
     checkout.post(
       '/storefront/v1/checkout/guest-sessions',
       {
@@ -169,9 +190,14 @@ export function registerCheckoutRoutes(
     );
     checkout.get('/storefront/v1/checkouts/:id', { schema: { params } }, async (request) => {
       const { owner } = await checkoutRequestContext(database, config, request, resolveShopper);
-      return {
-        data: await getCheckoutDraft(database.db, owner, (request.params as { id: string }).id),
-      };
+      const draft = await getCheckoutDraft(
+        database.db,
+        owner,
+        (request.params as { id: string }).id,
+      );
+      if (!draftsAllowed() && draft.status !== 'COMMITTED')
+        throw new CheckoutRequestError('CHECKOUT_DISABLED', 503, 'Checkout is unavailable.');
+      return { data: draft };
     });
     checkout.patch(
       '/storefront/v1/checkouts/:id',

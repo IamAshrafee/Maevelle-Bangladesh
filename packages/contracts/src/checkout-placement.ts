@@ -116,3 +116,6 @@ export interface CheckoutOrderPaymentDto {
   readonly latestClaim: CheckoutPaymentClaimDto | null;
   readonly openClaims: readonly CheckoutPaymentClaimDto[];
 }
+export interface CheckoutAvailabilityDto {
+  readonly methods: readonly CheckoutPlacementMethod[];
+}

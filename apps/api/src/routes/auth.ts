@@ -1,5 +1,6 @@
 import { registerPrivacyPreferencesRoutes } from './privacy-preferences.js';
 import { registerCheckoutRoutes } from './checkout.js';
+import type { CheckoutCommerce } from './checkout-commerce.js';
 import { assertShareRecoveryKeysAvailable } from '@maevelle/database/wishlist-share-lifecycle';
 import { shareKeyRing } from '@maevelle/database/wishlist-share-crypto';
 import type { FastifyInstance } from 'fastify';
@@ -60,6 +61,7 @@ export function registerAuthRoutes(
   config: RuntimeConfig,
   database: DatabaseClient,
   shopperAuthEmailSender?: ShopperAuthEmailSender,
+  testCheckoutCommerce?: CheckoutCommerce,
 ): void {
   const auth = createAuth(config, database);
   registerAdminAccessGuard(app, database, auth);
@@ -191,9 +193,9 @@ export function registerAuthRoutes(
   registerPricingRoutes(app, database, auth);
   registerPromotionRoutes(app, database, auth);
   registerCartRoutes(app, database, config, resolveShopper);
-  registerCheckoutRoutes(app, database, config, resolveShopper);
+  registerCheckoutRoutes(app, database, config, resolveShopper, testCheckoutCommerce);
   registerOrderRoutes(app, database, auth, config, resolveShopper);
-  registerPaymentRoutes(app, database, auth);
+  registerPaymentRoutes(app, database, auth, config);
   registerFulfillmentDeliveryRoutes(app, database, auth, config);
   registerProcurementRoutes(app, database, auth);
   registerCostingRoutes(app, database, auth);

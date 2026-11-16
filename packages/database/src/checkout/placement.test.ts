@@ -25,6 +25,7 @@ import {
 } from './order-payment.js';
 import { listManualClaimQueue, reviewManualClaim } from '../payments/review-claims.js';
 import { verifyManualPayment } from '../payments/manual-receipts.js';
+import { getPaymentClaimWorkspace } from '../payments/workspace.js';
 import { checkoutGuestOrderCredential } from './guest-order-credential.js';
 import {
   createGuestCart,
@@ -1061,6 +1062,12 @@ describe('Checkout atomic placement on disposable PostgreSQL', () => {
       transactionId = 'Fixture-Partial';
     expect(await payment.get(db(), w.cmd)).toMatchObject({ instructions: { provider: 'BKASH' } });
     const first = await payment.submit(db(), w.cmd, { transactionId }, claimKey);
+    expect(
+      await getPaymentClaimWorkspace(db(), { ...operator, attemptId: first.id }),
+    ).toMatchObject({
+      receivingFinancialAccountId: financialAccountId,
+      receivingNumber: '01700000000',
+    });
     expect((await listManualClaimQueue(db(), operator)).items).toMatchObject([
       {
         id: first.id,

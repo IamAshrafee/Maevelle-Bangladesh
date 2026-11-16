@@ -9,6 +9,7 @@ import {
 import {
   readCheckoutClaims,
   readCheckoutOrderPayment,
+  type CheckoutCollectionAuthorization,
 } from '../payments/checkout-order-payment.js';
 import { checkoutPrincipalId, checkoutTransaction, finish, receipt } from './commands.js';
 import { requireCheckoutOrderGrant, requireCommittedCheckout } from './placement-status.js';
@@ -29,7 +30,7 @@ function canonicalClaim(input: SubmitCheckoutPaymentClaimDto) {
 }
 
 /** The eligible path is exercised inside disposable fixtures. Routes only use the disabled instance. */
-export function checkoutOrderPaymentEngine(collectionAuthorized: boolean) {
+export function checkoutOrderPaymentEngine(collectionAuthorized: CheckoutCollectionAuthorization) {
   return {
     get(db: Kysely<DatabaseSchema>, access: Access) {
       const { owner, draftId, guestCredential } = access;

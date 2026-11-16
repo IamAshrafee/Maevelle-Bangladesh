@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
+import { checkoutDeliveryAreas } from '@maevelle/contracts';
 import { parseConfig, type RuntimeConfig } from '@maevelle/config';
 import { sql } from '@maevelle/database';
 import { runMigrations } from '@maevelle/database/migrate';
@@ -15,6 +16,9 @@ import {
   lockShopperSession,
 } from '@maevelle/database/shopper-session-fence';
 import { registerCheckoutRoutes } from './routes/checkout.js';
+import type { CheckoutCommerce } from './routes/checkout-commerce.js';
+import { configurePaymentMethod } from '@maevelle/database/payments';
+import { setOperationalControl } from '@maevelle/database/platform';
 import { registerShopperAuthRoutes } from './routes/shopper-auth.js';
 import type { ShopperAuthEmail } from './auth/shopper-auth.js';
 let isolation: Awaited<ReturnType<typeof isolatedCartDatabase>>;
@@ -41,12 +45,12 @@ const post = (url: string, payload: object, headers: Record<string, string> = {}
   });
 const guestHeaders = (guest: Guest) => ({ cookie: guest.cookie, 'x-checkout-context': guest.id });
 const source = () => ({ kind: 'BUY_NOW', variantId: f.variantId, quantity: '1' });
-async function application(cfg = config) {
+async function application(cfg = config, commerce?: CheckoutCommerce) {
   const server = Fastify({ logger: false });
   const resolve = registerShopperAuthRoutes(server, cfg, isolation.database, async (m) => {
     mailbox.push(m);
   });
-  registerCheckoutRoutes(server, isolation.database, cfg, resolve);
+  registerCheckoutRoutes(server, isolation.database, cfg, resolve, commerce);
   server.get('/test-checkout-proof', async (request) => {
     const p = await resolve(request, true);
     observedProof = { ...p!, kind: 'ACCOUNT', sessionKeyHash: p!.sessionKeyHash! };
@@ -183,6 +187,47 @@ describe('Phase 02A delivery API, ownership and real PostgreSQL races', () => {
   afterAll(async () => {
     for (const server of apps) await server.close();
     if (isolation) await isolation.close();
+  });
+
+  it('prices the two Checkout areas independently and reads the current Admin rates', async () => {
+    const rates = '/storefront/v1/checkout/delivery-rates';
+    const initial = await read(rates, {});
+    expect(initial.json().data).toEqual({ dhaka: null, nationwide: null });
+    const { rows: rules } = await sql<{ id: string }>`
+      insert into orders.delivery_pricing_rules(organization_id,name,country_code,geography_node_id,
+        flat_amount,currency_code,priority,checkout_serviceability)
+      values (${f.organizationId},'Dhaka checkout','BD',${checkoutDeliveryAreas.dhaka.id},60,'BDT',10,'SUPPORTED'),
+        (${f.organizationId},'Nationwide checkout','BD',null,100,'BDT',1,'SUPPORTED')
+      returning id`.execute(db());
+    try {
+      const current = await read(rates, {});
+      expect(current.statusCode, current.body).toBe(200);
+      expect(current.json().data).toEqual({
+        dhaka: { amount: '60.0000', currency: 'BDT' },
+        nationwide: { amount: '100.0000', currency: 'BDT' },
+      });
+      const d = await newDraft();
+      const saved = await put(
+        `${base}/${d.id}/delivery`,
+        {
+          revision: '1',
+          delivery: { ...contact(), geographyNodeId: checkoutDeliveryAreas.nationwide.id },
+        },
+        d.headers,
+      );
+      expect(saved.statusCode, saved.body).toBe(200);
+      expect(saved.json().data.eligibility.tariff.amount).toBe('100.0000');
+      await sql`update orders.delivery_pricing_rules set flat_amount=65,version=version+1
+        where id=${rules[0]!.id}`.execute(db());
+      expect((await read(rates, {})).json().data.dhaka.amount).toBe('65.0000');
+      await sql`update orders.delivery_pricing_rules set status='INACTIVE',version=version+1
+        where id=${rules[0]!.id}`.execute(db());
+      expect((await read(rates, {})).json().data.dhaka).toBeNull();
+    } finally {
+      await sql`delete from orders.delivery_pricing_rules where id=any(${rules.map(({ id }) => id)}::uuid[])`.execute(
+        db(),
+      );
+    }
   });
 
   it('normalizes Bangla/local/international mobiles and restores Unicode intent without saving a Customer', async () => {
@@ -359,6 +404,83 @@ describe('Phase 02A delivery API, ownership and real PostgreSQL races', () => {
     await sql`update delivery.delivery_methods set status='ACTIVE' where organization_id=${f.organizationId}`.execute(
       db(),
     );
+  });
+
+  it('offers nationwide coverage with Dhaka city rates and preserves narrower restrictions', async () => {
+    async function area(parent: string, type: string, name: string) {
+      const inserted = await sql<{ id: string }>`insert into geography.nodes
+        (parent_id,node_type,canonical_name) values(${parent},${type},${name}) returning id`.execute(
+        db(),
+      );
+      return inserted.rows[0]!.id;
+    }
+    const district = await area(countryId, 'DISTRICT', 'Launch district');
+    const north = await area(district, 'CITY_CORPORATION', 'Launch city north');
+    const south = await area(district, 'CITY_CORPORATION', 'Launch city south');
+    const outside = await area(district, 'UPAZILA', 'Launch outside city');
+    const remoteDistrict = await area(countryId, 'DISTRICT', 'Launch other district');
+    const restricted = await area(remoteDistrict, 'LOCALITY', 'Launch excluded locality');
+    await sql`insert into orders.delivery_pricing_rules
+      (organization_id,name,country_code,geography_node_id,flat_amount,currency_code,priority,checkout_serviceability)
+      values
+      (${f.organizationId},'Launch nationwide','BD',null,100,'BDT',1,'SUPPORTED'),
+      (${f.organizationId},'Launch north','BD',${north},60,'BDT',10,'SUPPORTED'),
+      (${f.organizationId},'Launch south','BD',${south},60,'BDT',10,'SUPPORTED'),
+      (${f.organizationId},'Launch restriction','BD',${restricted},100,'BDT',10,'UNSUPPORTED')`.execute(
+      db(),
+    );
+    try {
+      const guest = await newDraft();
+      const list = await read(`${areas}?query=Launch`, guest.headers);
+      expect(list.statusCode, list.body).toBe(200);
+      const matches = list.json().data.items.map((item: { id: string }) => item.id);
+      expect(matches).toEqual(expect.arrayContaining([north, south, outside, remoteDistrict]));
+      expect(matches).not.toContain(restricted);
+      expect(matches).not.toContain(district);
+
+      let revision = '1';
+      for (const [id, charge] of [
+        [north, '60.0000'],
+        [south, '60.0000'],
+        [outside, '100.0000'],
+        [remoteDistrict, '100.0000'],
+      ] as const) {
+        const updated = await put(
+          `${base}/${guest.id}/delivery`,
+          {
+            revision,
+            delivery: { ...contact(), geographyNodeId: id },
+          },
+          guest.headers,
+        );
+        expect(updated.statusCode, updated.body).toBe(200);
+        expect(updated.json().data.eligibility.tariff.amount).toBe(charge);
+        revision = updated.json().data.revision;
+      }
+      const denied = await put(
+        `${base}/${guest.id}/delivery`,
+        {
+          revision,
+          delivery: { ...contact(), geographyNodeId: restricted },
+        },
+        guest.headers,
+      );
+      expect(denied.statusCode).toBe(422);
+      const ambiguous = await put(
+        `${base}/${guest.id}/delivery`,
+        {
+          revision,
+          delivery: { ...contact(), geographyNodeId: district },
+        },
+        guest.headers,
+      );
+      expect(ambiguous.statusCode).toBe(422);
+    } finally {
+      await sql`delete from orders.delivery_pricing_rules where organization_id=${f.organizationId}
+        and name in ('Launch nationwide','Launch north','Launch south','Launch restriction')`.execute(
+        db(),
+      );
+    }
   });
 
   it('detects concurrent tariff changes on reads/replays, requires revalidation, and preserves accepted data on unsupported changes', async () => {
@@ -1023,7 +1145,7 @@ describe('Phase 02A delivery API, ownership and real PostgreSQL races', () => {
     expect((await read(url, d.headers)).statusCode).toBe(404);
     const production = (await application({ ...config, nodeEnv: 'production' })).server;
     expect((await post(url, input, d.headers, production)).json().error.code).toBe(
-      'CHECKOUT_DISABLED',
+      'SESSION_EXPIRED',
     );
   });
 
@@ -1049,5 +1171,126 @@ describe('Phase 02A delivery API, ownership and real PostgreSQL races', () => {
       conversions: 0,
       purchases: 0,
     });
+  });
+
+  it('places through isolated HTTP, then recovers one receipt with purchasing disabled', async () => {
+    await configurePaymentMethod(db(), {
+      organizationId: f.organizationId,
+      actorId: f.actorId,
+      code: 'COD',
+      name: 'Synthetic COD',
+      status: 'ACTIVE',
+      displayOrder: 1,
+    });
+    const closedConfig = { ...config, checkoutDraftsEnabled: false };
+    const live = (
+      await application(closedConfig, {
+        reviewEnabled: () => true,
+        methods: () => ['COD'],
+        collection: false,
+        placementPolicy: async () => ({
+          revision: 'fixture-cod',
+          taxTreatment: 'SYNTHETIC',
+          tax: '0',
+          paymentFees: '0',
+          rounding: 'EXACT_BDT_2',
+          payment: { method: 'COD' },
+        }),
+      })
+    ).server;
+    const availability = '/storefront/v1/checkout/availability';
+    expect((await live.inject(availability)).json().data.methods).toEqual(['COD']);
+    const d = await newDraft();
+    const checkout = `${base}/${d.id}`;
+    const save = await put(
+      `${checkout}/delivery`,
+      { revision: '1', delivery: contact() },
+      d.headers,
+      live,
+    );
+    expect(save.statusCode, save.body).toBe(200);
+    const quote = await post(`${checkout}/quotes`, { revision: '2' }, d.headers, live);
+    expect(quote.statusCode, quote.body).toBe(201);
+    const q = quote.json().data;
+    const ack = await post(
+      `${checkout}/quotes/${q.id}/acknowledgements`,
+      {
+        revision: q.draftRevision,
+        fingerprint: q.fingerprint,
+      },
+      d.headers,
+      live,
+    );
+    expect(ack.statusCode, ack.body).toBe(200);
+    const review = {
+      revision: q.draftRevision,
+      quoteId: q.id,
+      quoteFingerprint: q.fingerprint,
+      method: 'COD',
+    };
+    const final = await post(`${checkout}/final-terms`, review, d.headers, live);
+    expect(final.statusCode, final.body).toBe(200);
+    const terms = final.json().data;
+    const input = { ...review, finalTermsFingerprint: terms.fingerprint };
+    const placement = `${checkout}/placement`;
+    const changed = await post(
+      placement,
+      { ...input, finalTermsFingerprint: 'x'.repeat(43) },
+      d.headers,
+      live,
+    );
+    expect(changed.statusCode, changed.body).toBe(409);
+    expect(changed.json().data.reason).toBe('FINAL_TERMS_CHANGED');
+    const headers = { ...d.headers, 'idempotency-key': key() };
+    const placed = await post(placement, input, headers, live);
+    expect(placed.statusCode, placed.body).toBe(200);
+    const receipt = placed.json().data.receipt;
+    expect(receipt.terms.payable).toBe(terms.payable);
+
+    await setOperationalControl(db(), {
+      organizationId: f.organizationId,
+      key: 'checkout_enabled',
+      type: 'KILL_SWITCH',
+      enabled: false,
+    });
+    expect((await live.inject(availability)).json().data.methods).toEqual([]);
+    const closed = (await application({ ...closedConfig, nodeEnv: 'production' })).server;
+    const secure = { ...headers, cookie: `__Host-${d.headers.cookie}` };
+    expect((await post(base, { source: source() }, secure, closed)).statusCode).toBe(503);
+    expect((await closed.inject({ url: checkout, headers: secure })).json().data.status).toBe(
+      'COMMITTED',
+    );
+    const replay = await post(placement, input, secure, closed);
+    expect(replay.statusCode, replay.body).toBe(200);
+    expect(replay.json().data.receipt).toEqual(receipt);
+    expect(String(replay.headers['set-cookie'])).toMatch(/^__Host-.*; Secure$/);
+    const grant = String(replay.headers['set-cookie']).split(';')[0];
+    const owner = { ...secure, cookie: `${secure.cookie}; ${grant}` };
+    const confirmation = await closed.inject({ url: placement, headers: owner });
+    expect(confirmation.json().data.receipt).toEqual(receipt);
+    expect((await closed.inject({ url: placement, headers: secure })).statusCode).toBe(404);
+    expect(
+      (
+        await closed.inject({
+          url: placement,
+          headers: {
+            ...owner,
+            'sec-fetch-site': 'cross-site',
+          },
+        })
+      ).statusCode,
+    ).toBe(403);
+    const payment = await closed.inject({ url: `${checkout}/order-payment`, headers: owner });
+    expect(payment.json().data).toMatchObject({
+      method: 'COD',
+      originalPayable: terms.payable,
+      outstanding: terms.payable,
+      instructions: null,
+    });
+    const effects = await sql`select
+      (select count(*)::int from orders.orders) orders,
+      (select count(*)::int from payments.payment_intents) obligations,
+      (select count(*)::int from payments.payments) receipts`.execute(db());
+    expect(effects.rows[0]).toEqual({ orders: 1, obligations: 1, receipts: 0 });
   });
 });

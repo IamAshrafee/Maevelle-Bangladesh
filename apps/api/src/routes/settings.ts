@@ -90,7 +90,7 @@ export function registerSettingsRoutes(
   auth: Auth,
   config: RuntimeConfig,
 ): void {
-  registerCheckoutSettingsRoutes(app, database, auth);
+  registerCheckoutSettingsRoutes(app, database, auth, config);
 
   const deployment = {
     ...config,

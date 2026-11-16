@@ -4,6 +4,7 @@ import { parseConfig } from '@maevelle/config';
 import { sql } from '@maevelle/database';
 import { runMigrations } from '@maevelle/database/migrate';
 import { createOrganization, createOwnerMembership } from '@maevelle/database/platform';
+import { configurePaymentMethod } from '@maevelle/database/payments';
 import { isolatedCartDatabase } from '@maevelle/database/testing/cart';
 import { registerAdminAccessGuard } from '../auth/admin-access-guard.js';
 import type { createAuth } from '../auth/auth.js';
@@ -12,25 +13,26 @@ import { registerSettingsRoutes } from './settings.js';
 const app = Fastify();
 const path = '/admin/settings/checkout';
 let fixture: Awaited<ReturnType<typeof isolatedCartDatabase>>;
+let config: ReturnType<typeof parseConfig>;
+const auth = {
+  api: {
+    getSession: async ({ headers }: { headers: Headers }) => {
+      const id = headers.get('x-test-actor');
+      return id ? { user: { id }, session: { id: 'synthetic-admin-session' } } : null;
+    },
+  },
+} as unknown as ReturnType<typeof createAuth>;
 
 beforeAll(async () => {
   fixture = await isolatedCartDatabase();
   await runMigrations(fixture.database.db);
-  const config = parseConfig({
+  config = parseConfig({
     NODE_ENV: 'test',
     DATABASE_URL: fixture.url,
     TEST_DATABASE_URL: fixture.url,
     BETTER_AUTH_SECRET: 'synthetic-checkout-settings-test-secret',
     AUTH_ENCRYPTION_KEY: Buffer.alloc(32).toString('base64'),
   });
-  const auth = {
-    api: {
-      getSession: async ({ headers }: { headers: Headers }) => {
-        const id = headers.get('x-test-actor');
-        return id ? { user: { id }, session: { id: 'synthetic-admin-session' } } : null;
-      },
-    },
-  } as unknown as ReturnType<typeof createAuth>;
   registerAdminAccessGuard(app, fixture.database, auth);
   registerSettingsRoutes(app, fixture.database, auth, config);
 }, 30_000);
@@ -115,9 +117,7 @@ it('limits an auditable, repeatable pause to the selected Owner organization', a
     expect(result.statusCode).toBe(200);
     expect(result.json()).toEqual({ data: { paused: true, releaseStatus: 'BLOCKED' } });
   }
-  expect((await app.inject({ method: 'POST', url: `${path}/resume`, headers })).statusCode).toBe(
-    404,
-  );
+  expect((await app.inject({ ...pause, url: `${path}/resume`, headers })).statusCode).toBe(409);
   expect((await app.inject({ url: path, headers })).json().data.paused).toBe(true);
   const otherStatus = await app.inject({
     url: path,
@@ -137,4 +137,71 @@ it('limits an auditable, repeatable pause to the selected Owner organization', a
       after_diff: { enabled: false },
     },
   ]);
+
+  const approved = Fastify();
+  registerAdminAccessGuard(approved, fixture.database, auth);
+  const date = (offset: number) => new Date(Date.now() + offset).toISOString();
+  await sql`update orders.delivery_pricing_rules set checkout_serviceability='SUPPORTED'
+    where organization_id=${store.id}`.execute(fixture.database.db);
+  const tariff = (
+    await sql<{ id: string; revision: string }>`select id,version::text revision
+      from orders.delivery_pricing_rules where organization_id=${store.id}`.execute(
+      fixture.database.db,
+    )
+  ).rows[0]!;
+  registerSettingsRoutes(approved, fixture.database, auth, {
+    ...config,
+    storefrontOrganizationCode: 'checkout-control',
+    checkoutPurchasePolicy: JSON.stringify({
+      organizationId: store.id,
+      storefrontOrganizationCode: 'checkout-control',
+      version: 'fixture-only',
+      effectiveFrom: date(-60_000),
+      expiresAt: date(60_000),
+      approval: {
+        scope: 'BUSINESS',
+        reference: 'fixture-only',
+        approvedBy: 'fixture-only',
+        approvedAt: date(-120_000),
+      },
+      invoiceTreatmentReference: 'fixture-only',
+      rounding: 'EXACT',
+      tax: { mode: 'NOT_CHARGED', approvalReference: 'fixture-only' },
+      deliveryRules: [
+        {
+          ...tariff,
+          approvalReference: 'fixture-only',
+          methods: ['COD'],
+        },
+      ],
+      codApprovalReference: 'fixture-only',
+    }),
+  });
+  try {
+    const resume = { ...pause, url: `${path}/resume`, payload: { reason: 'Resume fixture' } };
+    expect((await approved.inject({ ...resume, headers: managerHeaders })).statusCode).toBe(403);
+    expect((await approved.inject({ ...resume, headers })).statusCode).toBe(409);
+    await sql`insert into delivery.delivery_methods(organization_id,code,name,method_type)
+      values(${store.id},'HOME_DELIVERY','Fixture delivery','HOME_DELIVERY')`.execute(
+      fixture.database.db,
+    );
+    await configurePaymentMethod(fixture.database.db, {
+      organizationId: store.id,
+      actorId: owner,
+      code: 'COD',
+      name: 'Fixture COD',
+      status: 'ACTIVE',
+      displayOrder: 10,
+    });
+    const resumed = await approved.inject({ ...resume, headers });
+    expect(resumed.statusCode, resumed.body).toBe(200);
+    expect(resumed.json().data).toEqual({ paused: false, releaseStatus: 'READY' });
+    const resumeAudit = await sql`select actor_id, reason from audit.audit_events
+      where organization_id = ${store.id} and action = 'checkout.orders.resumed'`.execute(
+      fixture.database.db,
+    );
+    expect(resumeAudit.rows).toEqual([{ actor_id: owner, reason: 'Resume fixture' }]);
+  } finally {
+    await approved.close();
+  }
 });

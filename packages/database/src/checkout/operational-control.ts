@@ -6,7 +6,7 @@ import {
   setOperationalControl,
 } from '../platform.js';
 
-export async function pauseCheckoutOrders(
+export async function changeCheckoutOrderPause(
   db: Kysely<DatabaseSchema>,
   input: {
     organizationId: string;
@@ -14,6 +14,7 @@ export async function pauseCheckoutOrders(
     actorId: string;
     reason: string;
     requestId: string;
+    paused: boolean;
   },
 ): Promise<boolean> {
   return db.transaction().execute(async (tx) => {
@@ -24,18 +25,19 @@ export async function pauseCheckoutOrders(
       for share`.execute(tx);
     if (!owner.rows.length) return false;
 
-    // Serialize repeat pauses without taking a write lock across other organizations.
+    // Serialize changes without taking a write lock across other organizations.
     await sql`select pg_advisory_xact_lock(hashtextextended(${`checkout-pause:${input.organizationId}`}, 0))`.execute(
       tx,
     );
     const enabled = await isOperationalControlEnabled(tx, input.organizationId, 'checkout_enabled');
-    if (!enabled) return true;
+    const nextEnabled = !input.paused;
+    if (enabled === nextEnabled) return true;
 
     await setOperationalControl(tx, {
       organizationId: input.organizationId,
       key: 'checkout_enabled',
       type: 'KILL_SWITCH',
-      enabled: false,
+      enabled: nextEnabled,
       actorId: input.actorId,
       reason: input.reason,
     });
@@ -46,10 +48,10 @@ export async function pauseCheckoutOrders(
       actorId: input.actorId,
       requestId: input.requestId,
       reason: input.reason,
-      action: 'checkout.orders.paused',
+      action: input.paused ? 'checkout.orders.paused' : 'checkout.orders.resumed',
       targetType: 'platform.operational_control',
-      beforeDiff: { enabled: true },
-      afterDiff: { enabled: false },
+      beforeDiff: { enabled },
+      afterDiff: { enabled: nextEnabled },
       metadata: { controlKey: 'checkout_enabled' },
     });
     return true;

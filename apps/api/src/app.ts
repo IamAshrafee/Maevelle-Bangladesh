@@ -14,6 +14,7 @@ import type { ShopperAuthEmailSender } from './auth/shopper-auth.js';
 import { rateLimitClientIp } from './rate-limit-client.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import type { CheckoutCommerce } from './routes/checkout-commerce.js';
 
 export interface BuildApiOptions {
   readonly database: DatabaseClient;
@@ -21,6 +22,8 @@ export interface BuildApiOptions {
   readonly logger?: FastifyBaseLogger | false;
   /** Local test mailbox; production uses configured Resend delivery. */
   readonly shopperAuthEmailSender?: ShopperAuthEmailSender;
+  /** In-process test composition, accepted only by Checkout in test runtime. */
+  readonly testCheckoutCommerce?: CheckoutCommerce;
 }
 
 function matchesExpectedOrigin(origin: string, trustedOrigins: readonly string[]): boolean {
@@ -328,7 +331,13 @@ export function buildApi(options: BuildApiOptions) {
 
   registerHealthRoutes(app, options.database);
   if (options.config) {
-    registerAuthRoutes(app, options.config, options.database, options.shopperAuthEmailSender);
+    registerAuthRoutes(
+      app,
+      options.config,
+      options.database,
+      options.shopperAuthEmailSender,
+      options.testCheckoutCommerce,
+    );
   }
 
   return app;

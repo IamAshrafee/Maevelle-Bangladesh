@@ -1,5 +1,13 @@
 import { beforeAll, afterAll, it, expect } from 'vitest';
 import Fastify from 'fastify';
+import { sql } from '@maevelle/database';
+import type { RuntimeConfig } from '@maevelle/config';
+import {
+  approvePaymentOperatingPolicy,
+  changeReceivingDestination,
+  createReceivingDestination,
+  proposePaymentOperatingPolicy,
+} from '@maevelle/database/payments';
 import { isolatedCartDatabase } from '@maevelle/database/testing/cart';
 import { runMigrations } from '@maevelle/database/migrate';
 import { manualPaymentFixture } from '@maevelle/database/testing/manual-payments';
@@ -8,18 +16,19 @@ import { registerPaymentRoutes } from './routes/payments.js';
 let isolation: Awaited<ReturnType<typeof isolatedCartDatabase>>;
 let f: Awaited<ReturnType<typeof manualPaymentFixture>>;
 const app = Fastify();
+const auth = {
+  api: {
+    getSession: async ({ headers }: { headers: Headers }) => {
+      const id = headers.get('x-synthetic-user');
+      return id ? { user: { id } } : null;
+    },
+  },
+} as never;
 beforeAll(async () => {
   isolation = await isolatedCartDatabase();
   await runMigrations(isolation.database.db);
   f = await manualPaymentFixture(isolation.database.db);
-  registerPaymentRoutes(app, isolation.database, {
-    api: {
-      getSession: async ({ headers }: { headers: Headers }) => {
-        const id = headers.get('x-synthetic-user');
-        return id ? { user: { id } } : null;
-      },
-    },
-  } as never);
+  registerPaymentRoutes(app, isolation.database, auth);
   await app.ready();
 }, 30000);
 afterAll(async () => {
@@ -34,13 +43,42 @@ it('denies destination viewing/editing to payment viewers and denies anonymous a
       .statusCode,
   ).toBe(403);
   expect(
-    (await app.inject({ url: '/admin/payments/readiness', headers: headers(f.viewer) })).statusCode,
+    (await app.inject({ url: '/admin/payments/checkout-methods', headers: headers(f.viewer) }))
+      .statusCode,
   ).toBe(200);
 });
-it('keeps readiness private and refuses unsafe wallet activation and instruction substitution', async () => {
-  const r = await app.inject({ url: '/admin/payments/readiness', headers: headers(f.owner) });
+it('protects the paged COD queue and validates page numbers', async () => {
+  const url = '/admin/payments/cod-collections/queue';
+  expect((await app.inject({ url, headers: headers(f.viewer) })).statusCode).toBe(403);
+  expect((await app.inject({ url: `${url}?page=0`, headers: headers(f.owner) })).statusCode).toBe(
+    400,
+  );
+  const page = await app.inject({ url: `${url}?page=2`, headers: headers(f.owner) });
+  expect(page.statusCode, page.body).toBe(200);
+  expect(page.json().data).toEqual({ items: [], page: 2, hasNext: false });
+});
+it('keeps Checkout payment status private and rejects unapproved wallet activation', async () => {
+  const path = '/admin/payments/checkout-methods';
+  expect((await app.inject({ url: path })).statusCode).toBe(403);
+  const r = await app.inject({ url: path, headers: headers(f.owner) });
   expect(r.headers['cache-control']).toBe('no-store');
-  expect(r.json().data.every((x: { eligible: boolean }) => x.eligible === false)).toBe(true);
+  expect(r.json().data).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        method: 'BKASH_MANUAL',
+        available: false,
+        reason: 'SETUP_REQUIRED',
+      }),
+    ]),
+  );
+  const activation = await app.inject({
+    method: 'PUT',
+    url: `${path}/BKASH_MANUAL`,
+    headers: headers(f.owner),
+    payload: { status: 'ACTIVE' },
+  });
+  expect(activation.statusCode).toBe(422);
+  expect(activation.json().error.code).toBe('POLICY_BLOCKED');
   const edit = await app.inject({
     method: 'PUT',
     url: '/admin/payments/methods/BKASH_MANUAL',
@@ -55,6 +93,121 @@ it('keeps readiness private and refuses unsafe wallet activation and instruction
   });
   expect(edit.statusCode).toBe(422);
   expect(edit.json().error.code).toBe('POLICY_BLOCKED');
+});
+it('enables an approved bKash destination and stops offering it when delivery configuration changes', async () => {
+  const { db } = isolation.database;
+  const { organizationId, owner, reviewer, accountId } = f;
+  const {
+    rows: [store],
+  } = await sql<{ code: string }>`select code from platform.organizations
+    where id=${organizationId}`.execute(db);
+  const {
+    rows: [tariff],
+  } = await sql<{ id: string; revision: string }>`
+    update orders.delivery_pricing_rules set checkout_serviceability='SUPPORTED'
+    where organization_id=${organizationId} and geography_node_id is null
+    returning id,version::text revision`.execute(db);
+  await sql`insert into delivery.delivery_methods(organization_id,code,name,method_type)
+    values (${organizationId},'HOME_DELIVERY','Test delivery','HOME_DELIVERY')`.execute(db);
+  const draft = await createReceivingDestination(db, {
+    organizationId,
+    actorId: owner,
+    provider: 'BKASH',
+    accountType: 'PERSONAL_RETAIL_ACCOUNT',
+    receivingNumber: '01700000000',
+    recipientName: 'Test store',
+    transferAction: 'MERCHANT_PAYMENT',
+    instructions: 'Synthetic transfer instructions',
+    financialAccountId: accountId,
+  });
+  const destination = await changeReceivingDestination(db, {
+    organizationId,
+    actorId: reviewer,
+    id: draft.id,
+    expectedRevision: draft.revision,
+    action: 'APPROVE',
+    reason: 'Fixture review',
+    providerEvidenceReference: 'Fixture evidence',
+  });
+  const proposal = await proposePaymentOperatingPolicy(db, {
+    organizationId,
+    actorId: owner,
+    submissionMinutes: 60,
+    reviewMinutes: 30,
+  });
+  const deadlines = await approvePaymentOperatingPolicy(db, {
+    organizationId,
+    actorId: reviewer,
+    proposalId: proposal.id,
+    approvalReference: 'Fixture evidence',
+  });
+  const at = (offset: number) => new Date(Date.now() + offset).toISOString();
+  const ref = 'Fixture only';
+  const policy = {
+    organizationId,
+    storefrontOrganizationCode: store!.code,
+    version: 'fixture-v1',
+    effectiveFrom: at(-60_000),
+    expiresAt: at(300_000),
+    approval: { scope: 'BUSINESS', reference: ref, approvedBy: ref, approvedAt: at(-120_000) },
+    invoiceTreatmentReference: ref,
+    rounding: 'HALF_UP',
+    tax: { mode: 'NOT_CHARGED', approvalReference: ref },
+    deliveryRules: [{ ...tariff, approvalReference: ref, methods: ['BKASH_MANUAL'] }],
+    bKash: {
+      approvalReference: ref,
+      destinationId: destination.id,
+      destinationRevision: destination.revision,
+      operatingPolicyId: deadlines.id,
+    },
+  };
+  const configured = Fastify();
+  registerPaymentRoutes(configured, isolation.database, auth, {
+    storefrontOrganizationCode: store!.code,
+    checkoutPurchasePolicy: JSON.stringify(policy),
+  } as RuntimeConfig);
+  const path = '/admin/payments/checkout-methods';
+  const status = async () =>
+    (await configured.inject({ url: path, headers: headers(owner) }))
+      .json()
+      .data.find((method: { method: string }) => method.method === 'BKASH_MANUAL');
+  const change = (next: string, actor = owner) =>
+    configured.inject({
+      method: 'PUT',
+      url: `${path}/BKASH_MANUAL`,
+      headers: headers(actor),
+      payload: { status: next },
+    });
+  try {
+    expect((await change('DISABLED', f.viewer)).statusCode).toBe(403);
+    expect((await change('DISABLED')).statusCode).toBe(204);
+    expect(await status()).toMatchObject({
+      available: false,
+      canEnable: true,
+      reason: 'METHOD_DISABLED',
+    });
+    expect((await change('ACTIVE')).statusCode).toBe(204);
+    expect(await status()).toMatchObject({
+      available: true,
+      reason: null,
+      deliveryAreas: ['nationwide'],
+      wallet: { receivingNumberEnding: '0000', submissionMinutes: 60, reviewMinutes: 30 },
+    });
+    const viewerStatus = await configured.inject({ url: path, headers: headers(f.viewer) });
+    expect(
+      viewerStatus.json().data.find((row: { method: string }) => row.method === 'BKASH_MANUAL'),
+    ).not.toHaveProperty('wallet');
+    await sql`update orders.delivery_pricing_rules set version=version+1 where id=${tariff!.id}`.execute(
+      db,
+    );
+    expect(await status()).toMatchObject({
+      available: false,
+      canEnable: false,
+      reason: 'SETUP_REQUIRED',
+    });
+  } finally {
+    await configured.close();
+  }
 });
 it('requires independent receipt evidence at the API boundary and enforces live review permissions', async () => {
   const c = await f.order();
@@ -83,6 +236,16 @@ it('requires independent receipt evidence at the API boundary and enforces live 
   });
   expect(verified.statusCode).toBe(200);
   expect(verified.json().data.amount).toBe('100.0000');
+  const detail = await app.inject({
+    url: `/admin/payments/${verified.json().data.id}`,
+    headers: headers(f.owner),
+  });
+  expect(detail.statusCode, detail.body).toBe(200);
+  expect(detail.json().data.verifiedReceipt).toMatchObject({
+    received: '100.0000',
+    allocated: '100.0000',
+    remainingUnallocated: '0.0000',
+  });
 });
 it('blocks cross-tenant requests even with a valid local reviewer identity', async () => {
   const other = await manualPaymentFixture(isolation.database.db);
@@ -101,6 +264,7 @@ it('provides authorized claim instructions and balances without creating financi
   expect(response.statusCode).toBe(200);
   expect(response.json().data).toMatchObject({
     receivingNumber: '01700000000',
+    receivingFinancialAccountId: null,
     expectedAmount: '100.0000',
     collected: '0.0000',
     outstanding: '100.0000',
