@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Boxes, RotateCcw, Truck } from 'lucide-react';
+import { Boxes, PackagePlus, RotateCcw, Truck } from 'lucide-react';
 import type {
   CourierAccountDto,
   DeliveryClaimDto,
@@ -16,11 +16,13 @@ import { toast } from '@/components/ui/toast';
 import { apiRequest, fetchApiData } from '@/lib/api';
 import { useQueryParamsSync } from '@/lib/navigation/use-query-params-sync';
 
-import { DeliveryStatsStrip } from './delivery-stats-strip';
+import { DeliveryStatsStrip, type DeliveryStatsSummaryData } from './delivery-stats-strip';
 import { DeliveryToolbar } from './delivery-toolbar';
 import { DeliveryTable } from './delivery-table';
 import { DeliveryDetailPanel } from './panels/delivery-detail-panel';
 import { DeliveryPrintableLabel } from './delivery-printable-label';
+import { DeliveryCreateDialog } from './delivery-create-dialog';
+import { CourierBookingDialog } from './courier-booking-dialog';
 
 // Dialog Modals
 import {
@@ -42,9 +44,11 @@ interface PaginatedDeliveriesResponse {
     readonly pagination?: {
       readonly page: number;
       readonly pageSize: number;
-      readonly total: number;
+      readonly totalItems?: number;
+      readonly total?: number;
       readonly totalPages: number;
     };
+    readonly stats?: DeliveryStatsSummaryData;
   };
 }
 
@@ -55,11 +59,13 @@ export function DeliveryConsole() {
   const urlSelected = searchParams?.get('selected') ?? undefined;
   const urlQuery = searchParams?.get('q') ?? searchParams?.get('search') ?? '';
   const urlStatus = searchParams?.get('status') ?? 'ALL';
+  const urlCarrier = searchParams?.get('carrier') ?? 'ALL';
   const urlPage = Math.max(1, parseInt(searchParams?.get('page') ?? '1', 10) || 1);
 
-  // Core State
+  // Core Data State
   const [deliveries, setDeliveries] = useState<readonly DeliveryDto[]>([]);
   const [courierAccounts, setCourierAccounts] = useState<readonly CourierAccountDto[]>([]);
+  const [stats, setStats] = useState<DeliveryStatsSummaryData | undefined>(undefined);
   const [totalCount, setTotalCount] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -69,6 +75,9 @@ export function DeliveryConsole() {
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
 
   // Dialog States
+  const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [bookingDialogOpen, setBookingDialogOpen] = useState(false);
+  const [defaultCarrierMode, setDefaultCarrierMode] = useState<'automated' | 'manual'>('automated');
   const [confirmAction, setConfirmAction] = useState<DeliveryConfirmActionType | null>(null);
   const [cancelBookingOpen, setCancelBookingOpen] = useState(false);
   const [pathaoDialogOpen, setPathaoDialogOpen] = useState(false);
@@ -101,6 +110,13 @@ export function DeliveryConsole() {
     [setParams],
   );
 
+  const setCarrierFilter = useCallback(
+    (carrier: string) => {
+      setParams({ carrier: carrier === 'ALL' ? null : carrier, page: 1 });
+    },
+    [setParams],
+  );
+
   const setPage = useCallback(
     (newPage: number) => {
       setParams({ page: newPage > 1 ? newPage : null });
@@ -109,10 +125,10 @@ export function DeliveryConsole() {
   );
 
   const handleResetFilters = useCallback(() => {
-    setParams({ q: null, status: null, page: 1 });
+    setParams({ q: null, status: null, carrier: null, page: 1 });
   }, [setParams]);
 
-  // Fetch paginated deliveries and courier accounts from backend
+  // Fetch paginated deliveries, stats, and courier accounts from backend
   const reload = useCallback(async () => {
     try {
       const queryParams = new URLSearchParams({
@@ -126,7 +142,9 @@ export function DeliveryConsole() {
         apiRequest<PaginatedDeliveriesResponse | readonly DeliveryDto[]>(
           `/admin/deliveries?${queryParams.toString()}`,
         ),
-        fetchApiData<readonly CourierAccountDto[]>('/admin/deliveries/courier-accounts'),
+        fetchApiData<readonly CourierAccountDto[]>('/admin/deliveries/courier-accounts').catch(
+          () => [],
+        ),
       ]);
 
       let items: readonly DeliveryDto[] = [];
@@ -140,8 +158,14 @@ export function DeliveryConsole() {
       } else if (dResult && typeof dResult === 'object') {
         const paginated = dResult as PaginatedDeliveriesResponse;
         items = paginated.data ?? [];
-        total = paginated.meta?.pagination?.total ?? items.length;
+        total =
+          paginated.meta?.pagination?.totalItems ??
+          paginated.meta?.pagination?.total ??
+          items.length;
         pages = paginated.meta?.pagination?.totalPages ?? Math.max(1, Math.ceil(total / 25));
+        if (paginated.meta?.stats) {
+          setStats(paginated.meta.stats);
+        }
       }
 
       setDeliveries(items);
@@ -163,6 +187,17 @@ export function DeliveryConsole() {
     void reload();
   }, [reload]);
 
+  // Client-side carrier filtering if specified
+  const filteredDeliveries = useMemo(() => {
+    if (!urlCarrier || urlCarrier === 'ALL') return deliveries;
+    if (urlCarrier === 'MANUAL') return deliveries.filter((d) => Boolean(d.manualCarrierName));
+    return deliveries.filter(
+      (d) =>
+        d.activeBooking?.providerCode === urlCarrier ||
+        (d.manualCarrierName && d.manualCarrierName.toUpperCase().includes(urlCarrier)),
+    );
+  }, [deliveries, urlCarrier]);
+
   const selectedDelivery = useMemo(
     () => deliveries.find((d) => d.id === urlSelected) ?? null,
     [deliveries, urlSelected],
@@ -179,10 +214,10 @@ export function DeliveryConsole() {
   };
 
   const handleToggleCheckAll = () => {
-    if (deliveries.length > 0 && deliveries.every((d) => checkedIds.has(d.id))) {
+    if (filteredDeliveries.length > 0 && filteredDeliveries.every((d) => checkedIds.has(d.id))) {
       setCheckedIds(new Set());
     } else {
-      setCheckedIds(new Set(deliveries.map((d) => d.id)));
+      setCheckedIds(new Set(filteredDeliveries.map((d) => d.id)));
     }
   };
 
@@ -267,8 +302,24 @@ export function DeliveryConsole() {
     }
   };
 
+  const handleCreateDeliverySuccess = async (createdDeliveryId?: string) => {
+    toast.add({
+      title: 'Delivery Shipment Prepared',
+      description: 'Shipment has been created from fulfillment and is ready for courier assignment.',
+      type: 'success',
+    });
+    await reload();
+    if (createdDeliveryId) {
+      setSelectedId(createdDeliveryId);
+    }
+  };
+
   const activeException = selectedDelivery?.exceptions.find((ex) => ex.id === resolveExceptionId);
-  const hasActiveFilters = Boolean(urlQuery.trim() || (urlStatus && urlStatus !== 'ALL'));
+  const hasActiveFilters = Boolean(
+    urlQuery.trim() ||
+      (urlStatus && urlStatus !== 'ALL') ||
+      (urlCarrier && urlCarrier !== 'ALL'),
+  );
 
   return (
     <>
@@ -277,42 +328,60 @@ export function DeliveryConsole() {
           <PageHeader
             eyebrow="Operations / Logistics"
             title="Deliveries"
-            description="Book couriers, record physical handover, trace carrier milestones, manage exceptions, and handle RTO."
+            description="Book couriers (Pathao, Steadfast, in-house fleet), record physical handover, trace carrier milestones, manage exceptions, and handle RTO."
             actions={
               <>
+                {/* Primary Action to Prepare Delivery */}
+                <Button
+                  variant="default"
+                  onClick={() => setCreateDialogOpen(true)}
+                  className="gap-1.5 shadow-2xs"
+                >
+                  <PackagePlus className="size-4" /> Prepare Delivery
+                </Button>
+
                 <Button
                   render={<Link href="/fulfillments" />}
                   variant="outline"
-                  className="gap-1.5"
+                  className="gap-1.5 bg-card"
                 >
-                  <Boxes className="size-4" /> Open Fulfillments
+                  <Boxes className="size-4" /> Fulfillments
                 </Button>
-                <Button
-                  render={<Link href="/rto" />}
-                  variant="outline"
-                  className="gap-1.5"
-                >
-                  <RotateCcw className="size-4" /> Open RTO Queue
-                </Button>
+
                 <Button
                   render={<Link href="/delivery/couriers" />}
                   variant="outline"
-                  className="gap-1.5"
+                  className="gap-1.5 bg-card"
                 >
                   <Truck className="size-4" /> Couriers & Accounts
                 </Button>
+
+                <Button
+                  render={<Link href="/rto" />}
+                  variant="outline"
+                  className="gap-1.5 bg-card"
+                >
+                  <RotateCcw className="size-4" /> RTO Queue
+                </Button>
+
                 <RefreshButton
                   variant="ghost"
                   loading={loading}
                   onRefresh={() => void reload()}
-                  tooltip="Refresh deliveries"
+                  tooltip="Refresh shipments"
                 />
               </>
             }
           />
 
-          {/* Operational Metrics Strip */}
-          <DeliveryStatsStrip deliveries={deliveries} totalCount={totalCount} />
+          {/* Interactive Operational Metrics Strip */}
+          <DeliveryStatsStrip
+            deliveries={deliveries}
+            totalCount={totalCount}
+            stats={stats}
+            activeFilter={urlStatus}
+            onSelectFilter={setStatusFilter}
+          />
 
           {/* Search, Filter & Bulk Toolbar */}
           <DeliveryToolbar
@@ -320,10 +389,14 @@ export function DeliveryConsole() {
             onQueryChange={setQuery}
             statusFilter={urlStatus}
             onStatusFilterChange={setStatusFilter}
+            carrierFilter={urlCarrier}
+            onCarrierFilterChange={setCarrierFilter}
+            courierAccounts={courierAccounts}
             totalItemsCount={totalCount}
             selectedCount={checkedIds.size}
             onClearSelection={handleClearSelection}
             onBatchPrint={handleBatchPrint}
+            onResetFilters={handleResetFilters}
           />
 
           {/* Master-Detail Layout */}
@@ -331,7 +404,7 @@ export function DeliveryConsole() {
             {/* Table Column */}
             <div className={selectedDelivery ? 'xl:col-span-7' : 'xl:col-span-12'}>
               <DeliveryTable
-                items={deliveries}
+                items={filteredDeliveries}
                 loading={loading}
                 selectedId={urlSelected}
                 onSelectDelivery={(id) => setSelectedId(id === urlSelected ? undefined : id)}
@@ -345,6 +418,7 @@ export function DeliveryConsole() {
                 onPageChange={setPage}
                 hasActiveFilters={hasActiveFilters}
                 onResetFilters={handleResetFilters}
+                onPrepareDelivery={() => setCreateDialogOpen(true)}
               />
             </div>
 
@@ -355,8 +429,18 @@ export function DeliveryConsole() {
                   delivery={selectedDelivery}
                   busy={busy}
                   onClose={() => setSelectedId(undefined)}
-                  onOpenPathao={() => setPathaoDialogOpen(true)}
-                  onOpenManual={() => setManualDialogOpen(true)}
+                  onOpenBooking={() => {
+                    setDefaultCarrierMode('automated');
+                    setBookingDialogOpen(true);
+                  }}
+                  onOpenPathao={() => {
+                    setDefaultCarrierMode('automated');
+                    setBookingDialogOpen(true);
+                  }}
+                  onOpenManual={() => {
+                    setDefaultCarrierMode('manual');
+                    setBookingDialogOpen(true);
+                  }}
                   onOpenReconcile={() => setReconcileDialogOpen(true)}
                   onOpenCancelBooking={() => setCancelBookingOpen(true)}
                   onOpenAttempt={() => setAttemptDialogOpen(true)}
@@ -370,7 +454,37 @@ export function DeliveryConsole() {
             ) : null}
           </div>
 
-          {/* Accessible Modals (Replaces window.confirm and window.prompt) */}
+          {/* Primary Action Modal: Prepare Delivery Consignment from Fulfillment */}
+          <DeliveryCreateDialog
+            open={createDialogOpen}
+            onOpenChange={setCreateDialogOpen}
+            onSuccess={handleCreateDeliverySuccess}
+          />
+
+          {/* Unified Multi-Carrier Booking Dialog (Supports Pathao, Steadfast & Manual) */}
+          {selectedDelivery ? (
+            <CourierBookingDialog
+              open={bookingDialogOpen}
+              onOpenChange={setBookingDialogOpen}
+              deliveryId={selectedDelivery.id}
+              version={selectedDelivery.version}
+              deliveryNumber={selectedDelivery.deliveryNumber}
+              recipient={selectedDelivery.recipient}
+              cod={selectedDelivery.cod}
+              courierAccounts={courierAccounts}
+              defaultCarrierMode={defaultCarrierMode}
+              onSuccess={async () => {
+                toast.add({
+                  title: 'Courier Booking Complete',
+                  description: `Consignment tracking reference is now active for ${selectedDelivery.deliveryNumber}.`,
+                  type: 'success',
+                });
+                await reload();
+              }}
+            />
+          ) : null}
+
+          {/* Accessible Action Confirmation Dialog */}
           <ConfirmDeliveryActionDialog
             open={Boolean(confirmAction)}
             onOpenChange={(open) => {
@@ -382,6 +496,7 @@ export function DeliveryConsole() {
             loading={busy}
           />
 
+          {/* Cancel Booking Dialog */}
           <CancelBookingDialog
             open={cancelBookingOpen}
             onOpenChange={setCancelBookingOpen}
@@ -390,6 +505,7 @@ export function DeliveryConsole() {
             loading={busy}
           />
 
+          {/* Specific Dialogs */}
           {selectedDelivery ? (
             <>
               <PathaoBookingDialog
@@ -528,7 +644,7 @@ export function DeliveryConsole() {
       {/* Hidden print document layout (supports both single selected delivery and batch checked deliveries) */}
       <div className="hidden print:block">
         {checkedIds.size > 0 ? (
-          deliveries
+          filteredDeliveries
             .filter((d) => checkedIds.has(d.id))
             .map((d) => <DeliveryPrintableLabel key={d.id} delivery={d} />)
         ) : selectedDelivery ? (

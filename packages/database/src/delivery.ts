@@ -467,6 +467,14 @@ export async function listDeliveries(
   return (await listDeliveryPage(db, organizationId, { pageSize: 100 })).items;
 }
 
+export interface DeliveryStatsSummary {
+  readonly total: number;
+  readonly ready: number;
+  readonly inTransit: number;
+  readonly delivered: number;
+  readonly failedOrRto: number;
+}
+
 export async function listDeliveryPage(
   db: Kysely<DatabaseSchema>,
   organizationId: string,
@@ -474,7 +482,7 @@ export async function listDeliveryPage(
     readonly page?: number;
     readonly pageSize?: number;
     readonly search?: string;
-    readonly status?: DeliveryOperationalStatus;
+    readonly status?: DeliveryOperationalStatus | string;
   } = {},
 ): Promise<{
   readonly items: readonly DeliveryView[];
@@ -482,20 +490,30 @@ export async function listDeliveryPage(
     readonly page: number;
     readonly pageSize: number;
     readonly totalItems: number;
+    readonly total: number;
     readonly totalPages: number;
   };
+  readonly stats: DeliveryStatsSummary;
 }> {
   const page = Math.max(1, Math.trunc(filters.page ?? 1));
   const pageSize = Math.min(100, Math.max(1, Math.trunc(filters.pageSize ?? 25)));
   const offset = (page - 1) * pageSize;
   const search = filters.search?.trim() || null;
   const status = filters.status ?? null;
-  const [ids, total] = await Promise.all([
+  const statusCondition =
+    status === 'ACTIVE_TRANSIT'
+      ? sql`and delivery.operational_status in ('BOOKED', 'HANDED_OVER', 'IN_TRANSIT', 'OUT_FOR_DELIVERY')`
+      : status === 'ISSUES_RTO'
+        ? sql`and delivery.operational_status in ('FAILED', 'RTO_INITIATED', 'RETURNING', 'RETURNED_TO_ORIGIN', 'LOST', 'DAMAGED')`
+        : status
+          ? sql`and delivery.operational_status = ${status}`
+          : sql``;
+  const [ids, total, statsResult] = await Promise.all([
     sql<{ id: string }>`select delivery.id
       from delivery.deliveries delivery
       join orders.orders order_row on order_row.id=delivery.order_id and order_row.organization_id=delivery.organization_id
       where delivery.organization_id=${organizationId}
-        and (${status}::text is null or delivery.operational_status=${status})
+        ${statusCondition}
         and (${search}::text is null or delivery.delivery_number ilike '%'||${search}||'%'
           or order_row.order_number ilike '%'||${search}||'%'
           or coalesce(delivery.tracking_reference,'') ilike '%'||${search}||'%'
@@ -507,24 +525,47 @@ export async function listDeliveryPage(
       from delivery.deliveries delivery
       join orders.orders order_row on order_row.id=delivery.order_id and order_row.organization_id=delivery.organization_id
       where delivery.organization_id=${organizationId}
-        and (${status}::text is null or delivery.operational_status=${status})
+        ${statusCondition}
         and (${search}::text is null or delivery.delivery_number ilike '%'||${search}||'%'
           or order_row.order_number ilike '%'||${search}||'%'
           or coalesce(delivery.tracking_reference,'') ilike '%'||${search}||'%'
           or delivery.recipient_name ilike '%'||${search}||'%'
           or delivery.recipient_phone ilike '%'||${search}||'%')`.execute(db),
+    sql<{
+      total_all: string;
+      ready_count: string;
+      in_transit_count: string;
+      delivered_count: string;
+      issues_count: string;
+    }>`select
+      count(*)::text as total_all,
+      count(*) filter (where operational_status = 'READY')::text as ready_count,
+      count(*) filter (where operational_status in ('BOOKED', 'HANDED_OVER', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'))::text as in_transit_count,
+      count(*) filter (where operational_status = 'DELIVERED')::text as delivered_count,
+      count(*) filter (where operational_status in ('FAILED', 'RTO_INITIATED', 'RETURNING', 'RETURNED_TO_ORIGIN', 'LOST', 'DAMAGED'))::text as issues_count
+    from delivery.deliveries
+    where organization_id = ${organizationId}`.execute(db),
   ]);
   const totalItems = Number(total.rows[0]?.total ?? 0);
   const items = await Promise.all(
     ids.rows.map((row) => getDelivery(db, { organizationId, deliveryId: row.id })),
   );
+  const statRow = statsResult.rows[0];
   return {
     items,
     pagination: {
       page,
       pageSize,
       totalItems,
+      total: totalItems,
       totalPages: Math.max(1, Math.ceil(totalItems / pageSize)),
+    },
+    stats: {
+      total: Number(statRow?.total_all ?? totalItems),
+      ready: Number(statRow?.ready_count ?? 0),
+      inTransit: Number(statRow?.in_transit_count ?? 0),
+      delivered: Number(statRow?.delivered_count ?? 0),
+      failedOrRto: Number(statRow?.issues_count ?? 0),
     },
   };
 }

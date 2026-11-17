@@ -325,7 +325,10 @@ export function registerFulfillmentDeliveryRoutes(
         active.organizationId,
         request.query as Parameters<typeof listDeliveryPage>[2],
       );
-      return { data: result.items, meta: { pagination: result.pagination } };
+      return {
+        data: result.items,
+        meta: { pagination: result.pagination, stats: result.stats },
+      };
     },
   );
   app.get('/admin/deliveries/courier-accounts', async (request, reply) => {

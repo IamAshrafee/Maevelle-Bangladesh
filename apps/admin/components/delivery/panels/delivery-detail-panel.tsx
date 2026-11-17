@@ -34,6 +34,7 @@ interface DeliveryDetailPanelProps {
   readonly delivery: DeliveryDto | null;
   readonly busy: boolean;
   readonly onClose: () => void;
+  readonly onOpenBooking?: (() => void) | undefined;
   readonly onOpenPathao: () => void;
   readonly onOpenManual: () => void;
   readonly onOpenReconcile: () => void;
@@ -50,6 +51,7 @@ export function DeliveryDetailPanel({
   delivery,
   busy,
   onClose,
+  onOpenBooking,
   onOpenPathao,
   onOpenManual,
   onOpenReconcile,
@@ -149,6 +151,7 @@ export function DeliveryDetailPanel({
       <DeliveryActionBanner
         delivery={delivery}
         busy={busy}
+        onOpenBooking={onOpenBooking}
         onOpenPathao={onOpenPathao}
         onOpenManual={onOpenManual}
         onOpenReconcile={onOpenReconcile}
