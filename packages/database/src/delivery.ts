@@ -505,9 +505,11 @@ export async function listDeliveryPage(
       ? sql`and delivery.operational_status in ('BOOKED', 'HANDED_OVER', 'IN_TRANSIT', 'OUT_FOR_DELIVERY')`
       : status === 'ISSUES_RTO'
         ? sql`and delivery.operational_status in ('FAILED', 'RTO_INITIATED', 'RETURNING', 'RETURNED_TO_ORIGIN', 'LOST', 'DAMAGED')`
-        : status
-          ? sql`and delivery.operational_status = ${status}`
-          : sql``;
+        : status === 'BOOKING' || status === 'UNKNOWN_OUTCOME'
+          ? sql`and (delivery.operational_status in ('UNKNOWN_OUTCOME', 'BOOKING') or exists (select 1 from delivery.courier_bookings cb where cb.delivery_id = delivery.id and cb.status in ('UNKNOWN_OUTCOME', 'CANCELLATION_PENDING', 'PENDING')))`
+          : status
+            ? sql`and delivery.operational_status = ${status}`
+            : sql``;
   const [ids, total, statsResult] = await Promise.all([
     sql<{ id: string }>`select delivery.id
       from delivery.deliveries delivery

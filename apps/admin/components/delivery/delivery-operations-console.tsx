@@ -76,11 +76,20 @@ interface PathaoStatusSummary {
   stores: readonly unknown[];
 }
 
+interface SteadfastStatusSummary {
+  accountId: string;
+  name: string;
+  status: string;
+  environment: string;
+  connectionStatus: string;
+}
+
 export function DeliveryOperationsConsole() {
   const [deliveries, setDeliveries] = useState<readonly DeliverySummaryItem[]>([]);
   const [fulfillments, setFulfillments] = useState<readonly FulfillmentSummaryItem[]>([]);
   const [returns, setReturns] = useState<readonly ReturnSummaryItem[]>([]);
   const [pathaoData, setPathaoData] = useState<PathaoStatusSummary | null>(null);
+  const [steadfastData, setSteadfastData] = useState<SteadfastStatusSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -98,7 +107,7 @@ export function DeliveryOperationsConsole() {
     setLoading(true);
     setError('');
     try {
-      const [delRes, fulRes, retRes, pthRes] = await Promise.all([
+      const [delRes, fulRes, retRes, pthRes, sfRes] = await Promise.all([
         fetchApiData<{ items?: readonly DeliverySummaryItem[] } | readonly DeliverySummaryItem[]>(
           '/admin/deliveries?pageSize=100',
         ).catch(() => []),
@@ -109,6 +118,9 @@ export function DeliveryOperationsConsole() {
           () => ({ items: [] }),
         ),
         fetchApiData<PathaoStatusSummary>('/admin/integrations/pathao').catch(() => null),
+        fetchApiData<{ data?: readonly SteadfastStatusSummary[] } | readonly SteadfastStatusSummary[]>(
+          '/admin/integrations/steadfast',
+        ).catch(() => []),
       ]);
 
       const delList = Array.isArray(delRes)
@@ -119,10 +131,15 @@ export function DeliveryOperationsConsole() {
         : ((fulRes as { items?: readonly FulfillmentSummaryItem[] })?.items ?? []);
       const retList = retRes?.items ?? [];
 
+      const sfList = Array.isArray(sfRes)
+        ? sfRes
+        : ((sfRes as { data?: readonly SteadfastStatusSummary[] })?.data ?? []);
+
       setDeliveries(delList);
       setFulfillments(fulList);
       setReturns(retList);
       setPathaoData(pthRes);
+      setSteadfastData(sfList[0] ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load delivery operations overview');
     } finally {
@@ -238,30 +255,55 @@ export function DeliveryOperationsConsole() {
 
       {/* KPI Overview */}
       <Stats>
-        <StatsCard>
-          <StatsTitle>Ready for Dispatch</StatsTitle>
-          <StatsValue className="font-mono tabular-nums">{fulfillmentsReadyForBooking.length}</StatsValue>
-        </StatsCard>
-        <StatsCard>
-          <StatsTitle>Parcels in Transit</StatsTitle>
-          <StatsValue className="font-mono tabular-nums text-info">{deliveriesInTransit.length}</StatsValue>
-        </StatsCard>
-        <StatsCard>
-          <StatsTitle>Delivery Failures</StatsTitle>
-          <StatsValue className={cn('font-mono tabular-nums', deliveryFailures.length > 0 ? 'text-destructive' : '')}>
-            {deliveryFailures.length}
-          </StatsValue>
-        </StatsCard>
-        <StatsCard>
-          <StatsTitle>RTO Returning</StatsTitle>
-          <StatsValue className="font-mono tabular-nums text-warning">{rtoReturning.length}</StatsValue>
-        </StatsCard>
-        <StatsCard>
-          <StatsTitle>Stock Awaiting Inspection</StatsTitle>
-          <StatsValue className={cn('font-mono tabular-nums', returnsAwaitingInspection.length > 0 ? 'text-warning' : '')}>
-            {returnsAwaitingInspection.length}
-          </StatsValue>
-        </StatsCard>
+        <Link
+          href="/deliveries?status=READY"
+          className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <StatsCard className="cursor-pointer hover:border-primary/40 transition-colors duration-120 h-full">
+            <StatsTitle>Ready for Dispatch</StatsTitle>
+            <StatsValue className="font-mono tabular-nums">{fulfillmentsReadyForBooking.length}</StatsValue>
+          </StatsCard>
+        </Link>
+        <Link
+          href="/deliveries?status=ACTIVE_TRANSIT"
+          className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <StatsCard className="cursor-pointer hover:border-primary/40 transition-colors duration-120 h-full">
+            <StatsTitle>Parcels in Transit</StatsTitle>
+            <StatsValue className="font-mono tabular-nums text-info">{deliveriesInTransit.length}</StatsValue>
+          </StatsCard>
+        </Link>
+        <Link
+          href="/deliveries?status=ISSUES_RTO"
+          className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <StatsCard className="cursor-pointer hover:border-primary/40 transition-colors duration-120 h-full">
+            <StatsTitle>Delivery Failures</StatsTitle>
+            <StatsValue className={cn('font-mono tabular-nums', deliveryFailures.length > 0 ? 'text-destructive' : '')}>
+              {deliveryFailures.length}
+            </StatsValue>
+          </StatsCard>
+        </Link>
+        <Link
+          href="/rto"
+          className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <StatsCard className="cursor-pointer hover:border-primary/40 transition-colors duration-120 h-full">
+            <StatsTitle>RTO Returning</StatsTitle>
+            <StatsValue className="font-mono tabular-nums text-warning">{rtoReturning.length}</StatsValue>
+          </StatsCard>
+        </Link>
+        <Link
+          href="/returns"
+          className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <StatsCard className="cursor-pointer hover:border-primary/40 transition-colors duration-120 h-full">
+            <StatsTitle>Stock Awaiting Inspection</StatsTitle>
+            <StatsValue className={cn('font-mono tabular-nums', returnsAwaitingInspection.length > 0 ? 'text-warning' : '')}>
+              {returnsAwaitingInspection.length}
+            </StatsValue>
+          </StatsCard>
+        </Link>
       </Stats>
 
       {/* ------------------------------------------------------------------ */}
@@ -280,7 +322,7 @@ export function DeliveryOperationsConsole() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {/* Queue 1: Unknown Outcome Courier Bookings */}
           <Card
-            className={`border transition-colors duration-150 ${
+            className={`border transition-colors duration-120 ${
               unknownOutcomeDeliveries.length > 0
                 ? 'border-warning/30 bg-warning/10'
                 : 'border-border'
@@ -319,7 +361,7 @@ export function DeliveryOperationsConsole() {
 
           {/* Queue 2: Delivery Failures & Exceptions */}
           <Card
-            className={`border transition-colors duration-150 ${
+            className={`border transition-colors duration-120 ${
               deliveryFailures.length > 0
                 ? 'border-destructive/30 bg-destructive/10'
                 : 'border-border'
@@ -344,7 +386,7 @@ export function DeliveryOperationsConsole() {
             </CardHeader>
             <CardFooter className="p-4 pt-2">
               <Link
-                href="/deliveries?status=FAILED"
+                href="/deliveries?status=ISSUES_RTO"
                 className={cn(
                   buttonVariants({ variant: 'outline', size: 'sm' }),
                   'w-full text-xs h-8',
@@ -358,7 +400,7 @@ export function DeliveryOperationsConsole() {
 
           {/* Queue 3: RTO Awaiting Physical Receipt */}
           <Card
-            className={`border transition-colors duration-150 ${
+            className={`border transition-colors duration-120 ${
               rtoArrivedAwaitingReceipt.length > 0
                 ? 'border-info/30 bg-info/10'
                 : 'border-border'
@@ -397,7 +439,7 @@ export function DeliveryOperationsConsole() {
 
           {/* Queue 4: Returns Stock Awaiting Condition Inspection */}
           <Card
-            className={`border transition-colors duration-150 ${
+            className={`border transition-colors duration-120 ${
               returnsAwaitingInspection.length > 0
                 ? 'border-warning/30 bg-warning/10'
                 : 'border-border'
@@ -624,12 +666,27 @@ export function DeliveryOperationsConsole() {
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-foreground">Steadfast Courier</span>
-                    <Badge variant="outline" className="text-[10px]">
-                      Supported
-                    </Badge>
+                    {steadfastData ? (
+                      <Badge
+                        variant="outline"
+                        className={
+                          steadfastData.status === 'ACTIVE'
+                            ? 'bg-success/10 text-success border-success/30 text-[10px]'
+                            : 'text-[10px]'
+                        }
+                      >
+                        {steadfastData.status}
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline" className="text-[10px] text-warning border-warning/30">
+                        Not Configured
+                      </Badge>
+                    )}
                   </div>
                   <p className="text-[11px] text-muted-foreground mt-0.5">
-                    Native nationwide courier support
+                    {steadfastData
+                      ? `${steadfastData.environment} mode • 64 districts nationwide`
+                      : 'Nationwide door-to-door courier'}
                   </p>
                 </div>
 
@@ -637,7 +694,7 @@ export function DeliveryOperationsConsole() {
                   href="/delivery/couriers"
                   className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-7 text-xs')}
                 >
-                  Configure
+                  {steadfastData ? 'Settings' : 'Configure'}
                 </Link>
               </div>
 

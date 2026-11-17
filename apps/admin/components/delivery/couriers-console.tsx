@@ -95,6 +95,18 @@ interface PathaoConfigData {
   mappings: readonly PathaoLocationMapping[];
 }
 
+interface SteadfastAccount {
+  accountId: string;
+  name: string;
+  environment: 'SANDBOX' | 'PRODUCTION';
+  status: 'ACTIVE' | 'DISABLED';
+  connectionStatus: 'NOT_CHECKED' | 'CONNECTED' | 'FAILED';
+  lastValidatedAt?: string;
+  lastErrorCode?: string;
+  hasCredentials: boolean;
+  capabilities: readonly string[];
+}
+
 export function CouriersConsole() {
   const [data, setData] = useState<PathaoConfigData | null>(null);
   const [warehouses, setWarehouses] = useState<readonly WarehouseLocation[]>([]);
@@ -109,7 +121,7 @@ export function CouriersConsole() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  // Edit/Create Modal state
+  // Pathao Edit/Create Modal state
   const [configDialogOpen, setConfigDialogOpen] = useState(false);
   const [formName, setFormName] = useState('Pathao Primary');
   const [formEnv, setFormEnv] = useState<'SANDBOX' | 'PRODUCTION'>('PRODUCTION');
@@ -121,6 +133,22 @@ export function CouriersConsole() {
   const [formPassword, setFormPassword] = useState('');
   const [formWebhookSecret, setFormWebhookSecret] = useState('');
 
+  // Steadfast Courier State
+  const [steadfastAccounts, setSteadfastAccounts] = useState<readonly SteadfastAccount[]>([]);
+  const [testingSteadfast, setTestingSteadfast] = useState(false);
+  const [steadfastConnectionResult, setSteadfastConnectionResult] = useState<{
+    success: boolean;
+    message: string;
+    balance?: number | undefined;
+  } | null>(null);
+
+  // Steadfast Edit/Create Modal state
+  const [steadfastDialogOpen, setSteadfastDialogOpen] = useState(false);
+  const [steadfastFormName, setSteadfastFormName] = useState('Steadfast Primary');
+  const [steadfastFormEnv, setSteadfastFormEnv] = useState<'SANDBOX' | 'PRODUCTION'>('PRODUCTION');
+  const [steadfastFormApiKey, setSteadfastFormApiKey] = useState('');
+  const [steadfastFormSecretKey, setSteadfastFormSecretKey] = useState('');
+
   // Selected mappings draft state: Record<locationId, providerStoreId>
   const [selectedMappings, setSelectedMappings] = useState<Record<string, string>>({});
 
@@ -128,12 +156,20 @@ export function CouriersConsole() {
     setLoading(true);
     setError('');
     try {
-      const [pathaoRes, whRes] = await Promise.all([
+      const [pathaoRes, whRes, steadfastRes] = await Promise.all([
         fetchApiData<PathaoConfigData>('/admin/integrations/pathao'),
         fetchApiData<readonly WarehouseLocation[]>('/admin/warehouse/locations'),
+        fetchApiData<{ data?: readonly SteadfastAccount[] } | readonly SteadfastAccount[]>(
+          '/admin/integrations/steadfast',
+        ).catch(() => []),
       ]);
 
       setData(pathaoRes);
+
+      const sfList = Array.isArray(steadfastRes)
+        ? steadfastRes
+        : (steadfastRes as { data?: readonly SteadfastAccount[] })?.data ?? [];
+      setSteadfastAccounts(sfList);
 
       const stockWhs = (whRes ?? []).filter((w) => w.capabilities.includes('STOCK_HOLDING'));
       setWarehouses(stockWhs);
@@ -293,6 +329,109 @@ export function CouriersConsole() {
     isDirty: isConfigDirty,
     isSubmitting: busy,
     title: 'Discard Pathao configuration?',
+  });
+
+  const activeSteadfastAccount = steadfastAccounts[0] ?? null;
+
+  // Toggle Steadfast active/disabled
+  const handleToggleSteadfastStatus = async () => {
+    if (!activeSteadfastAccount) return;
+    const nextStatus = activeSteadfastAccount.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE';
+    setBusy(true);
+    setError('');
+    try {
+      await apiRequest(`/admin/integrations/steadfast/${activeSteadfastAccount.accountId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      setSuccess(`Steadfast Courier integration is now ${nextStatus.toLowerCase()}.`);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update Steadfast account status');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Test live connection & balance check with Steadfast API
+  const handleTestSteadfastConnection = async () => {
+    if (!activeSteadfastAccount) return;
+    setTestingSteadfast(true);
+    setSteadfastConnectionResult(null);
+    setError('');
+    try {
+      const res = await apiRequest<{ data: { ok: boolean; message: string; balance?: number } }>(
+        `/admin/integrations/steadfast/${activeSteadfastAccount.accountId}/check-connection`,
+        { method: 'POST' },
+      );
+      const isOk = res?.data?.ok ?? false;
+      const balance = res?.data?.balance;
+      const balanceText =
+        typeof balance === 'number'
+          ? ` (Available COD Balance: ৳${balance.toLocaleString('en-BD')})`
+          : '';
+      setSteadfastConnectionResult({
+        success: isOk,
+        message: isOk
+          ? `Connection verified! Steadfast API keys are active and valid.${balanceText}`
+          : res?.data?.message || 'Authentication with Steadfast servers failed.',
+        ...(typeof balance === 'number' ? { balance } : {}),
+      });
+      await loadData();
+    } catch (err) {
+      setSteadfastConnectionResult({
+        success: false,
+        message: err instanceof Error ? err.message : 'Steadfast connection verification failed.',
+      });
+    } finally {
+      setTestingSteadfast(false);
+    }
+  };
+
+  // Save / Update Steadfast credentials form
+  const handleSaveSteadfastConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+
+    try {
+      await apiRequest('/admin/integrations/steadfast', {
+        method: 'PUT',
+        body: JSON.stringify({
+          accountId: activeSteadfastAccount?.accountId || undefined,
+          name: steadfastFormName,
+          environment: steadfastFormEnv,
+          credentials:
+            steadfastFormApiKey && steadfastFormSecretKey
+              ? { apiKey: steadfastFormApiKey, secretKey: steadfastFormSecretKey }
+              : undefined,
+        }),
+      });
+
+      handleSteadfastOpenChange(false);
+      setSuccess('Steadfast Courier credentials configured successfully.');
+      setSteadfastFormApiKey('');
+      setSteadfastFormSecretKey('');
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save Steadfast configuration');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const isSteadfastConfigDirty =
+    Boolean(steadfastFormApiKey) || Boolean(steadfastFormSecretKey);
+
+  const {
+    handleOpenChange: handleSteadfastOpenChange,
+    discardConfirmDialog: steadfastDiscardConfirmDialog,
+  } = useFormDialogLifecycle({
+    open: steadfastDialogOpen,
+    onOpenChange: setSteadfastDialogOpen,
+    isDirty: isSteadfastConfigDirty,
+    isSubmitting: busy,
+    title: 'Discard Steadfast configuration?',
   });
 
   return (
@@ -676,39 +815,220 @@ export function CouriersConsole() {
         {/* STEADFAST COURIER TAB                                              */}
         {/* ------------------------------------------------------------------ */}
         <TabsContent value="steadfast" className="space-y-6">
-          <Card>
-            <CardHeader className="pb-3 border-b">
-              <div className="flex items-center justify-between">
-                <div>
-                  <CardTitle className="text-lg flex items-center gap-2">
-                    <Send className="size-5 text-primary" />
-                    Steadfast Courier
-                  </CardTitle>
-                  <CardDescription className="text-xs mt-1">
-                    Fast door-to-door delivery service throughout Bangladesh with low COD rates.
-                  </CardDescription>
-                </div>
-                <Badge variant="outline" className="bg-muted text-muted-foreground">
-                  READY FOR CONFIGURATION
-                </Badge>
+          {loading ? (
+            <Card className="p-12 text-center text-muted-foreground">
+              <Loader2 className="size-6 animate-spin mx-auto text-primary mb-2" />
+              <p className="text-xs">Loading Steadfast configuration…</p>
+            </Card>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Left Column: Account Details, Connection Check, Credentials (7 cols) */}
+              <div className="lg:col-span-7 space-y-6">
+                <Card>
+                  <CardHeader className="pb-3 border-b">
+                    <div className="flex items-start justify-between gap-4">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <CardTitle className="text-lg">Steadfast Courier</CardTitle>
+                          {activeSteadfastAccount ? (
+                            <Badge
+                              variant="outline"
+                              className={
+                                activeSteadfastAccount.status === 'ACTIVE'
+                                  ? 'bg-success/10 text-success border-success/30'
+                                  : 'bg-muted text-muted-foreground'
+                              }
+                            >
+                              {activeSteadfastAccount.status}
+                            </Badge>
+                          ) : (
+                            <Badge
+                              variant="outline"
+                              className="bg-warning/10 text-warning border-warning/30"
+                            >
+                              NOT CONFIGURED
+                            </Badge>
+                          )}
+                          {activeSteadfastAccount && (
+                            <Badge variant="secondary" className="font-mono text-[10px]">
+                              {activeSteadfastAccount.environment}
+                            </Badge>
+                          )}
+                        </div>
+                        <CardDescription className="text-xs mt-1">
+                          Automated door-to-door courier API integration for fast nationwide parcel
+                          delivery across 64 districts in Bangladesh with low COD rates.
+                        </CardDescription>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {activeSteadfastAccount && (
+                          <Button
+                            variant={
+                              activeSteadfastAccount.status === 'ACTIVE' ? 'outline' : 'default'
+                            }
+                            size="sm"
+                            className="h-8 text-xs"
+                            onClick={handleToggleSteadfastStatus}
+                            disabled={busy}
+                          >
+                            <Power className="size-3.5 mr-1" />
+                            {activeSteadfastAccount.status === 'ACTIVE' ? 'Disable' : 'Enable'}
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          className="h-8 text-xs"
+                          onClick={() => {
+                            if (activeSteadfastAccount) {
+                              setSteadfastFormName(activeSteadfastAccount.name);
+                              setSteadfastFormEnv(activeSteadfastAccount.environment);
+                            }
+                            setSteadfastDialogOpen(true);
+                          }}
+                        >
+                          <Settings className="size-3.5 mr-1" />
+                          {activeSteadfastAccount ? 'Edit Credentials' : 'Configure Steadfast'}
+                        </Button>
+                      </div>
+                    </div>
+                  </CardHeader>
+
+                  <CardContent className="p-4 space-y-4 text-xs">
+                    {/* Connection Test & Health status */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-muted/40 rounded-lg border">
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-1.5 font-medium text-foreground">
+                          <Server className="size-4 text-primary" />
+                          API Connection &amp; Balance Verification
+                        </div>
+                        <p className="text-[11px] text-muted-foreground">
+                          Validates API Key &amp; Secret Key against Steadfast balance servers.
+                        </p>
+                      </div>
+
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8 text-xs shrink-0"
+                        onClick={handleTestSteadfastConnection}
+                        disabled={!activeSteadfastAccount || testingSteadfast}
+                      >
+                        {testingSteadfast ? (
+                          <>
+                            <Loader2 className="size-3.5 mr-1.5 animate-spin" />
+                            Testing…
+                          </>
+                        ) : (
+                          <>
+                            <ShieldCheck className="size-3.5 mr-1.5 text-success" />
+                            Test Connection
+                          </>
+                        )}
+                      </Button>
+                    </div>
+
+                    {steadfastConnectionResult && (
+                      <Alert
+                        className={
+                          steadfastConnectionResult.success
+                            ? 'bg-success/10 text-success border-success/30 text-xs py-2.5'
+                            : 'bg-destructive/10 text-destructive border-destructive/30 text-xs py-2.5'
+                        }
+                      >
+                        {steadfastConnectionResult.success ? (
+                          <CheckCircle2 className="size-4" />
+                        ) : (
+                          <XCircle className="size-4" />
+                        )}
+                        <AlertDescription>{steadfastConnectionResult.message}</AlertDescription>
+                      </Alert>
+                    )}
+
+                    {/* Account Properties */}
+                    <div className="grid grid-cols-2 gap-3 pt-2">
+                      <div className="p-2.5 bg-card border rounded-md">
+                        <span className="text-muted-foreground block text-[11px]">
+                          Courier Auth Protocol
+                        </span>
+                        <span className="font-semibold text-foreground">
+                          API Key &amp; Secret Key
+                        </span>
+                      </div>
+
+                      <div className="p-2.5 bg-card border rounded-md">
+                        <span className="text-muted-foreground block text-[11px]">
+                          Coverage Scope
+                        </span>
+                        <span className="font-semibold text-foreground">
+                          64 Districts Nationwide
+                        </span>
+                      </div>
+
+                      <div className="p-2.5 bg-card border rounded-md">
+                        <span className="text-muted-foreground block text-[11px]">
+                          Automated Consignment Creation
+                        </span>
+                        <span className="font-semibold text-foreground">
+                          Single-click Dispatch
+                        </span>
+                      </div>
+
+                      <div className="p-2.5 bg-card border rounded-md">
+                        <span className="text-muted-foreground block text-[11px]">
+                          Credentials Encryption
+                        </span>
+                        <span className="font-semibold text-success">
+                          AES-256-GCM Secure
+                        </span>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
               </div>
-            </CardHeader>
-            <CardContent className="p-6 text-sm text-muted-foreground space-y-4">
-              <p>
-                The Maevelle backend includes native support for Steadfast Courier alongside Pathao.
-                You can configure API credentials, webhook tokens, and automated consignment
-                booking.
-              </p>
-              <Alert className="bg-muted">
-                <Info className="size-4" />
-                <AlertDescription className="text-xs">
-                  Steadfast uses API Key and Secret Key authentication. When enabled, merchants can
-                  switch seamlessly between Pathao and Steadfast on a per-shipment basis during
-                  fulfillment dispatch.
-                </AlertDescription>
-              </Alert>
-            </CardContent>
-          </Card>
+
+              {/* Right Column: Operational Reference & SLA (5 cols) */}
+              <div className="lg:col-span-5 space-y-4">
+                <Card>
+                  <CardHeader className="py-3 px-4 border-b">
+                    <CardTitle className="text-sm font-semibold flex items-center gap-1.5">
+                      <Info className="size-4 text-primary" />
+                      Steadfast Operations Guide
+                    </CardTitle>
+                    <CardDescription className="text-[11px]">
+                      Service levels and dispatch guidelines for Bangladesh commerce
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="p-4 space-y-3 text-xs text-muted-foreground">
+                    <div className="p-2.5 bg-muted/40 rounded-md border space-y-1">
+                      <p className="font-semibold text-foreground text-[11px]">Delivery Timelines</p>
+                      <ul className="list-disc list-inside space-y-0.5 text-[11px]">
+                        <li>Inside Dhaka: 24 to 48 hours</li>
+                        <li>Dhaka Suburbs: 48 to 72 hours</li>
+                        <li>Outside Dhaka (Nationwide): 3 to 5 business days</li>
+                      </ul>
+                    </div>
+
+                    <div className="p-2.5 bg-muted/40 rounded-md border space-y-1">
+                      <p className="font-semibold text-foreground text-[11px]">COD &amp; Remittance</p>
+                      <p className="text-[11px]">
+                        Cash on Delivery collected by Steadfast riders is deposited into your registered
+                        merchant bank account or bKash / Nagad wallet according to your settlement cycle.
+                      </p>
+                    </div>
+
+                    <div className="p-2.5 bg-muted/40 rounded-md border space-y-1">
+                      <p className="font-semibold text-foreground text-[11px]">Per-Shipment Selection</p>
+                      <p className="text-[11px]">
+                        When booking a delivery from the Shipments Register (<strong className="text-foreground">/deliveries</strong>),
+                        you can freely choose between Pathao, Steadfast, or In-House Fleet.
+                      </p>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+            </div>
+          )}
         </TabsContent>
 
         {/* ------------------------------------------------------------------ */}
@@ -932,6 +1252,114 @@ export function CouriersConsole() {
         </SheetContent>
       </Sheet>
       {discardConfirmDialog}
+
+      {/* ------------------------------------------------------------------ */}
+      {/* STEADFAST CONFIGURATION SHEET MODAL                                */}
+      {/* ------------------------------------------------------------------ */}
+      <Sheet open={steadfastDialogOpen} onOpenChange={handleSteadfastOpenChange}>
+        <SheetContent side="right" className="gap-0 p-0 sm:max-w-lg flex flex-col h-full">
+          <SheetHeader className="shrink-0 border-b border-border px-5 py-4 pr-11 text-left">
+            <SheetTitle className="text-base font-semibold">
+              {activeSteadfastAccount ? 'Edit Steadfast Credentials' : 'Configure Steadfast Courier'}
+            </SheetTitle>
+            <SheetDescription className="text-xs text-muted-foreground mt-0.5">
+              Enter API credentials from your Steadfast Merchant Dashboard (steadfast.com.bd).
+              Keys are stored securely with AES-256-GCM encryption.
+            </SheetDescription>
+          </SheetHeader>
+
+          <form onSubmit={handleSaveSteadfastConfig} className="flex flex-col flex-1 min-h-0">
+            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="sf-name" className="text-xs font-medium">Integration Name</Label>
+                  <Input
+                    id="sf-name"
+                    value={steadfastFormName}
+                    onChange={(e) => setSteadfastFormName(e.target.value)}
+                    required
+                    className="text-xs h-8"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium">Environment</Label>
+                  <Select
+                    value={steadfastFormEnv}
+                    onValueChange={(val) =>
+                      val && setSteadfastFormEnv(val as 'SANDBOX' | 'PRODUCTION')
+                    }
+                  >
+                    <SelectTrigger className="h-8 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="PRODUCTION">Production (Live)</SelectItem>
+                      <SelectItem value="SANDBOX">Sandbox (Testing)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="sf-api-key" className="text-xs font-medium">API Key</Label>
+                <Input
+                  id="sf-api-key"
+                  type="password"
+                  placeholder={
+                    activeSteadfastAccount
+                      ? '•••••••••••••••• (Leave blank to keep existing)'
+                      : 'Steadfast API Key'
+                  }
+                  value={steadfastFormApiKey}
+                  onChange={(e) => setSteadfastFormApiKey(e.target.value)}
+                  required={!activeSteadfastAccount}
+                  className="text-xs h-8 font-mono"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="sf-secret-key" className="text-xs font-medium">Secret Key</Label>
+                <Input
+                  id="sf-secret-key"
+                  type="password"
+                  placeholder={
+                    activeSteadfastAccount
+                      ? '•••••••••••••••• (Leave blank to keep existing)'
+                      : 'Steadfast Secret Key'
+                  }
+                  value={steadfastFormSecretKey}
+                  onChange={(e) => setSteadfastFormSecretKey(e.target.value)}
+                  required={!activeSteadfastAccount}
+                  className="text-xs h-8 font-mono"
+                />
+              </div>
+            </div>
+
+            <SheetFooter className="shrink-0 flex-row items-center justify-end gap-2 border-t border-border bg-card/50 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => handleSteadfastOpenChange(false)}
+                disabled={busy}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={busy}>
+                {busy ? (
+                  <>
+                    <Loader2 className="size-3.5 mr-1.5 animate-spin" />
+                    Saving…
+                  </>
+                ) : (
+                  'Save Configuration'
+                )}
+              </Button>
+            </SheetFooter>
+          </form>
+        </SheetContent>
+      </Sheet>
+      {steadfastDiscardConfirmDialog}
     </AdminPage>
   );
 }
