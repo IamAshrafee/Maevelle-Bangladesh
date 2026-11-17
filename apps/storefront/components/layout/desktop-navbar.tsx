@@ -219,6 +219,7 @@ export function DesktopNavbar({
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
   const [isScrolled, setIsScrolled] = useState(false);
+  const isPrimaryRowCollapsed = isScrolled && !isSearchFocused;
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchBoxRef = useRef<HTMLDivElement>(null);
@@ -394,13 +395,14 @@ export function DesktopNavbar({
           <AnnouncementBar announcement={announcement} />
         </div>
 
-        {/* ROW 1: PRIMARY BRAND & UTILITIES (Collapses upward smoothly on scroll) */}
+        {/* Keep the search anchor expanded and let its dropdown clear the category row. */}
         <div
           className={cx(
-            'border-b border-border/30 overflow-hidden transition-[max-height,opacity,transform] duration-300 ease-out',
-            isScrolled
+            'border-b border-border/30 transition-[max-height,opacity,transform] duration-300 ease-out',
+            isPrimaryRowCollapsed
               ? 'max-h-0 opacity-0 -translate-y-4 pointer-events-none'
               : 'max-h-[80px] opacity-100 translate-y-0',
+            isSearchFocused ? 'relative z-10 overflow-visible' : 'overflow-hidden',
           )}
         >
           <div className="mx-auto flex h-[76px] max-w-7xl items-center justify-between gap-8 px-6 lg:px-8">
@@ -432,6 +434,7 @@ export function DesktopNavbar({
                     setTimeout(() => setIsSearchFocused(false), 200);
                   }}
                   onChange={(e) => setSearchQuery(e.target.value)}
+                  onClick={() => setIsSearchFocused(true)}
                   onFocus={() => setIsSearchFocused(true)}
                   placeholder={SEARCH_PLACEHOLDER}
                   ref={searchInputRef}
@@ -477,18 +480,6 @@ export function DesktopNavbar({
                 </div>
               )}
             </div>
-
-            {/* Dimmed backdrop when desktop search is focused */}
-            {isSearchFocused && (
-              <div
-                aria-hidden="true"
-                className={cx(
-                  'fixed inset-0 z-30 bg-[#1E1B19]/35 backdrop-blur-2xs transition-[top,opacity] duration-200 animate-in fade-in',
-                  isScrolled ? 'top-[48px]' : 'top-[124px]',
-                )}
-                onClick={() => setIsSearchFocused(false)}
-              />
-            )}
 
             {/* Right Action Utilities (Badged Icons & Cart) */}
             <div className="flex items-center gap-4 shrink-0">
@@ -562,7 +553,7 @@ export function DesktopNavbar({
         </div>
 
         {/* ROW 2: CATEGORY NAVIGATION & INTERACTIVE MEGA-MENU (Height: 48px) */}
-        <div className="relative bg-surface/90" ref={menuContainerRef}>
+        <div className="relative z-0 bg-surface/90" ref={menuContainerRef}>
           <div className="mx-auto flex h-12 max-w-7xl items-center justify-between px-6 lg:px-8">
             {/* Category Navigation Links */}
             <nav aria-label="Store categories" className="flex min-w-0 items-center gap-1 sm:gap-2">
@@ -827,6 +818,17 @@ export function DesktopNavbar({
           )}
         </div>
       </header>
+
+      {isSearchFocused && (
+        <div
+          aria-hidden="true"
+          className={cx(
+            'fixed inset-0 z-30 bg-[#1E1B19]/35 backdrop-blur-2xs animate-in fade-in duration-200',
+            responsive && 'hidden lg:block',
+          )}
+          onClick={() => setIsSearchFocused(false)}
+        />
+      )}
 
       {/* Dimmed Backdrop Scrim when Mega Menu is Open */}
       {activeMenu && (
