@@ -36,10 +36,15 @@ import { storefrontProductHref } from '@/components/products/product-workspace-l
 import { StatusBadge } from '@/components/status-badge';
 import { Breadcrumb } from '@/components/ui/breadcrumb';
 import { Button } from '@/components/ui/button';
-import { AdminPage, PageSkeleton } from '@/components/ui/page-shell';
+import { AdminPage, EmptyState, ErrorState, PageSkeleton } from '@/components/ui/page-shell';
 import { Stats, StatsCard, StatsTitle, StatsValue, StatsDescription } from '@/components/ui/stats';
 import { cn } from '@/lib/utils';
-import { catalogData, formatCatalogMoney, productMediaUrl } from '@/lib/catalog/api';
+import {
+  CatalogRequestError,
+  catalogData,
+  formatCatalogMoney,
+  productMediaUrl,
+} from '@/lib/catalog/api';
 import { formatQuantity } from '@/lib/format/numbers';
 
 const sections = ['overview', 'variants', 'media', 'organization', 'content'] as const;
@@ -82,6 +87,7 @@ export function ProductDetails({ productId }: { productId: string }) {
     CatalogProductWorkspaceDto['variants'][number] | null
   >(null);
   const [state, setState] = useState<'loading' | 'ready' | 'missing' | 'error'>('loading');
+  const [loadError, setLoadError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [showGuideAssignment, setShowGuideAssignment] = useState(false);
@@ -102,7 +108,16 @@ export function ProductDetails({ productId }: { productId: string }) {
         catalogData<CatalogProductWorkspaceDto>(
           `/admin/catalog/products/${productId}`,
           signal ? { signal } : undefined,
-        ),
+        ).catch((error: unknown) => {
+          if (
+            error instanceof CatalogRequestError &&
+            error.status === 404 &&
+            error.code === 'NOT_FOUND'
+          ) {
+            return undefined;
+          }
+          throw error;
+        }),
         catalogData<readonly CatalogCategoryChoiceDto[]>(
           '/admin/catalog/categories',
           signal ? { signal } : undefined,
@@ -132,6 +147,11 @@ export function ProductDetails({ productId }: { productId: string }) {
           signal ? { signal } : undefined,
         ).catch(() => []),
       ]);
+      if (signal?.aborted) return;
+      if (!product) {
+        setState('missing');
+        return;
+      }
       setWorkspace(product);
       setSizing(productSizing);
       setSizingReconciliation(reconciliation);
@@ -145,8 +165,8 @@ export function ProductDetails({ productId }: { productId: string }) {
       });
       setState('ready');
     } catch (error) {
-      if (error instanceof DOMException && error.name === 'AbortError') return;
-      setMessage(error instanceof Error ? error.message : 'Product could not be loaded.');
+      if (signal?.aborted) return;
+      setLoadError(error instanceof Error ? error.message : 'Product could not be loaded.');
       setState('error');
     }
   }
@@ -229,6 +249,30 @@ export function ProductDetails({ productId }: { productId: string }) {
       setBusy(false);
     }
   }
+
+  if (state === 'missing' || state === 'error')
+    return (
+      <AdminPage variant="wide" className="gap-5">
+        <div>
+          <Button variant="outline" render={<Link href="/products" />} nativeButton={false}>
+            <ArrowLeft aria-hidden="true" /> Products
+          </Button>
+        </div>
+        {state === 'missing' ? (
+          <EmptyState
+            icon={PackageOpen}
+            title="Product not found"
+            description="This product is unavailable in the current organization."
+          />
+        ) : (
+          <ErrorState
+            title="Couldn’t load product details"
+            message={loadError}
+            onRetry={() => void load()}
+          />
+        )}
+      </AdminPage>
+    );
 
   if (state === 'loading' || !workspace)
     return <PageSkeleton variant="detail" widthVariant="wide" />;

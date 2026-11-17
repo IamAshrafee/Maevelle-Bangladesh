@@ -1,3 +1,4 @@
+import * as sizingGuideSchemaRepair from './3232_sizing_guide_schema_repair.js';
 import * as catalogMerchandising from './3229_catalog_merchandising.js';
 import * as catalogCategoryPaths from './3228_catalog_category_paths.js';
 import * as checkoutDeliveryAreas from './3227_checkout_delivery_areas.js';
@@ -160,6 +161,7 @@ export const migrations = {
   '3227_checkout_delivery_areas': checkoutDeliveryAreas,
   '3228_catalog_category_paths': catalogCategoryPaths,
   '3229_catalog_merchandising': catalogMerchandising,
+  '3232_sizing_guide_schema_repair': sizingGuideSchemaRepair,
 } satisfies Record<string, Migration>;
 
 export const migrationProvider: MigrationProvider = {

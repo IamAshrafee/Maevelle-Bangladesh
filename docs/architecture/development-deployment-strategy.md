@@ -52,6 +52,12 @@ Selective deployment is safe only after checking shared contracts and schema com
 
 Staging data survives ordinary deployment. Staging seed is an explicit operation, not an API/Worker startup dependency. `compose.staging.yaml` currently chains `migrate -> bootstrap-owner -> seed-staging -> API/Worker`, which conflicts with this desired ordinary-deploy behavior and must be changed only in a later implementation phase. Do not treat `ALLOW_STAGING_SEED=1` alone as a safe reset or seed authorization.
 
+Migration `3232_sizing_guide_schema_repair` reconciles the guide and product
+assignment tables on databases that recorded an older version of `0300_sizing`.
+Run it before starting the API on an affected database. It preserves direct
+guide assignments and existing measurements. Afterward, check that a signed-in
+Admin can open a product and load its sizing details.
+
 ## 4. Network, media, origins and secrets
 
 Keep the current host topology: public HTTPS hostname -> shared Nginx vhost -> Maevelle private Caddy listener -> isolated API/Admin/Storefront; Worker and PostgreSQL remain internal. Nginx and all other sites are shared host assets and excluded from routine Maevelle deploy. Before opening access, verify actual listener binding, firewall and rootless Podman network; `compose.staging.yaml` binds Caddy to loopback. The real Quadlet binding and trusted peers still require verification. Keep DB and app ports unexposed. Any shared Nginx hostname change is a separate, reviewed host task.
