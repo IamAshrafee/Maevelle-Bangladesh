@@ -1,17 +1,24 @@
 'use client';
 
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
   Boxes,
   ChevronRight,
   Loader2,
+  Minus,
   PackagePlus,
+  Plus,
   Search,
   Warehouse,
+  X,
 } from 'lucide-react';
-import React, { useCallback, useEffect, useState } from 'react';
+import type { OrderDetailDto, WarehouseLocationDto } from '@maevelle/contracts';
 
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import {
   Sheet,
   SheetContent,
@@ -21,27 +28,24 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/sheet';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { fetchApiData } from '@/lib/api';
-import { formatMoney } from '@/lib/format/numbers';
-import type { OrderDetailDto, WarehouseLocationDto } from '@maevelle/contracts';
+import { formatMoney, formatQuantity } from '@/lib/format/numbers';
+import { cn } from '@/lib/utils';
 
 interface EligibleOrderSummary {
-  id: string;
-  orderNumber: string;
-  customerName: string;
-  status: string;
-  fulfillmentStatus: string;
-  totalAmount: string;
-  createdAt: string;
+  readonly id: string;
+  readonly orderNumber: string;
+  readonly customerName?: string | null;
+  readonly status: string;
+  readonly fulfillmentStatus: string;
+  readonly totalAmount: string;
+  readonly createdAt: string;
 }
 
 interface FulfillmentCreateDialogProps {
-  locations: readonly WarehouseLocationDto[];
-  initialOrderId?: string | undefined;
-  onSuccess: (newFulfillmentId?: string) => Promise<void> | void;
+  readonly locations: readonly WarehouseLocationDto[];
+  readonly initialOrderId?: string | undefined;
+  readonly onSuccess: (newFulfillmentId?: string) => Promise<void> | void;
 }
 
 export function FulfillmentCreateDialog({
@@ -59,7 +63,7 @@ export function FulfillmentCreateDialog({
   const [selectedLocationId, setSelectedLocationId] = useState('');
   const [lineQuantities, setLineQuantities] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<string | null>(null);
 
   const loadEligibleOrders = useCallback(async () => {
     setOrdersLoading(true);
@@ -95,7 +99,7 @@ export function FulfillmentCreateDialog({
       return;
     }
     setDetailLoading(true);
-    setError('');
+    setError(null);
     try {
       const data = await fetchApiData<OrderDetailDto>(`/admin/orders/${orderId}`);
       setOrderDetail(data);
@@ -118,7 +122,7 @@ export function FulfillmentCreateDialog({
 
   useEffect(() => {
     if (open) {
-      setError('');
+      setError(null);
       if (locations.length > 0 && !selectedLocationId) {
         setSelectedLocationId(locations[0]?.id ?? '');
       }
@@ -157,6 +161,19 @@ export function FulfillmentCreateDialog({
     setLineQuantities(updated);
   };
 
+  const updateQuantity = (lineId: string, maxQty: number, delta: number) => {
+    setLineQuantities((prev) => {
+      const current = prev[lineId] ?? 0;
+      const next = Math.max(0, Math.min(maxQty, current + delta));
+      return { ...prev, [lineId]: next };
+    });
+  };
+
+  const setExplicitQuantity = (lineId: string, maxQty: number, value: number) => {
+    const next = Math.max(0, Math.min(maxQty, value));
+    setLineQuantities((prev) => ({ ...prev, [lineId]: next }));
+  };
+
   const filteredOrders = eligibleOrders.filter((order) => {
     if (!orderSearch.trim()) return true;
     const term = orderSearch.toLowerCase();
@@ -170,7 +187,7 @@ export function FulfillmentCreateDialog({
     e.preventDefault();
     if (!orderDetail || !selectedLocationId || busy) return;
 
-    setError('');
+    setError(null);
     const activeLines = orderDetail.lines.filter((l) => l.status === 'ACTIVE');
 
     const linesToFulfill = activeLines
@@ -213,72 +230,97 @@ export function FulfillmentCreateDialog({
   };
 
   const activeLines = orderDetail?.lines.filter((l) => l.status === 'ACTIVE') ?? [];
+  const totalAllocated = Object.values(lineQuantities).reduce((acc, q) => acc + (q || 0), 0);
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger render={<Button className="gap-1.5" />}>
-        <PackagePlus className="size-4" /> Create Fulfillment
+      <SheetTrigger render={<Button className="gap-1.5 shadow-2xs" />}>
+        <PackagePlus className="size-4" />
+        <span>Create Fulfillment</span>
       </SheetTrigger>
-      <SheetContent side="right" className="w-full sm:max-w-2xl overflow-y-auto p-6">
-        <SheetHeader className="p-0 pb-4 border-b border-border/60">
-          <SheetTitle className="flex items-center gap-2 text-lg">
-            <Boxes className="size-5 text-primary" /> Create Order Fulfillment
+      <SheetContent
+        side="right"
+        className="w-full sm:max-w-2xl p-0 flex flex-col h-full bg-background border-l border-border"
+      >
+        <SheetHeader className="p-5 border-b border-border/80 bg-card shrink-0">
+          <SheetTitle className="flex items-center gap-2 text-base font-bold text-foreground">
+            <Boxes className="size-5 text-primary" />
+            <span>Create Warehouse Fulfillment</span>
           </SheetTitle>
-          <SheetDescription>
-            Allocate stock from a warehouse location for pick, pack, and delivery preparation.
+          <SheetDescription className="text-xs text-muted-foreground mt-0.5">
+            Allocate reserved stock from an eligible warehouse for floor picking, packing, and courier
+            handover.
           </SheetDescription>
         </SheetHeader>
 
-        {error ? (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive flex items-start gap-2">
-            <AlertCircle className="size-4 shrink-0 mt-0.5" />
-            <p>{error}</p>
-          </div>
-        ) : null}
+        {/* Scrollable Form Body */}
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
+          {error ? (
+            <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive flex items-start gap-2">
+              <AlertCircle className="size-4 shrink-0 mt-0.5" />
+              <p className="flex-1">{error}</p>
+              <button
+                type="button"
+                onClick={() => setError(null)}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+          ) : null}
 
-        <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           {/* Step 1: Order Selection (if not preselected) */}
           {!initialOrderId ? (
-            <div className="space-y-2">
-              <Label className="text-xs font-medium">Select Order to Fulfill</Label>
+            <div className="space-y-2 rounded-xl border border-border/80 bg-card p-4">
+              <Label className="text-xs font-semibold text-foreground flex items-center justify-between">
+                <span>Step 1: Select Unfulfilled Order</span>
+                {selectedOrderId ? (
+                  <span className="font-mono text-primary text-[11px]">Selected</span>
+                ) : null}
+              </Label>
               <div className="relative">
-                <Search className="absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" />
+                <Search className="absolute left-2.5 top-2.5 size-3.5 text-muted-foreground pointer-events-none" />
                 <Input
-                  placeholder="Search order # or customer name…"
+                  placeholder="Search by order # or customer name…"
                   value={orderSearch}
                   onChange={(e) => setOrderSearch(e.target.value)}
-                  className="pl-8 text-xs h-8"
+                  className="pl-8 text-xs h-8 bg-background"
                 />
               </div>
 
               {ordersLoading ? (
                 <div className="flex items-center justify-center p-4 text-muted-foreground">
-                  <Loader2 className="size-4 animate-spin mr-2" /> Loading orders awaiting
-                  fulfillment…
+                  <Loader2 className="size-4 animate-spin mr-2" /> Loading unfulfilled orders…
                 </div>
               ) : filteredOrders.length > 0 ? (
-                <div className="max-h-36 overflow-y-auto rounded-lg border divide-y">
-                  {filteredOrders.map((ord) => (
-                    <button
-                      key={ord.id}
-                      type="button"
-                      onClick={() => handleOrderSelect(ord.id)}
-                      className={`w-full text-left p-2.5 flex items-center justify-between text-xs transition-colors hover:bg-muted ${
-                        selectedOrderId === ord.id ? 'bg-primary/10 font-semibold text-primary' : ''
-                      }`}
-                    >
-                      <div>
-                        <span>{ord.orderNumber}</span> ·{' '}
-                        <span className="text-muted-foreground">{ord.customerName}</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                          {formatMoney(ord.totalAmount)}
-                        </span>
-                        <ChevronRight className="size-3 text-muted-foreground" />
-                      </div>
-                    </button>
-                  ))}
+                <div className="max-h-40 overflow-y-auto rounded-lg border border-border/60 divide-y divide-border/60">
+                  {filteredOrders.map((ord) => {
+                    const isOrdSelected = selectedOrderId === ord.id;
+                    return (
+                      <button
+                        key={ord.id}
+                        type="button"
+                        onClick={() => handleOrderSelect(ord.id)}
+                        className={cn(
+                          'w-full text-left p-2.5 flex items-center justify-between text-xs transition-colors hover:bg-muted/40 min-h-[44px]',
+                          isOrdSelected ? 'bg-primary/10 font-semibold text-primary' : '',
+                        )}
+                      >
+                        <div>
+                          <span className="font-mono">{ord.orderNumber}</span>
+                          {ord.customerName ? (
+                            <span className="text-muted-foreground"> · {ord.customerName}</span>
+                          ) : null}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                            {formatMoney(ord.totalAmount)}
+                          </span>
+                          <ChevronRight className="size-3 text-muted-foreground" />
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               ) : (
                 <p className="text-xs text-muted-foreground italic py-1">
@@ -289,12 +331,13 @@ export function FulfillmentCreateDialog({
           ) : null}
 
           {/* Step 2: Location Selection */}
-          <div className="space-y-1.5">
+          <div className="space-y-2 rounded-xl border border-border/80 bg-card p-4">
             <Label
               htmlFor="locationSelect"
-              className="text-xs font-medium flex items-center gap-1.5"
+              className="text-xs font-semibold text-foreground flex items-center gap-1.5"
             >
-              <Warehouse className="size-3.5 text-primary" /> Source Warehouse Location
+              <Warehouse className="size-3.5 text-primary" />
+              <span>Step 2: Source Warehouse Location</span>
             </Label>
             {locations.length === 0 ? (
               <p className="text-xs text-destructive bg-destructive/10 p-2.5 rounded border border-destructive/20">
@@ -307,6 +350,7 @@ export function FulfillmentCreateDialog({
                 value={selectedLocationId}
                 onChange={(e) => setSelectedLocationId(e.target.value)}
                 required
+                className="h-9 text-xs bg-background"
               >
                 {locations.map((loc) => (
                   <NativeSelectOption key={loc.id} value={loc.id}>
@@ -323,22 +367,21 @@ export function FulfillmentCreateDialog({
               <Loader2 className="size-4 animate-spin mr-2" /> Loading order items…
             </div>
           ) : orderDetail ? (
-            <div className="space-y-2 pt-2 border-t">
-              <div className="flex items-center justify-between">
+            <div className="space-y-3 rounded-xl border border-border/80 bg-card p-4">
+              <div className="flex items-center justify-between pb-2 border-b border-border/60 flex-wrap gap-2">
                 <div>
                   <h4 className="font-semibold text-foreground text-xs">
-                    Order Lines for {orderDetail.orderNumber}
+                    Step 3: Allocate Items ({orderDetail.orderNumber})
                   </h4>
-                  <p className="text-[11px] text-muted-foreground">
-                    Specify quantity to fulfill. Remaining quantities remain available for
-                    subsequent fulfillments.
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    Total allocating: <strong className="text-primary font-mono">{totalAllocated}</strong> units
                   </p>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex gap-2 text-xs">
                   <button
                     type="button"
                     onClick={handleSetAllMax}
-                    className="text-[10px] text-primary hover:underline font-medium"
+                    className="text-[11px] text-primary hover:underline font-medium"
                   >
                     Fulfill all remaining
                   </button>
@@ -346,25 +389,23 @@ export function FulfillmentCreateDialog({
                   <button
                     type="button"
                     onClick={handleResetQuantities}
-                    className="text-[10px] text-muted-foreground hover:underline"
+                    className="text-[11px] text-muted-foreground hover:underline"
                   >
                     Clear
                   </button>
                 </div>
               </div>
 
-              <div className="rounded-lg border overflow-hidden">
+              <div className="rounded-lg border border-border/80 overflow-hidden">
                 <table className="w-full text-xs">
-                  <thead className="bg-muted/50 border-b">
+                  <thead className="bg-muted/40 border-b border-border/80">
                     <tr>
                       <th className="text-left font-medium p-2.5">Item / SKU</th>
-                      <th className="text-center font-medium p-2.5">Ordered</th>
-                      <th className="text-center font-medium p-2.5">Fulfilled</th>
-                      <th className="text-center font-medium p-2.5">Remaining</th>
-                      <th className="text-right font-medium p-2.5 w-28">Fulfill Now</th>
+                      <th className="text-center font-medium p-2.5 w-16">Rem.</th>
+                      <th className="text-right font-medium p-2.5 w-36">Fulfill Qty</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y">
+                  <tbody className="divide-y divide-border/60">
                     {activeLines.map((line) => {
                       const orderedQty = Number(line.quantity);
                       const fulfilledQty = Number(line.fulfilledQuantity ?? 0);
@@ -374,37 +415,53 @@ export function FulfillmentCreateDialog({
                       const currentVal = lineQuantities[line.id] ?? 0;
 
                       return (
-                        <tr key={line.id} className="hover:bg-muted/20">
+                        <tr key={line.id} className="hover:bg-muted/10 transition-colors">
                           <td className="p-2.5">
                             <p className="font-medium text-foreground">{line.productTitle}</p>
-                            <p className="text-[10px] font-mono text-muted-foreground">
+                            <span className="text-[10px] font-mono text-muted-foreground">
                               {line.sku}
-                            </p>
+                            </span>
                           </td>
-                          <td className="p-2.5 text-center text-muted-foreground">{orderedQty}</td>
-                          <td className="p-2.5 text-center text-muted-foreground">
-                            {fulfilledQty}
-                          </td>
-                          <td className="p-2.5 text-center font-semibold text-foreground">
-                            {remainingQty}
+                          <td className="p-2.5 text-center font-mono font-semibold tabular-nums text-foreground">
+                            {formatQuantity(remainingQty)}
                           </td>
                           <td className="p-2.5 text-right">
-                            <Input
-                              type="number"
-                              min="0"
-                              max={remainingQty}
-                              step="1"
-                              value={currentVal}
-                              disabled={remainingQty <= 0}
-                              onChange={(e) => {
-                                const val = Math.max(
-                                  0,
-                                  Math.min(remainingQty, Number(e.target.value)),
-                                );
-                                setLineQuantities((prev) => ({ ...prev, [line.id]: val }));
-                              }}
-                              className="w-20 text-right text-xs h-7 ml-auto"
-                            />
+                            <div className="flex items-center gap-1 justify-end">
+                              <button
+                                type="button"
+                                disabled={currentVal <= 0}
+                                onClick={() => updateQuantity(line.id, remainingQty, -1)}
+                                className="size-7 rounded border border-border flex items-center justify-center hover:bg-muted disabled:opacity-30 transition-colors"
+                                aria-label="Decrease quantity"
+                              >
+                                <Minus className="size-3" />
+                              </button>
+                              <Input
+                                type="number"
+                                min="0"
+                                max={remainingQty}
+                                step="1"
+                                value={currentVal}
+                                disabled={remainingQty <= 0}
+                                onChange={(e) =>
+                                  setExplicitQuantity(
+                                    line.id,
+                                    remainingQty,
+                                    Number(e.target.value) || 0,
+                                  )
+                                }
+                                className="w-14 text-center font-mono font-bold text-xs h-7 px-1"
+                              />
+                              <button
+                                type="button"
+                                disabled={currentVal >= remainingQty}
+                                onClick={() => updateQuantity(line.id, remainingQty, 1)}
+                                className="size-7 rounded border border-border flex items-center justify-center hover:bg-muted disabled:opacity-30 transition-colors"
+                                aria-label="Increase quantity"
+                              >
+                                <Plus className="size-3" />
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -415,14 +472,22 @@ export function FulfillmentCreateDialog({
             </div>
           ) : null}
 
-          <SheetFooter className="p-0 pt-2 sm:flex-row sm:justify-end">
-            <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={busy}>
+          {/* Sticky Sheet Footer */}
+          <SheetFooter className="p-4 border-t border-border/80 bg-card shrink-0 flex-row items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setOpen(false)}
+              disabled={busy}
+            >
               Cancel
             </Button>
             <Button
               type="submit"
-              disabled={busy || !orderDetail || !selectedLocationId || locations.length === 0}
-              className="gap-1.5"
+              disabled={
+                busy || !orderDetail || !selectedLocationId || locations.length === 0 || totalAllocated === 0
+              }
+              className="gap-1.5 shadow-2xs"
             >
               {busy ? (
                 <>

@@ -108,7 +108,7 @@ export function OrderFulfillmentDeliveryCard({ order }: OrderFulfillmentDelivery
                   </div>
                   <div className="pt-2 border-t flex justify-end">
                     <Link
-                      href={`/fulfillments?q=${encodeURIComponent(fulfillment.fulfillmentNumber)}`}
+                      href={`/fulfillments?selected=${encodeURIComponent(fulfillment.id)}&q=${encodeURIComponent(fulfillment.fulfillmentNumber)}`}
                       className="text-xs text-primary hover:underline inline-flex items-center gap-1 font-medium"
                     >
                       Manage fulfillment
