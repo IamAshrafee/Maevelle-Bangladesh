@@ -6,6 +6,7 @@ import { useEffect, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 export interface TranscriptSearchBarProps {
   isOpen: boolean;
@@ -83,35 +84,55 @@ export function TranscriptSearchBar({
       </div>
 
       <div className="flex shrink-0 items-center gap-0.5">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          disabled={!hasMatches}
-          onClick={onPrevMatch}
-          aria-label="Previous search match"
-          title="Previous match (Shift+Enter)"
-        >
-          <ChevronUp className="size-3.5" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          disabled={!hasMatches}
-          onClick={onNextMatch}
-          aria-label="Next search match"
-          title="Next match (Enter)"
-        >
-          <ChevronDown className="size-3.5" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          onClick={onClose}
-          aria-label="Close search"
-          title="Close search (Esc)"
-        >
-          <X className="size-3.5" />
-        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                disabled={!hasMatches}
+                onClick={onPrevMatch}
+                aria-label="Previous search match"
+              />
+            }
+          >
+            <ChevronUp className="size-3.5" />
+          </TooltipTrigger>
+          <TooltipContent>Previous match (Shift+Enter)</TooltipContent>
+        </Tooltip>
+
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                disabled={!hasMatches}
+                onClick={onNextMatch}
+                aria-label="Next search match"
+              />
+            }
+          >
+            <ChevronDown className="size-3.5" />
+          </TooltipTrigger>
+          <TooltipContent>Next match (Enter)</TooltipContent>
+        </Tooltip>
+
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={onClose}
+                aria-label="Close search"
+              />
+            }
+          >
+            <X className="size-3.5" />
+          </TooltipTrigger>
+          <TooltipContent>Close search (Esc)</TooltipContent>
+        </Tooltip>
       </div>
     </div>
   );

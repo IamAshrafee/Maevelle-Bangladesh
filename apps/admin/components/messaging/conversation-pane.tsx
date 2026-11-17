@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Check,
+  CheckCircle2,
   ChevronDown,
   Clock3,
   Facebook,
@@ -11,6 +12,7 @@ import {
   Instagram,
   Loader2,
   PanelRightOpen,
+  RotateCcw,
   Search,
   Send,
   Star,
@@ -40,9 +42,12 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { EmptyState, ErrorState } from '@/components/ui/page-shell';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { SearchInput } from '@/components/ui/search-input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from '@/components/ui/toast';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import * as api from './api';
 import { isSendKeyboardShortcut } from './client-state';
@@ -147,15 +152,22 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
       aria-label="Active conversation"
     >
       <header className="flex min-h-16 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-card px-3 py-2 sm:flex-nowrap">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="min-h-11 min-w-11 lg:hidden"
-          onClick={() => messaging.selectConversation(null)}
-          aria-label="Back to inbox"
-        >
-          <ArrowLeft className="size-4" />
-        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon"
+                className="min-h-11 min-w-11 lg:hidden"
+                onClick={() => messaging.selectConversation(null)}
+                aria-label="Back to inbox"
+              />
+            }
+          >
+            <ArrowLeft className="size-4" />
+          </TooltipTrigger>
+          <TooltipContent>Back to inbox</TooltipContent>
+        </Tooltip>
         <div className="min-w-0 flex-1 basis-[calc(100%-3rem)] sm:basis-auto">
           <div className="flex items-center gap-2">
             <h2 className="truncate text-sm font-semibold">
@@ -200,57 +212,121 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
           </Button>
         ) : null}
         {canManageStatus ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
-              <StatusBadge status={conversation.status} />
-              <ChevronDown className="size-3.5" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuLabel>Conversation status</DropdownMenuLabel>
-              {statuses.map((status) => (
-                <DropdownMenuItem key={status} onClick={() => void messaging.setStatus(status)}>
-                  {status === conversation.status ? (
-                    <Check className="size-4" />
-                  ) : (
-                    <span className="size-4" />
-                  )}
-                  {status.toLowerCase()}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <div className="flex items-center gap-1">
+            {conversation.status !== 'RESOLVED' && conversation.status !== 'CLOSED' ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 gap-1.5 text-xs text-success hover:bg-success/10 hover:text-success"
+                      onClick={() => void messaging.setStatus('RESOLVED')}
+                    />
+                  }
+                >
+                  <CheckCircle2 className="size-3.5" />
+                  <span className="hidden sm:inline">Resolve</span>
+                </TooltipTrigger>
+                <TooltipContent>Mark conversation resolved</TooltipContent>
+              </Tooltip>
+            ) : conversation.status === 'RESOLVED' ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 gap-1.5 text-xs"
+                      onClick={() => void messaging.setStatus('OPEN')}
+                    />
+                  }
+                >
+                  <RotateCcw className="size-3.5" />
+                  <span className="hidden sm:inline">Reopen</span>
+                </TooltipTrigger>
+                <TooltipContent>Reopen conversation</TooltipContent>
+              </Tooltip>
+            ) : null}
+
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button variant="outline" size="sm" className="h-8 gap-1">
+                    <StatusBadge status={conversation.status} />
+                    <ChevronDown className="size-3.5" />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="end">
+                <DropdownMenuLabel>Conversation status</DropdownMenuLabel>
+                {statuses.map((status) => (
+                  <DropdownMenuItem key={status} onClick={() => void messaging.setStatus(status)}>
+                    {status === conversation.status ? (
+                      <Check className="size-4" />
+                    ) : (
+                      <span className="size-4" />
+                    )}
+                    {status.toLowerCase()}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         ) : (
           <StatusBadge status={conversation.status} />
         )}
         {canManagePriority ? (
-          <Button
-            variant={conversation.isStarred ? 'secondary' : 'ghost'}
-            size="icon"
-            aria-label={conversation.isStarred ? 'Remove star' : 'Star conversation'}
-            onClick={() =>
-              void messaging.setPriority(conversation.priority, !conversation.isStarred)
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant={conversation.isStarred ? 'secondary' : 'ghost'}
+                  size="icon"
+                  aria-label={conversation.isStarred ? 'Remove star' : 'Star conversation'}
+                  onClick={() =>
+                    void messaging.setPriority(conversation.priority, !conversation.isStarred)
+                  }
+                />
+              }
+            >
+              <Star className={cn('size-4', conversation.isStarred && 'fill-warning text-warning')} />
+            </TooltipTrigger>
+            <TooltipContent>{conversation.isStarred ? 'Remove star' : 'Star conversation'}</TooltipContent>
+          </Tooltip>
+        ) : null}
+
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant={isSearchOpen ? 'secondary' : 'ghost'}
+                size="icon"
+                aria-label={isSearchOpen ? 'Close search' : 'Search in conversation'}
+                onClick={() => setIsSearchOpen((open) => !open)}
+              />
             }
           >
-            <Star className={cn('size-4', conversation.isStarred && 'fill-warning text-warning')} />
-          </Button>
-        ) : null}
-        <Button
-          variant={isSearchOpen ? 'secondary' : 'ghost'}
-          size="icon"
-          aria-label={isSearchOpen ? 'Close search' : 'Search in conversation'}
-          title="Search in conversation"
-          onClick={() => setIsSearchOpen((open) => !open)}
-        >
-          <Search className="size-4" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={onOpenContext}
-          aria-label="Open customer context"
-        >
-          <PanelRightOpen className="size-4" />
-        </Button>
+            <Search className="size-4" />
+          </TooltipTrigger>
+          <TooltipContent>{isSearchOpen ? 'Close search' : 'Search in messages'}</TooltipContent>
+        </Tooltip>
+
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={onOpenContext}
+                aria-label="Open customer context"
+              />
+            }
+          >
+            <PanelRightOpen className="size-4" />
+          </TooltipTrigger>
+          <TooltipContent>Customer context & notes</TooltipContent>
+        </Tooltip>
       </header>
 
       <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-border bg-card px-3 py-2">
@@ -379,6 +455,7 @@ function Composer({
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
   const [replyQuery, setReplyQuery] = useState('');
+  const [replyOpen, setReplyOpen] = useState(false);
   const [eligibility, setEligibility] = useState<
     FacebookReplyEligibility | InstagramReplyEligibility | null
   >(null);
@@ -400,6 +477,7 @@ function Composer({
     setUploading(false);
     setSending(false);
     setReplyQuery('');
+    setReplyOpen(false);
   }, [conversation?.id]);
 
   const refreshEligibility = useCallback(
@@ -759,70 +837,88 @@ function Composer({
                 />
               </Button>
             ) : null}
-            <DropdownMenu>
-              <DropdownMenuTrigger render={<Button variant="ghost" size="sm" />}>
-                Saved reply <ChevronDown className="size-3" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent className="max-h-80 w-80 p-2">
+            <Popover open={replyOpen} onOpenChange={setReplyOpen}>
+              <PopoverTrigger
+                render={
+                  <Button variant="ghost" size="sm" className="gap-1 text-xs">
+                    Saved reply <ChevronDown className="size-3" />
+                  </Button>
+                }
+              />
+              <PopoverContent className="w-80 p-3" align="start">
                 {savedReplies.length ? (
-                  <>
-                    <input
-                      type="text"
+                  <div className="space-y-2">
+                    <SearchInput
                       value={replyQuery}
-                      onChange={(e) => setReplyQuery(e.target.value)}
+                      onChange={setReplyQuery}
+                      onClear={() => setReplyQuery('')}
                       placeholder="Search saved replies…"
-                      className="mb-2 w-full rounded border border-border bg-muted/30 px-2 py-1 text-xs outline-none focus:border-primary"
-                      onClick={(e) => e.stopPropagation()}
-                      onKeyDown={(e) => e.stopPropagation()}
+                      className="h-8 text-xs"
                     />
-                    <div className="max-h-60 overflow-y-auto">
+                    <div className="max-h-60 overflow-y-auto space-y-1">
                       {filteredReplies.map((reply) => (
-                        <DropdownMenuItem
+                        <button
                           key={reply.id}
-                          onClick={() =>
-                            setText((current) => `${current}${current ? '\n' : ''}${reply.body}`)
-                          }
+                          type="button"
+                          onClick={() => {
+                            setText((current) => `${current}${current ? '\n' : ''}${reply.body}`);
+                            setReplyOpen(false);
+                          }}
+                          className="w-full text-left rounded-lg p-2 transition-colors hover:bg-muted/80 focus-visible:bg-muted/80 focus-visible:outline-none"
                         >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <p className="truncate font-medium">{reply.title}</p>
-                              {reply.shortcut ? (
-                                <Badge variant="outline" className="font-mono text-[9px] px-1 py-0">
-                                  {reply.shortcut}
-                                </Badge>
-                              ) : null}
-                            </div>
-                            <p className="line-clamp-2 text-xs text-muted-foreground">
-                              {reply.body}
+                          <div className="flex items-center justify-between gap-1.5">
+                            <p className="truncate text-xs font-medium text-foreground">
+                              {reply.title}
                             </p>
+                            {reply.shortcut ? (
+                              <Badge
+                                variant="outline"
+                                className="font-mono text-[9px] px-1 py-0 shrink-0"
+                              >
+                                {reply.shortcut}
+                              </Badge>
+                            ) : null}
                           </div>
-                        </DropdownMenuItem>
+                          <p className="line-clamp-2 text-[11px] text-muted-foreground mt-0.5">
+                            {reply.body}
+                          </p>
+                        </button>
                       ))}
                       {!filteredReplies.length ? (
-                        <p className="py-2 text-center text-xs text-muted-foreground">
+                        <p className="py-4 text-center text-xs text-muted-foreground">
                           No matching replies
                         </p>
                       ) : null}
                     </div>
-                  </>
+                  </div>
                 ) : (
-                  <DropdownMenuLabel>No saved replies yet</DropdownMenuLabel>
+                  <p className="text-xs text-muted-foreground py-2 text-center">
+                    No saved replies yet
+                  </p>
                 )}
-              </DropdownMenuContent>
-            </DropdownMenu>
+              </PopoverContent>
+            </Popover>
           </div>
-          <Button
-            disabled={
-              (!text.trim() && !attachmentIds.length) ||
-              uploading ||
-              sending ||
-              isMetaBlocked ||
-              instagramMixedPayload
-            }
-            onClick={() => void submit()}
-          >
-            <Send className="size-4" /> Send
-          </Button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  disabled={
+                    (!text.trim() && !attachmentIds.length) ||
+                    uploading ||
+                    sending ||
+                    isMetaBlocked ||
+                    instagramMixedPayload
+                  }
+                  onClick={() => void submit()}
+                />
+              }
+            >
+              <Send className="size-4" />
+              <span>Send</span>
+            </TooltipTrigger>
+            <TooltipContent>Send message (Enter)</TooltipContent>
+          </Tooltip>
         </div>
       </div>
       <p className="mt-1 text-center text-[10px] text-muted-foreground">

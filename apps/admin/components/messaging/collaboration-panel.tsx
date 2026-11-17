@@ -38,6 +38,14 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
   Sheet,
   SheetContent,
   SheetDescription,
@@ -49,10 +57,11 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from '@/components/ui/toast';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { StatusBadge } from '@/components/status-badge';
 import { cn } from '@/lib/utils';
 import * as api from './api';
-import { formatDateTime, formatMoney } from './format';
+import { formatDateTime, formatMoney, getFollowUpPresets } from './format';
 import { useMessaging } from './messaging-provider';
 import type { AssignmentHistoryView, MessagingCustomerContextView } from './types';
 
@@ -252,6 +261,7 @@ function CustomerContext({
   const conversation = messaging.conversation!;
   const [linkOpen, setLinkOpen] = useState(false);
   const [followOpen, setFollowOpen] = useState(false);
+  const [newTagOpen, setNewTagOpen] = useState(false);
   const canTags = messaging.capabilities.includes('messaging.tags.manage');
   const canFollowUp = messaging.capabilities.includes('messaging.follow_ups.manage');
 
@@ -391,8 +401,26 @@ function CustomerContext({
       ) : null}
 
       <section>
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between mb-2">
           <SectionTitle>Tags</SectionTitle>
+          {canTags ? (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="size-6 text-muted-foreground hover:text-foreground"
+                    onClick={() => setNewTagOpen(true)}
+                    aria-label="Create tag"
+                  />
+                }
+              >
+                <Plus className="size-3.5" />
+              </TooltipTrigger>
+              <TooltipContent>Create new tag</TooltipContent>
+            </Tooltip>
+          ) : null}
         </div>
         <div className="flex flex-wrap gap-1.5">
           {tags.map((tag) => {
@@ -541,6 +569,11 @@ function CustomerContext({
         open={followOpen}
         onOpenChange={setFollowOpen}
         agents={agents}
+        onCreated={onRefresh}
+      />
+      <QuickTagDialog
+        open={newTagOpen}
+        onOpenChange={setNewTagOpen}
         onCreated={onRefresh}
       />
     </div>
@@ -864,10 +897,14 @@ function FollowUpDialog({
   const [agentId, setAgentId] = useState('');
   const [dueAt, setDueAt] = useState('');
   const [note, setNote] = useState('');
+  const presets = useMemo(() => getFollowUpPresets(), []);
+
   useEffect(() => {
     if (open && !agentId)
       setAgentId(messaging.conversation?.assignee?.membershipId ?? agents[0]?.membershipId ?? '');
-  }, [open, agents, messaging.conversation?.assignee?.membershipId]);
+    if (open && !dueAt && presets[1]) setDueAt(presets[1].value);
+  }, [open, agents, messaging.conversation?.assignee?.membershipId, presets, dueAt]);
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full sm:max-w-md overflow-y-auto">
@@ -886,12 +923,33 @@ function FollowUpDialog({
               ))}
             </NativeSelect>
           </label>
+
+          {/* Quick presets */}
+          <div className="space-y-1">
+            <span className="text-xs text-muted-foreground font-medium">Quick due presets:</span>
+            <div className="flex flex-wrap gap-1">
+              {presets.map((preset) => (
+                <Button
+                  key={preset.label}
+                  type="button"
+                  variant={dueAt === preset.value ? 'secondary' : 'outline'}
+                  size="xs"
+                  onClick={() => setDueAt(preset.value)}
+                  className="text-xs"
+                >
+                  {preset.label}
+                </Button>
+              ))}
+            </div>
+          </div>
+
           <label className="block space-y-1 text-sm font-medium">
             Due date and time
             <Input
               type="datetime-local"
               value={dueAt}
               onChange={(event) => setDueAt(event.target.value)}
+              className="font-mono text-xs"
             />
           </label>
           <label className="block space-y-1 text-sm font-medium">
@@ -922,6 +980,72 @@ function FollowUpDialog({
         </SheetFooter>
       </SheetContent>
     </Sheet>
+  );
+}
+
+function QuickTagDialog({
+  open,
+  onOpenChange,
+  onCreated,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCreated: () => Promise<void>;
+}) {
+  const [label, setLabel] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit() {
+    if (!label.trim()) return;
+    setBusy(true);
+    try {
+      await api.createTag(label.trim());
+      toast.add({ title: 'Tag created', type: 'success' });
+      setLabel('');
+      onOpenChange(false);
+      await onCreated();
+    } catch (error) {
+      toast.add({
+        title: 'Could not create tag',
+        description: error instanceof Error ? error.message : 'Try again.',
+        type: 'error',
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Create Conversation Tag</DialogTitle>
+          <DialogDescription>
+            Add an organization tag to categorize customer conversations.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4 py-2">
+          <label className="block space-y-1.5 text-sm font-medium">
+            <span>Tag label</span>
+            <Input
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder="e.g. Urgent, VIP, Return"
+            />
+          </label>
+        </div>
+
+        <DialogFooter className="sm:flex-row sm:justify-end gap-2">
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button disabled={!label.trim() || busy} onClick={() => void submit()}>
+            <Plus className="size-4" /> Create tag
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
