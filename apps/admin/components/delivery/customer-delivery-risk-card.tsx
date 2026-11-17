@@ -10,11 +10,11 @@ import type { CustomerDeliveryHistoryDto } from '@maevelle/contracts';
 import { CustomerRiskBadge } from './delivery-status-badges';
 
 interface CustomerDeliveryRiskCardProps {
-  history?: CustomerDeliveryHistoryDto | null | undefined;
-  customerName?: string | undefined;
-  phone?: string | undefined;
-  className?: string | undefined;
-  compact?: boolean | undefined;
+  readonly history?: CustomerDeliveryHistoryDto | null | undefined;
+  readonly customerName?: string | undefined;
+  readonly phone?: string | undefined;
+  readonly className?: string | undefined;
+  readonly compact?: boolean | undefined;
 }
 
 export function CustomerDeliveryRiskCard({
@@ -34,23 +34,40 @@ export function CustomerDeliveryRiskCard({
     );
   }
 
-  const { risk, deliveredCount, failedDeliveryCount, rtoCount, eligibleDeliveries, successRate, rtoRate } = history;
+  const {
+    risk,
+    deliveredCount,
+    failedDeliveryCount,
+    rtoCount,
+    eligibleDeliveries,
+    successRate,
+    rtoRate,
+  } = history;
 
   if (compact) {
     return (
-      <div className={cn('flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-3 text-xs', className)}>
+      <div
+        className={cn(
+          'flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-3 text-xs',
+          className,
+        )}
+      >
         <div className="flex items-center gap-2">
           <CustomerRiskBadge level={risk.level} />
-          <span className="text-muted-foreground">
+          <span className="text-muted-foreground font-mono tabular-nums">
             {deliveredCount} delivered · {rtoCount} RTO · {failedDeliveryCount} failed ({eligibleDeliveries} total)
           </span>
         </div>
         <div className="flex items-center gap-3">
-          <span>Success: <strong className="text-foreground">{successRate ?? '—'}%</strong></span>
-          <span>RTO: <strong className="text-foreground">{rtoRate ?? '—'}%</strong></span>
+          <span>
+            Success: <strong className="text-foreground font-mono tabular-nums">{successRate ?? '—'}%</strong>
+          </span>
+          <span>
+            RTO: <strong className="text-foreground font-mono tabular-nums">{rtoRate ?? '—'}%</strong>
+          </span>
           {phone ? (
             <Link
-              href={`/deliveries?search=${encodeURIComponent(phone)}`}
+              href={`/deliveries?q=${encodeURIComponent(phone)}`}
               className="inline-flex items-center gap-0.5 text-primary hover:underline font-medium"
             >
               Deliveries <ArrowUpRight className="size-3" />
@@ -77,7 +94,7 @@ export function CustomerDeliveryRiskCard({
           </div>
           {phone ? (
             <Link
-              href={`/deliveries?search=${encodeURIComponent(phone)}`}
+              href={`/deliveries?q=${encodeURIComponent(phone)}`}
               className="text-xs text-primary hover:underline inline-flex items-center gap-1 font-medium"
             >
               Inspect all deliveries <ArrowUpRight className="size-3.5" />
@@ -89,33 +106,42 @@ export function CustomerDeliveryRiskCard({
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <div className="rounded-lg border bg-muted/30 p-2.5">
             <p className="text-[11px] font-medium text-muted-foreground flex items-center gap-1">
-              <CheckCircle2 className="size-3 text-emerald-600" /> Delivered
+              <CheckCircle2 className="size-3 text-success" /> Delivered
             </p>
-            <p className="mt-1 text-lg font-bold text-foreground">{deliveredCount}</p>
+            <p className="mt-1 text-lg font-bold text-foreground font-mono tabular-nums">
+              {deliveredCount}
+            </p>
           </div>
           <div className="rounded-lg border bg-muted/30 p-2.5">
             <p className="text-[11px] font-medium text-muted-foreground flex items-center gap-1">
-              <RotateCcw className="size-3 text-rose-600" /> RTO count
+              <RotateCcw className="size-3 text-destructive" /> RTO count
             </p>
-            <p className="mt-1 text-lg font-bold text-foreground">{rtoCount}</p>
+            <p className="mt-1 text-lg font-bold text-foreground font-mono tabular-nums">
+              {rtoCount}
+            </p>
           </div>
           <div className="rounded-lg border bg-muted/30 p-2.5">
             <p className="text-[11px] font-medium text-muted-foreground">Success rate</p>
-            <p className="mt-1 text-lg font-bold text-emerald-600 dark:text-emerald-400">
+            <p className="mt-1 text-lg font-bold text-success font-mono tabular-nums">
               {successRate !== null ? `${successRate}%` : '—'}
             </p>
           </div>
           <div className="rounded-lg border bg-muted/30 p-2.5">
             <p className="text-[11px] font-medium text-muted-foreground">RTO rate</p>
-            <p className={cn('mt-1 text-lg font-bold', (rtoRate ?? 0) > 20 ? 'text-rose-600' : 'text-foreground')}>
+            <p
+              className={cn(
+                'mt-1 text-lg font-bold font-mono tabular-nums',
+                (rtoRate ?? 0) > 20 ? 'text-destructive' : 'text-foreground',
+              )}
+            >
               {rtoRate !== null ? `${rtoRate}%` : '—'}
             </p>
           </div>
         </div>
 
         {risk.reasons && risk.reasons.length > 0 ? (
-          <div className="rounded-lg border border-amber-500/20 bg-amber-50/50 dark:bg-amber-950/20 p-3 text-xs text-amber-900 dark:text-amber-300">
-            <p className="font-medium flex items-center gap-1.5 mb-1 text-amber-950 dark:text-amber-200">
+          <div className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-xs text-warning">
+            <p className="font-medium flex items-center gap-1.5 mb-1 text-warning">
               <AlertCircle className="size-3.5" /> Operational Insights
             </p>
             <ul className="space-y-0.5 list-disc list-inside">
@@ -125,8 +151,8 @@ export function CustomerDeliveryRiskCard({
             </ul>
           </div>
         ) : (
-          <div className="rounded-lg border border-emerald-500/20 bg-emerald-50/50 dark:bg-emerald-950/20 p-2.5 text-xs text-emerald-900 dark:text-emerald-300 flex items-center gap-2">
-            <ShieldCheck className="size-4 text-emerald-600 shrink-0" />
+          <div className="rounded-lg border border-success/30 bg-success/10 p-2.5 text-xs text-success flex items-center gap-2">
+            <ShieldCheck className="size-4 text-success shrink-0" />
             <span>Customer has clean delivery history without recorded delivery exceptions or abnormal RTO.</span>
           </div>
         )}

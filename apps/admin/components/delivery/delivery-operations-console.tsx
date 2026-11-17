@@ -148,55 +148,43 @@ export function DeliveryOperationsConsole() {
     (d) => d.bookingStatus === 'UNKNOWN_OUTCOME' || d.operationalStatus === 'UNKNOWN_OUTCOME',
   );
   const customerReturnsPendingAuth = returns.filter(
-    (r) => r.case_type === 'CUSTOMER_RETURN' && r.authorization_status === 'PENDING',
+    (r) =>
+      r.case_type === 'CUSTOMER_RETURN' &&
+      (r.authorization_status === 'PENDING' || r.case_status === 'REQUESTED'),
   );
   const rtoReturning = returns.filter(
-    (r) =>
-      r.case_type === 'RTO' &&
-      (r.transport_status === 'IN_TRANSIT' || r.transport_status === 'EXPECTED'),
+    (r) => r.case_type === 'RTO' && r.transport_status === 'IN_TRANSIT',
   );
   const rtoArrivedAwaitingReceipt = returns.filter(
     (r) =>
-      (r.case_type === 'RTO' && r.receipt_status === 'NOT_RECEIVED') ||
-      r.receipt_status === 'PARTIALLY_RECEIVED',
+      r.case_type === 'RTO' &&
+      r.transport_status === 'DELIVERED' &&
+      r.receipt_status !== 'RECEIVED',
   );
   const returnsAwaitingInspection = returns.filter(
-    (r) =>
-      r.receipt_status !== 'NOT_RECEIVED' &&
-      r.inspection_status !== 'COMPLETED' &&
-      r.case_status === 'OPEN',
+    (r) => r.receipt_status === 'RECEIVED' && r.inspection_status === 'PENDING',
   );
 
-  // Quick Buyer Reliability Lookup
   const handleSearchCustomerRisk = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customerSearch.trim()) return;
+    const query = customerSearch.trim();
+    if (!query) return;
 
     setSearchingCustomer(true);
     setRiskError('');
     setCustomerRiskData(null);
 
     try {
-      // Find customer by search query (phone or name)
-      const res = await fetchApiData<{
-        items: readonly { id: string; displayName?: string; phone?: string }[];
-      }>(`/admin/customers?search=${encodeURIComponent(customerSearch.trim())}&pageSize=5`);
+      const isPhone = /^01\d{9}$/.test(query) || /^\+?8801\d{9}$/.test(query);
+      const paramKey = isPhone ? 'phone' : 'customerId';
 
-      const match = res?.items?.[0];
-      if (!match) {
-        setRiskError(`No customer found matching "${customerSearch}".`);
-        return;
-      }
-
-      // Fetch delivery history & risk
-      const riskRes = await fetchApiData<CustomerDeliveryHistoryDto>(
-        `/admin/customers/${match.id}/delivery-history`,
+      const data = await fetchApiData<CustomerDeliveryHistoryDto>(
+        `/admin/delivery-intelligence/customer-risk?${paramKey}=${encodeURIComponent(query)}`,
       );
-
-      setCustomerRiskData(riskRes);
+      setCustomerRiskData(data);
       setCustomerMeta({
-        customerName: match.displayName || match.phone || 'Customer',
-        phone: match.phone,
+        phone: isPhone ? query : undefined,
+        customerName: isPhone ? undefined : query,
       });
     } catch (err) {
       setRiskError(err instanceof Error ? err.message : 'Failed to look up customer delivery risk');
@@ -223,12 +211,18 @@ export function DeliveryOperationsConsole() {
               onRefresh={() => void loadOperations()}
               tooltip="Refresh delivery operations"
             />
-
+            <Link
+              href="/deliveries"
+              className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-9 gap-1.5')}
+            >
+              <Truck className="size-4" />
+              Shipments Register
+            </Link>
             <Link
               href="/fulfillments"
-              className={cn(buttonVariants({ variant: 'default', size: 'sm' }), 'h-9')}
+              className={cn(buttonVariants({ variant: 'default', size: 'sm' }), 'h-9 gap-1.5')}
             >
-              <PackageCheck className="h-4 w-4 mr-1.5" />
+              <PackageCheck className="size-4" />
               Go to Fulfillments
             </Link>
           </>
@@ -237,7 +231,7 @@ export function DeliveryOperationsConsole() {
 
       {error && (
         <Alert variant="destructive">
-          <AlertCircle className="h-4 w-4" />
+          <AlertCircle className="size-4" />
           <AlertDescription className="text-sm">{error}</AlertDescription>
         </Alert>
       )}
@@ -246,25 +240,25 @@ export function DeliveryOperationsConsole() {
       <Stats>
         <StatsCard>
           <StatsTitle>Ready for Dispatch</StatsTitle>
-          <StatsValue>{fulfillmentsReadyForBooking.length}</StatsValue>
+          <StatsValue className="font-mono tabular-nums">{fulfillmentsReadyForBooking.length}</StatsValue>
         </StatsCard>
         <StatsCard>
           <StatsTitle>Parcels in Transit</StatsTitle>
-          <StatsValue>{deliveriesInTransit.length}</StatsValue>
+          <StatsValue className="font-mono tabular-nums text-info">{deliveriesInTransit.length}</StatsValue>
         </StatsCard>
         <StatsCard>
           <StatsTitle>Delivery Failures</StatsTitle>
-          <StatsValue className={deliveryFailures.length > 0 ? 'text-destructive' : ''}>
+          <StatsValue className={cn('font-mono tabular-nums', deliveryFailures.length > 0 ? 'text-destructive' : '')}>
             {deliveryFailures.length}
           </StatsValue>
         </StatsCard>
         <StatsCard>
           <StatsTitle>RTO Returning</StatsTitle>
-          <StatsValue>{rtoReturning.length}</StatsValue>
+          <StatsValue className="font-mono tabular-nums text-warning">{rtoReturning.length}</StatsValue>
         </StatsCard>
         <StatsCard>
           <StatsTitle>Stock Awaiting Inspection</StatsTitle>
-          <StatsValue className={returnsAwaitingInspection.length > 0 ? 'text-amber-600' : ''}>
+          <StatsValue className={cn('font-mono tabular-nums', returnsAwaitingInspection.length > 0 ? 'text-warning' : '')}>
             {returnsAwaitingInspection.length}
           </StatsValue>
         </StatsCard>
@@ -288,23 +282,19 @@ export function DeliveryOperationsConsole() {
           <Card
             className={`border transition-colors duration-150 ${
               unknownOutcomeDeliveries.length > 0
-                ? 'border-amber-500/50 bg-amber-500/5 dark:bg-amber-950/20'
+                ? 'border-warning/30 bg-warning/10'
                 : 'border-border'
             }`}
           >
             <CardHeader className="p-4 pb-2">
               <div className="flex items-center justify-between">
                 <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                  <Clock className="h-4 w-4 text-amber-600" />
+                  <Clock className="size-4 text-warning" />
                   Unknown Courier Bookings
                 </CardTitle>
                 <Badge
-                  variant={unknownOutcomeDeliveries.length > 0 ? 'default' : 'secondary'}
-                  className={
-                    unknownOutcomeDeliveries.length > 0
-                      ? 'bg-amber-600 text-white text-xs'
-                      : 'text-xs'
-                  }
+                  variant={unknownOutcomeDeliveries.length > 0 ? 'destructive' : 'secondary'}
+                  className="text-xs font-mono tabular-nums"
                 >
                   {unknownOutcomeDeliveries.length}
                 </Badge>
@@ -315,14 +305,14 @@ export function DeliveryOperationsConsole() {
             </CardHeader>
             <CardFooter className="p-4 pt-2">
               <Link
-                href="/deliveries"
+                href="/deliveries?status=BOOKING"
                 className={cn(
                   buttonVariants({ variant: 'outline', size: 'sm' }),
                   'w-full text-xs h-8',
                 )}
               >
                 Reconcile Bookings
-                <ChevronRight className="h-3.5 w-3.5 ml-1" />
+                <ChevronRight className="size-3.5 ml-1" />
               </Link>
             </CardFooter>
           </Card>
@@ -331,19 +321,19 @@ export function DeliveryOperationsConsole() {
           <Card
             className={`border transition-colors duration-150 ${
               deliveryFailures.length > 0
-                ? 'border-red-500/50 bg-red-500/5 dark:bg-red-950/20'
+                ? 'border-destructive/30 bg-destructive/10'
                 : 'border-border'
             }`}
           >
             <CardHeader className="p-4 pb-2">
               <div className="flex items-center justify-between">
                 <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                  <ShieldAlert className="h-4 w-4 text-red-600" />
+                  <ShieldAlert className="size-4 text-destructive" />
                   Delivery Failures
                 </CardTitle>
                 <Badge
                   variant={deliveryFailures.length > 0 ? 'destructive' : 'secondary'}
-                  className="text-xs"
+                  className="text-xs font-mono tabular-nums"
                 >
                   {deliveryFailures.length}
                 </Badge>
@@ -354,14 +344,14 @@ export function DeliveryOperationsConsole() {
             </CardHeader>
             <CardFooter className="p-4 pt-2">
               <Link
-                href="/deliveries"
+                href="/deliveries?status=FAILED"
                 className={cn(
                   buttonVariants({ variant: 'outline', size: 'sm' }),
                   'w-full text-xs h-8',
                 )}
               >
                 Review Failed Shipments
-                <ChevronRight className="h-3.5 w-3.5 ml-1" />
+                <ChevronRight className="size-3.5 ml-1" />
               </Link>
             </CardFooter>
           </Card>
@@ -370,23 +360,19 @@ export function DeliveryOperationsConsole() {
           <Card
             className={`border transition-colors duration-150 ${
               rtoArrivedAwaitingReceipt.length > 0
-                ? 'border-blue-500/50 bg-blue-500/5 dark:bg-blue-950/20'
+                ? 'border-info/30 bg-info/10'
                 : 'border-border'
             }`}
           >
             <CardHeader className="p-4 pb-2">
               <div className="flex items-center justify-between">
                 <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                  <Warehouse className="h-4 w-4 text-blue-600" />
+                  <Warehouse className="size-4 text-info" />
                   RTO Awaiting Receipt
                 </CardTitle>
                 <Badge
                   variant={rtoArrivedAwaitingReceipt.length > 0 ? 'default' : 'secondary'}
-                  className={
-                    rtoArrivedAwaitingReceipt.length > 0
-                      ? 'bg-blue-600 text-white text-xs'
-                      : 'text-xs'
-                  }
+                  className="text-xs font-mono tabular-nums"
                 >
                   {rtoArrivedAwaitingReceipt.length}
                 </Badge>
@@ -397,14 +383,14 @@ export function DeliveryOperationsConsole() {
             </CardHeader>
             <CardFooter className="p-4 pt-2">
               <Link
-                href="/returns?tab=rto"
+                href="/rto"
                 className={cn(
                   buttonVariants({ variant: 'outline', size: 'sm' }),
                   'w-full text-xs h-8',
                 )}
               >
                 Post Warehouse Receipt
-                <ChevronRight className="h-3.5 w-3.5 ml-1" />
+                <ChevronRight className="size-3.5 ml-1" />
               </Link>
             </CardFooter>
           </Card>
@@ -413,23 +399,19 @@ export function DeliveryOperationsConsole() {
           <Card
             className={`border transition-colors duration-150 ${
               returnsAwaitingInspection.length > 0
-                ? 'border-purple-500/50 bg-purple-500/5 dark:bg-purple-950/20'
+                ? 'border-warning/30 bg-warning/10'
                 : 'border-border'
             }`}
           >
             <CardHeader className="p-4 pb-2">
               <div className="flex items-center justify-between">
                 <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                  <Archive className="h-4 w-4 text-purple-600" />
+                  <Archive className="size-4 text-warning" />
                   Inspection &amp; Disposition
                 </CardTitle>
                 <Badge
                   variant={returnsAwaitingInspection.length > 0 ? 'default' : 'secondary'}
-                  className={
-                    returnsAwaitingInspection.length > 0
-                      ? 'bg-purple-600 text-white text-xs'
-                      : 'text-xs'
-                  }
+                  className="text-xs font-mono tabular-nums"
                 >
                   {returnsAwaitingInspection.length}
                 </Badge>
@@ -448,7 +430,7 @@ export function DeliveryOperationsConsole() {
                 )}
               >
                 Inspect Stock
-                <ChevronRight className="h-3.5 w-3.5 ml-1" />
+                <ChevronRight className="size-3.5 ml-1" />
               </Link>
             </CardFooter>
           </Card>
@@ -458,10 +440,10 @@ export function DeliveryOperationsConsole() {
             <CardHeader className="p-4 pb-2">
               <div className="flex items-center justify-between">
                 <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                  <RotateCcw className="h-4 w-4 text-primary" />
+                  <RotateCcw className="size-4 text-primary" />
                   Returns Awaiting Approval
                 </CardTitle>
-                <Badge variant="secondary" className="text-xs">
+                <Badge variant="secondary" className="text-xs font-mono tabular-nums">
                   {customerReturnsPendingAuth.length}
                 </Badge>
               </div>
@@ -479,7 +461,7 @@ export function DeliveryOperationsConsole() {
                 )}
               >
                 Authorize Requests
-                <ChevronRight className="h-3.5 w-3.5 ml-1" />
+                <ChevronRight className="size-3.5 ml-1" />
               </Link>
             </CardFooter>
           </Card>
@@ -489,10 +471,10 @@ export function DeliveryOperationsConsole() {
             <CardHeader className="p-4 pb-2">
               <div className="flex items-center justify-between">
                 <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                  <Boxes className="h-4 w-4 text-emerald-600" />
+                  <Boxes className="size-4 text-success" />
                   Ready for Courier Booking
                 </CardTitle>
-                <Badge variant="secondary" className="text-xs">
+                <Badge variant="secondary" className="text-xs font-mono tabular-nums">
                   {fulfillmentsReadyForBooking.length}
                 </Badge>
               </div>
@@ -503,14 +485,14 @@ export function DeliveryOperationsConsole() {
             </CardHeader>
             <CardFooter className="p-4 pt-2">
               <Link
-                href="/fulfillments"
+                href="/deliveries?status=READY"
                 className={cn(
                   buttonVariants({ variant: 'outline', size: 'sm' }),
                   'w-full text-xs h-8',
                 )}
               >
                 Book Couriers
-                <ChevronRight className="h-3.5 w-3.5 ml-1" />
+                <ChevronRight className="size-3.5 ml-1" />
               </Link>
             </CardFooter>
           </Card>
@@ -526,7 +508,7 @@ export function DeliveryOperationsConsole() {
           <Card>
             <CardHeader className="pb-3 border-b">
               <CardTitle className="text-base font-semibold flex items-center gap-2">
-                <User className="h-4 w-4 text-primary" />
+                <User className="size-4 text-primary" />
                 Buyer Delivery Reliability &amp; COD Risk Intelligence
               </CardTitle>
               <CardDescription className="text-xs">
@@ -538,7 +520,7 @@ export function DeliveryOperationsConsole() {
             <CardContent className="p-4 space-y-4">
               <form onSubmit={handleSearchCustomerRisk} className="flex gap-2">
                 <div className="relative flex-1">
-                  <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                  <Search className="absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" />
                   <Input
                     placeholder="Enter customer phone (e.g. 017...) or name"
                     value={customerSearch}
@@ -548,7 +530,7 @@ export function DeliveryOperationsConsole() {
                 </div>
                 <Button type="submit" size="sm" disabled={searchingCustomer} className="h-9">
                   {searchingCustomer ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Loader2 className="size-4 animate-spin" />
                   ) : (
                     'Check Reliability'
                   )}
@@ -557,7 +539,7 @@ export function DeliveryOperationsConsole() {
 
               {riskError && (
                 <Alert variant="destructive" className="py-2 text-xs">
-                  <AlertCircle className="h-3.5 w-3.5" />
+                  <AlertCircle className="size-3.5" />
                   <AlertDescription>{riskError}</AlertDescription>
                 </Alert>
               )}
@@ -581,7 +563,7 @@ export function DeliveryOperationsConsole() {
             <CardHeader className="py-3 px-4 border-b flex flex-row items-center justify-between">
               <div>
                 <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                  <Truck className="h-4 w-4 text-primary" />
+                  <Truck className="size-4 text-primary" />
                   Courier Integration Health
                 </CardTitle>
                 <CardDescription className="text-[11px]">
@@ -597,7 +579,7 @@ export function DeliveryOperationsConsole() {
                 )}
               >
                 Manage
-                <ChevronRight className="h-3.5 w-3.5 ml-0.5" />
+                <ChevronRight className="size-3.5 ml-0.5" />
               </Link>
             </CardHeader>
 
@@ -612,14 +594,14 @@ export function DeliveryOperationsConsole() {
                         variant="outline"
                         className={
                           pathaoData.accounts[0].status === 'ACTIVE'
-                            ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 text-[10px]'
+                            ? 'bg-success/10 text-success border-success/30 text-[10px]'
                             : 'text-[10px]'
                         }
                       >
                         {pathaoData.accounts[0].status}
                       </Badge>
                     ) : (
-                      <Badge variant="outline" className="text-[10px] text-amber-700">
+                      <Badge variant="outline" className="text-[10px] text-warning border-warning/30">
                         Not Configured
                       </Badge>
                     )}
@@ -666,7 +648,7 @@ export function DeliveryOperationsConsole() {
                     <span className="font-semibold text-foreground">In-House Fleet</span>
                     <Badge
                       variant="outline"
-                      className="bg-blue-50 text-blue-800 dark:bg-blue-950/40 dark:text-blue-300 text-[10px]"
+                      className="bg-info/10 text-info border-info/30 text-[10px]"
                     >
                       Active
                     </Badge>

@@ -17,34 +17,26 @@ import { cn } from '@/lib/utils';
 import type { DeliveryAttemptDto, DeliveryEventDto } from '@maevelle/contracts';
 
 import { AttemptOutcomeBadge } from './delivery-status-badges';
+import { formatDateTime } from './delivery-formatters';
 
 interface TrackingTimelineProps {
-  events: readonly DeliveryEventDto[];
-  attempts?: readonly DeliveryAttemptDto[];
-  className?: string;
-}
-
-function formatDateTime(isoString: string): string {
-  try {
-    const d = new Date(isoString);
-    if (Number.isNaN(d.getTime())) return isoString;
-    return new Intl.DateTimeFormat('en-BD', {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    }).format(d);
-  } catch {
-    return isoString;
-  }
+  readonly events: readonly DeliveryEventDto[];
+  readonly attempts?: readonly DeliveryAttemptDto[];
+  readonly className?: string;
 }
 
 function getEventIcon(type: string) {
   const t = type.toUpperCase();
-  if (t.includes('DELIVERED')) return <CheckCircle2 className="size-4 text-emerald-600" />;
-  if (t.includes('FAILED')) return <AlertTriangle className="size-4 text-rose-600" />;
-  if (t.includes('OUT_FOR_DELIVERY')) return <Truck className="size-4 text-purple-600" />;
-  if (t.includes('DISPATCH') || t.includes('HANDOVER') || t.includes('IN_TRANSIT')) return <Truck className="size-4 text-sky-600" />;
-  if (t.includes('BOOKED')) return <PackageCheck className="size-4 text-blue-600" />;
-  if (t.includes('RTO') || t.includes('RETURN')) return <ArrowDownLeft className="size-4 text-rose-600" />;
+  if (t.includes('DELIVERED')) return <CheckCircle2 className="size-4 text-success" />;
+  if (t.includes('FAILED')) return <AlertTriangle className="size-4 text-destructive" />;
+  if (t.includes('OUT_FOR_DELIVERY')) return <Truck className="size-4 text-primary" />;
+  if (t.includes('DISPATCH') || t.includes('HANDOVER') || t.includes('IN_TRANSIT')) {
+    return <Truck className="size-4 text-info" />;
+  }
+  if (t.includes('BOOKED')) return <PackageCheck className="size-4 text-info" />;
+  if (t.includes('RTO') || t.includes('RETURN')) {
+    return <ArrowDownLeft className="size-4 text-destructive" />;
+  }
   if (t.includes('CANCEL')) return <XCircle className="size-4 text-muted-foreground" />;
   return <Route className="size-4 text-muted-foreground" />;
 }
@@ -71,19 +63,28 @@ export function TrackingTimeline({ events, attempts, className }: TrackingTimeli
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="font-semibold text-foreground">Attempt #{attempt.attemptNumber}</span>
+                    <span className="font-semibold text-foreground">
+                      Attempt #{attempt.attemptNumber}
+                    </span>
                     <AttemptOutcomeBadge outcome={attempt.outcome} />
                   </div>
-                  <span className="text-[11px] text-muted-foreground">{formatDateTime(attempt.attemptedAt)}</span>
+                  <span className="text-[11px] text-muted-foreground font-mono tabular-nums">
+                    {formatDateTime(attempt.attemptedAt)}
+                  </span>
                 </div>
                 {attempt.reasonCode ? (
                   <p className="text-muted-foreground">
-                    Reason: <span className="font-medium text-foreground">{attempt.reasonCode.replaceAll('_', ' ')}</span>
+                    Reason:{' '}
+                    <span className="font-medium text-foreground">
+                      {attempt.reasonCode.replaceAll('_', ' ')}
+                    </span>
                   </p>
                 ) : null}
-                {attempt.note ? <p className="italic text-muted-foreground">“{attempt.note}”</p> : null}
+                {attempt.note ? (
+                  <p className="italic text-muted-foreground">“{attempt.note}”</p>
+                ) : null}
                 {attempt.nextAttemptAt ? (
-                  <div className="flex items-center gap-1 text-[11px] text-sky-700 dark:text-sky-400 font-medium bg-sky-50 dark:bg-sky-950/30 p-1.5 rounded">
+                  <div className="flex items-center gap-1 text-[11px] text-info font-medium bg-info/10 p-1.5 rounded">
                     <Calendar className="size-3" />
                     <span>Next scheduled attempt: {formatDateTime(attempt.nextAttemptAt)}</span>
                   </div>
@@ -114,7 +115,7 @@ export function TrackingTimeline({ events, attempts, className }: TrackingTimeli
                     <strong className="text-xs font-semibold text-foreground">
                       {event.type.replaceAll('_', ' ')}
                     </strong>
-                    <time className="text-[11px] text-muted-foreground">
+                    <time className="text-[11px] text-muted-foreground font-mono tabular-nums">
                       {formatDateTime(event.occurredAt)}
                     </time>
                   </div>

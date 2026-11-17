@@ -157,7 +157,7 @@ export function PathaoBookingDialog({
                 Pathao Integration Account
               </Label>
               {pathaoAccounts.length === 0 ? (
-                <p className="text-xs text-amber-600 bg-amber-50 p-2.5 rounded border border-amber-200">
+                <p className="text-xs text-warning bg-warning/10 p-2.5 rounded border border-warning/30">
                   No active Pathao account configured. Please configure Pathao under Delivery →
                   Couriers first.
                 </p>

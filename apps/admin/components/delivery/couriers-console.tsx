@@ -46,6 +46,7 @@ import {
 } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { apiRequest, fetchApiData } from '@/lib/api';
+import { useFormDialogLifecycle } from '@/hooks/use-form-dialog-lifecycle';
 
 /* -------------------------------------------------------------------------- */
 /* Data Interfaces                                                            */
@@ -266,7 +267,7 @@ export function CouriersConsole() {
         }),
       });
 
-      setConfigDialogOpen(false);
+      handleConfigOpenChange(false);
       setSuccess('Pathao credentials and default preferences saved securely.');
       // Clear password and secret from state
       setFormPassword('');
@@ -278,6 +279,21 @@ export function CouriersConsole() {
       setBusy(false);
     }
   };
+
+  const isConfigDirty =
+    Boolean(formClientId) ||
+    Boolean(formClientSecret) ||
+    Boolean(formUsername) ||
+    Boolean(formPassword) ||
+    Boolean(formWebhookSecret);
+
+  const { handleOpenChange: handleConfigOpenChange, discardConfirmDialog } = useFormDialogLifecycle({
+    open: configDialogOpen,
+    onOpenChange: setConfigDialogOpen,
+    isDirty: isConfigDirty,
+    isSubmitting: busy,
+    title: 'Discard Pathao configuration?',
+  });
 
   return (
     <AdminPage variant="wide">
@@ -301,15 +317,15 @@ export function CouriersConsole() {
 
       {/* Notifications */}
       {success && (
-        <Alert className="bg-emerald-500/10 text-emerald-900 dark:text-emerald-300 border-emerald-500/20">
-          <CheckCircle2 className="h-4 w-4" />
+        <Alert className="bg-success/10 text-success border-success/30">
+          <CheckCircle2 className="size-4" />
           <AlertDescription className="text-sm">{success}</AlertDescription>
         </Alert>
       )}
 
       {error && (
         <Alert variant="destructive">
-          <AlertCircle className="h-4 w-4" />
+          <AlertCircle className="size-4" />
           <AlertDescription className="text-sm">{error}</AlertDescription>
         </Alert>
       )}
@@ -317,15 +333,15 @@ export function CouriersConsole() {
       <Tabs defaultValue="pathao" className="space-y-6">
         <TabsList className="grid w-full max-w-md grid-cols-3">
           <TabsTrigger value="pathao" className="flex items-center gap-2">
-            <Truck className="h-4 w-4 text-red-500" />
+            <Truck className="size-4 text-primary" />
             Pathao
           </TabsTrigger>
           <TabsTrigger value="steadfast" className="flex items-center gap-2">
-            <Send className="h-4 w-4 text-emerald-500" />
+            <Send className="size-4 text-primary" />
             Steadfast
           </TabsTrigger>
           <TabsTrigger value="manual" className="flex items-center gap-2">
-            <Warehouse className="h-4 w-4 text-blue-500" />
+            <Warehouse className="size-4 text-primary" />
             Merchant Fleet
           </TabsTrigger>
         </TabsList>
@@ -336,7 +352,7 @@ export function CouriersConsole() {
         <TabsContent value="pathao" className="space-y-6">
           {loading ? (
             <Card className="p-12 text-center text-muted-foreground">
-              <Loader2 className="h-6 w-6 animate-spin mx-auto text-primary mb-2" />
+              <Loader2 className="size-6 animate-spin mx-auto text-primary mb-2" />
               <p className="text-xs">Loading Pathao configuration…</p>
             </Card>
           ) : (
@@ -354,14 +370,14 @@ export function CouriersConsole() {
                               variant="outline"
                               className={
                                 activeAccount.status === 'ACTIVE'
-                                  ? 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border-emerald-500/30'
+                                  ? 'bg-success/10 text-success border-success/30'
                                   : 'bg-muted text-muted-foreground'
                               }
                             >
                               {activeAccount.status}
                             </Badge>
                           ) : (
-                            <Badge variant="outline" className="bg-amber-500/10 text-amber-700">
+                            <Badge variant="outline" className="bg-warning/10 text-warning border-warning/30">
                               NOT CONFIGURED
                             </Badge>
                           )}
@@ -386,7 +402,7 @@ export function CouriersConsole() {
                             onClick={handleToggleStatus}
                             disabled={busy}
                           >
-                            <Power className="h-3.5 w-3.5 mr-1" />
+                            <Power className="size-3.5 mr-1" />
                             {activeAccount.status === 'ACTIVE' ? 'Disable' : 'Enable'}
                           </Button>
                         )}
@@ -403,7 +419,7 @@ export function CouriersConsole() {
                             setConfigDialogOpen(true);
                           }}
                         >
-                          <Settings className="h-3.5 w-3.5 mr-1" />
+                          <Settings className="size-3.5 mr-1" />
                           {activeAccount ? 'Edit Credentials' : 'Configure Pathao'}
                         </Button>
                       </div>
@@ -415,7 +431,7 @@ export function CouriersConsole() {
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-muted/40 rounded-lg border">
                       <div className="space-y-0.5">
                         <div className="flex items-center gap-1.5 font-medium text-foreground">
-                          <Server className="h-4 w-4 text-primary" />
+                          <Server className="size-4 text-primary" />
                           API Connection Status
                         </div>
                         <p className="text-[11px] text-muted-foreground">
@@ -432,12 +448,12 @@ export function CouriersConsole() {
                       >
                         {testingConnection ? (
                           <>
-                            <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                            <Loader2 className="size-3.5 mr-1.5 animate-spin" />
                             Testing…
                           </>
                         ) : (
                           <>
-                            <ShieldCheck className="h-3.5 w-3.5 mr-1.5 text-emerald-600" />
+                            <ShieldCheck className="size-3.5 mr-1.5 text-success" />
                             Test Connection
                           </>
                         )}
@@ -448,14 +464,14 @@ export function CouriersConsole() {
                       <Alert
                         className={
                           connectionResult.success
-                            ? 'bg-emerald-500/10 text-emerald-900 dark:text-emerald-300 border-emerald-500/20 text-xs py-2.5'
-                            : 'bg-red-500/10 text-red-900 dark:text-red-300 border-red-500/20 text-xs py-2.5'
+                            ? 'bg-success/10 text-success border-success/30 text-xs py-2.5'
+                            : 'bg-destructive/10 text-destructive border-destructive/30 text-xs py-2.5'
                         }
                       >
                         {connectionResult.success ? (
-                          <CheckCircle2 className="h-4 w-4" />
+                          <CheckCircle2 className="size-4" />
                         ) : (
-                          <XCircle className="h-4 w-4" />
+                          <XCircle className="size-4" />
                         )}
                         <AlertDescription>{connectionResult.message}</AlertDescription>
                       </Alert>
@@ -497,7 +513,7 @@ export function CouriersConsole() {
                           <span className="text-muted-foreground block text-[11px]">
                             Credentials Encryption
                           </span>
-                          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                          <span className="font-semibold text-success">
                             AES-256-GCM Secure
                           </span>
                         </div>
@@ -510,7 +526,7 @@ export function CouriersConsole() {
                 <Card>
                   <CardHeader className="pb-3 border-b">
                     <CardTitle className="text-base font-semibold flex items-center gap-2">
-                      <Link2 className="h-4 w-4 text-primary" />
+                      <Link2 className="size-4 text-primary" />
                       Warehouse Pickup Store Mappings
                     </CardTitle>
                     <CardDescription className="text-xs">
@@ -537,7 +553,7 @@ export function CouriersConsole() {
                             >
                               <div className="min-w-0">
                                 <div className="flex items-center gap-2">
-                                  <Warehouse className="h-4 w-4 text-muted-foreground shrink-0" />
+                                  <Warehouse className="size-4 text-muted-foreground shrink-0" />
                                   <span className="font-medium text-foreground">{wh.name}</span>
                                 </div>
                                 <p className="text-[11px] text-muted-foreground mt-0.5">
@@ -567,7 +583,7 @@ export function CouriersConsole() {
                                 </Select>
 
                                 {isMapped && (
-                                  <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                                  <CheckCircle2 className="size-4 text-success shrink-0" />
                                 )}
                               </div>
                             </div>
@@ -585,7 +601,7 @@ export function CouriersConsole() {
                   <CardHeader className="py-3 px-4 border-b flex flex-row items-center justify-between">
                     <div>
                       <CardTitle className="text-sm font-semibold flex items-center gap-1.5">
-                        <Store className="h-4 w-4 text-primary" />
+                        <Store className="size-4 text-primary" />
                         Synced Pathao Pickup Hubs
                       </CardTitle>
                       <CardDescription className="text-[11px]">
@@ -601,7 +617,7 @@ export function CouriersConsole() {
                       disabled={!activeAccount || syncingStores}
                     >
                       <RefreshCw
-                        className={`h-3.5 w-3.5 mr-1 ${syncingStores ? 'animate-spin' : ''}`}
+                        className={`size-3.5 mr-1 ${syncingStores ? 'animate-spin' : ''}`}
                       />
                       Sync Stores
                     </Button>
@@ -610,7 +626,7 @@ export function CouriersConsole() {
                   <CardContent className="p-0">
                     {(data?.stores ?? []).length === 0 ? (
                       <div className="p-8 text-center text-xs text-muted-foreground space-y-2">
-                        <Store className="h-6 w-6 mx-auto opacity-40" />
+                        <Store className="size-6 mx-auto opacity-40" />
                         <p className="font-medium">No stores synced yet</p>
                         <p className="text-[11px] max-w-xs mx-auto">
                           Click &quot;Sync Stores&quot; to fetch your merchant pickup addresses from
@@ -627,7 +643,7 @@ export function CouriersConsole() {
                                 variant="outline"
                                 className={
                                   store.isActive
-                                    ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 text-[10px]'
+                                    ? 'bg-success/10 text-success border-success/30 text-[10px]'
                                     : 'text-[10px]'
                                 }
                               >
@@ -636,7 +652,7 @@ export function CouriersConsole() {
                             </div>
 
                             <div className="flex items-center gap-1.5 text-muted-foreground text-[11px]">
-                              <MapPin className="h-3 w-3 shrink-0" />
+                              <MapPin className="size-3 shrink-0" />
                               <span className="truncate">{store.address}</span>
                             </div>
 
@@ -665,7 +681,7 @@ export function CouriersConsole() {
               <div className="flex items-center justify-between">
                 <div>
                   <CardTitle className="text-lg flex items-center gap-2">
-                    <Send className="h-5 w-5 text-emerald-600" />
+                    <Send className="size-5 text-primary" />
                     Steadfast Courier
                   </CardTitle>
                   <CardDescription className="text-xs mt-1">
@@ -684,7 +700,7 @@ export function CouriersConsole() {
                 booking.
               </p>
               <Alert className="bg-muted">
-                <Info className="h-4 w-4" />
+                <Info className="size-4" />
                 <AlertDescription className="text-xs">
                   Steadfast uses API Key and Secret Key authentication. When enabled, merchants can
                   switch seamlessly between Pathao and Steadfast on a per-shipment basis during
@@ -702,7 +718,7 @@ export function CouriersConsole() {
           <Card>
             <CardHeader className="pb-3 border-b">
               <CardTitle className="text-lg flex items-center gap-2">
-                <Warehouse className="h-5 w-5 text-blue-600" />
+                <Warehouse className="size-5 text-primary" />
                 In-House Delivery &amp; Cash Runners
               </CardTitle>
               <CardDescription className="text-xs mt-1">
@@ -744,11 +760,11 @@ export function CouriersConsole() {
       {/* ------------------------------------------------------------------ */}
       {/* PATHAO CREDENTIALS CONFIGURATION SHEET                              */}
       {/* ------------------------------------------------------------------ */}
-      <Sheet open={configDialogOpen} onOpenChange={setConfigDialogOpen}>
-        <SheetContent side="right" className="w-full sm:max-w-xl overflow-y-auto">
-          <SheetHeader>
+      <Sheet open={configDialogOpen} onOpenChange={handleConfigOpenChange}>
+        <SheetContent side="right" className="gap-0 p-0 sm:max-w-xl">
+          <SheetHeader className="shrink-0 border-b border-border px-5 py-4 pr-11 text-left">
             <SheetTitle className="flex items-center gap-2">
-              <Key className="h-5 w-5 text-primary" />
+              <Key className="size-5 text-primary" />
               Configure Pathao Courier Integration
             </SheetTitle>
             <SheetDescription>
@@ -757,138 +773,146 @@ export function CouriersConsole() {
             </SheetDescription>
           </SheetHeader>
 
-          <form onSubmit={handleSaveConfig} className="space-y-4 px-4 pb-4">
-            <div className="grid grid-cols-2 gap-3">
+          <form onSubmit={handleSaveConfig} className="flex min-h-0 flex-1 flex-col text-xs">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="cfg-name" className="text-xs font-medium">Account Name</Label>
+                  <Input
+                    id="cfg-name"
+                    value={formName}
+                    onChange={(e) => setFormName(e.target.value)}
+                    required
+                    className="text-xs h-8"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium">Environment</Label>
+                  <Select
+                    value={formEnv}
+                    onValueChange={(val) => val && setFormEnv(val as 'SANDBOX' | 'PRODUCTION')}
+                  >
+                    <SelectTrigger className="h-8 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="PRODUCTION">Production (Live)</SelectItem>
+                      <SelectItem value="SANDBOX">Sandbox (Testing)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium">Default Delivery Service</Label>
+                  <Select
+                    value={formService}
+                    onValueChange={(val) => val && setFormService(val as 'NORMAL' | 'ON_DEMAND')}
+                  >
+                    <SelectTrigger className="h-8 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="NORMAL">Normal Delivery</SelectItem>
+                      <SelectItem value="ON_DEMAND">On Demand (Express)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium">Default Item Type</Label>
+                  <Select
+                    value={formItemType}
+                    onValueChange={(val) => val && setFormItemType(val as 'DOCUMENT' | 'PARCEL')}
+                  >
+                    <SelectTrigger className="h-8 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="PARCEL">Parcel (E-Commerce Package)</SelectItem>
+                      <SelectItem value="DOCUMENT">Document</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
               <div className="space-y-1.5">
-                <Label htmlFor="cfg-name">Account Name</Label>
+                <Label htmlFor="cfg-client-id" className="text-xs font-medium">Client ID</Label>
                 <Input
-                  id="cfg-name"
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
+                  id="cfg-client-id"
+                  placeholder="Pathao OAuth Client ID"
+                  value={formClientId}
+                  onChange={(e) => setFormClientId(e.target.value)}
                   required
+                  className="text-xs h-8 font-mono"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <Label>Environment</Label>
-                <Select
-                  value={formEnv}
-                  onValueChange={(val) => val && setFormEnv(val as 'SANDBOX' | 'PRODUCTION')}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="PRODUCTION">Production (Live)</SelectItem>
-                    <SelectItem value="SANDBOX">Sandbox (Testing)</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Default Delivery Service</Label>
-                <Select
-                  value={formService}
-                  onValueChange={(val) => val && setFormService(val as 'NORMAL' | 'ON_DEMAND')}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="NORMAL">Normal Delivery</SelectItem>
-                    <SelectItem value="ON_DEMAND">On Demand (Express)</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label>Default Item Type</Label>
-                <Select
-                  value={formItemType}
-                  onValueChange={(val) => val && setFormItemType(val as 'DOCUMENT' | 'PARCEL')}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="PARCEL">Parcel (E-Commerce Package)</SelectItem>
-                    <SelectItem value="DOCUMENT">Document</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="cfg-client-id">Client ID</Label>
-              <Input
-                id="cfg-client-id"
-                placeholder="Pathao OAuth Client ID"
-                value={formClientId}
-                onChange={(e) => setFormClientId(e.target.value)}
-                required
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="cfg-client-secret">Client Secret</Label>
-              <Input
-                id="cfg-client-secret"
-                type="password"
-                placeholder={
-                  activeAccount
-                    ? '•••••••••••••••• (Leave blank to keep existing)'
-                    : 'Client Secret'
-                }
-                value={formClientSecret}
-                onChange={(e) => setFormClientSecret(e.target.value)}
-                required={!activeAccount}
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="cfg-username">Merchant Email / Username</Label>
+                <Label htmlFor="cfg-client-secret" className="text-xs font-medium">Client Secret</Label>
                 <Input
-                  id="cfg-username"
-                  placeholder="Registered email"
-                  value={formUsername}
-                  onChange={(e) => setFormUsername(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="cfg-password">Merchant Password</Label>
-                <Input
-                  id="cfg-password"
+                  id="cfg-client-secret"
                   type="password"
                   placeholder={
-                    activeAccount ? '•••••••••••• (Leave blank to keep)' : 'Account password'
+                    activeAccount
+                      ? '•••••••••••••••• (Leave blank to keep existing)'
+                      : 'Client Secret'
                   }
-                  value={formPassword}
-                  onChange={(e) => setFormPassword(e.target.value)}
+                  value={formClientSecret}
+                  onChange={(e) => setFormClientSecret(e.target.value)}
                   required={!activeAccount}
+                  className="text-xs h-8 font-mono"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="cfg-username" className="text-xs font-medium">Merchant Email / Username</Label>
+                  <Input
+                    id="cfg-username"
+                    placeholder="Registered email"
+                    value={formUsername}
+                    onChange={(e) => setFormUsername(e.target.value)}
+                    required
+                    className="text-xs h-8"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="cfg-password" className="text-xs font-medium">Merchant Password</Label>
+                  <Input
+                    id="cfg-password"
+                    type="password"
+                    placeholder={
+                      activeAccount ? '•••••••••••• (Leave blank to keep)' : 'Account password'
+                    }
+                    value={formPassword}
+                    onChange={(e) => setFormPassword(e.target.value)}
+                    required={!activeAccount}
+                    className="text-xs h-8 font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="cfg-webhook" className="text-xs font-medium">Webhook Secret Token (Optional)</Label>
+                <Input
+                  id="cfg-webhook"
+                  placeholder="Pathao Webhook verification token"
+                  value={formWebhookSecret}
+                  onChange={(e) => setFormWebhookSecret(e.target.value)}
+                  className="text-xs h-8 font-mono"
                 />
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="cfg-webhook">Webhook Secret Token (Optional)</Label>
-              <Input
-                id="cfg-webhook"
-                placeholder="Pathao Webhook verification token"
-                value={formWebhookSecret}
-                onChange={(e) => setFormWebhookSecret(e.target.value)}
-              />
-            </div>
-
-            <SheetFooter className="px-0 sm:flex-row sm:justify-end">
+            <SheetFooter className="shrink-0 flex-row items-center justify-end gap-2 border-t border-border bg-card/50 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]">
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setConfigDialogOpen(false)}
+                onClick={() => handleConfigOpenChange(false)}
                 disabled={busy}
               >
                 Cancel
@@ -896,7 +920,7 @@ export function CouriersConsole() {
               <Button type="submit" disabled={busy}>
                 {busy ? (
                   <>
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    <Loader2 className="size-3.5 mr-1.5 animate-spin" />
                     Saving…
                   </>
                 ) : (
@@ -907,6 +931,7 @@ export function CouriersConsole() {
           </form>
         </SheetContent>
       </Sheet>
+      {discardConfirmDialog}
     </AdminPage>
   );
 }

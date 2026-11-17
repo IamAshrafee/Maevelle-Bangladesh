@@ -45,31 +45,46 @@ export function FulfillmentStatusBadge({
   switch (status) {
     case 'DRAFT':
       return (
-        <Badge variant="outline" className={cn('gap-1 border-muted-foreground/30 text-muted-foreground', className)}>
+        <Badge
+          variant="outline"
+          className={cn('gap-1 border-muted-foreground/30 text-muted-foreground', className)}
+        >
           <Clock className="size-3" /> Draft
         </Badge>
       );
     case 'READY':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/20', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-info/10 text-info border-info/30', className)}
+        >
           <Package className="size-3" /> Ready
         </Badge>
       );
     case 'PICKING':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-warning/10 text-warning border-warning/30', className)}
+        >
           <Clock className="size-3" /> Picking
         </Badge>
       );
     case 'PACKED':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border-indigo-500/20', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-primary/10 text-primary border-primary/30', className)}
+        >
           <PackageCheck className="size-3" /> Packed
         </Badge>
       );
     case 'DISPATCHED':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-success/10 text-success border-success/30', className)}
+        >
           <CheckCircle2 className="size-3" /> Dispatched
         </Badge>
       );
@@ -102,43 +117,64 @@ export function DeliveryStatusBadge({
   switch (status) {
     case 'READY':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-warning/10 text-warning border-warning/30', className)}
+        >
           <Clock className="size-3" /> Needs booking
         </Badge>
       );
     case 'BOOKING':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/20 animate-pulse', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-info/10 text-info border-info/30 animate-pulse', className)}
+        >
           <Truck className="size-3" /> Booking…
         </Badge>
       );
     case 'BOOKED':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/20', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-primary/10 text-primary border-primary/30', className)}
+        >
           <PackageCheck className="size-3" /> Booked / Ready for handover
         </Badge>
       );
     case 'HANDED_OVER':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border-indigo-500/20', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-info/10 text-info border-info/30', className)}
+        >
           <Truck className="size-3" /> Handed over
         </Badge>
       );
     case 'IN_TRANSIT':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border-cyan-500/20', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-info/10 text-info border-info/30', className)}
+        >
           <Truck className="size-3" /> In transit
         </Badge>
       );
     case 'OUT_FOR_DELIVERY':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-purple-500/10 text-purple-700 dark:text-purple-400 border-purple-500/20 font-semibold', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-primary/10 text-primary border-primary/30 font-semibold', className)}
+        >
           <Truck className="size-3" /> Out for delivery
         </Badge>
       );
     case 'DELIVERED':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20 font-semibold', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-success/10 text-success border-success/30 font-semibold', className)}
+        >
           <CheckCircle2 className="size-3" /> Delivered
         </Badge>
       );
@@ -156,19 +192,28 @@ export function DeliveryStatusBadge({
       );
     case 'RTO_INITIATED':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/20 font-semibold', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-destructive/10 text-destructive border-destructive/30 font-semibold', className)}
+        >
           <RotateCcw className="size-3" /> RTO initiated
         </Badge>
       );
     case 'RETURNING':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-orange-500/10 text-orange-700 dark:text-orange-400 border-orange-500/20', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-warning/10 text-warning border-warning/30', className)}
+        >
           <ArrowDownLeft className="size-3" /> Returning
         </Badge>
       );
     case 'RETURNED_TO_ORIGIN':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-zinc-500/10 text-zinc-700 dark:text-zinc-300 border-zinc-500/20', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-muted text-muted-foreground border-border', className)}
+        >
           <PackageCheck className="size-3" /> Returned to origin
         </Badge>
       );
@@ -208,7 +253,10 @@ export function DeliveryOutcomeBadge({
   switch (outcome) {
     case 'DELIVERED':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20 text-[10px]', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-success/10 text-success border-success/30 text-[10px]', className)}
+        >
           <CheckCircle2 className="size-2.5" /> Outcome: Delivered
         </Badge>
       );
@@ -226,7 +274,10 @@ export function DeliveryOutcomeBadge({
       );
     case 'RETURNED_TO_ORIGIN':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-purple-500/10 text-purple-700 dark:text-purple-400 border-purple-500/20 text-[10px]', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-warning/10 text-warning border-warning/30 text-[10px]', className)}
+        >
           <RotateCcw className="size-2.5" /> Outcome: Returned
         </Badge>
       );
@@ -253,13 +304,19 @@ export function AttemptOutcomeBadge({
   switch (outcome) {
     case 'DELIVERED':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-success/10 text-success border-success/30', className)}
+        >
           <CheckCircle2 className="size-3" /> Delivered
         </Badge>
       );
     case 'CUSTOMER_UNAVAILABLE':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-amber-500/10 text-amber-700 dark:text-amber-400', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-warning/10 text-warning border-warning/30', className)}
+        >
           <Clock className="size-3" /> Customer unavailable
         </Badge>
       );
@@ -271,19 +328,28 @@ export function AttemptOutcomeBadge({
       );
     case 'ADDRESS_NOT_FOUND':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-rose-500/10 text-rose-700 dark:text-rose-400', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-destructive/10 text-destructive border-destructive/30', className)}
+        >
           <AlertTriangle className="size-3" /> Address not found
         </Badge>
       );
     case 'RESCHEDULE_REQUESTED':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-sky-500/10 text-sky-700 dark:text-sky-400', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-info/10 text-info border-info/30', className)}
+        >
           <Clock className="size-3" /> Rescheduled
         </Badge>
       );
     case 'PHONE_UNREACHABLE':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-amber-500/10 text-amber-700 dark:text-amber-400', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-warning/10 text-warning border-warning/30', className)}
+        >
           <AlertTriangle className="size-3" /> Phone unreachable
         </Badge>
       );
@@ -310,13 +376,19 @@ export function ReturnCaseStatusBadge({
   switch (status) {
     case 'OPEN':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-warning/10 text-warning border-warning/30', className)}
+        >
           <Clock className="size-3" /> Open
         </Badge>
       );
     case 'RESOLVED':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-success/10 text-success border-success/30', className)}
+        >
           <CheckCircle2 className="size-3" /> Resolved
         </Badge>
       );
@@ -341,19 +413,28 @@ export function ReturnAuthStatusBadge({
   switch (status) {
     case 'PENDING':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-amber-500/10 text-amber-700 dark:text-amber-400', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-warning/10 text-warning border-warning/30', className)}
+        >
           <Clock className="size-3" /> Auth pending
         </Badge>
       );
     case 'APPROVED':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-success/10 text-success border-success/30', className)}
+        >
           <CheckCircle2 className="size-3" /> Authorized
         </Badge>
       );
     case 'PARTIALLY_APPROVED':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-sky-500/10 text-sky-700 dark:text-sky-400', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-info/10 text-info border-info/30', className)}
+        >
           Partial auth
         </Badge>
       );
@@ -390,13 +471,19 @@ export function ReturnTransportStatusBadge({
       );
     case 'IN_TRANSIT':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/20', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-info/10 text-info border-info/30', className)}
+        >
           <Truck className="size-3" /> Returning
         </Badge>
       );
     case 'ARRIVED':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20 font-semibold', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-success/10 text-success border-success/30 font-semibold', className)}
+        >
           <PackageCheck className="size-3" /> Arrived at warehouse
         </Badge>
       );
@@ -427,13 +514,19 @@ export function ReturnReceiptStatusBadge({
       );
     case 'PARTIALLY_RECEIVED':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-amber-500/10 text-amber-700 dark:text-amber-400', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-warning/10 text-warning border-warning/30', className)}
+        >
           Partial receipt
         </Badge>
       );
     case 'RECEIVED':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-success/10 text-success border-success/30', className)}
+        >
           <PackageCheck className="size-3" /> Received into inspection
         </Badge>
       );
@@ -458,19 +551,28 @@ export function ReturnInspectionStatusBadge({
   switch (status) {
     case 'PENDING':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-amber-500/10 text-amber-700 dark:text-amber-400', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-warning/10 text-warning border-warning/30', className)}
+        >
           <Clock className="size-3" /> Inspection pending
         </Badge>
       );
     case 'PARTIALLY_INSPECTED':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-sky-500/10 text-sky-700 dark:text-sky-400', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-info/10 text-info border-info/30', className)}
+        >
           Partially inspected
         </Badge>
       );
     case 'COMPLETED':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-success/10 text-success border-success/30', className)}
+        >
           <CheckCircle2 className="size-3" /> Inspected & dispositioned
         </Badge>
       );
@@ -489,19 +591,28 @@ export function InventoryDispositionBadge({
   switch (outcome) {
     case 'SELLABLE':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-success/10 text-success border-success/30', className)}
+        >
           <CheckCircle2 className="size-3" /> Restocked (Sellable)
         </Badge>
       );
     case 'DAMAGED':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/20', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-destructive/10 text-destructive border-destructive/30', className)}
+        >
           <AlertTriangle className="size-3" /> Restocked (Damaged)
         </Badge>
       );
     case 'QUARANTINE':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-warning/10 text-warning border-warning/30', className)}
+        >
           <Clock className="size-3" /> Quarantined
         </Badge>
       );
@@ -531,13 +642,19 @@ export function CustomerRiskBadge({
   switch (level) {
     case 'LOW':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-success/10 text-success border-success/30', className)}
+        >
           <ShieldCheck className="size-3" /> Reliable history
         </Badge>
       );
     case 'MODERATE':
       return (
-        <Badge variant="secondary" className={cn('gap-1 bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20', className)}>
+        <Badge
+          variant="secondary"
+          className={cn('gap-1 bg-warning/10 text-warning border-warning/30', className)}
+        >
           <AlertTriangle className="size-3" /> Moderate risk
         </Badge>
       );
@@ -550,7 +667,10 @@ export function CustomerRiskBadge({
     case 'INSUFFICIENT_HISTORY':
     default:
       return (
-        <Badge variant="outline" className={cn('gap-1 text-muted-foreground border-muted-foreground/30', className)}>
+        <Badge
+          variant="outline"
+          className={cn('gap-1 text-muted-foreground border-muted-foreground/30', className)}
+        >
           <HelpCircle className="size-3" /> Limited history
         </Badge>
       );

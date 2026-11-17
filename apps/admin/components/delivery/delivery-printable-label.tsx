@@ -12,7 +12,7 @@ export function DeliveryPrintableLabel({ delivery }: { readonly delivery: Delive
   return (
     <section
       aria-label={`Printable consignment label for delivery ${delivery.deliveryNumber}`}
-      className="printable-document hidden print:block max-w-md space-y-4 border border-neutral-400 bg-white p-5 text-black"
+      className="printable-document hidden print:block max-w-md space-y-4 border border-neutral-400 bg-white p-5 text-black print:break-after-page print:m-0 print:p-4"
     >
       <header className="flex items-start justify-between border-b border-neutral-300 pb-3">
         <div>
