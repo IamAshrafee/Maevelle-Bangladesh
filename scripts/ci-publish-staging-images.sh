@@ -29,13 +29,25 @@ for SERVICE in "${SERVICES[@]}"; do
     "$IMAGE")" = "$CIRCLE_SHA1"
 done
 
+# The verification target has source and test dependencies. It is never pushed.
+API_VERIFY="maevelle-api-verification:${SHORT}"
+docker build --platform linux/amd64 --target verify \
+  -f infrastructure/docker/Dockerfile.api -t "$API_VERIFY" .
+
+echo "========== BACKEND ARTIFACT EXCLUSION =========="
+for SERVICE in api worker; do
+  docker run --rm -i --network none --entrypoint node \
+    "${IMAGE_PREFIX}-${SERVICE}:staging-${SHORT}" --input-type=module - check "$SERVICE" /app \
+    < scripts/release/backend-artifact.mjs
+done
+
 echo "========== MIGRATION HISTORY POLICY =========="
 docker run --rm --network none --entrypoint node \
   "${IMAGE_PREFIX}-api:staging-${SHORT}" \
   /app/scripts/check-migration-history.mjs
 docker run --rm --network none --entrypoint node \
-  "${IMAGE_PREFIX}-api:staging-${SHORT}" \
-  --test /app/scripts/check-migration-history.test.mjs
+  "$API_VERIFY" \
+  --test /workspace/scripts/check-migration-history.test.mjs
 
 echo "========== API AND WORKER MODULE CHECKS =========="
 
@@ -148,8 +160,8 @@ echo "========== TEST REAL DATABASE MIGRATIONS =========="
 docker run --rm \
   --network "$NETWORK" \
   --env-file "$ENVFILE" \
-  --entrypoint /app/node_modules/.bin/vitest \
-  "${IMAGE_PREFIX}-api:staging-${SHORT}" \
+  --entrypoint /workspace/node_modules/.bin/vitest \
+  "$API_VERIFY" \
   run packages/database/src/migrate.test.ts
 
 docker run --rm \
@@ -157,8 +169,8 @@ docker run --rm \
   --env-file "$ENVFILE" \
   -e UPGRADE_TEST_ALLOW=1 \
   --entrypoint node \
-  "${IMAGE_PREFIX}-api:staging-${SHORT}" \
-  /app/packages/database/dist/src/upgrade-test-cli.js
+  "$API_VERIFY" \
+  /workspace/packages/database/dist/src/upgrade-test-cli.js
 
 docker run --rm \
   --network "$NETWORK" \
