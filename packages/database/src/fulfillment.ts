@@ -31,6 +31,25 @@ export class FulfillmentDomainError extends Error {
   }
 }
 
+export interface FulfillmentRecipientView {
+  readonly name: string;
+  readonly phone: string;
+  readonly address?: string;
+  readonly city?: string;
+  readonly district?: string;
+}
+
+export interface FulfillmentDeliverySummaryView {
+  readonly id: string;
+  readonly deliveryNumber: string;
+  readonly operationalStatus: string;
+  readonly courierName?: string;
+  readonly trackingReference?: string;
+  readonly trackingUrl?: string;
+  readonly codRequired?: boolean;
+  readonly codExpectedAmount?: string;
+}
+
 export interface FulfillmentView {
   readonly id: string;
   readonly version: number;
@@ -50,6 +69,12 @@ export interface FulfillmentView {
     quantity: string;
     consumed: string;
   }[];
+  readonly recipient?: FulfillmentRecipientView;
+  readonly paymentMethod?: string;
+  readonly totalAmount?: string;
+  readonly currencyCode?: string;
+  readonly delivery?: FulfillmentDeliverySummaryView | null;
+  readonly totalUnits?: number;
 }
 
 function fingerprint(input: unknown): string {
@@ -174,13 +199,47 @@ export async function getFulfillment(
     status: FulfillmentStatus;
     created_at: Date;
     dispatched_at: Date | null;
+    payment_method: string | null;
+    total_amount: string | null;
+    currency_code: string | null;
+    recipient_name: string | null;
+    phone: string | null;
+    address_line_1: string | null;
+    city: string | null;
+    district: string | null;
+    delivery_id: string | null;
+    delivery_number: string | null;
+    delivery_status: string | null;
+    manual_carrier_name: string | null;
+    tracking_reference: string | null;
+    delivery_cod_required: boolean | null;
+    delivery_cod_expected_amount: string | null;
+    courier_provider_code: string | null;
+    courier_tracking_number: string | null;
+    courier_tracking_url: string | null;
   }>`
     select fulfillment.id, fulfillment.version::text, fulfillment.fulfillment_number, fulfillment.order_id,
       order_row.order_number, fulfillment.location_id, location.name as location_name, fulfillment.status,
-      fulfillment.created_at, fulfillment.dispatched_at
+      fulfillment.created_at, fulfillment.dispatched_at,
+      order_row.payment_method, order_row.total_amount::text, order_row.currency_code,
+      addr.recipient_name, addr.phone, addr.address_line_1, addr.city, addr.district,
+      del.id as delivery_id, del.delivery_number, del.operational_status as delivery_status,
+      del.manual_carrier_name, del.tracking_reference, del.cod_required as delivery_cod_required,
+      del.cod_expected_amount::text as delivery_cod_expected_amount,
+      booking.provider_code as courier_provider_code,
+      booking.tracking_number as courier_tracking_number,
+      booking.tracking_url as courier_tracking_url
     from fulfillment.fulfillments fulfillment
     join orders.orders order_row on order_row.id = fulfillment.order_id
     join warehouse.locations location on location.id = fulfillment.location_id
+    left join orders.order_addresses addr on addr.order_id = order_row.id and addr.address_type = 'DELIVERY'
+    left join delivery.deliveries del on del.fulfillment_id = fulfillment.id
+    left join lateral (
+      select cb.provider_code, cb.tracking_number, cb.tracking_url
+      from delivery.courier_bookings cb
+      where cb.delivery_id = del.id and cb.status in ('BOOKED', 'PENDING')
+      order by cb.created_at desc limit 1
+    ) booking on true
     where fulfillment.organization_id = ${input.organizationId} and fulfillment.id = ${input.fulfillmentId}
   `.execute(db);
   const row = header.rows[0];
@@ -201,6 +260,44 @@ export async function getFulfillment(
     where line.organization_id = ${input.organizationId} and line.fulfillment_id = ${row.id}
     order by line.created_at asc, line.id asc
   `.execute(db);
+
+  const mappedLines = lines.rows.map((line) => ({
+    id: line.id,
+    orderLineId: line.order_line_id,
+    sku: line.sku_snapshot,
+    productTitle: line.product_title_snapshot,
+    quantity: line.quantity,
+    consumed: line.consumed,
+  }));
+  const totalUnits = mappedLines.reduce((acc, l) => acc + (Number(l.quantity) || 0), 0);
+
+  const recipient: FulfillmentRecipientView | undefined = row.recipient_name
+    ? {
+        name: row.recipient_name,
+        phone: row.phone || '',
+        ...(row.address_line_1 ? { address: row.address_line_1 } : {}),
+        ...(row.city ? { city: row.city } : {}),
+        ...(row.district ? { district: row.district } : {}),
+      }
+    : undefined;
+
+  const courierName = row.courier_provider_code || row.manual_carrier_name;
+  const trackingReference = row.courier_tracking_number || row.tracking_reference;
+  const trackingUrl = row.courier_tracking_url;
+
+  const delivery: FulfillmentDeliverySummaryView | null = row.delivery_id
+    ? {
+        id: row.delivery_id,
+        deliveryNumber: row.delivery_number || '',
+        operationalStatus: row.delivery_status || 'READY',
+        ...(courierName ? { courierName } : {}),
+        ...(trackingReference ? { trackingReference } : {}),
+        ...(trackingUrl ? { trackingUrl } : {}),
+        codRequired: row.delivery_cod_required ?? false,
+        codExpectedAmount: row.delivery_cod_expected_amount || '0',
+      }
+    : null;
+
   return {
     id: row.id,
     version: Number(row.version),
@@ -212,14 +309,13 @@ export async function getFulfillment(
     status: row.status,
     createdAt: row.created_at.toISOString(),
     ...(row.dispatched_at ? { dispatchedAt: row.dispatched_at.toISOString() } : {}),
-    lines: lines.rows.map((line) => ({
-      id: line.id,
-      orderLineId: line.order_line_id,
-      sku: line.sku_snapshot,
-      productTitle: line.product_title_snapshot,
-      quantity: line.quantity,
-      consumed: line.consumed,
-    })),
+    lines: mappedLines,
+    ...(recipient ? { recipient } : {}),
+    ...(row.payment_method ? { paymentMethod: row.payment_method } : {}),
+    ...(row.total_amount ? { totalAmount: row.total_amount } : {}),
+    ...(row.currency_code ? { currencyCode: row.currency_code } : {}),
+    delivery,
+    totalUnits,
   };
 }
 
@@ -261,20 +357,26 @@ export async function listFulfillmentPage(
     sql<{ id: string }>`select fulfillment.id
       from fulfillment.fulfillments fulfillment
       join orders.orders order_row on order_row.id=fulfillment.order_id and order_row.organization_id=fulfillment.organization_id
+      left join orders.order_addresses addr on addr.order_id=order_row.id and addr.address_type='DELIVERY'
       where fulfillment.organization_id=${organizationId}
         and (${status}::text is null or fulfillment.status=${status})
         and (${search}::text is null or fulfillment.fulfillment_number ilike '%'||${search}||'%'
-          or order_row.order_number ilike '%'||${search}||'%')
+          or order_row.order_number ilike '%'||${search}||'%'
+          or addr.recipient_name ilike '%'||${search}||'%'
+          or addr.phone ilike '%'||${search}||'%')
         ${locationFilter}
       order by fulfillment.created_at desc,fulfillment.id desc
       limit ${pageSize} offset ${offset}`.execute(db),
-    sql<{ total: string }>`select count(*)::text as total
+    sql<{ total: string }>`select count(distinct fulfillment.id)::text as total
       from fulfillment.fulfillments fulfillment
       join orders.orders order_row on order_row.id=fulfillment.order_id and order_row.organization_id=fulfillment.organization_id
+      left join orders.order_addresses addr on addr.order_id=order_row.id and addr.address_type='DELIVERY'
       where fulfillment.organization_id=${organizationId}
         and (${status}::text is null or fulfillment.status=${status})
         and (${search}::text is null or fulfillment.fulfillment_number ilike '%'||${search}||'%'
-          or order_row.order_number ilike '%'||${search}||'%')
+          or order_row.order_number ilike '%'||${search}||'%'
+          or addr.recipient_name ilike '%'||${search}||'%'
+          or addr.phone ilike '%'||${search}||'%')
         ${locationFilter}`.execute(db),
   ]);
   const totalItems = Number(total.rows[0]?.total ?? 0);

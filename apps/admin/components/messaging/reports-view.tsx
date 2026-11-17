@@ -4,23 +4,46 @@ import {
   CalendarClock,
   CheckCircle2,
   Clock3,
+  Facebook,
   HelpCircle,
   Inbox,
+  Instagram,
   MessageCircle,
+  MessageSquare,
   MessageSquareReply,
   MessageSquareText,
   RefreshCw,
+  Sparkles,
+  TrendingUp,
   UsersRound,
 } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { format, subDays } from 'date-fns';
 import type { MessagingReportSummary } from '@maevelle/contracts/messaging';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { ErrorState } from '@/components/ui/page-shell';
 import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Stats,
+  StatsCard,
+  StatsDescription,
+  StatsTitle,
+  StatsValue,
+} from '@/components/ui/stats';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
 import * as api from './api';
 
 export function ReportsView() {
@@ -77,40 +100,56 @@ export function ReportsView() {
   const totals = report?.totals;
 
   return (
-    <div className="h-full overflow-y-auto p-4 sm:p-6">
+    <div className="h-full overflow-y-auto p-4 sm:p-6 bg-background">
       <div className="mx-auto max-w-6xl space-y-6">
-        {/* Date Filters & Presets */}
-        <div className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-end sm:justify-between">
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="space-y-1 text-sm font-medium">
-              From
+        {/* Header & Date Controls */}
+        <div className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between shadow-2xs">
+          <div>
+            <h2 className="text-xl font-bold tracking-tight">Messaging Analytics</h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Service velocity, volume distribution, team workload, and resolution performance.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 bg-muted/40 p-1 rounded-lg border border-border">
+              <label className="text-xs text-muted-foreground pl-1.5 font-medium">From</label>
               <Input
                 type="date"
                 value={range.from}
                 onChange={(event) => setRange({ ...range, from: event.target.value })}
+                className="h-8 text-xs font-mono w-32 border-0 bg-transparent shadow-none"
               />
-            </label>
-            <label className="space-y-1 text-sm font-medium">
-              To
+              <span className="text-xs text-muted-foreground font-mono">→</span>
+              <label className="text-xs text-muted-foreground font-medium">To</label>
               <Input
                 type="date"
                 value={range.to}
                 onChange={(event) => setRange({ ...range, to: event.target.value })}
+                className="h-8 text-xs font-mono w-32 border-0 bg-transparent shadow-none"
               />
-            </label>
-            <Button onClick={() => void load()}>Apply range</Button>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5 pt-1 sm:pt-0">
-            <span className="text-xs text-muted-foreground mr-1">Quick presets:</span>
-            <Button variant="outline" size="sm" onClick={() => setPresetDays(7)}>
-              7 days
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => setPresetDays(30)}>
-              30 days
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => setPresetDays(90)}>
-              90 days
-            </Button>
+              <Button size="sm" className="h-8 px-3 text-xs" onClick={() => void load()}>
+                Apply
+              </Button>
+            </div>
+
+            <div className="flex items-center gap-1">
+              {[
+                { label: '7d', days: 7 },
+                { label: '30d', days: 30 },
+                { label: '90d', days: 90 },
+              ].map((preset) => (
+                <Button
+                  key={preset.label}
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPresetDays(preset.days)}
+                  className="h-8 px-2.5 text-xs font-mono"
+                >
+                  {preset.label}
+                </Button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -139,221 +178,293 @@ export function ReportsView() {
             </div>
           </div>
         ) : (
-          <div className={state === 'loading' ? 'opacity-60 transition-opacity space-y-6' : 'space-y-6'}>
-            {/* Top-Level Operational KPIs */}
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <Metric
-                icon={MessageSquareText}
-                label="Total conversations"
-                value={String(totals.total ?? 0)}
-              />
-          <Metric
-            icon={Clock3}
-            label="Avg. first response"
-            value={duration(report.response.averageFirstResponseSeconds)}
-            subtext={`${report.response.firstResponseCount} responses measured`}
-          />
-          <Metric
-            icon={CheckCircle2}
-            label="Avg. resolution time"
-            value={duration(report.response.averageResolutionSeconds)}
-            subtext={`${report.response.resolutionCount} resolved`}
-          />
-          <Metric
-            icon={UsersRound}
-            label="Active agents"
-            value={String(report.byAgent.length)}
-            subtext="with assigned or reply activity"
-          />
-        </div>
+          <div className={cn('space-y-6 transition-opacity duration-150', state === 'loading' && 'opacity-60')}>
+            {/* Primary KPI Stats Grid */}
+            <div>
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+                Operational Velocity & Scale
+              </h3>
+              <Stats className="grid-cols-2 lg:grid-cols-4">
+                <StatsCard>
+                  <StatsTitle className="flex items-center gap-1.5">
+                    <MessageSquareText className="size-3.5 text-primary" />
+                    Total Conversations
+                  </StatsTitle>
+                  <StatsValue>{totals.total ?? 0}</StatsValue>
+                  <StatsDescription>Total threads in active range</StatsDescription>
+                </StatsCard>
 
-        {/* Secondary Metrics: Messages, Unanswered & Reopened */}
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <Metric
-            icon={Inbox}
-            label="Inbound customer messages"
-            value={String(totals.inboundMessages ?? 0)}
-          />
-          <Metric
-            icon={MessageSquareReply}
-            label="Outbound staff replies"
-            value={String(totals.outboundMessages ?? 0)}
-          />
-          <Metric
-            icon={HelpCircle}
-            label="Unanswered conversations"
-            value={String(totals.unanswered ?? 0)}
-            highlight={Boolean(totals.unanswered && totals.unanswered > 0)}
-          />
-          <Metric
-            icon={RefreshCw}
-            label="Reopened conversations"
-            value={String(totals.reopened ?? 0)}
-          />
-        </div>
+                <StatsCard>
+                  <StatsTitle className="flex items-center gap-1.5">
+                    <Clock3 className="size-3.5 text-primary" />
+                    Avg. First Response
+                  </StatsTitle>
+                  <StatsValue>{duration(report.response.averageFirstResponseSeconds)}</StatsValue>
+                  <StatsDescription>{report.response.firstResponseCount} responses measured</StatsDescription>
+                </StatsCard>
 
-        {/* Conversation Status Distribution & Follow-ups */}
-        <div className="grid gap-4 lg:grid-cols-2">
-          {/* Status Breakdown */}
-          <section className="rounded-xl border border-border bg-card p-4">
-            <h3 className="text-sm font-semibold">Conversation status breakdown</h3>
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-              <StatusCard label="New" count={totals.new ?? 0} />
-              <StatusCard label="Open" count={totals.open ?? 0} />
-              <StatusCard label="Pending" count={totals.pending ?? 0} />
-              <StatusCard label="Resolved" count={totals.resolved ?? 0} />
-              <StatusCard label="Closed" count={totals.closed ?? 0} />
-            </div>
-          </section>
+                <StatsCard>
+                  <StatsTitle className="flex items-center gap-1.5">
+                    <CheckCircle2 className="size-3.5 text-success" />
+                    Avg. Resolution Time
+                  </StatsTitle>
+                  <StatsValue>{duration(report.response.averageResolutionSeconds)}</StatsValue>
+                  <StatsDescription>{report.response.resolutionCount} resolved tickets</StatsDescription>
+                </StatsCard>
 
-          {/* Follow-ups Breakdown */}
-          <section className="rounded-xl border border-border bg-card p-4">
-            <div className="flex items-center gap-2">
-              <CalendarClock className="size-4 text-primary" />
-              <h3 className="text-sm font-semibold">Follow-up operations</h3>
+                <StatsCard>
+                  <StatsTitle className="flex items-center gap-1.5">
+                    <UsersRound className="size-3.5 text-primary" />
+                    Active Team Agents
+                  </StatsTitle>
+                  <StatsValue>{report.byAgent.length}</StatsValue>
+                  <StatsDescription>Team members with assignments</StatsDescription>
+                </StatsCard>
+              </Stats>
             </div>
-            <div className="mt-4 grid grid-cols-2 gap-3">
-              <div className="rounded-xl border border-border bg-muted/30 p-3">
-                <p className="text-xs text-muted-foreground">Pending reminders</p>
-                <p className="mt-2 font-mono text-2xl font-semibold tabular-nums">
-                  {totals.pendingFollowUps ?? 0}
-                </p>
-              </div>
-              <div
-                className={`rounded-xl border p-3 ${
-                  totals.overdueFollowUps
-                    ? 'border-destructive/40 bg-destructive/10'
-                    : 'border-border bg-muted/30'
-                }`}
-              >
-                <p className="text-xs text-muted-foreground">Overdue follow-ups</p>
-                <p
-                  className={`mt-2 font-mono text-2xl font-semibold tabular-nums ${
-                    totals.overdueFollowUps ? 'text-destructive' : ''
-                  }`}
-                >
-                  {totals.overdueFollowUps ?? 0}
-                </p>
-              </div>
-            </div>
-          </section>
-        </div>
 
-        {/* Channel Distribution & Agent Workload */}
-        <div className="grid gap-4 lg:grid-cols-2">
-          <section className="rounded-xl border border-border bg-card p-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold">Volume by channel</h3>
-              <Badge variant="outline" className="text-xs">
-                {report.byChannel.length} channel{report.byChannel.length === 1 ? '' : 's'}
-              </Badge>
+            {/* Secondary KPIs */}
+            <div>
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+                Message Throughput & Health
+              </h3>
+              <Stats className="grid-cols-2 lg:grid-cols-4">
+                <StatsCard>
+                  <StatsTitle className="flex items-center gap-1.5">
+                    <Inbox className="size-3.5 text-primary" />
+                    Inbound Messages
+                  </StatsTitle>
+                  <StatsValue>{totals.inboundMessages ?? 0}</StatsValue>
+                  <StatsDescription>Customer messages received</StatsDescription>
+                </StatsCard>
+
+                <StatsCard>
+                  <StatsTitle className="flex items-center gap-1.5">
+                    <MessageSquareReply className="size-3.5 text-primary" />
+                    Outbound Replies
+                  </StatsTitle>
+                  <StatsValue>{totals.outboundMessages ?? 0}</StatsValue>
+                  <StatsDescription>Staff replies sent</StatsDescription>
+                </StatsCard>
+
+                <StatsCard className={cn(Boolean(totals.unanswered && totals.unanswered > 0) && 'bg-warning/5')}>
+                  <StatsTitle className="flex items-center gap-1.5">
+                    <HelpCircle className={cn('size-3.5', Boolean(totals.unanswered && totals.unanswered > 0) ? 'text-warning' : 'text-primary')} />
+                    Unanswered Threads
+                  </StatsTitle>
+                  <StatsValue className={cn(Boolean(totals.unanswered && totals.unanswered > 0) && 'text-warning font-bold')}>
+                    {totals.unanswered ?? 0}
+                  </StatsValue>
+                  <StatsDescription>Awaiting first staff response</StatsDescription>
+                </StatsCard>
+
+                <StatsCard>
+                  <StatsTitle className="flex items-center gap-1.5">
+                    <RefreshCw className="size-3.5 text-primary" />
+                    Reopened Threads
+                  </StatsTitle>
+                  <StatsValue>{totals.reopened ?? 0}</StatsValue>
+                  <StatsDescription>Resumed after previous resolution</StatsDescription>
+                </StatsCard>
+              </Stats>
             </div>
-            <div className="mt-4 space-y-3">
-              {report.byChannel.map((item) => {
-                const max = Math.max(1, ...report.byChannel.map((row) => row.count));
-                return (
-                  <div key={item.channelKind}>
-                    <div className="mb-1 flex justify-between text-xs">
-                      <span className="flex items-center gap-1.5 font-medium">
-                        <MessageCircle className="size-3.5 text-primary" />
-                        {item.channelKind.toLowerCase()}
-                      </span>
-                      <span className="font-mono tabular-nums">{item.count}</span>
-                    </div>
-                    <div className="h-2 rounded-full bg-muted">
+
+            {/* Status Breakdown & Follow-ups */}
+            <div className="grid gap-4 lg:grid-cols-2">
+              {/* Status Breakdown Card */}
+              <Card className="shadow-2xs border-border">
+                <CardHeader>
+                  <CardTitle className="text-sm font-semibold">Conversation Status Distribution</CardTitle>
+                  <CardDescription className="text-xs">
+                    Current lifecycle state of all recorded conversations
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    {[
+                      { label: 'New', count: totals.new ?? 0, color: 'text-info bg-info/10 border-info/20' },
+                      { label: 'Open', count: totals.open ?? 0, color: 'text-primary bg-primary/10 border-primary/20' },
+                      { label: 'Pending', count: totals.pending ?? 0, color: 'text-warning bg-warning/10 border-warning/20' },
+                      { label: 'Resolved', count: totals.resolved ?? 0, color: 'text-success bg-success/10 border-success/20' },
+                      { label: 'Closed', count: totals.closed ?? 0, color: 'text-muted-foreground bg-muted/40 border-border' },
+                    ].map((status) => (
                       <div
-                        className="h-2 rounded-full bg-primary transition-colors"
-                        style={{ width: `${(item.count / max) * 100}%` }}
-                      />
+                        key={status.label}
+                        className={cn('rounded-xl border p-3 text-center transition-colors', status.color)}
+                      >
+                        <p className="text-xs font-medium">{status.label}</p>
+                        <p className="mt-1 font-mono text-xl font-bold tabular-nums">{status.count}</p>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Follow-up Operations Card */}
+              <Card className="shadow-2xs border-border">
+                <CardHeader>
+                  <div className="flex items-center gap-2">
+                    <CalendarClock className="size-4 text-primary" />
+                    <CardTitle className="text-sm font-semibold">Scheduled Follow-up Reminders</CardTitle>
+                  </div>
+                  <CardDescription className="text-xs">
+                    Operational task queue status across customer conversations
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="rounded-xl border border-border bg-muted/20 p-4">
+                      <p className="text-xs text-muted-foreground font-medium">Pending Reminders</p>
+                      <p className="mt-2 font-mono text-3xl font-bold tabular-nums">
+                        {totals.pendingFollowUps ?? 0}
+                      </p>
+                      <p className="mt-1 text-[11px] text-muted-foreground">Scheduled for future action</p>
+                    </div>
+
+                    <div
+                      className={cn(
+                        'rounded-xl border p-4 transition-colors',
+                        totals.overdueFollowUps
+                          ? 'border-destructive/40 bg-destructive/10'
+                          : 'border-border bg-muted/20',
+                      )}
+                    >
+                      <p className="text-xs text-muted-foreground font-medium">Overdue Reminders</p>
+                      <p
+                        className={cn(
+                          'mt-2 font-mono text-3xl font-bold tabular-nums',
+                          totals.overdueFollowUps ? 'text-destructive' : 'text-foreground',
+                        )}
+                      >
+                        {totals.overdueFollowUps ?? 0}
+                      </p>
+                      <p className="mt-1 text-[11px] text-muted-foreground">Passed deadline without closure</p>
                     </div>
                   </div>
-                );
-              })}
-              {!report.byChannel.length ? (
-                <p className="py-6 text-center text-xs text-muted-foreground">
-                  No conversation activity in this period.
-                </p>
-              ) : null}
+                </CardContent>
+              </Card>
             </div>
-          </section>
 
-          <section className="rounded-xl border border-border bg-card p-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold">Agent workload & replies</h3>
-              <Badge variant="outline" className="text-xs">
-                {report.byAgent.length} agent{report.byAgent.length === 1 ? '' : 's'}
-              </Badge>
-            </div>
-            <div className="mt-3 divide-y divide-border">
-              {report.byAgent.map((agent) => (
-                <div
-                  key={agent.membershipId}
-                  className="grid grid-cols-[1fr_auto_auto] items-center gap-3 py-2.5 text-sm"
-                >
-                  <span className="truncate font-medium">{agent.displayName}</span>
-                  <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                    {agent.assigned} assigned
-                  </span>
-                  <Badge variant="secondary" className="font-mono text-xs tabular-nums">
-                    {agent.outboundMessages} replies
+            {/* Channel Breakdown & Team Workload Table */}
+            <div className="grid gap-4 lg:grid-cols-2">
+              {/* Channel Breakdown */}
+              <Card className="shadow-2xs border-border">
+                <CardHeader className="flex flex-row items-center justify-between pb-3">
+                  <div>
+                    <CardTitle className="text-sm font-semibold">Volume by Channel</CardTitle>
+                    <CardDescription className="text-xs">Inbound traffic per connected service</CardDescription>
+                  </div>
+                  <Badge variant="outline" className="font-mono text-xs tabular-nums">
+                    {report.byChannel.length} channel{report.byChannel.length === 1 ? '' : 's'}
                   </Badge>
-                </div>
-              ))}
-              {!report.byAgent.length ? (
-                <p className="py-6 text-center text-xs text-muted-foreground">
-                  No agent activity recorded in this period.
-                </p>
-              ) : null}
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {report.byChannel.map((item) => {
+                    const max = Math.max(1, ...report.byChannel.map((row) => row.count));
+                    const percentage = Math.round((item.count / (totals.total || 1)) * 100);
+
+                    const channelIcon =
+                      item.channelKind === 'FACEBOOK' ? (
+                        <Facebook className="size-4 text-[#1877f2]" />
+                      ) : item.channelKind === 'INSTAGRAM' ? (
+                        <Instagram className="size-4 text-primary" />
+                      ) : (
+                        <MessageSquare className="size-4 text-primary" />
+                      );
+
+                    const channelLabel =
+                      item.channelKind === 'FACEBOOK'
+                        ? 'Facebook Messenger'
+                        : item.channelKind === 'INSTAGRAM'
+                          ? 'Instagram Direct'
+                          : 'Website Live Chat';
+
+                    return (
+                      <div key={item.channelKind} className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="flex items-center gap-2 font-medium">
+                            {channelIcon}
+                            {channelLabel}
+                          </span>
+                          <span className="font-mono tabular-nums text-muted-foreground">
+                            {item.count} threads ({percentage}%)
+                          </span>
+                        </div>
+                        <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-primary transition-all duration-300"
+                            style={{ width: `${(item.count / max) * 100}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {!report.byChannel.length ? (
+                    <p className="py-8 text-center text-xs text-muted-foreground">
+                      No channel activity in this time range.
+                    </p>
+                  ) : null}
+                </CardContent>
+              </Card>
+
+              {/* Agent Workload Table */}
+              <Card className="shadow-2xs border-border">
+                <CardHeader className="flex flex-row items-center justify-between pb-3">
+                  <div>
+                    <CardTitle className="text-sm font-semibold">Staff Workload & Replies</CardTitle>
+                    <CardDescription className="text-xs">Assigned load and response throughput</CardDescription>
+                  </div>
+                  <Badge variant="outline" className="font-mono text-xs tabular-nums">
+                    {report.byAgent.length} agent{report.byAgent.length === 1 ? '' : 's'}
+                  </Badge>
+                </CardHeader>
+                <CardContent className="p-0">
+                  <Table density="compact" containerClassName="border-0 rounded-none shadow-none">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Staff Member</TableHead>
+                        <TableHead className="text-right">Assigned</TableHead>
+                        <TableHead className="text-right">Outbound Replies</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {report.byAgent.map((agent) => (
+                        <TableRow key={agent.membershipId}>
+                          <TableCell className="font-medium text-xs">
+                            <div className="flex items-center gap-2">
+                              <Avatar size="sm">
+                                <AvatarFallback className="text-[10px]">
+                                  {agent.displayName.slice(0, 2).toUpperCase()}
+                                </AvatarFallback>
+                              </Avatar>
+                              <span className="truncate max-w-40">{agent.displayName}</span>
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-xs tabular-nums text-muted-foreground">
+                            {agent.assigned}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Badge variant="secondary" className="font-mono text-xs tabular-nums">
+                              {agent.outboundMessages} replies
+                            </Badge>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                      {!report.byAgent.length ? (
+                        <TableRow>
+                          <TableCell colSpan={3} className="text-center py-8 text-xs text-muted-foreground">
+                            No staff reply activity recorded in this period.
+                          </TableCell>
+                        </TableRow>
+                      ) : null}
+                    </TableBody>
+                  </Table>
+                </CardContent>
+              </Card>
             </div>
-          </section>
-        </div>
+          </div>
+        )}
       </div>
-      )}
-    </div>
-  </div>
-  );
-}
-
-function Metric({
-  icon: Icon,
-  label,
-  value,
-  subtext,
-  highlight,
-}: {
-  icon: LucideIcon;
-  label: string;
-  value: string;
-  subtext?: string;
-  highlight?: boolean;
-}) {
-  return (
-    <div
-      className={`rounded-xl border p-4 shadow-2xs ${
-        highlight ? 'border-warning/50 bg-warning/5' : 'border-border bg-card'
-      }`}
-    >
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <Icon className="size-4 text-primary" />
-        {label}
-      </div>
-      <p
-        className={`mt-2 font-mono text-2xl font-semibold tabular-nums ${
-          highlight ? 'text-warning' : ''
-        }`}
-      >
-        {value}
-      </p>
-      {subtext ? <p className="mt-1 text-[11px] text-muted-foreground">{subtext}</p> : null}
-    </div>
-  );
-}
-
-function StatusCard({ label, count }: { label: string; count: number }) {
-  return (
-    <div className="rounded-xl border border-border bg-muted/20 p-2.5 text-center">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="mt-1 font-mono text-lg font-semibold tabular-nums">{count}</p>
     </div>
   );
 }
@@ -364,4 +475,3 @@ function duration(seconds: number | null) {
   if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
   return `${(seconds / 3600).toFixed(1)}h`;
 }
-

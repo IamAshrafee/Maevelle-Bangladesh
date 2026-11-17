@@ -3707,6 +3707,25 @@ export interface FulfillmentLineDto {
   readonly consumed: string;
 }
 
+export interface FulfillmentRecipientDto {
+  readonly name: string;
+  readonly phone: string;
+  readonly address?: string;
+  readonly city?: string;
+  readonly district?: string;
+}
+
+export interface FulfillmentDeliverySummaryDto {
+  readonly id: string;
+  readonly deliveryNumber: string;
+  readonly operationalStatus: string;
+  readonly courierName?: string;
+  readonly trackingReference?: string;
+  readonly trackingUrl?: string;
+  readonly codRequired?: boolean;
+  readonly codExpectedAmount?: string;
+}
+
 export interface FulfillmentDto {
   readonly id: string;
   readonly version: number;
@@ -3719,6 +3738,12 @@ export interface FulfillmentDto {
   readonly createdAt: string;
   readonly dispatchedAt?: string;
   readonly lines: readonly FulfillmentLineDto[];
+  readonly recipient?: FulfillmentRecipientDto;
+  readonly paymentMethod?: string;
+  readonly totalAmount?: string;
+  readonly currencyCode?: string;
+  readonly delivery?: FulfillmentDeliverySummaryDto | null;
+  readonly totalUnits?: number;
 }
 
 export interface CreateFulfillmentInputDto {

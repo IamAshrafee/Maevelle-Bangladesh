@@ -60,3 +60,45 @@ export function formatMoney(value: string, currency = 'BDT') {
   }).format(amount);
 }
 
+export function formatLocalDateTime(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const year = date.getFullYear();
+  const month = pad(date.getMonth() + 1);
+  const day = pad(date.getDate());
+  const hours = pad(date.getHours());
+  const minutes = pad(date.getMinutes());
+  return `${year}-${month}-${day}T${hours}:${minutes}`;
+}
+
+export function getFollowUpPresets(): readonly { label: string; value: string }[] {
+  const now = new Date();
+
+  // In 1 hour
+  const in1h = new Date(now.getTime() + 60 * 60 * 1000);
+
+  // Tomorrow 10:00 AM
+  const tomorrow = new Date(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  tomorrow.setHours(10, 0, 0, 0);
+
+  // In 2 days 10:00 AM
+  const in2d = new Date(now);
+  in2d.setDate(in2d.getDate() + 2);
+  in2d.setHours(10, 0, 0, 0);
+
+  // Next Monday 10:00 AM
+  const nextMonday = new Date(now);
+  const dayOfWeek = nextMonday.getDay();
+  const daysUntilMonday = ((1 + 7 - dayOfWeek) % 7) || 7;
+  nextMonday.setDate(nextMonday.getDate() + daysUntilMonday);
+  nextMonday.setHours(10, 0, 0, 0);
+
+  return [
+    { label: 'In 1 hour', value: formatLocalDateTime(in1h) },
+    { label: 'Tomorrow 10 AM', value: formatLocalDateTime(tomorrow) },
+    { label: 'In 2 days', value: formatLocalDateTime(in2d) },
+    { label: 'Next Monday', value: formatLocalDateTime(nextMonday) },
+  ];
+}
+
+

@@ -43,15 +43,17 @@ async function session(tenantId: string, role: 'owner' | 'editor') {
   const auth = createAuth(config, database, true);
   const email = `merch-${crypto.randomUUID()}@test.local`;
   const password = 'synthetic-merchandising-password';
-  const { user } = await auth.api.signUpEmail({ body: { email, password, name: 'Test operator' } });
-  if (role === 'owner') await createOwnerMembership(db, tenantId, user.id, 'Test owner');
+  const signUp = await auth.api.signUpEmail({ body: { email, password, name: 'Test operator' } });
+  const userId = signUp?.user?.id;
+  if (typeof userId !== 'string') throw new Error('Synthetic operator sign-up failed.');
+  if (role === 'owner') await createOwnerMembership(db, tenantId, userId, 'Test owner');
   else {
-    await createStandardMembership(db, tenantId, user.id, 'Test editor');
+    await createStandardMembership(db, tenantId, userId, 'Test editor');
     await sql`
       insert into iam.membership_capability_grants (membership_id, capability_code)
       select membership.id, capability.code from iam.organization_memberships membership
       cross join (values ('catalog.view'), ('catalog.manage')) capability(code)
-      where membership.organization_id = ${tenantId} and membership.user_id = ${user.id}
+      where membership.organization_id = ${tenantId} and membership.user_id = ${userId}
     `.execute(db);
   }
   const result = await app.inject({

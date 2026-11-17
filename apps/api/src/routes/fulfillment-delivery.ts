@@ -127,8 +127,10 @@ export function registerFulfillmentDeliveryRoutes(
           page: Type.Optional(Type.Integer({ minimum: 1 })),
           pageSize: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
           search: Type.Optional(Type.String()),
+          locationId: Type.Optional(Type.String()),
           status: Type.Optional(
             Type.Union([
+              Type.Literal('DRAFT'),
               Type.Literal('OPEN'),
               Type.Literal('READY'),
               Type.Literal('PICKING'),
@@ -144,10 +146,24 @@ export function registerFulfillmentDeliveryRoutes(
       const active = await requireAdmin(database, auth, request.headers, 'fulfillment.view');
       if (!active) return reply.code(403).send({ error: 'FORBIDDEN' });
       const allowedLocationIds = locationScopeIds(active, 'fulfillment.view');
-      const query = request.query as Parameters<typeof listFulfillmentPage>[2];
+      const query = request.query as {
+        page?: number;
+        pageSize?: number;
+        search?: string;
+        status?: NonNullable<Parameters<typeof listFulfillmentPage>[2]>['status'] | 'OPEN';
+        locationId?: string;
+      };
+      if (query.locationId && !canAccessLocation(active, 'fulfillment.view', query.locationId)) {
+        return reply.code(403).send(locationScopeError());
+      }
+      const locationIds = query.locationId ? [query.locationId] : allowedLocationIds;
+      const normalizedStatus = query.status === 'OPEN' ? undefined : query.status;
       const result = await listFulfillmentPage(database.db, active.organizationId, {
-        ...query,
-        ...(allowedLocationIds ? { locationIds: allowedLocationIds } : {}),
+        ...(query.page !== undefined ? { page: query.page } : {}),
+        ...(query.pageSize !== undefined ? { pageSize: query.pageSize } : {}),
+        ...(query.search !== undefined ? { search: query.search } : {}),
+        ...(normalizedStatus !== undefined ? { status: normalizedStatus } : {}),
+        ...(locationIds ? { locationIds } : {}),
       });
       return { data: result.items, meta: { pagination: result.pagination } };
     },

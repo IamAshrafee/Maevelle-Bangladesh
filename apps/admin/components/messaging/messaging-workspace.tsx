@@ -13,6 +13,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import { AvailabilityControl } from './availability-control';
 import { CollaborationPanel } from './collaboration-panel';
 import { ConversationPane } from './conversation-pane';
@@ -31,9 +32,11 @@ const SettingsView = dynamic(
 
 export function MessagingWorkspace() {
   return (
-    <MessagingProvider>
-      <MessagingWorkspaceContent />
-    </MessagingProvider>
+    <TooltipProvider delay={200}>
+      <MessagingProvider>
+        <MessagingWorkspaceContent />
+      </MessagingProvider>
+    </TooltipProvider>
   );
 }
 
@@ -71,7 +74,12 @@ function MessagingWorkspaceContent() {
 
   return (
     <ImmersiveWorkspace>
-      <header className="flex min-h-16 shrink-0 flex-col justify-center gap-2 border-b border-border bg-card px-3 py-2 sm:px-4 xl:flex-row xl:items-center xl:justify-between">
+      <header
+        className={cn(
+          'flex min-h-16 shrink-0 flex-col justify-center gap-2 border-b border-border bg-card px-3 py-2 sm:px-4 xl:flex-row xl:items-center xl:justify-between',
+          view === 'inbox' && messaging.selectedConversationId && 'hidden lg:flex',
+        )}
+      >
         <div className="min-w-0">
           <h1 className="text-lg font-bold tracking-tight sm:text-xl">Messaging</h1>
           <p className="hidden text-xs text-muted-foreground sm:block">
