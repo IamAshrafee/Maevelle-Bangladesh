@@ -89,9 +89,10 @@ export interface Assignment {
   id: string;
   fulfillment_id: string;
   status: string;
-  total_cost: string;
-  currency_code: string;
+  total_cost: string | null;
+  currency_code: string | null;
   quantity: string;
+  pending_quantity: string;
   order_number: string;
   product_title: string;
   sku: string;
@@ -102,8 +103,9 @@ export interface Cogs {
   delivery_id: string | null;
   fulfillment_id: string;
   order_number: string;
-  total_cost: string;
-  currency_code: string;
+  total_cost: string | null;
+  currency_code: string | null;
+  pending_quantity: string;
   created_at: string;
 }
 export interface Valuation {

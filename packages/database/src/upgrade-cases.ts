@@ -1,5 +1,6 @@
 import { merchandisingUpgradeCase } from './merchandising/upgrade-case.js';
 import { sizingGuideUpgradeCase } from './sizing-guide-upgrade-case.js';
+import { pendingInventoryCostUpgradeCase } from './inventory-valuation-upgrade-case.js';
 import { commerceMeasurementUpgradeCase } from './analytics/commerce/upgrade-case.js';
 import { retailMoneyUpgradeCase } from './commerce/retail-money-upgrade-case.js';
 import { privacyPreferencesUpgradeCase } from './analytics/commerce/privacy-upgrade-case.js';
@@ -33,7 +34,65 @@ let archivedObjectId = '';
 let repairAssetId = '';
 
 export const upgradeCases: Record<string, UpgradeCase> = {
+  '3236_exact_return_cost': {
+    async before(db) {
+      const { rows: [row] } = await sql<{ present: boolean }>`select exists (select 1 from information_schema.columns
+        where table_schema='costing' and table_name='return_cost_layers' and column_name='exact_total_cost') as present`.execute(db);
+      assert.equal(row?.present, false);
+    },
+    async after(db) {
+      const { rows: [row] } = await sql<{ numeric_scale: number }>`select numeric_scale from information_schema.columns
+        where table_schema='costing' and table_name='return_cost_layers' and column_name='exact_total_cost'`.execute(db);
+      assert.equal(row?.numeric_scale, 8);
+    },
+  },
+  '3235_historical_stock_cost_review': {
+    async before(db) {
+      const { rows: [row] } = await sql<{ count: number }>`select count(*)::int as count from costing.existing_stock_valuation_corrections`.execute(db);
+      assert.equal(row?.count, 0);
+    },
+    async after(db) {
+      const { rows: [row] } = await sql<{ count: number }>`select count(*)::int as count from costing.historical_stock_cost_reviews`.execute(db);
+      assert.equal(row?.count, 0);
+    },
+  },
+  '3234_existing_stock_valuation_correction': {
+    async before(db) {
+      const { rows: [row] } = await sql<{ count: number }>`select count(*)::int as count from costing.existing_stock_valuations`.execute(db);
+      assert.equal(row?.count, 0);
+    },
+    async after(db) {
+      const { rows: [row] } = await sql<{ count: number }>`select count(*)::int as count from costing.existing_stock_valuation_corrections`.execute(db);
+      assert.equal(row?.count, 0);
+    },
+  },
+  '3233_existing_stock_valuation': {
+    async before(db, organizationId) {
+      const { rows: [row] } = await sql<{ quantity: string }>`select sum(remaining_quantity)::text as quantity from costing.pending_cost_positions where organization_id=${organizationId}`.execute(db);
+      assert.equal(row?.quantity, '7.000000');
+    },
+    async after(db, organizationId) {
+      const { rows: [row] } = await sql<{ quantity: string; posted: number }>`select
+        (select sum(remaining_quantity)::text from costing.pending_cost_positions where organization_id=${organizationId}) as quantity,
+        (select count(*)::int from costing.existing_stock_valuations where organization_id=${organizationId}) as posted`.execute(db);
+      assert.deepEqual(row, { quantity: '7.000000', posted: 0 });
+    },
+  },
   '3232_sizing_guide_schema_repair': sizingGuideUpgradeCase,
+  '3231_pending_return_cost': {
+    async before(db, organizationId) {
+      const { rows: [row] } = await sql<{ quantity: string }>`select sum(remaining_quantity)::text as quantity
+        from costing.pending_cost_positions where organization_id=${organizationId}`.execute(db);
+      assert.equal(row?.quantity, '7.000000');
+    },
+    async after(db, organizationId) {
+      const { rows: [row] } = await sql<{ quantity: string; returned: number }>`select
+        (select sum(remaining_quantity)::text from costing.pending_cost_positions where organization_id=${organizationId}) as quantity,
+        (select count(*)::int from costing.pending_return_costs where organization_id=${organizationId}) as returned`.execute(db);
+      assert.deepEqual(row, { quantity: '7.000000', returned: 0 });
+    },
+  },
+  '3230_pending_inventory_cost': pendingInventoryCostUpgradeCase,
   '3229_catalog_merchandising': merchandisingUpgradeCase,
   '3228_catalog_category_paths': {
     async before(db, organizationId) {

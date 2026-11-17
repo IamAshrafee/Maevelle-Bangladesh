@@ -96,8 +96,13 @@ export function CostingSummary({
           'Remaining in FIFO layers',
           Boxes,
         ],
-        ['Outbound assignments', assignments.length, 'Cost attached at dispatch', ReceiptText],
-        ['COGS records', cogs.length, `${valuation.length} valuation positions`, CircleDollarSign],
+        ['Outbound assignments', assignments.length, 'Priced and pending dispatches', ReceiptText],
+        [
+          'Delivered cost records',
+          cogs.length,
+          `${valuation.length} valuation positions`,
+          CircleDollarSign,
+        ],
       ]}
     />
   );

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { Type } from 'typebox';
+import { Type, type Static } from 'typebox';
 
 import type { DatabaseClient } from '@maevelle/database';
 import {
@@ -7,24 +7,91 @@ import {
   CostingDomainError,
   createLandedCostRevision,
   createLandedCostWorksheet,
+  decideHistoricalStockCostReview,
   deleteLandedCostComponent,
   discardLandedCostDraftRevision,
   finalizeLandedCostWorksheet,
   getInventoryValuation,
+  getInventoryValuationDetail,
   getLandedCostWorksheet,
   listCogsRecognitions,
   listCostLayers,
+  listInventoryValuationQueue,
   listLandedCostWorksheets,
   listOutboundCostAssignments,
+  postExistingStockValuation,
+  postExistingStockCorrection,
+  previewExistingStockCorrection,
+  previewExistingStockValuation,
   previewLandedCostWorksheet,
+  submitHistoricalStockCostReview,
   type AllocationMethod,
 } from '@maevelle/database/costing';
 import { findActiveAdminContext } from '@maevelle/database/platform';
 
 import type { createAuth } from '../auth/auth.js';
+import { locationScopeIds } from '../authorization/location-scope.js';
 
 type Auth = ReturnType<typeof createAuth>;
 const money = Type.String({ pattern: '^-?\\d+(?:\\.\\d{1,4})?$' });
+const uuid = Type.String({ pattern: '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$' });
+const valuationQueueQuery = Type.Object({
+  inventoryItemId: Type.Optional(uuid),
+  locationId: Type.Optional(uuid),
+  condition: Type.Optional(
+    Type.Union([
+      Type.Literal('SELLABLE'),
+      Type.Literal('DAMAGED'),
+      Type.Literal('QUARANTINE'),
+      Type.Literal('INSPECTION'),
+    ]),
+  ),
+  search: Type.Optional(Type.String({ maxLength: 100 })),
+  page: Type.Optional(Type.Integer({ minimum: 1, maximum: 100_000 })),
+  historical: Type.Optional(Type.Boolean()),
+});
+const historicalReviewInput = Type.Object({
+  sourceId: Type.Optional(uuid),
+  valuationId: Type.Optional(uuid),
+  requestKey: uuid,
+  proposedTotal: Type.String({ maxLength: 25 }),
+  evidenceReference: Type.String({ minLength: 1, maxLength: 160 }),
+  reason: Type.String({ minLength: 8, maxLength: 500 }),
+});
+const historicalDecisionInput = Type.Object({
+  decision: Type.Union([Type.Literal('ACCOUNTING_RECORDED'), Type.Literal('DISMISSED')]),
+  accountingReference: Type.Optional(Type.String({ maxLength: 160 })),
+  accountingPeriod: Type.Optional(Type.String({ maxLength: 80 })),
+  decisionNote: Type.String({ minLength: 8, maxLength: 500 }),
+});
+const stockValuationInput = Type.Object({
+  sourceId: uuid,
+  quantity: Type.String({ maxLength: 21 }),
+  amount: Type.String({ maxLength: 20 }),
+  amountKind: Type.Union([Type.Literal('UNIT'), Type.Literal('TOTAL')]),
+  evidenceType: Type.Union([
+    Type.Literal('SUPPLIER_INVOICE'),
+    Type.Literal('OPENING_STOCK_SCHEDULE'),
+    Type.Literal('DOCUMENTED_ACQUISITION_COST'),
+  ]),
+  evidenceReference: Type.String({ minLength: 1, maxLength: 160 }),
+  evidenceDate: Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' }),
+});
+const stockValuationPost = Type.Object({
+  valuation: stockValuationInput,
+  revision: Type.String({ pattern: '^[0-9a-f]{64}$' }),
+  idempotencyKey: uuid,
+});
+const correctionInput = Type.Object({
+  correctedTotal: Type.String({ maxLength: 25 }),
+  evidenceReference: Type.String({ minLength: 1, maxLength: 160 }),
+  reason: Type.String({ minLength: 8, maxLength: 500 }),
+});
+const correctionPost = Type.Object({
+  correction: correctionInput,
+  revision: Type.String({ pattern: '^[0-9a-f]{64}$' }),
+  idempotencyKey: uuid,
+});
 const methods = Type.Union(
   [
     'EQUAL',
@@ -87,6 +154,192 @@ export function registerCostingRoutes(
   database: DatabaseClient,
   auth: Auth,
 ): void {
+  app.post<{ Params: { positionId: string }; Body: Static<typeof historicalReviewInput> }>(
+    '/admin/costing/valuation-queue/:positionId/historical-reviews',
+    { schema: { params: Type.Object({ positionId: uuid }), body: historicalReviewInput } },
+    async (request, reply) => {
+      const active = await context(
+        database,
+        auth,
+        request.headers,
+        request.body.valuationId ? 'costing.valuation.correct' : 'costing.valuation.post',
+      );
+      if (!active)
+        return reply
+          .code(403)
+          .send({ error: { code: 'FORBIDDEN', message: 'Stock costing access is required.' } });
+      try {
+        return {
+          data: await submitHistoricalStockCostReview(database.db, {
+            ...active,
+            positionId: request.params.positionId,
+            ...request.body,
+          }),
+        };
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+  app.post<{ Params: { reviewId: string }; Body: Static<typeof historicalDecisionInput> }>(
+    '/admin/costing/historical-reviews/:reviewId/decision',
+    { schema: { params: Type.Object({ reviewId: uuid }), body: historicalDecisionInput } },
+    async (request, reply) => {
+      const active = await context(database, auth, request.headers, 'costing.valuation.review');
+      if (!active)
+        return reply
+          .code(403)
+          .send({ error: { code: 'FORBIDDEN', message: 'Finance review access is required.' } });
+      try {
+        return {
+          data: await decideHistoricalStockCostReview(database.db, {
+            ...active,
+            reviewId: request.params.reviewId,
+            ...request.body,
+          }),
+        };
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+  app.post<{ Params: { valuationId: string }; Body: Static<typeof correctionInput> }>(
+    '/admin/costing/existing-valuations/:valuationId/correction-preview',
+    { schema: { params: Type.Object({ valuationId: uuid }), body: correctionInput } },
+    async (request, reply) => {
+      const active = await context(database, auth, request.headers, 'costing.valuation.correct');
+      if (!active)
+        return reply
+          .code(403)
+          .send({
+            error: { code: 'FORBIDDEN', message: 'Valuation correction access is required.' },
+          });
+      try {
+        return {
+          data: await previewExistingStockCorrection(database.db, {
+            ...active,
+            valuationId: request.params.valuationId,
+            correction: request.body,
+          }),
+        };
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+  app.post<{ Params: { valuationId: string }; Body: Static<typeof correctionPost> }>(
+    '/admin/costing/existing-valuations/:valuationId/corrections',
+    { schema: { params: Type.Object({ valuationId: uuid }), body: correctionPost } },
+    async (request, reply) => {
+      const active = await context(database, auth, request.headers, 'costing.valuation.correct');
+      if (!active)
+        return reply
+          .code(403)
+          .send({
+            error: { code: 'FORBIDDEN', message: 'Valuation correction access is required.' },
+          });
+      try {
+        return {
+          data: await postExistingStockCorrection(database.db, {
+            ...active,
+            valuationId: request.params.valuationId,
+            ...request.body,
+          }),
+        };
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+  app.post<{ Params: { positionId: string }; Body: Static<typeof stockValuationInput> }>(
+    '/admin/costing/valuation-queue/:positionId/preview',
+    { schema: { params: Type.Object({ positionId: uuid }), body: stockValuationInput } },
+    async (request, reply) => {
+      const active = await context(database, auth, request.headers, 'costing.valuation.post');
+      if (!active)
+        return reply
+          .code(403)
+          .send({ error: { code: 'FORBIDDEN', message: 'Valuation posting access is required.' } });
+      reply.header('cache-control', 'private, no-store');
+      try {
+        return {
+          data: await previewExistingStockValuation(database.db, {
+            ...active,
+            positionId: request.params.positionId,
+            valuation: request.body,
+          }),
+        };
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+  app.post<{ Params: { positionId: string }; Body: Static<typeof stockValuationPost> }>(
+    '/admin/costing/valuation-queue/:positionId/post',
+    { schema: { params: Type.Object({ positionId: uuid }), body: stockValuationPost } },
+    async (request, reply) => {
+      const active = await context(database, auth, request.headers, 'costing.valuation.post');
+      if (!active)
+        return reply
+          .code(403)
+          .send({ error: { code: 'FORBIDDEN', message: 'Valuation posting access is required.' } });
+      reply.header('cache-control', 'private, no-store');
+      try {
+        return {
+          data: await postExistingStockValuation(database.db, {
+            ...active,
+            positionId: request.params.positionId,
+            ...request.body,
+          }),
+        };
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+  app.get<{ Querystring: Static<typeof valuationQueueQuery> }>(
+    '/admin/costing/valuation-queue',
+    { schema: { querystring: valuationQueueQuery } },
+    async (request, reply) => {
+      const active = await context(database, auth, request.headers, 'costing.view');
+      if (!active)
+        return reply
+          .code(403)
+          .send({ error: { code: 'FORBIDDEN', message: 'Costing access is required.' } });
+      reply.header('cache-control', 'private, no-store');
+      return {
+        data: await listInventoryValuationQueue(database.db, {
+          ...request.query,
+          allowedLocationIds: locationScopeIds(active, 'costing.view'),
+          organizationId: active.organizationId,
+          page: request.query.page ?? 1,
+          pageSize: 25,
+        }),
+      };
+    },
+  );
+  app.get<{ Params: { positionId: string } }>(
+    '/admin/costing/valuation-queue/:positionId',
+    { schema: { params: Type.Object({ positionId: uuid }) } },
+    async (request, reply) => {
+      const active = await context(database, auth, request.headers, 'costing.view');
+      if (!active)
+        return reply
+          .code(403)
+          .send({ error: { code: 'FORBIDDEN', message: 'Costing access is required.' } });
+      reply.header('cache-control', 'private, no-store');
+      const data = await getInventoryValuationDetail(database.db, {
+        organizationId: active.organizationId,
+        positionId: request.params.positionId,
+        allowedLocationIds: locationScopeIds(active, 'costing.view'),
+      });
+      if (!data)
+        return reply
+          .code(404)
+          .send({ error: { code: 'NOT_FOUND', message: 'Stock position not found.' } });
+      return { data };
+    },
+  );
   app.get('/admin/cost-layers', async (request, reply) => {
     const active = await context(database, auth, request.headers, 'costing.view');
     if (!active) return reply.code(403).send({ error: 'FORBIDDEN' });
@@ -95,7 +348,13 @@ export function registerCostingRoutes(
   app.get('/admin/costing/cogs', async (request, reply) => {
     const active = await context(database, auth, request.headers, 'costing.view');
     if (!active) return reply.code(403).send({ error: 'FORBIDDEN' });
-    return { data: await listCogsRecognitions(database.db, active.organizationId) };
+    return {
+      data: await listCogsRecognitions(
+        database.db,
+        active.organizationId,
+        locationScopeIds(active, 'costing.view'),
+      ),
+    };
   });
   app.get('/admin/costing/valuation', async (request, reply) => {
     const active = await context(database, auth, request.headers, 'costing.view');
@@ -111,7 +370,13 @@ export function registerCostingRoutes(
   app.get('/admin/costing/outbound-assignments', async (request, reply) => {
     const active = await context(database, auth, request.headers, 'costing.view');
     if (!active) return reply.code(403).send({ error: 'FORBIDDEN' });
-    return { data: await listOutboundCostAssignments(database.db, active.organizationId) };
+    return {
+      data: await listOutboundCostAssignments(
+        database.db,
+        active.organizationId,
+        locationScopeIds(active, 'costing.view'),
+      ),
+    };
   });
   app.post(
     '/admin/landed-cost/worksheets',
@@ -198,7 +463,8 @@ export function registerCostingRoutes(
         return reply.send({
           data: await discardLandedCostDraftRevision(database.db, {
             ...active,
-            worksheetId: (request.params as { worksheetId: string; revisionId: string }).worksheetId,
+            worksheetId: (request.params as { worksheetId: string; revisionId: string })
+              .worksheetId,
             revisionId: (request.params as { worksheetId: string; revisionId: string }).revisionId,
           }),
         });

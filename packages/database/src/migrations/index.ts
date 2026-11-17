@@ -161,7 +161,13 @@ export const migrations = {
   '3227_checkout_delivery_areas': checkoutDeliveryAreas,
   '3228_catalog_category_paths': catalogCategoryPaths,
   '3229_catalog_merchandising': catalogMerchandising,
+  '3230_pending_inventory_cost': pendingInventoryCost,
+  '3231_pending_return_cost': pendingReturnCost,
   '3232_sizing_guide_schema_repair': sizingGuideSchemaRepair,
+  '3233_existing_stock_valuation': existingStockValuation,
+  '3234_existing_stock_valuation_correction': existingStockValuationCorrection,
+  '3235_historical_stock_cost_review': historicalStockCostReview,
+  '3236_exact_return_cost': exactReturnCost,
 } satisfies Record<string, Migration>;
 
 export const migrationProvider: MigrationProvider = {
@@ -171,3 +177,9 @@ export const migrationProvider: MigrationProvider = {
 };
 import * as manualPaymentIntegrity from './3222_manual_payment_integrity.js';
 import * as checkoutPlacement from './3223_checkout_placement.js';
+import * as pendingInventoryCost from './3230_pending_inventory_cost.js';
+import * as pendingReturnCost from './3231_pending_return_cost.js';
+import * as existingStockValuation from './3233_existing_stock_valuation.js';
+import * as existingStockValuationCorrection from './3234_existing_stock_valuation_correction.js';
+import * as historicalStockCostReview from './3235_historical_stock_cost_review.js';
+import * as exactReturnCost from './3236_exact_return_cost.js';

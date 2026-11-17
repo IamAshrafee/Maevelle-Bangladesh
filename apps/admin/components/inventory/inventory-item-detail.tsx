@@ -22,6 +22,7 @@ import { TrackingModeDialog } from './units/tracking-mode-dialog';
 
 export function InventoryItemDetail({ inventoryItemId }: { inventoryItemId: string }) {
   const canAdjust = useAdminCapability('inventory.adjust');
+  const canViewCosting = useAdminCapability('costing.view');
   const canTransfer = useAdminCapability('inventory.transfer');
   const [item, setItem] = useState<InventoryItemDetailDto | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -87,6 +88,15 @@ export function InventoryItemDetail({ inventoryItemId }: { inventoryItemId: stri
         ]}
         actions={
           <>
+            {canViewCosting ? (
+              <Button
+                variant="outline"
+                render={<Link href={`/costing/needs-valuation?inventoryItemId=${encodeURIComponent(inventoryItemId)}`} />}
+                nativeButton={false}
+              >
+                Review valuation gaps
+              </Button>
+            ) : null}
             {item.trackingMode === 'SERIAL' ? (
               <Button
                 variant="default"

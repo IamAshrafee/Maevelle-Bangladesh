@@ -50,19 +50,32 @@ export async function rebuildSalesFacts(
       );
       const inserted = await sql<{ count: string }>`
         with cost_effects as (
-          select fulfillment_line.order_line_id,recognition.total_cost * (assignment_line.quantity / nullif(fulfillment_line.quantity, 0)) amount
+          select fulfillment_line.order_line_id,assignment_line.total_cost as amount
           from costing.cogs_recognitions recognition join costing.outbound_cost_assignments assignment on assignment.id=recognition.outbound_cost_assignment_id join costing.outbound_cost_assignment_lines assignment_line on assignment_line.outbound_cost_assignment_id=assignment.id join fulfillment.fulfillment_lines fulfillment_line on fulfillment_line.id=assignment_line.fulfillment_line_id
           where recognition.organization_id=${organizationId} and recognition.recognition_kind='ORIGINAL'
           union all
-          select fulfillment_line.order_line_id,adjustment.amount * (assignment_line.quantity / nullif(fulfillment_line.quantity, 0))
-          from costing.cogs_adjustments adjustment join costing.cogs_recognitions recognition on recognition.id=adjustment.cogs_recognition_id join costing.outbound_cost_assignment_lines assignment_line on assignment_line.outbound_cost_assignment_id=recognition.outbound_cost_assignment_id join fulfillment.fulfillment_lines fulfillment_line on fulfillment_line.id=assignment_line.fulfillment_line_id
+          select fulfillment_line.order_line_id,adjustment.amount * assignment_line.quantity / nullif(layer_quantity.quantity, 0)
+          from costing.cogs_adjustments adjustment join costing.cogs_recognitions recognition on recognition.id=adjustment.cogs_recognition_id
+          join costing.cost_layer_adjustments layer_adjustment on layer_adjustment.id=adjustment.cost_layer_adjustment_id
+          join costing.outbound_cost_assignment_lines assignment_line on assignment_line.outbound_cost_assignment_id=recognition.outbound_cost_assignment_id
+            and assignment_line.cost_layer_id=layer_adjustment.cost_layer_id
+          join fulfillment.fulfillment_lines fulfillment_line on fulfillment_line.id=assignment_line.fulfillment_line_id
+          join lateral (select sum(quantity) as quantity from costing.outbound_cost_assignment_lines
+            where outbound_cost_assignment_id=recognition.outbound_cost_assignment_id and cost_layer_id=layer_adjustment.cost_layer_id) layer_quantity on true
           where adjustment.organization_id=${organizationId}
           union all
-          select fulfillment_line.order_line_id,-recovery.total_cost * (assignment_line.quantity / nullif(fulfillment_line.quantity, 0))
-          from costing.cogs_recoveries recovery join costing.outbound_cost_assignment_lines assignment_line on assignment_line.outbound_cost_assignment_id=recovery.outbound_cost_assignment_id join fulfillment.fulfillment_lines fulfillment_line on fulfillment_line.id=assignment_line.fulfillment_line_id
+          select fulfillment_line.order_line_id,-coalesce(layer.exact_total_cost,layer.quantity * layer.unit_cost)
+          from costing.cogs_recoveries recovery join costing.return_cost_layers layer on layer.return_receipt_line_id=recovery.return_receipt_line_id
+          join costing.outbound_cost_assignment_lines assignment_line on assignment_line.id=layer.original_outbound_assignment_line_id
+          join fulfillment.fulfillment_lines fulfillment_line on fulfillment_line.id=assignment_line.fulfillment_line_id
           where recovery.organization_id=${organizationId}
         ), recognized_cost as (
           select order_line_id,sum(amount)::numeric amount from cost_effects group by order_line_id
+        ), pending_order_lines as (
+          select distinct fulfillment_line.order_line_id
+          from costing.pending_fulfillment_costs pending join fulfillment.fulfillment_lines fulfillment_line
+            on fulfillment_line.organization_id=pending.organization_id and fulfillment_line.id=pending.fulfillment_line_id
+          where pending.organization_id=${organizationId}
         )
         insert into analytics.sales_facts(
           organization_id,source_order_line_id,order_id,customer_id,product_id,variant_id,sku_snapshot,product_title_snapshot,variant_title_snapshot,order_date,committed_at,currency_code,quantity,gross_amount,discount_amount,net_amount,acquisition_cost_amount,gross_margin_amount
@@ -74,6 +87,7 @@ export async function rebuildSalesFacts(
         join orders.orders ord on ord.id=line.order_id and ord.organization_id=line.organization_id
         join platform.organizations organization on organization.id=ord.organization_id
         left join recognized_cost cost on cost.order_line_id=line.id
+          and not exists (select 1 from pending_order_lines pending where pending.order_line_id=line.id)
         where line.organization_id=${organizationId}
           and line.line_status='ACTIVE'
           and ord.order_status <> 'CANCELLED'

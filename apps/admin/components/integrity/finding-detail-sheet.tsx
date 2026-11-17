@@ -43,6 +43,7 @@ export function FindingDetailSheet({
   } | null>(null);
 
   const canViewFinance = useAdminCapability('finance.view');
+  const canViewCosting = useAdminCapability('costing.view');
   const canRepair = useAdminCapability('admin.integrity.repair');
 
   // Load finding detail
@@ -128,6 +129,8 @@ export function FindingDetailSheet({
   // Helper to determine business impact text
   const getBusinessImpact = (code: string, domain: string) => {
     switch (code) {
+      case 'UNCOSTED_INVENTORY':
+        return 'On-hand stock is missing cost-layer coverage. Review the stock position and its source movements to establish an acquisition-cost basis.';
       case 'RATING_SUMMARY_DRIFT':
         return 'Customer-facing product rating count or average score does not match the sum of approved visible reviews. This can mislead shoppers or degrade search relevance.';
       case 'ACTIVE_DUPLICATE_REVIEW':
@@ -176,7 +179,10 @@ export function FindingDetailSheet({
     }
   };
 
-  const entityDest = getEntityDestination(finding.entity_type, finding.entity_id);
+  const entityDest =
+    finding.code === 'UNCOSTED_INVENTORY' && finding.entity_id && canViewCosting
+      ? { href: `/costing/needs-valuation/${finding.entity_id}`, label: 'Review stock valuation evidence' }
+      : getEntityDestination(finding.entity_type, finding.entity_id);
   const isFinanceProtected = finding.domain === 'Finance' && !canViewFinance;
 
   return (

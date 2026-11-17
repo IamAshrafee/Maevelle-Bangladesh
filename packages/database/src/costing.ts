@@ -1,7 +1,13 @@
 import { sql, type Kysely, type Transaction } from 'kysely';
 
 import type { DatabaseSchema } from './index.js';
+import { findInventoryValuationDiscrepancies, findPendingCostQuantityDiscrepancies } from './inventory-valuation.js';
 import { appendAuditEvent } from './platform.js';
+
+export { getInventoryValuationDetail, listInventoryValuationQueue } from './inventory-valuation.js';
+export { postExistingStockCorrection, previewExistingStockCorrection } from './correct-inventory-valuation.js';
+export { decideHistoricalStockCostReview, submitHistoricalStockCostReview } from './historical-stock-cost.js';
+export { postExistingStockValuation, previewExistingStockValuation } from './post-inventory-valuation.js';
 
 type Executor = Kysely<DatabaseSchema> | Transaction<DatabaseSchema>;
 export type AllocationMethod =
@@ -658,12 +664,36 @@ export async function reverseProvisionalCostLayersForInboundReceiptInTransaction
 }
 
 type CurrentCostPosition = {
-  source_kind: 'ACQUISITION' | 'RETURN';
+  source_kind: 'ACQUISITION' | 'RETURN' | 'PENDING';
   position_id: string;
   source_layer_id: string;
   remaining: string;
   source_date: string;
 };
+
+type ValuedCostPosition = CurrentCostPosition & { source_kind: 'ACQUISITION' | 'RETURN' };
+
+function lockPendingCostPositions(
+  tx: Transaction<DatabaseSchema>,
+  input: { organizationId: string; inventoryItemId: string; locationId: string; condition: string },
+) {
+  return sql<CurrentCostPosition>`
+    select 'PENDING'::text as source_kind, position.id as position_id,
+      addition.id as source_layer_id, position.remaining_quantity::text as remaining,
+      source.occurred_at::text as source_date
+    from costing.pending_cost_positions position
+    join costing.unvalued_inventory_additions addition
+      on addition.organization_id = position.organization_id and addition.id = position.unvalued_addition_id
+    join inventory.inventory_transactions source
+      on source.organization_id = addition.organization_id and source.id = addition.inventory_transaction_id
+    where position.organization_id = ${input.organizationId}
+      and addition.inventory_item_id = ${input.inventoryItemId}::uuid
+      and position.location_id = ${input.locationId}::uuid
+      and position.condition_code = ${input.condition} and position.remaining_quantity > 0
+    order by source.occurred_at, addition.id
+    for update of position
+  `.execute(tx);
+}
 
 async function lockCurrentCostPositions(
   tx: Transaction<DatabaseSchema>,
@@ -673,8 +703,8 @@ async function lockCurrentCostPositions(
     locationId: string;
     condition: string;
   },
-): Promise<CurrentCostPosition[]> {
-  const acquired = await sql<CurrentCostPosition>`
+): Promise<ValuedCostPosition[]> {
+  const acquired = await sql<ValuedCostPosition>`
     select 'ACQUISITION'::text as source_kind, position.id as position_id,
       layer.id as source_layer_id, position.remaining_quantity::text as remaining,
       layer.received_at::text as source_date
@@ -688,7 +718,7 @@ async function lockCurrentCostPositions(
     order by layer.received_at, layer.id
     for update of position
   `.execute(tx);
-  const returned = await sql<CurrentCostPosition>`
+  const returned = await sql<ValuedCostPosition>`
     select 'RETURN'::text as source_kind, position.id as position_id,
       layer.id as source_layer_id, position.remaining_quantity::text as remaining,
       layer.created_at::text as source_date
@@ -718,10 +748,12 @@ async function debitCostPosition(
     await sql`update costing.cost_layer_positions set remaining_quantity = remaining_quantity - ${quantity}::numeric, version = version + 1, updated_at = now() where id = ${position.position_id}`.execute(
       tx,
     );
-  } else {
+  } else if (position.source_kind === 'RETURN') {
     await sql`update costing.return_cost_layer_positions set remaining_quantity = remaining_quantity - ${quantity}::numeric, version = version + 1, updated_at = now() where id = ${position.position_id}`.execute(
       tx,
     );
+  } else {
+    await sql`update costing.pending_cost_positions set remaining_quantity = remaining_quantity - ${quantity}::numeric, version = version + 1, updated_at = now() where id = ${position.position_id}`.execute(tx);
   }
 }
 
@@ -740,11 +772,29 @@ async function creditCostPosition(
     await sql`insert into costing.cost_layer_positions (organization_id, cost_layer_id, location_id, condition_code, remaining_quantity) values (${input.organizationId}, ${input.sourceLayerId}, ${input.locationId}, ${input.condition}, ${input.quantity}::numeric) on conflict (organization_id, cost_layer_id, location_id, condition_code) do update set remaining_quantity = costing.cost_layer_positions.remaining_quantity + excluded.remaining_quantity, version = costing.cost_layer_positions.version + 1, updated_at = now()`.execute(
       tx,
     );
-  } else {
+  } else if (input.sourceKind === 'RETURN') {
     await sql`insert into costing.return_cost_layer_positions (organization_id, return_cost_layer_id, location_id, condition_code, remaining_quantity) values (${input.organizationId}, ${input.sourceLayerId}, ${input.locationId}, ${input.condition}, ${input.quantity}::numeric) on conflict (organization_id, return_cost_layer_id, location_id, condition_code) do update set remaining_quantity = costing.return_cost_layer_positions.remaining_quantity + excluded.remaining_quantity, version = costing.return_cost_layer_positions.version + 1, updated_at = now()`.execute(
       tx,
     );
+  } else {
+    await sql`insert into costing.pending_cost_positions (organization_id, unvalued_addition_id, location_id, condition_code, remaining_quantity)
+      values (${input.organizationId}, ${input.sourceLayerId}, ${input.locationId}, ${input.condition}, ${input.quantity}::numeric)
+      on conflict (organization_id, unvalued_addition_id, location_id, condition_code) do update
+      set remaining_quantity = costing.pending_cost_positions.remaining_quantity + excluded.remaining_quantity,
+        version = costing.pending_cost_positions.version + 1, updated_at = now()`.execute(tx);
   }
+}
+
+type CostSlice = {
+  sourceKind: CurrentCostPosition['source_kind'];
+  sourceLayerId: string;
+  quantity: string;
+};
+
+function costSourceColumns(slice: Pick<CostSlice, 'sourceKind' | 'sourceLayerId'>) {
+  return sql.join((['ACQUISITION', 'RETURN', 'PENDING'] as const).map(
+    (kind) => sql`${slice.sourceKind === kind ? slice.sourceLayerId : null}::uuid`,
+  ));
 }
 
 async function takeCostPositions(
@@ -756,20 +806,21 @@ async function takeCostPositions(
     condition: string;
     quantity: string;
   },
-): Promise<
-  readonly {
-    sourceKind: CurrentCostPosition['source_kind'];
-    sourceLayerId: string;
-    quantity: string;
-  }[]
-> {
-  let remaining = fixed(input.quantity, quantityScale);
-  const taken: {
-    sourceKind: CurrentCostPosition['source_kind'];
-    sourceLayerId: string;
-    quantity: string;
-  }[] = [];
-  for (const position of await lockCurrentCostPositions(tx, input)) {
+): Promise<readonly CostSlice[]> {
+  const valued = await lockCurrentCostPositions(tx, input);
+  // Preserve the existing valued-layer priority while tracking pending stock separately.
+  const pending = await lockPendingCostPositions(tx, input);
+  return takePositionSlices(tx, [...valued, ...pending.rows], input.quantity);
+}
+
+async function takePositionSlices(
+  tx: Transaction<DatabaseSchema>,
+  positions: readonly CurrentCostPosition[],
+  requested: string,
+): Promise<readonly CostSlice[]> {
+  let remaining = fixed(requested, quantityScale);
+  const taken: CostSlice[] = [];
+  for (const position of positions) {
     if (remaining <= 0n) break;
     const available = fixed(position.remaining, quantityScale);
     const amount = available < remaining ? available : remaining;
@@ -786,7 +837,7 @@ async function takeCostPositions(
   return taken;
 }
 
-/** Move the known-value portion of physical stock while preserving its originating cost slices. */
+/** Move the traced portion of physical stock while preserving its originating cost slices. */
 export async function moveCostPositionsInTransaction(
   tx: Transaction<DatabaseSchema>,
   input: {
@@ -812,13 +863,13 @@ export async function moveCostPositionsInTransaction(
       condition: input.toCondition,
       quantity: slice.quantity,
     });
-    await sql`insert into costing.inventory_cost_position_movements (organization_id, inventory_transaction_id, movement_kind, cost_layer_id, return_cost_layer_id, from_location_id, from_condition_code, to_location_id, to_condition_code, quantity) values (${input.organizationId}, ${input.inventoryTransactionId}, 'CONDITION_MOVE', ${slice.sourceKind === 'ACQUISITION' ? slice.sourceLayerId : null}::uuid, ${slice.sourceKind === 'RETURN' ? slice.sourceLayerId : null}::uuid, ${input.locationId}, ${input.fromCondition}, ${input.locationId}, ${input.toCondition}, ${slice.quantity}::numeric)`.execute(
+    await sql`insert into costing.inventory_cost_position_movements (organization_id, inventory_transaction_id, movement_kind, cost_layer_id, return_cost_layer_id, unvalued_addition_id, from_location_id, from_condition_code, to_location_id, to_condition_code, quantity) values (${input.organizationId}, ${input.inventoryTransactionId}, 'CONDITION_MOVE', ${costSourceColumns(slice)}, ${input.locationId}, ${input.fromCondition}, ${input.locationId}, ${input.toCondition}, ${slice.quantity}::numeric)`.execute(
       tx,
     );
   }
 }
 
-/** Remove only known-value slices; unvalued opening/found stock remains explicitly detectable. */
+/** Record the loss of traced slices, including quantities with a pending cost. */
 export async function consumeCostPositionsForInventoryLossInTransaction(
   tx: Transaction<DatabaseSchema>,
   input: {
@@ -832,7 +883,7 @@ export async function consumeCostPositionsForInventoryLossInTransaction(
 ): Promise<void> {
   const slices = await takeCostPositions(tx, input);
   for (const slice of slices)
-    await sql`insert into costing.inventory_cost_position_movements (organization_id, inventory_transaction_id, movement_kind, cost_layer_id, return_cost_layer_id, from_location_id, from_condition_code, quantity) values (${input.organizationId}, ${input.inventoryTransactionId}, 'WRITE_OFF', ${slice.sourceKind === 'ACQUISITION' ? slice.sourceLayerId : null}::uuid, ${slice.sourceKind === 'RETURN' ? slice.sourceLayerId : null}::uuid, ${input.locationId}, ${input.condition}, ${slice.quantity}::numeric)`.execute(
+    await sql`insert into costing.inventory_cost_position_movements (organization_id, inventory_transaction_id, movement_kind, cost_layer_id, return_cost_layer_id, unvalued_addition_id, from_location_id, from_condition_code, quantity) values (${input.organizationId}, ${input.inventoryTransactionId}, 'WRITE_OFF', ${costSourceColumns(slice)}, ${input.locationId}, ${input.condition}, ${slice.quantity}::numeric)`.execute(
       tx,
     );
 }
@@ -849,9 +900,10 @@ export async function recordUnvaluedInventoryAdditionInTransaction(
     reasonCode: string;
   },
 ): Promise<void> {
-  await sql`insert into costing.unvalued_inventory_additions (organization_id, inventory_transaction_id, inventory_item_id, location_id, condition_code, quantity, reason_code) values (${input.organizationId}, ${input.inventoryTransactionId}, ${input.inventoryItemId}, ${input.locationId}, ${input.condition}, ${input.quantity}::numeric, ${input.reasonCode})`.execute(
+  const added = await sql<{ id: string }>`insert into costing.unvalued_inventory_additions (organization_id, inventory_transaction_id, inventory_item_id, location_id, condition_code, quantity, reason_code) values (${input.organizationId}, ${input.inventoryTransactionId}, ${input.inventoryItemId}, ${input.locationId}, ${input.condition}, ${input.quantity}::numeric, ${input.reasonCode}) returning id`.execute(
     tx,
   );
+  await creditCostPosition(tx, { ...input, sourceKind: 'PENDING', sourceLayerId: added.rows[0]!.id });
 }
 
 export async function dispatchTransferCostPositionsInTransaction(
@@ -872,7 +924,7 @@ export async function dispatchTransferCostPositionsInTransaction(
       quantity: line.quantity,
     });
     for (const slice of slices)
-      await sql`insert into costing.transfer_cost_allocations (organization_id, transfer_line_id, dispatch_inventory_transaction_id, cost_layer_id, return_cost_layer_id, dispatched_quantity) values (${input.organizationId}, ${line.transferLineId}, ${input.inventoryTransactionId}, ${slice.sourceKind === 'ACQUISITION' ? slice.sourceLayerId : null}::uuid, ${slice.sourceKind === 'RETURN' ? slice.sourceLayerId : null}::uuid, ${slice.quantity}::numeric)`.execute(
+      await sql`insert into costing.transfer_cost_allocations (organization_id, transfer_line_id, dispatch_inventory_transaction_id, cost_layer_id, return_cost_layer_id, unvalued_addition_id, dispatched_quantity) values (${input.organizationId}, ${line.transferLineId}, ${input.inventoryTransactionId}, ${costSourceColumns(slice)}, ${slice.quantity}::numeric)`.execute(
         tx,
       );
   }
@@ -895,8 +947,9 @@ export async function receiveTransferCostPositionsInTransaction(
       id: string;
       cost_layer_id: string | null;
       return_cost_layer_id: string | null;
+      unvalued_addition_id: string | null;
       remaining: string;
-    }>`select id, cost_layer_id, return_cost_layer_id, (dispatched_quantity - received_quantity - written_off_quantity)::text as remaining from costing.transfer_cost_allocations where organization_id = ${input.organizationId} and transfer_line_id = ${line.transferLineId} and dispatched_quantity > received_quantity + written_off_quantity order by created_at, id for update`.execute(
+    }>`select id, cost_layer_id, return_cost_layer_id, unvalued_addition_id, (dispatched_quantity - received_quantity - written_off_quantity)::text as remaining from costing.transfer_cost_allocations where organization_id = ${input.organizationId} and transfer_line_id = ${line.transferLineId} and dispatched_quantity > received_quantity + written_off_quantity order by created_at, id for update`.execute(
       tx,
     );
     let allocationIndex = 0;
@@ -918,8 +971,8 @@ export async function receiveTransferCostPositionsInTransaction(
         const quantity = decimal(amount, quantityScale);
         await creditCostPosition(tx, {
           organizationId: input.organizationId,
-          sourceKind: allocation.cost_layer_id ? 'ACQUISITION' : 'RETURN',
-          sourceLayerId: allocation.cost_layer_id ?? allocation.return_cost_layer_id!,
+          sourceKind: allocation.cost_layer_id ? 'ACQUISITION' : allocation.return_cost_layer_id ? 'RETURN' : 'PENDING',
+          sourceLayerId: allocation.cost_layer_id ?? allocation.return_cost_layer_id ?? allocation.unvalued_addition_id!,
           locationId: input.destinationLocationId,
           condition: destination.condition,
           quantity,
@@ -953,8 +1006,9 @@ export async function writeOffTransferCostPositionsInTransaction(
       id: string;
       cost_layer_id: string | null;
       return_cost_layer_id: string | null;
+      unvalued_addition_id: string | null;
       available: string;
-    }>`select id, cost_layer_id, return_cost_layer_id, (dispatched_quantity - received_quantity - written_off_quantity)::text as available from costing.transfer_cost_allocations where organization_id=${input.organizationId} and transfer_line_id=${line.transferLineId} order by created_at, id for update`.execute(
+    }>`select id, cost_layer_id, return_cost_layer_id, unvalued_addition_id, (dispatched_quantity - received_quantity - written_off_quantity)::text as available from costing.transfer_cost_allocations where organization_id=${input.organizationId} and transfer_line_id=${line.transferLineId} order by created_at, id for update`.execute(
       tx,
     );
     for (const allocation of allocations.rows) {
@@ -969,15 +1023,14 @@ export async function writeOffTransferCostPositionsInTransaction(
       await sql`update costing.transfer_cost_allocations set written_off_quantity = written_off_quantity + ${quantity}::numeric, updated_at = now() where id=${allocation.id}`.execute(
         tx,
       );
-      await sql`insert into costing.inventory_cost_position_movements (organization_id, inventory_transaction_id, movement_kind, cost_layer_id, return_cost_layer_id, from_location_id, from_condition_code, quantity) values (${input.organizationId}, ${input.inventoryTransactionId}, 'WRITE_OFF', ${allocation.cost_layer_id}::uuid, ${allocation.return_cost_layer_id}::uuid, ${input.sourceLocationId}, 'SELLABLE', ${quantity}::numeric)`.execute(
+      await sql`insert into costing.inventory_cost_position_movements (organization_id, inventory_transaction_id, movement_kind, cost_layer_id, return_cost_layer_id, unvalued_addition_id, from_location_id, from_condition_code, quantity) values (${input.organizationId}, ${input.inventoryTransactionId}, 'WRITE_OFF', ${allocation.cost_layer_id}::uuid, ${allocation.return_cost_layer_id}::uuid, ${allocation.unvalued_addition_id}::uuid, ${input.sourceLocationId}, 'SELLABLE', ${quantity}::numeric)`.execute(
         tx,
       );
       required -= quantityFixed;
     }
-    // Opening/found stock can intentionally be unvalued and therefore has no transfer-cost
-    // allocation to write off. A partially or previously allocated line must still fail closed:
-    // its cost evidence no longer agrees with the physical discrepancy being resolved.
-    if (required > 0n && allocations.rows.length > 0)
+    // Legacy untraced stock can coexist with pending slices. Preserve the fail-closed
+    // behavior for allocations with previously recorded monetary provenance.
+    if (required > 0n && allocations.rows.some((allocation) => !allocation.unvalued_addition_id))
       throw new CostingDomainError(
         'CONFLICT',
         'Transfer cost allocation no longer covers the discrepancy.',
@@ -1267,8 +1320,8 @@ export async function assignOutboundCostsForFulfillmentInTransaction(
     tx,
   );
   let total = 0n;
-  let currency = 'BDT';
-  let assignedAnyLayer = false;
+  let currency: string | undefined;
+  let hasUntracedLine = false;
   for (const line of lines.rows) {
     let required = fixed(line.quantity, quantityScale);
     const positions = await lockCurrentCostPositions(tx, {
@@ -1277,7 +1330,8 @@ export async function assignOutboundCostsForFulfillmentInTransaction(
       locationId: line.location_id,
       condition: 'SELLABLE',
     });
-    if (!positions.length) {
+    let hasValuedHistory = positions.length > 0;
+    if (!hasValuedHistory) {
       const provenance = await sql<{ exists: boolean }>`
         select exists(
           select 1 from costing.cost_layer_positions position join costing.cost_layers layer on layer.id = position.cost_layer_id
@@ -1289,48 +1343,87 @@ export async function assignOutboundCostsForFulfillmentInTransaction(
             and position.location_id = ${line.location_id}::uuid and position.condition_code = 'SELLABLE'
         ) as exists
       `.execute(tx);
-      // Historical pre-costing stock can be physically dispatched, but stock
-      // with known Cost Layers must never silently lose its cost provenance.
-      if (!provenance.rows[0]?.exists && !assignedAnyLayer) continue;
+      hasValuedHistory = provenance.rows[0]?.exists === true;
     }
     for (const position of positions) {
       if (!required) break;
       const available = fixed(position.remaining, quantityScale);
       const take = available < required ? available : required;
+      const takenQuantity = decimal(take, quantityScale);
+      // A layer can have positions at several warehouses. Serialize allocating its monetary residual.
+      const layerTable = position.source_kind === 'ACQUISITION' ? 'cost_layers' : 'return_cost_layers';
+      await sql`select id from ${sql.id('costing', layerTable)}
+        where organization_id=${input.organizationId} and id=${position.source_layer_id} for update`.execute(tx);
       const source =
         position.source_kind === 'ACQUISITION'
           ? await sql<{
               unit_cost: string;
               currency_code: string;
-            }>`select ((layer.base_purchase_cost + coalesce((select sum(adjustment.delta_total_cost) from costing.cost_layer_adjustments adjustment where adjustment.cost_layer_id = layer.id), 0)) / layer.original_quantity)::text as unit_cost, layer.currency_code from costing.cost_layers layer where layer.organization_id = ${input.organizationId} and layer.id = ${position.source_layer_id}`.execute(
+              exact_cost: string | null;
+            }>`select round(cost.total / layer.original_quantity, 8)::text as unit_cost, layer.currency_code,
+              case when layer.existing_stock_valuation_id is not null then (
+                round(cost.total * (assigned.quantity + ${takenQuantity}::numeric) / layer.original_quantity, 8)
+                - round(cost.total * assigned.quantity / layer.original_quantity, 8))::text end as exact_cost
+              from costing.cost_layers layer
+              cross join lateral (select layer.base_purchase_cost + coalesce(sum(delta_total_cost),0) as total
+                from costing.cost_layer_adjustments where organization_id=layer.organization_id and cost_layer_id=layer.id) cost
+              cross join lateral (select coalesce(sum(quantity),0) as quantity from costing.outbound_cost_assignment_lines
+                where organization_id=layer.organization_id and cost_layer_id=layer.id and layer.existing_stock_valuation_id is not null) assigned
+              where layer.organization_id = ${input.organizationId} and layer.id = ${position.source_layer_id}`.execute(
               tx,
             )
           : await sql<{
               unit_cost: string;
               currency_code: string;
-            }>`select unit_cost::text, currency_code from costing.return_cost_layers where organization_id = ${input.organizationId} and id = ${position.source_layer_id}`.execute(
+              exact_cost: string | null;
+            }>`select layer.unit_cost::text, layer.currency_code,
+              (round(layer.exact_total_cost * (assigned.quantity + ${takenQuantity}::numeric) / layer.quantity, 8)
+                - round(layer.exact_total_cost * assigned.quantity / layer.quantity, 8))::text as exact_cost
+              from costing.return_cost_layers layer
+              cross join lateral (select coalesce(sum(quantity),0) as quantity from costing.outbound_cost_assignment_lines
+                where organization_id=layer.organization_id and return_cost_layer_id=layer.id and layer.exact_total_cost is not null) assigned
+              where layer.organization_id = ${input.organizationId} and layer.id = ${position.source_layer_id}`.execute(
               tx,
             );
       const sourceRow = source.rows[0];
       if (!sourceRow) throw new CostingDomainError('CONFLICT', 'Cost position source is missing.');
+      if (currency && currency !== sourceRow.currency_code)
+        throw new CostingDomainError('CONFLICT', 'A fulfillment cannot combine priced cost layers in different currencies.');
       const unit = fixed(sourceRow.unit_cost, 100_000_000n);
-      const lineCost = (unit * take) / quantityScale;
+      const lineCost = sourceRow.exact_cost === null ? (unit * take) / quantityScale : fixed(sourceRow.exact_cost, 100_000_000n);
       await debitCostPosition(tx, position, decimal(take, quantityScale));
       await sql`insert into costing.outbound_cost_assignment_lines (organization_id, outbound_cost_assignment_id, fulfillment_line_id, cost_layer_id, return_cost_layer_id, quantity, unit_cost, total_cost) values (${input.organizationId}, ${assignment.rows[0]!.id}, ${line.fulfillment_line_id}, ${position.source_kind === 'ACQUISITION' ? position.source_layer_id : null}::uuid, ${position.source_kind === 'RETURN' ? position.source_layer_id : null}::uuid, ${decimal(take, quantityScale)}::numeric, ${decimal(unit, 100_000_000n)}::numeric, ${decimal(lineCost, 100_000_000n)}::numeric)`.execute(
         tx,
       );
       total += lineCost;
       currency = sourceRow.currency_code;
-      assignedAnyLayer = true;
       required -= take;
     }
-    if (required)
+    if (!required) continue;
+    const pending = await lockPendingCostPositions(tx, {
+      organizationId: input.organizationId,
+      inventoryItemId: line.inventory_item_id,
+      locationId: line.location_id,
+      condition: 'SELLABLE',
+    });
+    const slices = await takePositionSlices(tx, pending.rows, decimal(required, quantityScale));
+    for (const slice of slices) {
+      await sql`insert into costing.pending_fulfillment_costs
+        (organization_id, fulfillment_line_id, unvalued_addition_id, quantity)
+        values (${input.organizationId}, ${line.fulfillment_line_id}, ${slice.sourceLayerId}, ${slice.quantity}::numeric)`
+        .execute(tx);
+      required -= fixed(slice.quantity, quantityScale);
+    }
+    if (required && hasValuedHistory)
       throw new CostingDomainError(
         'CONFLICT',
-        'Physical inventory was consumed without enough FIFO cost-layer quantity.',
+        'The dispatched quantity exceeds the stock with priced or pending cost provenance.',
       );
+    if (required) hasUntracedLine = true;
   }
-  if (!assignedAnyLayer) {
+  if (currency && hasUntracedLine)
+    throw new CostingDomainError('CONFLICT', 'A priced fulfillment also contains stock whose cost source could not be traced.');
+  if (!currency) {
     // Pre-costing historical stock has no fabricated zero-cost layer.
     await sql`delete from costing.outbound_cost_assignments where id = ${assignment.rows[0]!.id}`.execute(
       tx,
@@ -1340,6 +1433,19 @@ export async function assignOutboundCostsForFulfillmentInTransaction(
   await sql`update costing.outbound_cost_assignments set total_cost = ${decimal(total, 100_000_000n)}::numeric, currency_code = ${currency} where id = ${assignment.rows[0]!.id}`.execute(
     tx,
   );
+}
+
+export async function restorePendingReturnCostInTransaction(
+  tx: Transaction<DatabaseSchema>,
+  input: { organizationId: string; receiptLineId: string; fulfillmentLineId: string; sourceId: string; locationId: string; quantity: string },
+) {
+  await sql`insert into costing.pending_return_costs
+    (organization_id, return_receipt_line_id, fulfillment_line_id, unvalued_addition_id, quantity)
+    values (${input.organizationId}, ${input.receiptLineId}, ${input.fulfillmentLineId}, ${input.sourceId}, ${input.quantity}::numeric)`
+    .execute(tx);
+  await creditCostPosition(tx, {
+    ...input, sourceKind: 'PENDING', sourceLayerId: input.sourceId, condition: 'INSPECTION',
+  });
 }
 
 /** COGS is a delivery-success fact; failed delivery preserves physical consumption without a reversal. */
@@ -1383,7 +1489,7 @@ export async function recognizeCogsForDeliveredFulfillmentInTransaction(
 export async function listCostLayers(db: Kysely<DatabaseSchema>, organizationId: string) {
   const rows = await sql<{
     id: string;
-    receipt_line_id: string;
+    receipt_line_id: string | null;
     remaining_quantity: string;
     original_quantity: string;
     effective_cost: string;
@@ -1398,17 +1504,22 @@ export async function listCostLayers(db: Kysely<DatabaseSchema>, organizationId:
   }>`
     select layer.id, layer.inbound_receipt_line_id as receipt_line_id, position.remaining_quantity::text, layer.original_quantity::text,
       (layer.base_purchase_cost + coalesce(sum(adjustment.delta_total_cost), 0))::text as effective_cost,
-      layer.currency_code, position.location_id, location.name as location_name, position.condition_code, allocation.product_title_snapshot as product_title,
-      allocation.sku_snapshot as sku, receipt.receipt_number, layer.received_at::text, layer.cost_state
+      layer.currency_code, position.location_id, location.name as location_name, position.condition_code,
+      coalesce(allocation.product_title_snapshot, product.title) as product_title,
+      coalesce(allocation.sku_snapshot, variant.sku) as sku, coalesce(receipt.receipt_number, 'Existing stock') as receipt_number,
+      layer.received_at::text, layer.cost_state
     from costing.cost_layers layer
     join costing.cost_layer_positions position on position.cost_layer_id = layer.id
-    join receiving.inbound_receipt_lines receipt_line on receipt_line.id = layer.inbound_receipt_line_id
-    join receiving.inbound_receipts receipt on receipt.id = receipt_line.inbound_receipt_id
-    join inbound_shipment.purchase_line_allocations allocation on allocation.id = layer.shipment_allocation_id
+    left join receiving.inbound_receipt_lines receipt_line on receipt_line.id = layer.inbound_receipt_line_id
+    left join receiving.inbound_receipts receipt on receipt.id = receipt_line.inbound_receipt_id
+    left join inbound_shipment.purchase_line_allocations allocation on allocation.id = layer.shipment_allocation_id
+    join inventory.inventory_items item on item.organization_id = layer.organization_id and item.id = layer.inventory_item_id
+    left join catalog.product_variants variant on variant.organization_id = item.organization_id and variant.id = item.variant_id
+    left join catalog.products product on product.organization_id = variant.organization_id and product.id = variant.product_id
     join warehouse.locations location on location.id = position.location_id
     left join costing.cost_layer_adjustments adjustment on adjustment.cost_layer_id = layer.id
     where layer.organization_id = ${organizationId}
-    group by layer.id, position.id, allocation.product_title_snapshot, allocation.sku_snapshot, receipt.receipt_number, location.name
+    group by layer.id, position.id, allocation.product_title_snapshot, allocation.sku_snapshot, receipt.receipt_number, location.name, product.title, variant.sku
     order by layer.received_at, layer.id
   `.execute(db);
   return rows.rows;
@@ -1449,7 +1560,9 @@ export async function getInventoryValuation(
     union all
     select layer.inventory_item_id, position.location_id, position.condition_code, layer.currency_code,
       product.title as product_title, variant.sku, location.name as location_name,
-      sum(position.remaining_quantity)::text as quantity, sum(position.remaining_quantity * layer.unit_cost)::text as value
+    sum(position.remaining_quantity)::text as quantity,
+    sum(case when layer.exact_total_cost is not null then round(position.remaining_quantity * layer.exact_total_cost / layer.quantity, 8)
+      else position.remaining_quantity * layer.unit_cost end)::text as value
     from costing.return_cost_layers layer
     join costing.return_cost_layer_positions position on position.return_cost_layer_id = layer.id
     join inventory.inventory_items item on item.id = layer.inventory_item_id
@@ -1465,37 +1578,53 @@ export async function getInventoryValuation(
   return rows.rows;
 }
 
+function pendingByFulfillment(organizationId: string) {
+  return sql`
+    select line.fulfillment_id, sum(pending.quantity) as quantity
+    from costing.pending_fulfillment_costs pending
+    join fulfillment.fulfillment_lines line
+      on line.organization_id = pending.organization_id and line.id = pending.fulfillment_line_id
+    where pending.organization_id = ${organizationId}
+    group by line.fulfillment_id
+  `;
+}
+
 export async function listOutboundCostAssignments(
   db: Kysely<DatabaseSchema>,
   organizationId: string,
+  allowedLocationIds?: readonly string[],
 ) {
   const rows = await sql<{
     id: string;
     fulfillment_id: string;
     status: string;
-    total_cost: string;
-    currency_code: string;
+    total_cost: string | null;
+    currency_code: string | null;
     cogs_adjustments: string;
     quantity: string;
+    pending_quantity: string;
     order_number: string;
     product_title: string;
     sku: string;
     created_at: string;
   }>`
-    select assignment.id, assignment.fulfillment_id, assignment.status, assignment.total_cost::text, assignment.currency_code,
+    with pending as (${pendingByFulfillment(organizationId)})
+    select coalesce(assignment.id, fulfillment.id) as id, fulfillment.id as fulfillment_id,
+      coalesce(assignment.status, 'COST_PENDING') as status, assignment.total_cost::text, assignment.currency_code,
       coalesce((select sum(adjustment.amount) from costing.cogs_adjustments adjustment join costing.cogs_recognitions recognition on recognition.id = adjustment.cogs_recognition_id where recognition.outbound_cost_assignment_id = assignment.id), 0)::text as cogs_adjustments,
-      coalesce(sum(line.quantity), 0)::text as quantity, orders.order_number,
+      sum(fulfillment_line.quantity)::text as quantity, coalesce(pending.quantity, 0)::text as pending_quantity, orders.order_number,
       min(order_line.product_title_snapshot) as product_title, min(order_line.sku_snapshot) as sku,
-      assignment.created_at::text
-    from costing.outbound_cost_assignments assignment
-    join fulfillment.fulfillments fulfillment on fulfillment.id = assignment.fulfillment_id
+      coalesce(assignment.created_at, fulfillment.dispatched_at)::text as created_at
+    from fulfillment.fulfillments fulfillment
+    left join costing.outbound_cost_assignments assignment on assignment.organization_id = fulfillment.organization_id and assignment.fulfillment_id = fulfillment.id
+    left join pending on pending.fulfillment_id = fulfillment.id
     join orders.orders orders on orders.id = fulfillment.order_id
-    left join costing.outbound_cost_assignment_lines line on line.outbound_cost_assignment_id = assignment.id
-    left join fulfillment.fulfillment_lines fulfillment_line on fulfillment_line.id = line.fulfillment_line_id
-    left join orders.order_lines order_line on order_line.id = fulfillment_line.order_line_id
-    where assignment.organization_id = ${organizationId}
-    group by assignment.id, orders.order_number
-    order by assignment.created_at desc, assignment.id desc
+    join fulfillment.fulfillment_lines fulfillment_line on fulfillment_line.fulfillment_id = fulfillment.id
+    join orders.order_lines order_line on order_line.id = fulfillment_line.order_line_id
+    where fulfillment.organization_id = ${organizationId} and (assignment.id is not null or pending.quantity is not null)
+      and (${allowedLocationIds ?? null}::uuid[] is null or fulfillment.location_id = any(${allowedLocationIds ?? null}::uuid[]))
+    group by assignment.id, fulfillment.id, pending.quantity, orders.order_number
+    order by created_at desc, id desc
   `.execute(db);
   return rows.rows;
 }
@@ -1631,25 +1760,47 @@ export async function listLandedCostWorksheets(
   );
 }
 
-export async function listCogsRecognitions(db: Kysely<DatabaseSchema>, organizationId: string) {
+export async function listCogsRecognitions(
+  db: Kysely<DatabaseSchema>,
+  organizationId: string,
+  allowedLocationIds?: readonly string[],
+) {
   const rows = await sql<{
     id: string;
-    delivery_id: string;
+    delivery_id: string | null;
     fulfillment_id: string;
     order_number: string;
-    total_cost: string;
-    currency_code: string;
+    total_cost: string | null;
+    currency_code: string | null;
+    pending_quantity: string;
     created_at: string;
   }>`
+    with pending as (${pendingByFulfillment(organizationId)})
     select recognition.id, delivery.id as delivery_id, assignment.fulfillment_id, orders.order_number,
-      recognition.total_cost::text, recognition.currency_code, recognition.created_at::text
+      recognition.total_cost::text, recognition.currency_code, recognition.created_at::text,
+      coalesce(pending.quantity, 0)::text as pending_quantity
     from costing.cogs_recognitions recognition
     join costing.outbound_cost_assignments assignment on assignment.id = recognition.outbound_cost_assignment_id
     join fulfillment.fulfillments fulfillment on fulfillment.id = assignment.fulfillment_id
     join orders.orders orders on orders.id = fulfillment.order_id
-    left join delivery.deliveries delivery on delivery.fulfillment_id = fulfillment.id
+    left join pending on pending.fulfillment_id = fulfillment.id
+    left join lateral (select id from delivery.deliveries delivery
+      where delivery.organization_id = fulfillment.organization_id and delivery.fulfillment_id = fulfillment.id
+      and delivery.outcome_status = 'DELIVERED' order by delivered_at desc, id desc limit 1) delivery on true
     where recognition.organization_id = ${organizationId} and recognition.recognition_kind = 'ORIGINAL'
-    order by recognition.created_at desc, recognition.id desc
+      and (${allowedLocationIds ?? null}::uuid[] is null or fulfillment.location_id = any(${allowedLocationIds ?? null}::uuid[]))
+    union all
+    select fulfillment.id, delivery.id, fulfillment.id, orders.order_number, null, null,
+      delivery.delivered_at::text, pending.quantity::text
+    from pending join fulfillment.fulfillments fulfillment on fulfillment.id = pending.fulfillment_id
+    join orders.orders orders on orders.id = fulfillment.order_id
+    join lateral (select id, delivered_at from delivery.deliveries delivery
+      where delivery.organization_id = fulfillment.organization_id and delivery.fulfillment_id = fulfillment.id
+      and delivery.outcome_status = 'DELIVERED' order by delivered_at desc, id desc limit 1) delivery on true
+    where not exists (select 1 from costing.outbound_cost_assignments assignment
+      where assignment.organization_id = fulfillment.organization_id and assignment.fulfillment_id = fulfillment.id)
+      and (${allowedLocationIds ?? null}::uuid[] is null or fulfillment.location_id = any(${allowedLocationIds ?? null}::uuid[]))
+    order by created_at desc, id desc
   `.execute(db);
   return rows.rows;
 }
@@ -1658,6 +1809,8 @@ export interface CostingIntegrityIssue {
   readonly code: string;
   readonly summary: string;
   readonly entityId?: string;
+  readonly expected?: string;
+  readonly observed?: string;
 }
 
 /** Read-only verifier: detects inconsistent cost facts without fabricating a repair. */
@@ -1681,11 +1834,7 @@ export async function verifyCostingIntegrity(
     }>`select layer.id from costing.cost_layers layer join receiving.inbound_receipt_lines receipt on receipt.id = layer.inbound_receipt_line_id where layer.organization_id = ${organizationId} and layer.original_quantity <> receipt.quantity`.execute(
       db,
     ),
-    sql<{
-      id: string;
-    }>`select level.id from inventory.inventory_level_conditions level where level.organization_id = ${organizationId} and level.quantity > 0 and not exists (select 1 from costing.cost_layer_positions position join costing.cost_layers layer on layer.id = position.cost_layer_id where position.organization_id = level.organization_id and layer.inventory_item_id = level.inventory_item_id and position.location_id = level.location_id and position.condition_code = level.condition_code and position.remaining_quantity > 0) and not exists (select 1 from costing.return_cost_layer_positions position join costing.return_cost_layers layer on layer.id = position.return_cost_layer_id where position.organization_id = level.organization_id and layer.inventory_item_id = level.inventory_item_id and position.location_id = level.location_id and position.condition_code = level.condition_code and position.remaining_quantity > 0)`.execute(
-      db,
-    ),
+    findInventoryValuationDiscrepancies(db, organizationId),
     sql<{
       id: string;
     }>`select delivery.id from delivery.deliveries delivery join fulfillment.fulfillments fulfillment on fulfillment.id = delivery.fulfillment_id where delivery.organization_id = ${organizationId} and delivery.outcome_status = 'DELIVERED' and exists (select 1 from costing.outbound_cost_assignments assignment where assignment.fulfillment_id = fulfillment.id) and not exists (select 1 from costing.cogs_recognitions recognition join costing.outbound_cost_assignments assignment on assignment.id = recognition.outbound_cost_assignment_id where assignment.fulfillment_id = fulfillment.id)`.execute(
@@ -1699,22 +1848,18 @@ export async function verifyCostingIntegrity(
     sql<{
       id: string;
     }>`
-      with physical as (
-        select fulfillment.id, sum(line.quantity) as quantity
-        from fulfillment.fulfillments fulfillment
-        join fulfillment.fulfillment_lines line on line.fulfillment_id = fulfillment.id
-        where fulfillment.organization_id = ${organizationId}
-        group by fulfillment.id
-      ), assigned as (
-        select assignment.id, assignment.fulfillment_id, sum(line.quantity) as quantity
-        from costing.outbound_cost_assignments assignment
-        left join costing.outbound_cost_assignment_lines line on line.outbound_cost_assignment_id = assignment.id
-        where assignment.organization_id = ${organizationId}
-        group by assignment.id
-      )
-      select assigned.id
-      from assigned join physical on physical.id = assigned.fulfillment_id
-      where coalesce(assigned.quantity, 0) <> physical.quantity
+      select distinct coalesce(assignment.id, fulfillment.id) as id
+      from fulfillment.fulfillments fulfillment
+      join fulfillment.fulfillment_lines line on line.organization_id = fulfillment.organization_id and line.fulfillment_id = fulfillment.id
+      left join costing.outbound_cost_assignments assignment on assignment.organization_id = line.organization_id and assignment.fulfillment_id = line.fulfillment_id
+      left join lateral (select sum(quantity) as quantity from costing.pending_fulfillment_costs pending
+        where pending.organization_id = line.organization_id and pending.fulfillment_line_id = line.id) pending on true
+      left join lateral (select sum(quantity) as quantity from costing.outbound_cost_assignment_lines priced
+        where priced.organization_id = line.organization_id and priced.outbound_cost_assignment_id = assignment.id
+          and priced.fulfillment_line_id = line.id) priced on true
+      where fulfillment.organization_id = ${organizationId}
+        and (assignment.id is not null or pending.quantity is not null)
+        and coalesce(priced.quantity, 0) + coalesce(pending.quantity, 0) <> line.quantity
     `.execute(db),
     sql<{
       id: string;
@@ -1741,6 +1886,8 @@ export async function verifyCostingIntegrity(
           select 1 from costing.outbound_cost_assignments assignment
           where assignment.organization_id = fulfillment.organization_id and assignment.fulfillment_id = fulfillment.id
         )
+        and not exists (select 1 from costing.pending_fulfillment_costs pending
+          where pending.organization_id = fulfillment.organization_id and pending.fulfillment_line_id = fulfillment_line.id)
       group by fulfillment.id
     `.execute(db),
     sql<{
@@ -1789,35 +1936,6 @@ export async function verifyCostingIntegrity(
           or result.unit_acquisition_cost <> result.total_acquisition_cost / nullif(target.eligible_quantity, 0)
         )
     `.execute(db),
-    sql<{
-      id: string;
-    }>`
-      select level.id
-      from inventory.inventory_level_conditions level
-      left join (
-        select layer.organization_id, layer.inventory_item_id, position.location_id, position.condition_code, sum(position.remaining_quantity) as quantity
-        from costing.cost_layers layer
-        join costing.cost_layer_positions position on position.cost_layer_id = layer.id
-        where layer.organization_id = ${organizationId}
-        group by layer.organization_id, layer.inventory_item_id, position.location_id, position.condition_code
-      ) position on position.organization_id = level.organization_id
-        and position.inventory_item_id = level.inventory_item_id
-        and position.location_id = level.location_id
-        and position.condition_code = level.condition_code
-      left join (
-        select layer.organization_id, layer.inventory_item_id, position.location_id, position.condition_code, sum(position.remaining_quantity) as quantity
-        from costing.return_cost_layers layer
-        join costing.return_cost_layer_positions position on position.return_cost_layer_id = layer.id
-        where layer.organization_id = ${organizationId}
-        group by layer.organization_id, layer.inventory_item_id, position.location_id, position.condition_code
-      ) returned on returned.organization_id = level.organization_id
-        and returned.inventory_item_id = level.inventory_item_id
-        and returned.location_id = level.location_id
-        and returned.condition_code = level.condition_code
-      where level.organization_id = ${organizationId}
-        and (position.quantity is not null or returned.quantity is not null)
-        and coalesce(position.quantity, 0) + coalesce(returned.quantity, 0) <> level.quantity
-    `.execute(db),
     sql<{ id: string }>`
       select layer.id
       from costing.cost_layers layer
@@ -1837,6 +1955,7 @@ export async function verifyCostingIntegrity(
           + coalesce((select sum(allocation.dispatched_quantity - allocation.received_quantity - allocation.written_off_quantity) from costing.transfer_cost_allocations allocation where allocation.return_cost_layer_id = layer.id), 0)
           + coalesce((select sum(movement.quantity) from costing.inventory_cost_position_movements movement where movement.return_cost_layer_id = layer.id and movement.movement_kind = 'WRITE_OFF'), 0)
     `.execute(db),
+    findPendingCostQuantityDiscrepancies(db, organizationId),
   ]);
   return [
     ...checks[0].rows.map((row) => ({
@@ -1850,9 +1969,13 @@ export async function verifyCostingIntegrity(
       entityId: row.id,
     })),
     ...checks[3].rows.map((row) => ({
-      code: 'UNCOSTED_INVENTORY',
-      summary: 'Physical inventory has no authoritative Cost Layer provenance.',
+      code: row.missing ? 'UNCOSTED_INVENTORY' : 'VALUATION_QUANTITY_MISMATCH',
+      summary: row.missing
+        ? 'Physical inventory is missing cost-layer coverage.'
+        : 'FIFO Position quantity exceeds the matching physical inventory quantity.',
       entityId: row.id,
+      expected: `${row.onHand} on hand with matching cost-layer coverage`,
+      observed: `${row.valued} covered · ${row.difference} ${row.missing ? 'unvalued' : 'overcovered'}`,
     })),
     ...checks[4].rows.map((row) => ({
       code: 'DELIVERED_COGS_MISSING',
@@ -1901,14 +2024,14 @@ export async function verifyCostingIntegrity(
       entityId: row.id,
     })),
     ...checks[12].rows.map((row) => ({
-      code: 'VALUATION_QUANTITY_MISMATCH',
-      summary: 'FIFO Position quantity differs from matching physical inventory.',
-      entityId: row.id,
-    })),
-    ...checks[13].rows.map((row) => ({
       code: 'COST_LAYER_QUANTITY_CONSERVATION_MISMATCH',
       summary:
         'Cost Layer quantity is not conserved across on-hand, transit, outbound, and loss facts.',
+      entityId: row.id,
+    })),
+    ...checks[13].rows.map((row) => ({
+      code: 'PENDING_COST_QUANTITY_CONSERVATION_MISMATCH',
+      summary: 'Pending cost quantity does not reconcile to the original inventory addition.',
       entityId: row.id,
     })),
   ];

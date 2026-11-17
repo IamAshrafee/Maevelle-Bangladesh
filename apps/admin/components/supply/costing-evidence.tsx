@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { StatusBadge } from '@/components/status-badge';
 
 import { WorkspaceTabs, type WorkspaceTabItem } from '@/components/ui/workspace-tabs';
 import {
@@ -118,7 +119,7 @@ export function CostingEvidence({
                 <TableHead>Order / Fulfillment</TableHead>
                 <TableHead>Product</TableHead>
                 <TableHead className="text-right">Qty</TableHead>
-                <TableHead className="text-right">Assigned cost</TableHead>
+                <TableHead className="text-right">Known assigned cost</TableHead>
                 <TableHead>State</TableHead>
                 <TableHead>Time</TableHead>
               </TableRow>
@@ -142,9 +143,20 @@ export function CostingEvidence({
                     {formatQuantity(item.quantity)}
                   </TableCell>
                   <TableCell className="text-right font-mono tabular-nums">
-                    {unitCostMoney(item.total_cost, item.currency_code)}
+                    {item.total_cost !== null && item.currency_code
+                      ? unitCostMoney(item.total_cost, item.currency_code)
+                      : '—'}
                   </TableCell>
-                  <TableCell>{item.status}</TableCell>
+                  <TableCell>
+                    {Number(item.pending_quantity) > 0 ? (
+                      <StatusBadge
+                        status={`${formatQuantity(item.pending_quantity)} units cost pending`}
+                        tone="warning"
+                      />
+                    ) : (
+                      <StatusBadge status={item.status} />
+                    )}
+                  </TableCell>
                   <TableCell className="text-xs text-muted-foreground">
                     {date(item.created_at)}
                   </TableCell>
@@ -160,7 +172,8 @@ export function CostingEvidence({
                 <TableHead>Order</TableHead>
                 <TableHead>Fulfillment</TableHead>
                 <TableHead>Delivery</TableHead>
-                <TableHead className="text-right">Recognized cost</TableHead>
+                <TableHead className="text-right">Known recognized cost</TableHead>
+                <TableHead>Cost coverage</TableHead>
                 <TableHead>Time</TableHead>
               </TableRow>
             </TableHeader>
@@ -173,7 +186,19 @@ export function CostingEvidence({
                     {item.delivery_id?.slice(0, 8) ?? '—'}
                   </TableCell>
                   <TableCell className="text-right font-mono tabular-nums">
-                    {unitCostMoney(item.total_cost, item.currency_code)}
+                    {item.total_cost !== null && item.currency_code
+                      ? unitCostMoney(item.total_cost, item.currency_code)
+                      : '—'}
+                  </TableCell>
+                  <TableCell>
+                    {Number(item.pending_quantity) > 0 ? (
+                      <StatusBadge
+                        status={`${formatQuantity(item.pending_quantity)} units cost pending`}
+                        tone="warning"
+                      />
+                    ) : (
+                      <StatusBadge status="Complete" tone="success" />
+                    )}
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">
                     {date(item.created_at)}

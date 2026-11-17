@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import type { ApiEnvelope } from '@maevelle/contracts';
 import { CostingEvidence } from '@/components/supply/costing-evidence';
 import {
@@ -63,6 +64,9 @@ export function CostingConsole() {
         description="Trace receipt-backed FIFO cost, inventory value, outbound assignments, and recognized COGS."
         actions={
           <>
+            <Button render={<Link href="/costing/needs-valuation" />} nativeButton={false}>
+              Needs valuation
+            </Button>
             <CostingHelpButton onClick={() => setHelpOpen(true)} />
             <Button variant="outline" onClick={() => void reload()} type="button">
               Refresh

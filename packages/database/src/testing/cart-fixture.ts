@@ -37,7 +37,10 @@ export async function isolatedCartDatabase() {
     },
   };
 }
-export async function cartFixture(database: Pick<DatabaseClient, 'db'>) {
+export async function cartFixture(
+  database: Pick<DatabaseClient, 'db'>,
+  seedOpeningStock: (db: Parameters<typeof adjustInventory>[0], input: Parameters<typeof adjustInventory>[1]) => Promise<unknown> = adjustInventory,
+) {
   const code = `cart-${crypto.randomUUID()}`;
   const org = await createOrganization(database.db, {
     code,
@@ -75,7 +78,7 @@ export async function cartFixture(database: Pick<DatabaseClient, 'db'>) {
     locationType: 'WAREHOUSE',
     capabilities: ['STOCK_HOLDING'],
   });
-  await adjustInventory(database.db, {
+  await seedOpeningStock(database.db, {
     organizationId,
     actorId,
     variantId,

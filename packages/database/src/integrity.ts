@@ -335,7 +335,7 @@ export const integrityCheckRegistry: readonly IntegrityCheckDefinition[] = [
   },
   {
     id: 'costing.core',
-    version: 2,
+    version: 5,
     name: 'Costing consistency',
     module: 'Costing',
     category: 'FINANCIAL',
@@ -358,13 +358,15 @@ export const integrityCheckRegistry: readonly IntegrityCheckDefinition[] = [
           summary: row.summary,
           entityType: 'costing.record',
           ...(row.entityId ? { entityId: row.entityId } : {}),
+          ...(row.expected ? { expected: row.expected } : {}),
+          ...(row.observed ? { observed: row.observed } : {}),
         })),
       };
     },
   },
   {
     id: 'returns.core',
-    version: 1,
+    version: 2,
     name: 'Returns consistency',
     module: 'Returns',
     category: 'BUSINESS',
@@ -755,13 +757,16 @@ export async function executeIntegrityRun(
       db,
     );
     try {
-      const result = await definition.run(db, claimed.organization_id);
-      await persistFindings(db, {
-        runId,
-        organizationId: claimed.organization_id,
-        definition,
-        findings: result.findings,
-      });
+      const assess = async (connection: Kysely<DatabaseSchema>) => {
+        const result = await definition.run(connection, claimed.organization_id);
+        await persistFindings(connection, { runId, organizationId: claimed.organization_id, definition, findings: result.findings });
+        return result;
+      };
+      const result = checkId === 'costing.core' ? await db.transaction().execute(async (tx) => {
+        // Serialize scan evidence with its persistence so an older snapshot cannot overwrite a newer verification.
+        await sql`select pg_advisory_xact_lock(hashtextextended(${`${claimed.organization_id}:costing.core`}, 0))`.execute(tx);
+        return assess(tx);
+      }) : await assess(db);
       completed += 1;
       records += result.recordsInspected;
       findings += result.findings.length;

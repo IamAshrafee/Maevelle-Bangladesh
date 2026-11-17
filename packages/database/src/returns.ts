@@ -1,6 +1,7 @@
 import { sql, type Kysely } from 'kysely';
 
 import type { DatabaseSchema } from './index.js';
+import { restorePendingReturnCostInTransaction } from './costing.js';
 import {
   InventoryDomainError,
   moveInventoryConditionInTransaction,
@@ -8,6 +9,7 @@ import {
   type InventoryCondition,
 } from './inventory.js';
 import { appendAuditEvent, claimIdempotencyRecord, IdempotencyKeyReuseError } from './platform.js';
+import { readReturnCostSlices } from './return-cost-sources.js';
 
 export class ReturnDomainError extends Error {
   public constructor(
@@ -236,7 +238,11 @@ export async function verifyReturnIntegrity(
     ),
     sql<{
       bad: boolean;
-    }>`select exists(select 1 from returns.return_receipt_lines line left join costing.return_cost_layers layer on layer.return_receipt_line_id=line.id where line.organization_id=${organizationId} and layer.id is null) as bad`.execute(
+    }>`select exists(select 1 from returns.return_receipt_lines line where line.organization_id=${organizationId}
+      and line.quantity <> coalesce((select sum(quantity) from costing.return_cost_layers layer
+        where layer.organization_id=line.organization_id and layer.return_receipt_line_id=line.id),0)
+        + coalesce((select sum(quantity) from costing.pending_return_costs pending
+          where pending.organization_id=line.organization_id and pending.return_receipt_line_id=line.id),0)) as bad`.execute(
       db,
     ),
     sql<{
@@ -244,12 +250,17 @@ export async function verifyReturnIntegrity(
     }>`select exists(select 1 from costing.cogs_recoveries recovery left join costing.cogs_recognitions recognition on recognition.outbound_cost_assignment_id=recovery.outbound_cost_assignment_id and recognition.recognition_kind='ORIGINAL' where recovery.organization_id=${organizationId} and recognition.id is null) as bad`.execute(
       db,
     ),
+    sql<{ bad: boolean }>`select exists(select 1 from costing.pending_fulfillment_costs source
+      where source.organization_id=${organizationId} and source.quantity < (select sum(quantity) from costing.pending_return_costs returned
+        where returned.organization_id=source.organization_id and returned.fulfillment_line_id=source.fulfillment_line_id
+          and returned.unvalued_addition_id=source.unvalued_addition_id)) as bad`.execute(db),
   ]);
   return [
     'RETURN_RECEIVED_EXCEEDS_AUTHORIZATION',
     'RETURN_RECEIPT_MISSING_INVENTORY',
     'RETURN_RECEIPT_MISSING_COST_PROVENANCE',
     'COGS_RECOVERY_WITHOUT_ORIGINAL_COGS',
+    'PENDING_RETURN_COST_EXCEEDS_DISPATCH',
   ].filter((_code, index) => checks[index]!.rows[0]?.bad);
 }
 const key = (value: unknown) => JSON.stringify(value);
@@ -592,74 +603,33 @@ export async function postReturnReceipt(
       returnLineId: string;
       quantity: string;
       inventoryItemId: string;
-      costSlices: readonly {
-        assignmentLineId: string;
-        unitCost: string;
-        currency: string;
-        assignmentId: string;
-        recognized: boolean;
-        quantity: string;
-      }[];
+      fulfillmentLineId: string;
+      costSlices: Awaited<ReturnType<typeof readReturnCostSlices>>['slices'];
     }[] = [];
+    if (new Set(input.lines.map((line) => line.returnLineId)).size !== input.lines.length)
+      throw new ReturnDomainError('VALIDATION_FAILED', 'Include each return line once per receipt.');
     for (const line of input.lines) {
       const source = await sql<{
         inventory_item_id: string;
-        authorized_quantity: string;
-        received_quantity: string;
-        assignment_line_id: string;
-        assignment_quantity: string;
-        returned_quantity: string;
-        unit_cost: string;
-        currency_code: string;
-        outbound_cost_assignment_id: string;
-        recognized: boolean;
-      }>`select item.id as inventory_item_id, return_line.authorized_quantity::text,return_line.received_quantity::text,
-        assignment_line.id as assignment_line_id, assignment_line.quantity::text as assignment_quantity,
-        coalesce((select sum(layer.quantity) from costing.return_cost_layers layer where layer.original_outbound_assignment_line_id=assignment_line.id),0)::text as returned_quantity,
-        assignment_line.unit_cost::text,assignment.currency_code,assignment.id as outbound_cost_assignment_id,
-        (assignment.status='COGS_RECOGNIZED') as recognized
+        fulfillment_line_id: string;
+        authorized: boolean;
+      }>`select item.id as inventory_item_id, fulfillment_line.id as fulfillment_line_id,
+        return_line.received_quantity + ${line.quantity}::numeric <= return_line.authorized_quantity as authorized
         from returns.return_lines return_line
         join delivery.delivery_lines delivery_line on delivery_line.id=return_line.delivery_line_id
         join fulfillment.fulfillment_lines fulfillment_line on fulfillment_line.id=delivery_line.fulfillment_line_id
         join orders.order_lines order_line on order_line.id=fulfillment_line.order_line_id
         join inventory.inventory_items item on item.organization_id=return_line.organization_id and item.variant_id=order_line.variant_id
-        join inventory.fulfillment_inventory_allocations allocation on allocation.fulfillment_line_id=delivery_line.fulfillment_line_id
-        join costing.outbound_cost_assignment_lines assignment_line on assignment_line.fulfillment_line_id=delivery_line.fulfillment_line_id
-        join costing.outbound_cost_assignments assignment on assignment.id=assignment_line.outbound_cost_assignment_id
         where return_line.organization_id=${input.organizationId} and return_line.id=${line.returnLineId} and return_line.return_case_id=${input.returnCaseId}
-        order by assignment_line.created_at, assignment_line.id
-        for update of return_line, assignment_line`.execute(tx);
+        for update of return_line, fulfillment_line`.execute(tx);
       const item = source.rows[0];
-      if (
-        !item ||
-        Number(item.received_quantity) + Number(line.quantity) > Number(item.authorized_quantity)
-      )
+      if (!item?.authorized)
         throw new ReturnDomainError(
           'CONFLICT',
           'Reverse receipt exceeds authorized physical quantity.',
         );
-      let remaining = Number(line.quantity);
-      const costSlices = source.rows.flatMap((slice) => {
-        const available = Math.max(
-          0,
-          Number(slice.assignment_quantity) - Number(slice.returned_quantity),
-        );
-        const consumed = Math.min(remaining, available);
-        remaining -= consumed;
-        return consumed > 0
-          ? [
-              {
-                assignmentLineId: slice.assignment_line_id,
-                unitCost: slice.unit_cost,
-                currency: slice.currency_code,
-                assignmentId: slice.outbound_cost_assignment_id,
-                recognized: slice.recognized,
-                quantity: consumed.toFixed(6),
-              },
-            ]
-          : [];
-      });
-      if (remaining > 0)
+      const sources = await readReturnCostSlices(tx, { ...input, fulfillmentLineId: item.fulfillment_line_id, quantity: line.quantity });
+      if (!sources.covered)
         throw new ReturnDomainError(
           'CONFLICT',
           'Reverse receipt exceeds the immutable outbound cost provenance available for return.',
@@ -668,7 +638,8 @@ export async function postReturnReceipt(
         returnLineId: line.returnLineId,
         quantity: line.quantity,
         inventoryItemId: item.inventory_item_id,
-        costSlices,
+        fulfillmentLineId: item.fulfillment_line_id,
+        costSlices: sources.slices,
       });
     }
     const inventoryTransactionId = await receiveReturnInventoryInTransaction(tx, {
@@ -695,16 +666,23 @@ export async function postReturnReceipt(
         tx,
       );
       for (const slice of line.costSlices) {
+        if (slice.kind === 'PENDING') {
+          await restorePendingReturnCostInTransaction(tx, {
+            ...input, receiptLineId: inserted.rows[0]!.id, fulfillmentLineId: line.fulfillmentLineId,
+            sourceId: slice.sourceId, quantity: slice.quantity,
+          });
+          continue;
+        }
         const costLayer = await sql<{
           id: string;
-        }>`insert into costing.return_cost_layers (organization_id,return_receipt_line_id,inventory_item_id,location_id,condition_code,original_outbound_assignment_line_id,quantity,unit_cost,currency_code) values (${input.organizationId},${inserted.rows[0]!.id},${line.inventoryItemId},${input.locationId},'INSPECTION',${slice.assignmentLineId},${slice.quantity}::numeric,${slice.unitCost}::numeric,${slice.currency}) returning id`.execute(
+        }>`insert into costing.return_cost_layers (organization_id,return_receipt_line_id,inventory_item_id,location_id,condition_code,original_outbound_assignment_line_id,quantity,unit_cost,currency_code,exact_total_cost) values (${input.organizationId},${inserted.rows[0]!.id},${line.inventoryItemId},${input.locationId},'INSPECTION',${slice.sourceId},${slice.quantity}::numeric,${slice.unitCost}::numeric,${slice.currency},${slice.exactTotal}::numeric) returning id`.execute(
           tx,
         );
         await sql`insert into costing.return_cost_layer_positions (organization_id, return_cost_layer_id, location_id, condition_code, remaining_quantity) values (${input.organizationId}, ${costLayer.rows[0]!.id}, ${input.locationId}, 'INSPECTION', ${slice.quantity}::numeric)`.execute(
           tx,
         );
       }
-      const recognized = line.costSlices.filter((slice) => slice.recognized);
+      const recognized = line.costSlices.filter((slice) => slice.kind === 'PRICED').filter((slice) => slice.recognized);
       if (recognized.length) {
         const assignmentIds = new Set(recognized.map((slice) => slice.assignmentId));
         if (assignmentIds.size !== 1)
@@ -713,7 +691,7 @@ export async function postReturnReceipt(
             'A reverse receipt must not combine Cost Assignments.',
           );
         const recoveryCost = sql.join(
-          recognized.map((slice) => sql`${slice.quantity}::numeric * ${slice.unitCost}::numeric`),
+          recognized.map((slice) => sql`coalesce(${slice.exactTotal}::numeric, ${slice.quantity}::numeric * ${slice.unitCost}::numeric)`),
           sql` + `,
         );
         await sql`insert into costing.cogs_recoveries (organization_id,return_receipt_line_id,outbound_cost_assignment_id,total_cost,currency_code) values (${input.organizationId},${inserted.rows[0]!.id},${recognized[0]!.assignmentId},${recoveryCost},${recognized[0]!.currency})`.execute(
