@@ -676,7 +676,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
     ],
     media: [
       {
-        url: 'https://images.unsplash.com/photo-1608248597359-58a0e2380f2d?auto=format&fit=crop&w=1200&q=80',
+        // Representative seed photo by Rylee Yi (Pexels photo 20166053).
+        url: 'https://images.pexels.com/photos/20166053/pexels-photo-20166053.jpeg?auto=compress&cs=tinysrgb&w=1200',
         role: 'THUMBNAIL',
         isPrimary: true,
         position: 0,

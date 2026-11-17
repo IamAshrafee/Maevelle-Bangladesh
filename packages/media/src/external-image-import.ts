@@ -88,6 +88,8 @@ async function requestPinnedImage(url: URL, pinned: Address): Promise<DownloadRe
   return new Promise((resolve, reject) => {
     const client = request(url, {
       agent: false,
+      // A pinned family keeps Node's lookup callback in single-address mode.
+      family: pinned.family,
       headers: { accept: ALLOWED_MIME.join(','), 'user-agent': 'Maevelle image importer/1.0' },
       lookup: (_hostname, _options, callback) => callback(null, pinned.address, pinned.family),
     }, (response) => {
