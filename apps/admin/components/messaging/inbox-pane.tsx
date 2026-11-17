@@ -17,6 +17,7 @@ import { formatDistanceToNowStrict } from 'date-fns';
 import type { ConversationPriority, ConversationStatus } from '@maevelle/contracts/messaging';
 
 import { StatusBadge } from '@/components/status-badge';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -31,6 +32,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { toast } from '@/components/ui/toast';
 import * as api from './api';
@@ -50,6 +52,14 @@ const scopeOptions: readonly {
 
 const statuses: readonly ConversationStatus[] = ['NEW', 'OPEN', 'PENDING', 'RESOLVED', 'CLOSED'];
 const priorities: readonly ConversationPriority[] = ['LOW', 'NORMAL', 'HIGH', 'URGENT'];
+
+function getInitials(name: string | null | undefined): string {
+  if (!name) return '?';
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '?';
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return (parts[0]![0]! + parts[parts.length - 1]![0]!).toUpperCase();
+}
 
 export function InboxPane() {
   const messaging = useMessaging();
@@ -145,23 +155,30 @@ export function InboxPane() {
             aria-label="Search conversations"
             className="flex-1"
           />
-          <Button
-            variant="outline"
-            size="icon"
-            onClick={() => {
-              setDraft(messaging.filters);
-              setFiltersOpen(true);
-            }}
-            aria-label="Open inbox filters"
-            className="relative shrink-0"
-          >
-            <Filter className="size-4" />
-            {activeFilterCount ? (
-              <span className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full border border-primary/40 bg-primary-subtle text-[10px] font-bold text-primary-hover dark:text-primary font-mono">
-                {activeFilterCount}
-              </span>
-            ) : null}
-          </Button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="outline"
+                  size="icon"
+                  onClick={() => {
+                    setDraft(messaging.filters);
+                    setFiltersOpen(true);
+                  }}
+                  aria-label="Open inbox filters"
+                  className="relative shrink-0"
+                />
+              }
+            >
+              <Filter className="size-4" />
+              {activeFilterCount ? (
+                <span className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full border border-primary/40 bg-primary-subtle text-[10px] font-bold text-primary-hover dark:text-primary font-mono">
+                  {activeFilterCount}
+                </span>
+              ) : null}
+            </TooltipTrigger>
+            <TooltipContent>Filter conversations</TooltipContent>
+          </Tooltip>
         </div>
 
         <div className="flex gap-1 overflow-x-auto overscroll-x-contain pb-1" aria-label="Inbox scope">
@@ -321,46 +338,66 @@ export function InboxPane() {
                   className="min-w-0 flex-1 p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   aria-current={active ? 'true' : undefined}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        {item.unreadCount ? (
+                  <div className="flex items-start gap-2.5">
+                    <div className="relative shrink-0 mt-0.5">
+                      <Avatar size="default" className="size-9">
+                        <AvatarFallback className="text-[11px] font-semibold bg-muted text-muted-foreground">
+                          {getInitials(item.contact.displayName)}
+                        </AvatarFallback>
+                      </Avatar>
+                      <span className="absolute -bottom-1 -right-1 flex size-4 items-center justify-center rounded-full bg-card border border-border shadow-2xs">
+                        {item.channel.kind === 'FACEBOOK' ? (
+                          <Facebook className="size-2.5 text-[#1877f2]" />
+                        ) : item.channel.kind === 'INSTAGRAM' ? (
+                          <Instagram className="size-2.5 text-primary" />
+                        ) : (
+                          <MessageCircle className="size-2.5 text-primary" />
+                        )}
+                      </span>
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          {item.unreadCount ? (
+                            <span
+                              className="size-2 shrink-0 rounded-full bg-primary"
+                              aria-hidden="true"
+                            />
+                          ) : null}
                           <span
-                            className="size-2 shrink-0 rounded-full bg-primary"
-                            aria-hidden="true"
-                          />
-                        ) : null}
-                        <span
-                          className={cn('truncate text-sm', item.unreadCount && 'font-semibold')}
-                        >
-                          {item.contact.displayName ??
-                            (item.channel.kind === 'FACEBOOK'
-                              ? 'Facebook user'
-                              : item.channel.kind === 'INSTAGRAM'
-                                ? 'Instagram user'
-                                : 'Website visitor')}
-                        </span>
-                        {item.isStarred ? (
-                          <Star className="size-3.5 shrink-0 fill-warning text-warning" />
+                            className={cn('truncate text-sm', item.unreadCount && 'font-semibold')}
+                          >
+                            {item.contact.displayName ??
+                              (item.channel.kind === 'FACEBOOK'
+                                ? 'Facebook user'
+                                : item.channel.kind === 'INSTAGRAM'
+                                  ? 'Instagram user'
+                                  : 'Website visitor')}
+                          </span>
+                          {item.isStarred ? (
+                            <Star className="size-3.5 shrink-0 fill-warning text-warning" />
+                          ) : null}
+                        </div>
+                        <time className="text-[11px] tabular-nums font-mono text-muted-foreground shrink-0">
+                          {item.lastMessage
+                            ? formatDistanceToNowStrict(new Date(item.lastMessage.createdAt), {
+                                addSuffix: true,
+                              })
+                            : ''}
+                        </time>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-1 mt-0.5">
+                        <p className="line-clamp-2 text-xs text-muted-foreground flex-1">
+                          {item.lastMessage?.preview || 'Conversation started'}
+                        </p>
+                        {item.unreadCount ? (
+                          <span className="ml-2 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums font-mono">
+                            {item.unreadCount}
+                          </span>
                         ) : null}
                       </div>
-                      <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                        {item.lastMessage?.preview || 'Conversation started'}
-                      </p>
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <time className="text-[11px] tabular-nums font-mono text-muted-foreground">
-                        {item.lastMessage
-                          ? formatDistanceToNowStrict(new Date(item.lastMessage.createdAt), {
-                              addSuffix: true,
-                            })
-                          : ''}
-                      </time>
-                      {item.unreadCount ? (
-                        <span className="mt-1 ml-auto flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-semibold text-primary-foreground tabular-nums">
-                          {item.unreadCount}
-                        </span>
-                      ) : null}
                     </div>
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-1.5">
