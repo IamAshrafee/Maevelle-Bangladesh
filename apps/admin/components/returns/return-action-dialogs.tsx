@@ -56,6 +56,7 @@ export interface ReturnCaseHeaderSummary {
   return_number: string;
   version: string;
   order_id?: string | undefined;
+  order_number?: string | undefined;
   transport_status?: string | undefined;
   lines: readonly ReturnCaseLineSummary[];
 }
@@ -109,6 +110,22 @@ export function AuthorizeReturnDialog({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!returnCase) return;
+
+    if (decision === 'REJECT' && !reason.trim()) {
+      setError('A rejection reason is required to reject this return request.');
+      return;
+    }
+
+    if (decision === 'APPROVE') {
+      const totalApproved = returnCase.lines.reduce(
+        (acc, l) => acc + (quantities[l.id] ?? (Number(l.requested_quantity) || 0)),
+        0,
+      );
+      if (totalApproved <= 0) {
+        setError('At least one return line must have an authorized quantity greater than zero.');
+        return;
+      }
+    }
 
     setBusy(true);
     setError('');
@@ -174,11 +191,11 @@ export function AuthorizeReturnDialog({
                 onClick={() => setDecision('APPROVE')}
                 className={`flex items-center justify-center gap-2 p-3 rounded-lg border text-sm font-medium transition-colors duration-150 ${
                   decision === 'APPROVE'
-                    ? 'border-emerald-600 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300 ring-2 ring-emerald-600'
+                    ? 'border-success bg-success/10 text-success ring-2 ring-success/60'
                     : 'border-border hover:bg-muted text-muted-foreground'
                 }`}
               >
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                <CheckCircle2 className="h-4 w-4 text-success" />
                 Approve Return
               </button>
               <button
@@ -186,11 +203,11 @@ export function AuthorizeReturnDialog({
                 onClick={() => setDecision('REJECT')}
                 className={`flex items-center justify-center gap-2 p-3 rounded-lg border text-sm font-medium transition-colors duration-150 ${
                   decision === 'REJECT'
-                    ? 'border-red-600 bg-red-50 text-red-900 dark:bg-red-950/40 dark:text-red-300 ring-2 ring-red-600'
+                    ? 'border-destructive bg-destructive/10 text-destructive ring-2 ring-destructive/60'
                     : 'border-border hover:bg-muted text-muted-foreground'
                 }`}
               >
-                <XCircle className="h-4 w-4 text-red-600" />
+                <XCircle className="h-4 w-4 text-destructive" />
                 Reject Return
               </button>
             </div>
@@ -459,6 +476,8 @@ export function TransitionTransportDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  const isCurrentlyInTransit = returnCase?.transport_status === 'IN_TRANSIT';
+
   useEffect(() => {
     if (returnCase && open) {
       setError('');
@@ -519,38 +538,47 @@ export function TransitionTransportDialog({
             </Alert>
           )}
 
+          {isCurrentlyInTransit && (
+            <div className="rounded-lg border border-info/30 bg-info/10 p-2.5 text-xs text-info flex items-center gap-2">
+              <Truck className="size-4 shrink-0" />
+              <span>Current state: <strong>In Reverse Transit</strong>. Advance to Arrived or mark Lost.</span>
+            </div>
+          )}
+
           <div className="space-y-2">
             <Label>Next Transport State</Label>
             <div className="space-y-2">
-              <button
-                type="button"
-                onClick={() => setNextStatus('IN_TRANSIT')}
-                className={`w-full flex items-start gap-3 p-3 rounded-lg border text-left text-sm transition-colors duration-150 ${
-                  nextStatus === 'IN_TRANSIT'
-                    ? 'border-blue-600 bg-blue-50 text-blue-900 dark:bg-blue-950/40 dark:text-blue-300 ring-2 ring-blue-600'
-                    : 'border-border hover:bg-muted text-muted-foreground'
-                }`}
-              >
-                <Truck className="h-4 w-4 mt-0.5 text-blue-600 shrink-0" />
-                <div>
-                  <p className="font-semibold text-foreground">In Transit (Returning)</p>
-                  <p className="text-xs text-muted-foreground">
-                    Courier has collected the package and it is in reverse transit back to the
-                    warehouse.
-                  </p>
-                </div>
-              </button>
+              {!isCurrentlyInTransit && (
+                <button
+                  type="button"
+                  onClick={() => setNextStatus('IN_TRANSIT')}
+                  className={`w-full flex items-start gap-3 p-3 rounded-lg border text-left text-sm transition-colors duration-150 ${
+                    nextStatus === 'IN_TRANSIT'
+                      ? 'border-info bg-info/10 text-info ring-2 ring-info/60'
+                      : 'border-border hover:bg-muted text-muted-foreground'
+                  }`}
+                >
+                  <Truck className="h-4 w-4 mt-0.5 text-info shrink-0" />
+                  <div>
+                    <p className="font-semibold text-foreground">In Transit (Returning)</p>
+                    <p className="text-xs text-muted-foreground">
+                      Courier has collected the package and it is in reverse transit back to the
+                      warehouse.
+                    </p>
+                  </div>
+                </button>
+              )}
 
               <button
                 type="button"
                 onClick={() => setNextStatus('ARRIVED')}
                 className={`w-full flex items-start gap-3 p-3 rounded-lg border text-left text-sm transition-colors duration-150 ${
                   nextStatus === 'ARRIVED'
-                    ? 'border-emerald-600 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300 ring-2 ring-emerald-600'
+                    ? 'border-success bg-success/10 text-success ring-2 ring-success/60'
                     : 'border-border hover:bg-muted text-muted-foreground'
                 }`}
               >
-                <PackageCheck className="h-4 w-4 mt-0.5 text-emerald-600 shrink-0" />
+                <PackageCheck className="h-4 w-4 mt-0.5 text-success shrink-0" />
                 <div>
                   <p className="font-semibold text-foreground">Arrived at Facility</p>
                   <p className="text-xs text-muted-foreground">
@@ -565,11 +593,11 @@ export function TransitionTransportDialog({
                 onClick={() => setNextStatus('LOST')}
                 className={`w-full flex items-start gap-3 p-3 rounded-lg border text-left text-sm transition-colors duration-150 ${
                   nextStatus === 'LOST'
-                    ? 'border-red-600 bg-red-50 text-red-900 dark:bg-red-950/40 dark:text-red-300 ring-2 ring-red-600'
+                    ? 'border-destructive bg-destructive/10 text-destructive ring-2 ring-destructive/60'
                     : 'border-border hover:bg-muted text-muted-foreground'
                 }`}
               >
-                <ShieldAlert className="h-4 w-4 mt-0.5 text-red-600 shrink-0" />
+                <ShieldAlert className="h-4 w-4 mt-0.5 text-destructive shrink-0" />
                 <div>
                   <p className="font-semibold text-foreground">Lost in Reverse Transit</p>
                   <p className="text-xs text-muted-foreground">
@@ -756,6 +784,11 @@ export function PostReturnReceiptDialog({
                 <Loader2 className="h-4 w-4 animate-spin" />
                 Loading warehouse locations…
               </div>
+            ) : locations.length === 0 ? (
+              <div className="p-3 bg-warning/10 border border-warning/30 rounded-lg text-xs text-warning flex items-center gap-2">
+                <AlertCircle className="size-4 shrink-0" />
+                <span>No warehouse locations with stock-holding capability found. Configure a warehouse location before receiving returns.</span>
+              </div>
             ) : (
               <Select
                 value={selectedLocationId}
@@ -875,7 +908,10 @@ export function PostReturnReceiptDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={busy || totalReceivingNow <= 0}>
+            <Button
+              type="submit"
+              disabled={busy || !selectedLocationId || locations.length === 0 || totalReceivingNow <= 0}
+            >
               {busy ? (
                 <>
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -1027,11 +1063,11 @@ export function InspectReceiptLineDialog({
                 onClick={() => setOutcome('SELLABLE')}
                 className={`w-full flex items-start gap-3 p-3 rounded-lg border text-left text-xs transition-colors duration-150 ${
                   outcome === 'SELLABLE'
-                    ? 'border-emerald-600 bg-emerald-50 text-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-200 ring-2 ring-emerald-600'
+                    ? 'border-success bg-success/10 text-success ring-2 ring-success/60'
                     : 'border-border hover:bg-muted text-muted-foreground'
                 }`}
               >
-                <CheckCircle2 className="h-4 w-4 mt-0.5 text-emerald-600 shrink-0" />
+                <CheckCircle2 className="h-4 w-4 mt-0.5 text-success shrink-0" />
                 <div>
                   <p className="font-semibold text-foreground">Restock as Sellable</p>
                   <p className="text-[11px] text-muted-foreground">
@@ -1046,11 +1082,11 @@ export function InspectReceiptLineDialog({
                 onClick={() => setOutcome('DAMAGED')}
                 className={`w-full flex items-start gap-3 p-3 rounded-lg border text-left text-xs transition-colors duration-150 ${
                   outcome === 'DAMAGED'
-                    ? 'border-amber-600 bg-amber-50 text-amber-950 dark:bg-amber-950/40 dark:text-amber-200 ring-2 ring-amber-600'
+                    ? 'border-warning bg-warning/10 text-warning ring-2 ring-warning/60'
                     : 'border-border hover:bg-muted text-muted-foreground'
                 }`}
               >
-                <AlertCircle className="h-4 w-4 mt-0.5 text-amber-600 shrink-0" />
+                <AlertCircle className="h-4 w-4 mt-0.5 text-warning shrink-0" />
                 <div>
                   <p className="font-semibold text-foreground">Damaged / Write-off</p>
                   <p className="text-[11px] text-muted-foreground">
@@ -1065,11 +1101,11 @@ export function InspectReceiptLineDialog({
                 onClick={() => setOutcome('QUARANTINE')}
                 className={`w-full flex items-start gap-3 p-3 rounded-lg border text-left text-xs transition-colors duration-150 ${
                   outcome === 'QUARANTINE'
-                    ? 'border-purple-600 bg-purple-50 text-purple-950 dark:bg-purple-950/40 dark:text-purple-200 ring-2 ring-purple-600'
+                    ? 'border-info bg-info/10 text-info ring-2 ring-info/60'
                     : 'border-border hover:bg-muted text-muted-foreground'
                 }`}
               >
-                <Archive className="h-4 w-4 mt-0.5 text-purple-600 shrink-0" />
+                <Archive className="h-4 w-4 mt-0.5 text-info shrink-0" />
                 <div>
                   <p className="font-semibold text-foreground">Hold in Quarantine</p>
                   <p className="text-[11px] text-muted-foreground">
@@ -1083,11 +1119,11 @@ export function InspectReceiptLineDialog({
                 onClick={() => setOutcome('REJECTED_RETURN')}
                 className={`w-full flex items-start gap-3 p-3 rounded-lg border text-left text-xs transition-colors duration-150 ${
                   outcome === 'REJECTED_RETURN'
-                    ? 'border-red-600 bg-red-50 text-red-950 dark:bg-red-950/40 dark:text-red-200 ring-2 ring-red-600'
+                    ? 'border-destructive bg-destructive/10 text-destructive ring-2 ring-destructive/60'
                     : 'border-border hover:bg-muted text-muted-foreground'
                 }`}
               >
-                <Ban className="h-4 w-4 mt-0.5 text-red-600 shrink-0" />
+                <Ban className="h-4 w-4 mt-0.5 text-destructive shrink-0" />
                 <div>
                   <p className="font-semibold text-foreground">Reject Return</p>
                   <p className="text-[11px] text-muted-foreground">
@@ -1141,8 +1177,12 @@ export function InspectReceiptLineDialog({
 
 interface ExistingRefund {
   id: string;
-  refundNumber: string;
+  refundNumber?: string | undefined;
+  refund_number?: string | undefined;
+  orderNumber?: string | undefined;
+  order_number?: string | undefined;
   amount: string;
+  currency?: string | undefined;
   status: string;
   reasonCode?: string | undefined;
 }
@@ -1163,23 +1203,45 @@ export function LinkRefundDialog({
   const [refunds, setRefunds] = useState<readonly ExistingRefund[]>([]);
   const [refundsLoading, setRefundsLoading] = useState(false);
   const [selectedRefundId, setSelectedRefundId] = useState('');
+  const [searchFilter, setSearchFilter] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  const loadRefunds = React.useCallback(async (query: string) => {
+    setRefundsLoading(true);
+    setError('');
+    try {
+      const qParam = query.trim() ? `&q=${encodeURIComponent(query.trim())}` : '';
+      const res = await fetchApiData<{ items: readonly ExistingRefund[] } | readonly ExistingRefund[]>(
+        `/admin/refunds?pageSize=50${qParam}`,
+      );
+      const list: readonly ExistingRefund[] = Array.isArray(res)
+        ? res
+        : res && typeof res === 'object' && 'items' in res
+          ? res.items ?? []
+          : [];
+      setRefunds(list);
+      if (list[0]) {
+        setSelectedRefundId(list[0].id);
+      } else {
+        setSelectedRefundId('');
+      }
+    } catch {
+      setRefunds([]);
+      setSelectedRefundId('');
+    } finally {
+      setRefundsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (open) {
       setError('');
-      setRefundsLoading(true);
-      fetchApiData<{ items: readonly ExistingRefund[] }>('/admin/refunds?pageSize=50')
-        .then((res) => {
-          const list = res?.items ?? [];
-          setRefunds(list);
-          if (list[0]) setSelectedRefundId(list[0].id);
-        })
-        .catch(() => setRefunds([]))
-        .finally(() => setRefundsLoading(false));
+      const initialQuery = returnCase?.order_number || '';
+      setSearchFilter(initialQuery);
+      void loadRefunds(initialQuery);
     }
-  }, [open]);
+  }, [open, returnCase, loadRefunds]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1226,6 +1288,35 @@ export function LinkRefundDialog({
             </Alert>
           )}
 
+          {/* Search / Filter box */}
+          <div className="space-y-1.5">
+            <Label htmlFor="refund-search">Filter Refunds</Label>
+            <div className="flex items-center gap-2">
+              <Input
+                id="refund-search"
+                placeholder="Search by order #, refund #…"
+                value={searchFilter}
+                onChange={(e) => setSearchFilter(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void loadRefunds(searchFilter);
+                  }
+                }}
+                className="h-8 text-xs"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void loadRefunds(searchFilter)}
+                className="h-8 text-xs shrink-0"
+              >
+                Search
+              </Button>
+            </div>
+          </div>
+
           <div className="space-y-1.5">
             <Label>Select Existing Refund</Label>
             {refundsLoading ? (
@@ -1234,10 +1325,26 @@ export function LinkRefundDialog({
                 Loading finance refunds…
               </div>
             ) : refunds.length === 0 ? (
-              <p className="text-xs text-muted-foreground p-3 border rounded-md">
-                No existing refunds found. Issue the refund via Payments/Finance first, then link it
-                here.
-              </p>
+              <div className="text-xs text-muted-foreground p-3 border rounded-md space-y-2">
+                <p>
+                  No existing refunds found
+                  {searchFilter ? ` matching "${searchFilter}"` : ''}.
+                </p>
+                {searchFilter && (
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    className="p-0 h-auto text-xs text-primary"
+                    onClick={() => {
+                      setSearchFilter('');
+                      void loadRefunds('');
+                    }}
+                  >
+                    View all recent refunds
+                  </Button>
+                )}
+              </div>
             ) : (
               <Select
                 value={selectedRefundId}
@@ -1247,11 +1354,16 @@ export function LinkRefundDialog({
                   <SelectValue placeholder="Choose a refund" />
                 </SelectTrigger>
                 <SelectContent>
-                  {refunds.map((ref) => (
-                    <SelectItem key={ref.id} value={ref.id}>
-                      {ref.refundNumber} · ৳{ref.amount} ({ref.status})
-                    </SelectItem>
-                  ))}
+                  {refunds.map((ref) => {
+                    const refNum = ref.refundNumber || ref.refund_number || ref.id.slice(0, 8);
+                    const ordNum = ref.orderNumber || ref.order_number;
+                    return (
+                      <SelectItem key={ref.id} value={ref.id}>
+                        #{refNum} · ৳{ref.amount} ({ref.status})
+                        {ordNum ? ` · Order #${ordNum}` : ''}
+                      </SelectItem>
+                    );
+                  })}
                 </SelectContent>
               </Select>
             )}

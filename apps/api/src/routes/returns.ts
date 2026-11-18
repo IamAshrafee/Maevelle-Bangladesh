@@ -8,6 +8,7 @@ import {
   createReverseShipment,
   decideReturnAuthorization,
   getReturnCase,
+  getReturnsSummary,
   initiateRto,
   inspectReturnReceiptLine,
   linkRefundToReturn,
@@ -68,6 +69,16 @@ export function registerReturnRoutes(
           status: Type.Optional(
             Type.Union([Type.Literal('OPEN'), Type.Literal('RESOLVED'), Type.Literal('CANCELLED')]),
           ),
+          operationalQueue: Type.Optional(
+            Type.Union([
+              Type.Literal('ALL'),
+              Type.Literal('AWAITING_AUTH'),
+              Type.Literal('IN_TRANSIT'),
+              Type.Literal('AWAITING_RECEIPT'),
+              Type.Literal('AWAITING_INSPECTION'),
+              Type.Literal('RESOLVED'),
+            ]),
+          ),
         }),
       },
     },
@@ -79,9 +90,23 @@ export function registerReturnRoutes(
         active.organizationId,
         request.query as Parameters<typeof listReturnCasePage>[2],
       );
-      return { data: result.items, meta: { pagination: result.pagination } };
+      return {
+        data: {
+          items: result.items,
+          pagination: result.pagination,
+          totalCount: result.pagination.totalItems,
+        },
+        meta: { pagination: result.pagination },
+      };
     },
   );
+  app.get('/admin/returns/summary', async (request, reply) => {
+    const active = await admin(database, auth, request.headers, 'returns.view');
+    if (!active) return reply.code(403).send({ error: 'FORBIDDEN' });
+    return {
+      data: await getReturnsSummary(database.db, active.organizationId),
+    };
+  });
   app.get('/admin/returns/:id', async (request, reply) => {
     const active = await admin(database, auth, request.headers, 'returns.view');
     if (!active) return reply.code(403).send({ error: 'FORBIDDEN' });

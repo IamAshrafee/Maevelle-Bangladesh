@@ -32,6 +32,13 @@ export async function listReturnCasePage(
     readonly search?: string;
     readonly caseType?: 'CUSTOMER_RETURN' | 'RTO';
     readonly status?: 'OPEN' | 'RESOLVED' | 'CANCELLED';
+    readonly operationalQueue?:
+      | 'ALL'
+      | 'AWAITING_AUTH'
+      | 'IN_TRANSIT'
+      | 'AWAITING_RECEIPT'
+      | 'AWAITING_INSPECTION'
+      | 'RESOLVED';
   } = {},
 ) {
   const page = Math.max(1, Math.trunc(filters.page ?? 1));
@@ -40,17 +47,28 @@ export async function listReturnCasePage(
   const search = filters.search?.trim() || null;
   const caseType = filters.caseType ?? null;
   const status = filters.status ?? null;
+  const queue = filters.operationalQueue ?? null;
+
+  const queueClause = sql`(${queue}::text is null or ${queue} = 'ALL'
+    or (${queue} = 'AWAITING_AUTH' and return_case.case_type = 'CUSTOMER_RETURN' and return_case.authorization_status = 'PENDING' and return_case.case_status = 'OPEN')
+    or (${queue} = 'IN_TRANSIT' and return_case.transport_status in ('EXPECTED', 'IN_TRANSIT') and return_case.case_status = 'OPEN')
+    or (${queue} = 'AWAITING_RECEIPT' and return_case.receipt_status in ('NOT_RECEIVED', 'PARTIALLY_RECEIVED') and return_case.case_status = 'OPEN' and (return_case.case_type = 'RTO' or return_case.authorization_status in ('APPROVED', 'PARTIALLY_APPROVED')))
+    or (${queue} = 'AWAITING_INSPECTION' and return_case.receipt_status in ('PARTIALLY_RECEIVED', 'RECEIVED') and return_case.inspection_status != 'COMPLETED' and return_case.case_status = 'OPEN')
+    or (${queue} = 'RESOLVED' and return_case.case_status = 'RESOLVED'))`;
+
   const [items, total] = await Promise.all([
-    sql`select return_case.id,return_case.return_number,return_case.case_type,return_case.case_status,return_case.authorization_status,return_case.transport_status,return_case.receipt_status,return_case.inspection_status,return_case.commercial_resolution_status,return_case.version::text,return_case.created_at::text,return_case.order_id,orders.order_number,customer.display_name as customer_name,return_case.reason_code
+    sql`select return_case.id,return_case.return_number,return_case.case_type,return_case.case_status,return_case.authorization_status,return_case.transport_status,return_case.receipt_status,return_case.inspection_status,return_case.commercial_resolution_status,return_case.version::text,return_case.created_at::text,return_case.order_id,orders.order_number,customer.display_name as customer_name,customer.phone as customer_phone,return_case.reason_code
       from returns.return_cases return_case
       join orders.orders orders on orders.id=return_case.order_id and orders.organization_id=return_case.organization_id
       left join customers.customers customer on customer.id=return_case.customer_id and customer.organization_id=return_case.organization_id
       where return_case.organization_id=${organizationId}
         and (${caseType}::text is null or return_case.case_type=${caseType})
         and (${status}::text is null or return_case.case_status=${status})
+        and ${queueClause}
         and (${search}::text is null or return_case.return_number ilike '%'||${search}||'%'
           or orders.order_number ilike '%'||${search}||'%'
-          or coalesce(customer.display_name,'') ilike '%'||${search}||'%')
+          or coalesce(customer.display_name,'') ilike '%'||${search}||'%'
+          or coalesce(customer.phone,'') ilike '%'||${search}||'%')
       order by return_case.created_at desc,return_case.id desc
       limit ${pageSize} offset ${offset}`.execute(db),
     sql<{ total: string }>`select count(*)::text as total
@@ -60,9 +78,11 @@ export async function listReturnCasePage(
       where return_case.organization_id=${organizationId}
         and (${caseType}::text is null or return_case.case_type=${caseType})
         and (${status}::text is null or return_case.case_status=${status})
+        and ${queueClause}
         and (${search}::text is null or return_case.return_number ilike '%'||${search}||'%'
           or orders.order_number ilike '%'||${search}||'%'
-          or coalesce(customer.display_name,'') ilike '%'||${search}||'%')`.execute(db),
+          or coalesce(customer.display_name,'') ilike '%'||${search}||'%'
+          or coalesce(customer.phone,'') ilike '%'||${search}||'%')`.execute(db),
   ]);
   const totalItems = Number(total.rows[0]?.total ?? 0);
   return {
@@ -73,6 +93,43 @@ export async function listReturnCasePage(
       totalItems,
       totalPages: Math.max(1, Math.ceil(totalItems / pageSize)),
     },
+  };
+}
+
+export async function getReturnsSummary(
+  db: Kysely<DatabaseSchema>,
+  organizationId: string,
+) {
+  const summary = await sql<{
+    total_customer_returns: string;
+    total_rto: string;
+    open_cases: string;
+    awaiting_auth: string;
+    in_transit: string;
+    awaiting_receipt: string;
+    awaiting_inspection: string;
+    resolved_cases: string;
+  }>`select
+    count(*) filter (where case_type = 'CUSTOMER_RETURN')::text as total_customer_returns,
+    count(*) filter (where case_type = 'RTO')::text as total_rto,
+    count(*) filter (where case_status = 'OPEN')::text as open_cases,
+    count(*) filter (where case_type = 'CUSTOMER_RETURN' and authorization_status = 'PENDING' and case_status = 'OPEN')::text as awaiting_auth,
+    count(*) filter (where transport_status in ('EXPECTED', 'IN_TRANSIT') and case_status = 'OPEN')::text as in_transit,
+    count(*) filter (where receipt_status in ('NOT_RECEIVED', 'PARTIALLY_RECEIVED') and case_status = 'OPEN' and (case_type = 'RTO' or authorization_status in ('APPROVED', 'PARTIALLY_APPROVED')))::text as awaiting_receipt,
+    count(*) filter (where receipt_status in ('PARTIALLY_RECEIVED', 'RECEIVED') and inspection_status != 'COMPLETED' and case_status = 'OPEN')::text as awaiting_inspection,
+    count(*) filter (where case_status = 'RESOLVED')::text as resolved_cases
+    from returns.return_cases
+    where organization_id = ${organizationId}`.execute(db);
+  const row = summary.rows[0];
+  return {
+    totalCustomerReturns: Number(row?.total_customer_returns ?? 0),
+    totalRto: Number(row?.total_rto ?? 0),
+    openCases: Number(row?.open_cases ?? 0),
+    awaitingAuth: Number(row?.awaiting_auth ?? 0),
+    inTransit: Number(row?.in_transit ?? 0),
+    awaitingReceipt: Number(row?.awaiting_receipt ?? 0),
+    awaitingInspection: Number(row?.awaiting_inspection ?? 0),
+    resolvedCases: Number(row?.resolved_cases ?? 0),
   };
 }
 
@@ -91,16 +148,35 @@ export async function getReturnCase(
     inspection_status: string;
     commercial_resolution_status: string;
     version: string;
+    created_at: string;
+    authorized_at: string | null;
+    resolved_at: string | null;
+    cancelled_at: string | null;
+    rejection_reason: string | null;
+    cancellation_reason: string | null;
+    delivery_id: string | null;
     order_id: string;
     order_number: string;
     customer_name: string | null;
+    customer_phone: string | null;
+    customer_email: string | null;
     reason_code: string;
     reason_text: string | null;
-  }>`select return_case.id,return_case.return_number,return_case.case_type,return_case.case_status,return_case.authorization_status,return_case.transport_status,return_case.receipt_status,return_case.inspection_status,return_case.commercial_resolution_status,return_case.version::text,return_case.order_id,orders.order_number,customer.display_name as customer_name,return_case.reason_code,return_case.reason_text from returns.return_cases return_case join orders.orders orders on orders.id=return_case.order_id and orders.organization_id=return_case.organization_id left join customers.customers customer on customer.id=return_case.customer_id and customer.organization_id=return_case.organization_id where return_case.organization_id=${input.organizationId} and return_case.id=${input.returnCaseId}`.execute(
+  }>`select return_case.id,return_case.return_number,return_case.case_type,return_case.case_status,
+      return_case.authorization_status,return_case.transport_status,return_case.receipt_status,
+      return_case.inspection_status,return_case.commercial_resolution_status,return_case.version::text,
+      return_case.created_at::text,return_case.authorized_at::text,return_case.resolved_at::text,
+      return_case.cancelled_at::text,return_case.rejection_reason,return_case.cancellation_reason,
+      return_case.delivery_id,return_case.order_id,orders.order_number,customer.display_name as customer_name,
+      customer.phone as customer_phone,customer.email as customer_email,return_case.reason_code,return_case.reason_text
+    from returns.return_cases return_case
+    join orders.orders orders on orders.id=return_case.order_id and orders.organization_id=return_case.organization_id
+    left join customers.customers customer on customer.id=return_case.customer_id and customer.organization_id=return_case.organization_id
+    where return_case.organization_id=${input.organizationId} and return_case.id=${input.returnCaseId}`.execute(
     db,
   );
   if (!header.rows[0]) throw new ReturnDomainError('NOT_FOUND', 'Return case was not found.');
-  const [lines, receipts, receiptLines, reverseShipments, refunds, recovery] = await Promise.all([
+  const [lines, receipts, receiptLines, inspections, reverseShipments, refunds, recovery] = await Promise.all([
     sql<{
       id: string;
       order_line_id: string;
@@ -109,10 +185,12 @@ export async function getReturnCase(
       requested_quantity: string;
       authorized_quantity: string;
       received_quantity: string;
+      unit_price: string | null;
       sku: string;
       product_title: string;
     }>`select line.id, line.order_line_id, line.fulfillment_line_id, line.delivery_line_id,
       line.requested_quantity::text, line.authorized_quantity::text, line.received_quantity::text,
+      order_line.unit_price::text as unit_price,
       variant.sku, product.title as product_title
       from returns.return_lines line
       join orders.order_lines order_line on order_line.id=line.order_line_id
@@ -125,7 +203,13 @@ export async function getReturnCase(
       receipt_number: string;
       status: string;
       posted_at: string;
-    }>`select id, receipt_number, status, posted_at::text from returns.return_receipts where organization_id=${input.organizationId} and return_case_id=${input.returnCaseId} order by posted_at desc`.execute(
+      location_name: string | null;
+    }>`select receipt.id, receipt.receipt_number, receipt.status, receipt.posted_at::text,
+      loc.name as location_name
+      from returns.return_receipts receipt
+      left join warehouse.locations loc on loc.id=receipt.receiving_location_id
+      where receipt.organization_id=${input.organizationId} and receipt.return_case_id=${input.returnCaseId}
+      order by receipt.posted_at desc`.execute(
       db,
     ),
     sql<{
@@ -133,33 +217,70 @@ export async function getReturnCase(
       receipt_number: string;
       version: string;
       sku: string;
+      product_title: string | null;
       quantity: string;
       inspected_quantity: string;
       condition_code: string;
     }>`select receipt_line.id,receipt.receipt_number,receipt_line.version::text,variant.sku,
+      product.title as product_title,
       receipt_line.quantity::text,receipt_line.inspected_quantity::text,receipt_line.condition_code
       from returns.return_receipt_lines receipt_line
       join returns.return_receipts receipt on receipt.id=receipt_line.return_receipt_id
       join returns.return_lines return_line on return_line.id=receipt_line.return_line_id
       join orders.order_lines order_line on order_line.id=return_line.order_line_id
       join catalog.product_variants variant on variant.id=order_line.variant_id
+      join catalog.products product on product.id=variant.product_id
       where receipt_line.organization_id=${input.organizationId} and receipt.return_case_id=${input.returnCaseId}
       order by receipt.posted_at,receipt_line.created_at,receipt_line.id`.execute(db),
+    sql<{
+      id: string;
+      return_receipt_line_id: string;
+      quantity: string;
+      outcome: string;
+      notes: string | null;
+      inspected_at: string;
+      sku: string | null;
+      product_title: string | null;
+    }>`select inspection.id, inspection.return_receipt_line_id, inspection.quantity::text,
+      inspection.outcome, inspection.notes, inspection.inspected_at::text,
+      variant.sku as sku, product.title as product_title
+      from returns.return_inspections inspection
+      join returns.return_receipt_lines receipt_line on receipt_line.id=inspection.return_receipt_line_id
+      join returns.return_receipts receipt on receipt.id=receipt_line.return_receipt_id
+      join returns.return_lines return_line on return_line.id=receipt_line.return_line_id
+      join orders.order_lines order_line on order_line.id=return_line.order_line_id
+      join catalog.product_variants variant on variant.id=order_line.variant_id
+      join catalog.products product on product.id=variant.product_id
+      where inspection.organization_id=${input.organizationId} and receipt.return_case_id=${input.returnCaseId}
+      order by inspection.inspected_at desc`.execute(db),
     sql<{
       id: string;
       shipment_number: string;
       provider_code: string;
       status: string;
       tracking_reference: string | null;
+      external_consignment_id: string | null;
+      shipped_at: string | null;
+      arrived_at: string | null;
       created_at: string;
-    }>`select id,shipment_number,provider_code,status,tracking_reference,created_at::text
+    }>`select id,shipment_number,provider_code,status,tracking_reference,
+      external_consignment_id,shipped_at::text,arrived_at::text,created_at::text
       from returns.reverse_shipments where organization_id=${input.organizationId} and return_case_id=${input.returnCaseId}
       order by created_at desc`.execute(db),
     sql<{
       id: string;
       refund_id: string;
       created_at: string;
-    }>`select id, refund_id, created_at::text from returns.return_refund_links where organization_id=${input.organizationId} and return_case_id=${input.returnCaseId} order by created_at desc`.execute(
+      refund_number: string | null;
+      amount: string | null;
+      currency_code: string | null;
+      refund_status: string | null;
+    }>`select link.id, link.refund_id, link.created_at::text,
+      refund.refund_number, refund.amount::text, refund.currency_code, refund.status as refund_status
+      from returns.return_refund_links link
+      left join payments.refunds refund on refund.id=link.refund_id
+      where link.organization_id=${input.organizationId} and link.return_case_id=${input.returnCaseId}
+      order by link.created_at desc`.execute(
       db,
     ),
     sql<{
@@ -178,6 +299,7 @@ export async function getReturnCase(
     lines: lines.rows,
     receipts: receipts.rows,
     receiptLines: receiptLines.rows,
+    inspections: inspections.rows,
     reverseShipments: reverseShipments.rows,
     refunds: refunds.rows,
     cogsRecovery: recovery.rows[0],
@@ -587,7 +709,8 @@ export async function postReturnReceipt(
     if (!header.rows[0]) throw new ReturnDomainError('NOT_FOUND', 'Return case was not found.');
     if (
       header.rows[0].case_type === 'CUSTOMER_RETURN' &&
-      header.rows[0].authorization_status !== 'APPROVED'
+      header.rows[0].authorization_status !== 'APPROVED' &&
+      header.rows[0].authorization_status !== 'PARTIALLY_APPROVED'
     )
       throw new ReturnDomainError(
         'CONFLICT',

@@ -3,9 +3,10 @@
 import React, { useState, useEffect } from 'react';
 import { RotateCcw, AlertCircle, Loader2 } from 'lucide-react';
 import type { WarehouseLocationDto, UnitConditionDto, InventoryUnitDto } from '@maevelle/contracts';
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetFooter } from '@/components/ui/sheet';
+import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle, SheetFooter } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
-import { NativeSelect } from '@/components/ui/native-select';
+import { Label } from '@/components/ui/label';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { UnitScannerInput } from '@/components/inventory/units/unit-scanner-input';
 import { UnitConditionBadge } from '@/components/inventory/units/unit-condition-badge';
@@ -16,9 +17,9 @@ import { lookupUnitByCode, receiveReturnedUnit } from '@/lib/inventory/units';
 export interface ReturnUnitIntakeDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  readonly returnId?: string;
-  readonly returnNumber?: string;
-  readonly onSuccess?: () => void;
+  readonly returnId?: string | undefined;
+  readonly returnNumber?: string | undefined;
+  readonly onSuccess?: (() => void) | undefined;
 }
 
 export function ReturnUnitIntakeDialog({
@@ -113,7 +114,7 @@ export function ReturnUnitIntakeDialog({
         </SheetHeader>
 
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          <SheetBody className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
             {error ? (
               <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-xs text-destructive flex items-center gap-2">
                 <AlertCircle className="size-4 shrink-0" />
@@ -162,9 +163,9 @@ export function ReturnUnitIntakeDialog({
 
             {/* Receiving Location */}
             <div className="space-y-1.5">
-              <label htmlFor="return-loc" className="text-xs font-medium text-foreground">
+              <Label htmlFor="return-loc" className="text-xs font-medium text-foreground">
                 Receiving Quarantine Location *
-              </label>
+              </Label>
               <NativeSelect
                 id="return-loc"
                 value={receivingLocationId}
@@ -174,18 +175,18 @@ export function ReturnUnitIntakeDialog({
                 required
               >
                 {locations.map((loc) => (
-                  <option key={loc.id} value={loc.id}>
+                  <NativeSelectOption key={loc.id} value={loc.id}>
                     {loc.name} ({loc.code})
-                  </option>
+                  </NativeSelectOption>
                 ))}
               </NativeSelect>
             </div>
 
             {/* Return Condition Grading */}
             <div className="space-y-1.5">
-              <label htmlFor="return-cond" className="text-xs font-medium text-foreground">
+              <Label htmlFor="return-cond" className="text-xs font-medium text-foreground">
                 Returned Condition Assessment *
-              </label>
+              </Label>
               <NativeSelect
                 id="return-cond"
                 value={condition}
@@ -194,20 +195,26 @@ export function ReturnUnitIntakeDialog({
                 className="text-xs w-full"
                 required
               >
-                <option value="GRADE_A">Grade A — Pristine / Unworn / Restockable</option>
-                <option value="GRADE_B">Grade B — Packaging Opened / Minor Smudge</option>
-                <option value="REPAIR_REQUIRED">
+                <NativeSelectOption value="GRADE_A">
+                  Grade A — Pristine / Unworn / Restockable
+                </NativeSelectOption>
+                <NativeSelectOption value="GRADE_B">
+                  Grade B — Packaging Opened / Minor Smudge
+                </NativeSelectOption>
+                <NativeSelectOption value="REPAIR_REQUIRED">
                   Repair Required — Loose Seam / Missing Button
-                </option>
-                <option value="DAMAGED_UNSELLABLE">Damaged / Stained / Unsellable</option>
+                </NativeSelectOption>
+                <NativeSelectOption value="DAMAGED_UNSELLABLE">
+                  Damaged / Stained / Unsellable
+                </NativeSelectOption>
               </NativeSelect>
             </div>
 
             {/* Notes */}
             <div className="space-y-1.5">
-              <label htmlFor="return-notes" className="text-xs font-medium text-foreground">
+              <Label htmlFor="return-notes" className="text-xs font-medium text-foreground">
                 Return Inspection Notes
-              </label>
+              </Label>
               <Textarea
                 id="return-notes"
                 placeholder="Inspection remarks, customer reason observation, or tailoring instructions…"
@@ -218,7 +225,7 @@ export function ReturnUnitIntakeDialog({
                 className="text-xs resize-none"
               />
             </div>
-          </div>
+          </SheetBody>
 
           <SheetFooter className="shrink-0 flex-row items-center justify-end gap-2 border-t border-border bg-card/50 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]">
             <Button

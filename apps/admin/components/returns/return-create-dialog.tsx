@@ -26,9 +26,12 @@ import type { OrderDetailDto } from '@maevelle/contracts';
 interface OrderSummary {
   id: string;
   orderNumber: string;
-  customerName: string;
+  customerName?: string;
+  customerPhone?: string;
   status: string;
-  totalAmount: string;
+  deliveryStatus?: string;
+  total?: string;
+  totalAmount?: string;
 }
 
 interface ReturnCreateDialogProps {
@@ -67,10 +70,15 @@ export function ReturnCreateDialog({ initialOrderId, onSuccess }: ReturnCreateDi
   const loadOrders = useCallback(async () => {
     setOrdersLoading(true);
     try {
-      const res = await fetchApiData<{ items: readonly OrderSummary[] }>(
-        '/admin/orders?pageSize=50',
+      const res = await fetchApiData<{ items: readonly OrderSummary[] } | readonly OrderSummary[]>(
+        '/admin/orders?deliveryStatus=DELIVERED&pageSize=50',
       );
-      setOrders(res?.items ?? []);
+      const items: readonly OrderSummary[] = Array.isArray(res)
+        ? res
+        : res && typeof res === 'object' && 'items' in res
+          ? res.items ?? []
+          : [];
+      setOrders(items);
     } catch {
       setOrders([]);
     } finally {
@@ -124,7 +132,8 @@ export function ReturnCreateDialog({ initialOrderId, onSuccess }: ReturnCreateDi
     const term = orderSearch.toLowerCase();
     return (
       order.orderNumber.toLowerCase().includes(term) ||
-      (order.customerName && order.customerName.toLowerCase().includes(term))
+      (order.customerName && order.customerName.toLowerCase().includes(term)) ||
+      (order.customerPhone && order.customerPhone.toLowerCase().includes(term))
     );
   });
 
@@ -227,13 +236,22 @@ export function ReturnCreateDialog({ initialOrderId, onSuccess }: ReturnCreateDi
                             : ''
                         }`}
                       >
-                        <div>
-                          <span>{ord.orderNumber}</span> ·{' '}
-                          <span className="text-muted-foreground">{ord.customerName}</span>
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono font-medium">#{ord.orderNumber}</span>
+                            {ord.deliveryStatus && (
+                              <span className="text-[10px] px-1.5 py-0.2 rounded bg-muted font-mono uppercase text-muted-foreground">
+                                {ord.deliveryStatus}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-muted-foreground text-[11px] block">
+                            {ord.customerName || 'Guest'}{ord.customerPhone ? ` · ${ord.customerPhone}` : ''}
+                          </span>
                         </div>
                         <div className="flex items-center gap-2">
                           <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                            {formatMoney(ord.totalAmount)}
+                            {formatMoney(ord.total || ord.totalAmount || 0)}
                           </span>
                           <ChevronRight className="size-3 text-muted-foreground" />
                         </div>
@@ -260,10 +278,11 @@ export function ReturnCreateDialog({ initialOrderId, onSuccess }: ReturnCreateDi
                   onChange={(e) => setReasonCode(e.target.value)}
                 >
                   <NativeSelectOption value="CUSTOMER_CHANGED_MIND">Customer Changed Mind</NativeSelectOption>
-                  <NativeSelectOption value="DAMAGED_ON_ARRIVAL">Damaged on Arrival</NativeSelectOption>
                   <NativeSelectOption value="WRONG_ITEM_SENT">Wrong Item Sent</NativeSelectOption>
                   <NativeSelectOption value="WRONG_SIZE">Wrong Size / Fit Issue</NativeSelectOption>
+                  <NativeSelectOption value="DAMAGED_ON_ARRIVAL">Damaged on Arrival</NativeSelectOption>
                   <NativeSelectOption value="DEFECTIVE_PRODUCT">Defective / Quality Problem</NativeSelectOption>
+                  <NativeSelectOption value="QUALITY_NOT_EXPECTED">Quality Below Expectation</NativeSelectOption>
                   <NativeSelectOption value="OTHER">Other Reason</NativeSelectOption>
                 </NativeSelect>
               </div>
@@ -287,9 +306,51 @@ export function ReturnCreateDialog({ initialOrderId, onSuccess }: ReturnCreateDi
               </div>
             ) : orderDetail ? (
               <div className="space-y-2 pt-2 border-t">
-                <h4 className="font-semibold text-foreground text-xs">
-                  Select Items to Return for {orderDetail.orderNumber}
-                </h4>
+                {orderDetail.deliveryStatus !== 'DELIVERED' && (
+                  <div className="rounded-lg border border-warning/30 bg-warning/10 p-2.5 text-xs text-warning flex items-start gap-2 mb-2">
+                    <AlertCircle className="size-4 shrink-0 mt-0.5" />
+                    <p>
+                      Order #{orderDetail.orderNumber} has delivery status{' '}
+                      <strong>{orderDetail.deliveryStatus || 'PENDING'}</strong>. Customer returns
+                      require items to be delivered before physical return receipts can be
+                      processed.
+                    </p>
+                  </div>
+                )}
+                <div className="flex items-center justify-between">
+                  <h4 className="font-semibold text-foreground text-xs">
+                    Select Items to Return for {orderDetail.orderNumber}
+                  </h4>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      className="text-[11px] text-primary hover:underline font-medium"
+                      onClick={() => {
+                        const all: Record<string, number> = {};
+                        orderDetail.lines.forEach((l) => {
+                          all[l.id] = Number(l.quantity) || 1;
+                        });
+                        setLineQuantities(all);
+                      }}
+                    >
+                      Return All
+                    </button>
+                    <span className="text-muted-foreground">•</span>
+                    <button
+                      type="button"
+                      className="text-[11px] text-muted-foreground hover:text-foreground"
+                      onClick={() => {
+                        const empty: Record<string, number> = {};
+                        orderDetail.lines.forEach((l) => {
+                          empty[l.id] = 0;
+                        });
+                        setLineQuantities(empty);
+                      }}
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
 
                 <div className="rounded-lg border overflow-hidden">
                   <table className="w-full text-xs">
