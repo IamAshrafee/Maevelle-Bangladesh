@@ -78,27 +78,27 @@ export function CustomerDeliveryRiskCard({
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="rounded-lg border bg-muted/20 p-3">
             <span className="text-[11px] font-medium text-muted-foreground">Delivered</span>
-            <p className="mt-1 text-lg font-bold text-emerald-700 dark:text-emerald-400">
+            <p className="mt-1 text-lg font-bold text-emerald-700 dark:text-emerald-400 font-mono tabular-nums">
               {history.deliveredCount}
             </p>
-            <span className="text-[10px] text-muted-foreground">
+            <span className="text-[10px] text-muted-foreground font-mono tabular-nums">
               {history.successRate !== null ? `${history.successRate}% rate` : 'N/A'}
             </span>
           </div>
 
           <div className="rounded-lg border bg-muted/20 p-3">
             <span className="text-[11px] font-medium text-muted-foreground">RTO / Returned</span>
-            <p className={`mt-1 text-lg font-bold ${history.rtoCount > 0 ? 'text-rose-700 dark:text-rose-400' : 'text-foreground'}`}>
+            <p className={`mt-1 text-lg font-bold font-mono tabular-nums ${history.rtoCount > 0 ? 'text-rose-700 dark:text-rose-400' : 'text-foreground'}`}>
               {history.rtoCount}
             </p>
-            <span className="text-[10px] text-muted-foreground">
+            <span className="text-[10px] text-muted-foreground font-mono tabular-nums">
               {history.rtoRate !== null ? `${history.rtoRate}% rate` : '0%'}
             </span>
           </div>
 
           <div className="rounded-lg border bg-muted/20 p-3">
             <span className="text-[11px] font-medium text-muted-foreground">Failed Attempts</span>
-            <p className="mt-1 text-lg font-bold text-foreground">
+            <p className="mt-1 text-lg font-bold text-foreground font-mono tabular-nums">
               {history.failedDeliveryCount}
             </p>
             <span className="text-[10px] text-muted-foreground">Customer unreachable/rejected</span>
@@ -106,7 +106,7 @@ export function CustomerDeliveryRiskCard({
 
           <div className="rounded-lg border bg-muted/20 p-3">
             <span className="text-[11px] font-medium text-muted-foreground">Handed Over</span>
-            <p className="mt-1 text-lg font-bold text-foreground">
+            <p className="mt-1 text-lg font-bold text-foreground font-mono tabular-nums">
               {history.eligibleDeliveries}
             </p>
             <span className="text-[10px] text-muted-foreground">Eligible dispatches</span>

@@ -70,15 +70,14 @@ export function SegmentMembersConsole({ segmentId }: { segmentId: string }) {
                 <TableHead>Customer</TableHead>
                 <TableHead>Orders</TableHead>
                 <TableHead>Purchase value</TableHead>
-                <TableHead>Last ordered</TableHead>
                 <TableHead className="text-right">Action</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               <TableSkeletonRows
-                columns={5}
+                columns={4}
                 rows={5}
-                columnWidths={['w-40', 'w-20', 'w-28', 'w-28', 'w-16 ml-auto']}
+                columnWidths={['w-48', 'w-24', 'w-32', 'w-20 ml-auto']}
               />
             </TableBody>
           </Table>
@@ -97,7 +96,7 @@ export function SegmentMembersConsole({ segmentId }: { segmentId: string }) {
                 <TableHead>Customer</TableHead>
                 <TableHead>Orders</TableHead>
                 <TableHead>Purchase value</TableHead>
-                <TableHead />
+                <TableHead className="text-right">Action</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

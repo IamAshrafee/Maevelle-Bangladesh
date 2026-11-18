@@ -3,6 +3,14 @@
 import { Banknote, CheckCircle, Clock, Coins, ShoppingBag, TrendingUp } from 'lucide-react';
 import type { CustomerDetailDto } from '@maevelle/contracts';
 
+import {
+  Stats,
+  StatsCard,
+  StatsDescription,
+  StatsTitle,
+  StatsValue,
+} from '@/components/ui/stats';
+
 interface CustomerMetricsStripProps {
   readonly customer: CustomerDetailDto;
 }
@@ -25,88 +33,90 @@ export function CustomerMetricsStrip({ customer }: CustomerMetricsStripProps) {
     : 'No orders yet';
 
   return (
-    <section
+    <Stats
       aria-label="Customer Commerce Summary"
-      className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6"
+      className="grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 rounded-xl border border-border shadow-2xs"
     >
       {/* 1. Lifetime Order Value */}
-      <div className="rounded-xl border bg-card p-4 shadow-2xs">
+      <StatsCard>
         <div className="flex items-center justify-between text-muted-foreground">
-          <span className="text-xs font-medium">Lifetime Spend</span>
+          <StatsTitle>Lifetime Spend</StatsTitle>
           <Banknote className="size-4 text-emerald-600" aria-hidden="true" />
         </div>
-        <p className="mt-2 text-xl font-bold tracking-tight text-foreground">
-          {formatBdt(m.lifetimeOrderValue)}
-        </p>
-        <p className="mt-1 text-[11px] text-muted-foreground">Net merchandise + delivery</p>
-      </div>
+        <StatsValue>{formatBdt(m.lifetimeOrderValue)}</StatsValue>
+        <StatsDescription>Net merchandise + delivery</StatsDescription>
+      </StatsCard>
 
       {/* 2. Total Orders */}
-      <div className="rounded-xl border bg-card p-4 shadow-2xs">
+      <StatsCard>
         <div className="flex items-center justify-between text-muted-foreground">
-          <span className="text-xs font-medium">Total Orders</span>
+          <StatsTitle>Total Orders</StatsTitle>
           <ShoppingBag className="size-4 text-primary" aria-hidden="true" />
         </div>
-        <p className="mt-2 text-xl font-bold tracking-tight text-foreground">{m.totalOrders}</p>
-        <div className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-          <span className="text-emerald-700 font-medium">{m.deliveredOrders ?? 0} delivered</span>
+        <StatsValue>{m.totalOrders}</StatsValue>
+        <StatsDescription className="flex items-center gap-1.5 font-mono tabular-nums">
+          <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+            {m.deliveredOrders ?? 0} delivered
+          </span>
           <span>·</span>
-          <span className="text-rose-600 font-medium">{m.cancelledOrders} cancelled</span>
-        </div>
-      </div>
+          <span className="text-rose-600 dark:text-rose-400 font-medium">
+            {m.cancelledOrders} cancelled
+          </span>
+        </StatsDescription>
+      </StatsCard>
 
       {/* 3. Collected Amount */}
-      <div className="rounded-xl border bg-card p-4 shadow-2xs">
+      <StatsCard>
         <div className="flex items-center justify-between text-muted-foreground">
-          <span className="text-xs font-medium">Collected</span>
+          <StatsTitle>Collected</StatsTitle>
           <CheckCircle className="size-4 text-emerald-600" aria-hidden="true" />
         </div>
-        <p className="mt-2 text-xl font-bold tracking-tight text-emerald-700 dark:text-emerald-400">
+        <StatsValue className="text-emerald-700 dark:text-emerald-400">
           {formatBdt(m.collectedAmount)}
-        </p>
-        <p className="mt-1 text-[11px] text-muted-foreground">Settled payments & COD</p>
-      </div>
+        </StatsValue>
+        <StatsDescription>Settled payments & COD</StatsDescription>
+      </StatsCard>
 
       {/* 4. Outstanding / Due */}
-      <div className="rounded-xl border bg-card p-4 shadow-2xs">
+      <StatsCard>
         <div className="flex items-center justify-between text-muted-foreground">
-          <span className="text-xs font-medium">Outstanding</span>
+          <StatsTitle>Outstanding</StatsTitle>
           <Coins className="size-4 text-amber-600" aria-hidden="true" />
         </div>
-        <p className="mt-2 text-xl font-bold tracking-tight text-amber-700 dark:text-amber-400">
+        <StatsValue className="text-amber-700 dark:text-amber-400">
           {formatBdt(m.outstandingAmount)}
-        </p>
-        <p className="mt-1 text-[11px] text-muted-foreground">Pending in-transit / COD</p>
-      </div>
+        </StatsValue>
+        <StatsDescription>Pending in-transit / COD</StatsDescription>
+      </StatsCard>
 
       {/* 5. Average Order Value */}
-      <div className="rounded-xl border bg-card p-4 shadow-2xs">
+      <StatsCard>
         <div className="flex items-center justify-between text-muted-foreground">
-          <span className="text-xs font-medium">Avg Order Value</span>
+          <StatsTitle>Avg Order Value</StatsTitle>
           <TrendingUp className="size-4 text-blue-600" aria-hidden="true" />
         </div>
-        <p className="mt-2 text-xl font-bold tracking-tight text-foreground">
+        <StatsValue>
           {formatBdt(
             m.averageOrderValue ??
               (m.totalOrders > 0 ? Number(m.lifetimeOrderValue) / m.totalOrders : 0),
           )}
-        </p>
-        <p className="mt-1 text-[11px] text-muted-foreground">Per placed order</p>
-      </div>
+        </StatsValue>
+        <StatsDescription>Per placed order</StatsDescription>
+      </StatsCard>
 
       {/* 6. Last Order Date */}
-      <div className="rounded-xl border bg-card p-4 shadow-2xs">
+      <StatsCard>
         <div className="flex items-center justify-between text-muted-foreground">
-          <span className="text-xs font-medium">Latest Order</span>
+          <StatsTitle>Latest Order</StatsTitle>
           <Clock className="size-4 text-muted-foreground" aria-hidden="true" />
         </div>
-        <p className="mt-2 text-sm font-semibold tracking-tight text-foreground truncate">
+        <StatsValue className="text-sm font-semibold tracking-tight text-foreground truncate font-sans">
           {lastOrderFormatted}
-        </p>
-        <p className="mt-1 text-[11px] text-muted-foreground">
+        </StatsValue>
+        <StatsDescription className="font-mono tabular-nums">
           {m.activeOrders > 0 ? `${m.activeOrders} active order(s)` : 'No active orders'}
-        </p>
-      </div>
-    </section>
+        </StatsDescription>
+      </StatsCard>
+    </Stats>
   );
 }

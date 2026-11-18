@@ -89,6 +89,15 @@ export function CustomerContactSection({
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [verifyError, setVerifyError] = useState('');
 
+  // Action Error & Delete Contact Confirmation
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    type: 'phone' | 'email';
+    id: string;
+    label: string;
+  } | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+
   function copyText(id: string, text: string) {
     void navigator.clipboard.writeText(text);
     setCopiedId(id);
@@ -143,47 +152,48 @@ export function CustomerContactSection({
 
   async function handleSetPrimaryPhone(phoneId: string) {
     try {
+      setActionError(null);
       await fetchApiData(`/admin/customers/${customerId}/phones/${phoneId}/primary`, {
         method: 'POST',
       });
       onUpdated();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Could not set primary phone.');
+      setActionError(err instanceof Error ? err.message : 'Could not set primary phone.');
     }
   }
 
   async function handleSetPrimaryEmail(emailId: string) {
     try {
+      setActionError(null);
       await fetchApiData(`/admin/customers/${customerId}/emails/${emailId}/primary`, {
         method: 'POST',
       });
       onUpdated();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Could not set primary email.');
+      setActionError(err instanceof Error ? err.message : 'Could not set primary email.');
     }
   }
 
-  async function handleDeletePhone(phoneId: string) {
-    if (!confirm('Are you sure you want to remove this phone number?')) return;
+  async function handleConfirmDeleteContact() {
+    if (!deleteTarget || deleteBusy) return;
+    setDeleteBusy(true);
+    setActionError(null);
     try {
-      await fetchApiData(`/admin/customers/${customerId}/phones/${phoneId}`, {
+      const endpoint =
+        deleteTarget.type === 'phone'
+          ? `/admin/customers/${customerId}/phones/${deleteTarget.id}`
+          : `/admin/customers/${customerId}/emails/${deleteTarget.id}`;
+      await fetchApiData(endpoint, {
         method: 'DELETE',
       });
+      setDeleteTarget(null);
       onUpdated();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Could not remove phone number.');
-    }
-  }
-
-  async function handleDeleteEmail(emailId: string) {
-    if (!confirm('Are you sure you want to remove this email address?')) return;
-    try {
-      await fetchApiData(`/admin/customers/${customerId}/emails/${emailId}`, {
-        method: 'DELETE',
-      });
-      onUpdated();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Could not remove email address.');
+      setActionError(
+        err instanceof Error ? err.message : `Could not remove ${deleteTarget.type} contact.`,
+      );
+    } finally {
+      setDeleteBusy(false);
     }
   }
 
@@ -222,6 +232,20 @@ export function CustomerContactSection({
           </p>
         </div>
       </div>
+
+      {actionError && (
+        <div className="mx-6 mt-4 flex items-center justify-between rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          <span>{actionError}</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-6 px-1.5 text-xs text-destructive hover:bg-destructive/20"
+            onClick={() => setActionError(null)}
+          >
+            Dismiss
+          </Button>
+        </div>
+      )}
 
       <div className="divide-y p-0">
         {/* Phone Numbers Sub-block */}
@@ -345,8 +369,14 @@ export function CustomerContactSection({
                             )}
                             <DropdownMenuSeparator />
                             <DropdownMenuItem
-                              className="text-rose-600"
-                              onClick={() => handleDeletePhone(p.id)}
+                              className="text-rose-600 focus:text-rose-600 cursor-pointer"
+                              onClick={() =>
+                                setDeleteTarget({
+                                  type: 'phone',
+                                  id: p.id,
+                                  label: p.phone,
+                                })
+                              }
                             >
                               <Trash2 className="mr-1.5 size-3.5" />
                               Remove Phone
@@ -483,8 +513,14 @@ export function CustomerContactSection({
                             )}
                             <DropdownMenuSeparator />
                             <DropdownMenuItem
-                              className="text-rose-600"
-                              onClick={() => handleDeleteEmail(e.id)}
+                              className="text-rose-600 focus:text-rose-600 cursor-pointer"
+                              onClick={() =>
+                                setDeleteTarget({
+                                  type: 'email',
+                                  id: e.id,
+                                  label: e.email,
+                                })
+                              }
                             >
                               <Trash2 className="mr-1.5 size-3.5" />
                               Remove Email
@@ -657,6 +693,46 @@ export function CustomerContactSection({
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Contact Confirmation Dialog */}
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              Remove {deleteTarget?.type === 'phone' ? 'Phone Number' : 'Email Address'}
+            </DialogTitle>
+            <DialogDescription>
+              Are you sure you want to remove{' '}
+              <span className="font-semibold text-foreground font-mono">
+                {deleteTarget?.label}
+              </span>
+              ? This contact will no longer be linked to this customer for communications or
+              identity resolution.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeleteTarget(null)}
+              disabled={deleteBusy}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => void handleConfirmDeleteContact()}
+              disabled={deleteBusy}
+            >
+              {deleteBusy ? 'Removing...' : 'Confirm Remove'}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </section>

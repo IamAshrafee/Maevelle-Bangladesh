@@ -6,6 +6,7 @@ import type { CustomerAddressDto } from '@maevelle/contracts';
 
 
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { useAdminCapability } from '@/components/admin-capabilities';
 import { AddAddressDialog } from './add-address-dialog';
 import { EditAddressDialog } from './edit-address-dialog';
@@ -26,6 +27,7 @@ export function CustomerAddressesSection({
 }: CustomerAddressesSectionProps) {
   const canManage = useAdminCapability('customers.manage') && !isReadOnly;
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   function formatFullAddress(a: CustomerAddressDto): string {
     const parts = [
@@ -50,12 +52,13 @@ export function CustomerAddressesSection({
 
   async function handleSetDefault(addressId: string) {
     try {
+      setActionError(null);
       await fetchApiData(`/admin/customers/${customerId}/addresses/${addressId}/default`, {
         method: 'POST',
       });
       onUpdated();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Could not set default address.');
+      setActionError(err instanceof Error ? err.message : 'Could not set default address.');
     }
   }
 
@@ -76,6 +79,20 @@ export function CustomerAddressesSection({
           />
         )}
       </div>
+
+      {actionError && (
+        <div className="mx-6 mt-4 flex items-center justify-between rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          <span>{actionError}</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-6 px-1.5 text-xs text-destructive hover:bg-destructive/20"
+            onClick={() => setActionError(null)}
+          >
+            Dismiss
+          </Button>
+        </div>
+      )}
 
       <div className="p-6">
         {addresses.length === 0 ? (

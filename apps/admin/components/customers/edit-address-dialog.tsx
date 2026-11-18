@@ -28,6 +28,7 @@ interface EditAddressDialogProps {
 export function EditAddressDialog({ customerId, address, onUpdated }: EditAddressDialogProps) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [message, setMessage] = useState('');
 
   const [label, setLabel] = useState(address.label ?? '');
@@ -52,6 +53,7 @@ export function EditAddressDialog({ customerId, address, onUpdated }: EditAddres
       setDistrict(address.district ?? '');
       setPostalCode(address.postalCode ?? '');
       setMessage('');
+      setConfirmDelete(false);
     }
   }, [open, address]);
 
@@ -125,7 +127,6 @@ export function EditAddressDialog({ customerId, address, onUpdated }: EditAddres
 
   async function deactivate() {
     if (busy) return;
-    if (!confirm('Are you sure you want to remove this address?')) return;
     setBusy(true);
 
     try {
@@ -138,6 +139,7 @@ export function EditAddressDialog({ customerId, address, onUpdated }: EditAddres
       setMessage(error instanceof Error ? error.message : 'Address could not be removed.');
     } finally {
       setBusy(false);
+      setConfirmDelete(false);
     }
   }
 
@@ -293,16 +295,39 @@ export function EditAddressDialog({ customerId, address, onUpdated }: EditAddres
           </div>
 
           <SheetFooter className="shrink-0 flex flex-col-reverse items-center justify-between gap-2 border-t border-border bg-card/50 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] sm:flex-row">
-            <div className="flex gap-2 w-full sm:w-auto">
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                onClick={deactivate}
-                disabled={busy}
-              >
-                Remove
-              </Button>
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              {confirmDelete ? (
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    onClick={deactivate}
+                    disabled={busy}
+                  >
+                    Confirm Remove
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setConfirmDelete(false)}
+                    disabled={busy}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => setConfirmDelete(true)}
+                  disabled={busy}
+                >
+                  Remove
+                </Button>
+              )}
               {!address.isDefault && (
                 <Button
                   type="button"

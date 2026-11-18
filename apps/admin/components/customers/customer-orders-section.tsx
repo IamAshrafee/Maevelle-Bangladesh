@@ -252,13 +252,14 @@ export function CustomerOrdersSection({ customerId, isReadOnly = false }: Custom
             </div>
           ) : (
             returns.map((ret) => (
-              <div
+              <Link
                 key={ret.id}
-                className="flex min-h-14 items-center justify-between gap-4 px-6 py-3.5"
+                href={`/returns?q=${encodeURIComponent(ret.caseNumber)}`}
+                className="flex min-h-14 items-center justify-between gap-4 px-6 py-3.5 hover:bg-muted/40 transition-colors"
               >
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="font-semibold text-sm text-foreground">
+                    <span className="font-semibold text-sm text-foreground font-mono">
                       Case #{ret.caseNumber}
                     </span>
                     <Badge variant="outline" className="text-[10px] capitalize">
@@ -269,49 +270,48 @@ export function CustomerOrdersSection({ customerId, isReadOnly = false }: Custom
                     Order #{ret.orderNumber} · Type: {ret.returnType.replaceAll('_', ' ')}
                   </p>
                 </div>
-                <div className="text-right text-xs text-muted-foreground">
+                <div className="text-right text-xs text-muted-foreground font-mono tabular-nums">
                   {new Intl.DateTimeFormat('en-BD', { dateStyle: 'medium' }).format(
                     new Date(ret.createdAt),
+                  )}
+                </div>
+              </Link>
+            ))
+          )
+        ) : activeTab === 'refunds' ? (
+          refunds.length === 0 ? (
+            <div className="flex flex-col items-center py-12 text-center text-muted-foreground">
+              <Undo2 className="mb-2 size-8 opacity-20" aria-hidden="true" />
+              <p className="text-sm font-medium">No monetary refunds recorded</p>
+            </div>
+          ) : (
+            refunds.map((ref) => (
+              <div
+                key={ref.id}
+                className="flex min-h-14 items-center justify-between gap-4 px-6 py-3.5 hover:bg-muted/20 transition-colors"
+              >
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-sm text-rose-700 dark:text-rose-400 font-mono tabular-nums">
+                      {formatBdt(ref.amount)}
+                    </span>
+                    <Badge variant="outline" className="text-[10px] capitalize border-emerald-300 text-emerald-700">
+                      {ref.status.toLowerCase()}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Order #{ref.orderNumber}
+                  </p>
+                </div>
+                <div className="text-right text-xs text-muted-foreground font-mono tabular-nums">
+                  {new Intl.DateTimeFormat('en-BD', { dateStyle: 'medium' }).format(
+                    new Date(ref.createdAt),
                   )}
                 </div>
               </div>
             ))
           )
-        ) : refunds.length === 0 ? (
-          <div className="flex flex-col items-center py-12 text-center text-muted-foreground">
-            <Undo2 className="mb-2 size-8 opacity-20" aria-hidden="true" />
-            <p className="text-sm font-medium">No monetary refunds recorded</p>
-          </div>
-        ) : (
-          refunds.map((ref) => (
-            <div
-              key={ref.id}
-              className="flex min-h-14 items-center justify-between gap-4 px-6 py-3.5"
-            >
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-sm text-rose-700 dark:text-rose-400">
-                    {formatBdt(ref.amount)}
-                  </span>
-                  <Badge variant="outline" className="text-[10px] capitalize border-emerald-300 text-emerald-700">
-                    {ref.status.toLowerCase()}
-                  </Badge>
-                </div>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Order #{ref.orderNumber}
-                </p>
-              </div>
-              <div className="text-right text-xs text-muted-foreground">
-                {new Intl.DateTimeFormat('en-BD', { dateStyle: 'medium' }).format(
-                  new Date(ref.createdAt),
-                )}
-              </div>
-            </div>
-          ))
-        )}
-
-        {/* Reviews List */}
-        {activeTab === 'reviews' && (
+        ) : activeTab === 'reviews' ? (
           <div className="space-y-3">
             {reviewMetrics && reviewMetrics.totalSubmitted > 0 ? (
               <div className="mx-6 mt-4 p-3 rounded-lg border border-border/70 bg-muted/20 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
@@ -409,7 +409,7 @@ export function CustomerOrdersSection({ customerId, isReadOnly = false }: Custom
               ))
             )}
           </div>
-        )}
+        ) : null}
       </div>
     </section>
   );
