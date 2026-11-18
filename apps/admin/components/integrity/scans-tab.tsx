@@ -5,6 +5,7 @@ import { Clock, Play, RefreshCw, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { RefreshButton } from '@/components/ui/refresh-button';
 import { StatusBadge } from '@/components/status-badge';
+import { EmptyState, PagePanel } from '@/components/ui/page-shell';
 import {
   Table,
   TableBody,
@@ -13,7 +14,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { PagePanel } from '@/components/ui/page-shell';
 import { RunDetailDialog } from './run-detail-dialog';
 import { cancelIntegrityRun } from '@/lib/integrity/api';
 import type { IntegrityRunDto } from '@/lib/integrity/types';
@@ -81,10 +81,10 @@ export function ScansTab({
     <div className="space-y-6">
       {/* 1. Active Scan Tracker (if running/queued) */}
       {activeRun && (
-        <div className="p-5 rounded-xl border border-sky-500/30 bg-sky-500/5 space-y-3">
+        <div className="p-5 rounded-xl border border-info/30 bg-info/5 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="rounded-lg p-2 bg-background shrink-0">
+              <div className="rounded-lg p-2 bg-card border border-border shrink-0">
                 <RefreshCw className="size-5 animate-spin text-primary" />
               </div>
               <div className="space-y-0.5">
@@ -106,14 +106,14 @@ export function ScansTab({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
               {activeRun.status === 'QUEUED' && canRunChecks && (
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => handleCancel(activeRun.id)}
                   disabled={cancelling}
-                  className="h-8 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50"
+                  className="h-8 text-xs text-destructive hover:bg-destructive/10 cursor-pointer"
                 >
                   <X className="size-3.5 mr-1" />
                   Cancel Queued Scan
@@ -131,24 +131,28 @@ export function ScansTab({
           </div>
 
           {/* Progress row */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-sky-500/20 text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-info/20 text-xs">
             <div>
               <span className="text-muted-foreground">Checks Completed:</span>{' '}
-              <strong className="font-mono text-foreground">
+              <strong className="font-mono text-foreground tabular-nums">
                 {activeRun.checks_completed} / {activeRun.checks_total}
               </strong>
             </div>
             <div>
               <span className="text-muted-foreground">Checks Failed:</span>{' '}
-              <strong className="font-mono text-foreground">{activeRun.checks_failed}</strong>
+              <strong className="font-mono text-foreground tabular-nums">
+                {activeRun.checks_failed}
+              </strong>
             </div>
             <div>
               <span className="text-muted-foreground">Records Inspected:</span>{' '}
-              <strong className="font-mono text-foreground">{activeRun.records_inspected}</strong>
+              <strong className="font-mono text-foreground tabular-nums">
+                {activeRun.records_inspected}
+              </strong>
             </div>
             <div>
               <span className="text-muted-foreground">Findings Detected:</span>{' '}
-              <strong className="font-mono text-rose-600 dark:text-rose-400 font-semibold">
+              <strong className="font-mono text-destructive font-semibold tabular-nums">
                 {activeRun.findings_detected}
               </strong>
             </div>
@@ -181,101 +185,183 @@ export function ScansTab({
         </div>
       </div>
 
-      {/* 3. History Table */}
-      <PagePanel className="p-0 overflow-hidden border border-border">
+      {/* 3. History Table / Card View */}
+      <PagePanel className="p-0 overflow-hidden border border-border bg-card">
         {loading && runs.length === 0 ? (
           <div className="flex h-64 flex-col items-center justify-center gap-2 text-muted-foreground">
             <RefreshCw className="size-6 animate-spin text-primary" />
-            <p className="text-xs">Loading execution history…</p>
+            <p className="text-xs font-medium">Loading execution history…</p>
           </div>
         ) : runs.length === 0 ? (
-          <div className="p-12 text-center space-y-2">
-            <Clock className="size-8 text-muted-foreground mx-auto" />
-            <h4 className="text-sm font-semibold text-foreground">No historical runs recorded</h4>
-            <p className="text-xs text-muted-foreground">
-              Integrity scans will appear here once executed.
-            </p>
-          </div>
+          <EmptyState
+            title="No historical runs recorded"
+            description="Integrity scans will appear here once executed by scheduled cadence or manual trigger."
+            icon={Clock}
+            className="p-12"
+          />
         ) : (
-          <Table density="compact" stickyHeader>
-              <TableHeader>
-                <TableRow className="bg-muted/40">
-                  <TableHead className="w-24 text-xs font-semibold">Status</TableHead>
-                  <TableHead className="text-xs font-semibold">Run ID / Scope</TableHead>
-                  <TableHead className="w-24 text-xs font-semibold">Trigger</TableHead>
-                  <TableHead className="w-28 text-xs font-semibold text-center">Coverage</TableHead>
-                  <TableHead className="w-28 text-xs font-semibold text-right">Inspected</TableHead>
-                  <TableHead className="w-24 text-xs font-semibold text-right">Findings</TableHead>
-                  <TableHead className="w-28 text-xs font-semibold">Duration</TableHead>
-                  <TableHead className="w-36 text-xs font-semibold">Executed At</TableHead>
-                  <TableHead className="w-20 text-xs font-semibold text-right">Action</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {runs.map((run) => (
-                  <TableRow
-                    key={run.id}
-                    className="hover:bg-muted/30 cursor-pointer transition-colors"
-                    onClick={() => setSelectedRunId(run.id)}
-                  >
-                    <TableCell>
-                      <StatusBadge status={run.status} />
-                    </TableCell>
-                    <TableCell>
-                      <div className="space-y-0.5">
-                        <span className="font-mono text-xs text-foreground font-semibold">
-                          {run.id.slice(0, 8)}…
-                        </span>
-                        <p className="text-2xs text-muted-foreground">
-                          {run.scope_module ? `Module: ${run.scope_module}` : run.scope_type}
-                        </p>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <span className="text-xs font-mono px-2 py-0.5 rounded bg-muted text-muted-foreground">
-                        {run.trigger_type}
-                      </span>
-                    </TableCell>
-                    <TableCell className="text-center font-mono text-xs tabular-nums">
-                      {run.checks_completed}/{run.checks_total}
-                      {run.checks_failed > 0 && (
-                        <span className="text-2xs text-rose-600 block">
-                          ({run.checks_failed} failed)
-                        </span>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right font-mono text-xs tabular-nums">
-                      {run.records_inspected}
-                    </TableCell>
-                    <TableCell className="text-right font-mono text-xs tabular-nums font-semibold">
-                      {run.findings_detected > 0 ? (
-                        <span className="text-rose-600 dark:text-rose-400">
-                          {run.findings_detected}
-                        </span>
-                      ) : (
-                        <span className="text-muted-foreground">0</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground font-mono tabular-nums">
-                      {formatDuration(run.started_at, run.completed_at)}
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
-                      {run.created_at ? new Date(run.created_at).toLocaleString('en-BD') : '—'}
-                    </TableCell>
-                    <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 text-xs px-2 cursor-pointer"
-                        onClick={() => setSelectedRunId(run.id)}
-                      >
-                        Inspect
-                      </Button>
-                    </TableCell>
+          <div>
+            {/* Desktop / Tablet Table View */}
+            <div className="hidden sm:block">
+              <Table density="compact" stickyHeader>
+                <TableHeader>
+                  <TableRow className="bg-muted/40 hover:bg-muted/40">
+                    <TableHead className="w-24 text-xs font-semibold">Status</TableHead>
+                    <TableHead className="text-xs font-semibold">Run ID / Scope</TableHead>
+                    <TableHead className="w-24 text-xs font-semibold">Trigger</TableHead>
+                    <TableHead className="w-28 text-xs font-semibold text-center">
+                      Coverage
+                    </TableHead>
+                    <TableHead className="w-28 text-xs font-semibold text-right">
+                      Inspected
+                    </TableHead>
+                    <TableHead className="w-24 text-xs font-semibold text-right">
+                      Findings
+                    </TableHead>
+                    <TableHead className="w-24 text-xs font-semibold">Duration</TableHead>
+                    <TableHead className="w-36 text-xs font-semibold">Executed At</TableHead>
+                    <TableHead className="w-20 text-xs font-semibold text-right">Action</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {runs.map((run) => (
+                    <TableRow
+                      key={run.id}
+                      className="hover:bg-muted/30 cursor-pointer transition-colors duration-150"
+                      onClick={() => setSelectedRunId(run.id)}
+                    >
+                      <TableCell>
+                        <StatusBadge status={run.status} />
+                      </TableCell>
+                      <TableCell>
+                        <div className="space-y-0.5">
+                          <span className="font-mono text-xs text-foreground font-semibold">
+                            {run.id.slice(0, 8)}…
+                          </span>
+                          <p className="text-2xs text-muted-foreground">
+                            {run.scope_module ? `Module: ${run.scope_module}` : run.scope_type}
+                          </p>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <span className="text-xs font-mono px-2 py-0.5 rounded bg-muted text-muted-foreground">
+                          {run.trigger_type}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-center font-mono text-xs tabular-nums">
+                        {run.checks_completed}/{run.checks_total}
+                        {run.checks_failed > 0 && (
+                          <span className="text-2xs text-destructive block font-semibold">
+                            ({run.checks_failed} failed)
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right font-mono text-xs tabular-nums">
+                        {run.records_inspected}
+                      </TableCell>
+                      <TableCell className="text-right font-mono text-xs tabular-nums font-semibold">
+                        {run.findings_detected > 0 ? (
+                          <span className="text-destructive">{run.findings_detected}</span>
+                        ) : (
+                          <span className="text-muted-foreground">0</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground font-mono tabular-nums">
+                        {formatDuration(run.started_at, run.completed_at)}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground font-mono tabular-nums">
+                        {run.created_at ? new Date(run.created_at).toLocaleString('en-BD') : '—'}
+                      </TableCell>
+                      <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 text-xs px-2 cursor-pointer"
+                          onClick={() => setSelectedRunId(run.id)}
+                        >
+                          Inspect
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+
+            {/* Mobile Touch-Optimized Card View (< 640px) */}
+            <div className="sm:hidden divide-y divide-border/60">
+              {runs.map((run) => (
+                <div
+                  key={run.id}
+                  onClick={() => setSelectedRunId(run.id)}
+                  className="p-4 space-y-2 hover:bg-muted/20 active:bg-muted/40 transition-colors duration-150 cursor-pointer"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <StatusBadge status={run.status} />
+                      <span className="font-mono text-xs font-semibold text-foreground">
+                        {run.id.slice(0, 8)}…
+                      </span>
+                    </div>
+                    <span className="text-2xs font-mono px-2 py-0.5 rounded bg-muted text-muted-foreground">
+                      {run.trigger_type}
+                    </span>
+                  </div>
+
+                  <div className="text-xs text-muted-foreground">
+                    Scope:{' '}
+                    <strong className="text-foreground">
+                      {run.scope_module ? `Module: ${run.scope_module}` : run.scope_type}
+                    </strong>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 text-2xs font-mono pt-1">
+                    <div>
+                      <span className="text-muted-foreground block">Coverage</span>
+                      <strong className="text-foreground tabular-nums">
+                        {run.checks_completed}/{run.checks_total}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block">Inspected</span>
+                      <strong className="text-foreground tabular-nums">
+                        {run.records_inspected}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block">Findings</span>
+                      <strong
+                        className={
+                          run.findings_detected > 0
+                            ? 'text-destructive tabular-nums'
+                            : 'text-foreground tabular-nums'
+                        }
+                      >
+                        {run.findings_detected}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-border/50 flex items-center justify-between text-2xs text-muted-foreground">
+                    <span>
+                      {run.created_at ? new Date(run.created_at).toLocaleDateString('en-BD') : '—'}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 text-xs px-2.5 cursor-pointer"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedRunId(run.id);
+                      }}
+                    >
+                      Inspect Details
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
         )}
 
         {/* Pagination */}
@@ -285,7 +371,8 @@ export function ScansTab({
               Showing page{' '}
               <span className="font-mono font-medium text-foreground">{currentPage}</span> of{' '}
               <span className="font-mono font-medium text-foreground">{totalPages}</span> (
-              {totalItems} total runs)
+              <span className="font-mono font-medium text-foreground">{totalItems}</span> total
+              runs)
             </p>
             <div className="flex items-center gap-2">
               <Button

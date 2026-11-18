@@ -87,10 +87,10 @@ export async function fetchIntegrityFindings(
   };
 }
 
-export async function fetchIntegrityFinding(
-  findingId: string,
-): Promise<IntegrityFindingDetailDto> {
-  return fetchApiData<IntegrityFindingDetailDto>(`/admin/integrity/findings/${encodeURIComponent(findingId)}`);
+export async function fetchIntegrityFinding(findingId: string): Promise<IntegrityFindingDetailDto> {
+  return fetchApiData<IntegrityFindingDetailDto>(
+    `/admin/integrity/findings/${encodeURIComponent(findingId)}`,
+  );
 }
 
 export async function updateFindingStatus(
@@ -110,9 +110,7 @@ export async function updateFindingStatus(
   );
 }
 
-export async function previewFindingRepair(
-  findingId: string,
-): Promise<IntegrityRepairPreviewDto> {
+export async function previewFindingRepair(findingId: string): Promise<IntegrityRepairPreviewDto> {
   return fetchApiData<IntegrityRepairPreviewDto>(
     `/admin/integrity/findings/${encodeURIComponent(findingId)}/repair-preview`,
     {
@@ -142,9 +140,7 @@ export async function executeFindingRepair(
   );
 }
 
-export async function fetchIntegrityRuns(
-  params: ListRunsParams = {},
-): Promise<ListRunsResponse> {
+export async function fetchIntegrityRuns(params: ListRunsParams = {}): Promise<ListRunsResponse> {
   const query = new URLSearchParams();
   if (params.page) query.set('page', String(params.page));
   if (params.pageSize) query.set('pageSize', String(params.pageSize));
@@ -170,9 +166,7 @@ export async function fetchIntegrityRuns(
   };
 }
 
-export async function fetchIntegrityRun(
-  runId: string,
-): Promise<IntegrityRunDetailDto> {
+export async function fetchIntegrityRun(runId: string): Promise<IntegrityRunDetailDto> {
   return fetchApiData<IntegrityRunDetailDto>(`/admin/integrity/runs/${encodeURIComponent(runId)}`);
 }
 
@@ -187,9 +181,7 @@ export async function requestIntegrityRun(input: {
   });
 }
 
-export async function cancelIntegrityRun(
-  runId: string,
-): Promise<{ id: string; status: string }> {
+export async function cancelIntegrityRun(runId: string): Promise<{ id: string; status: string }> {
   return fetchApiData<{ id: string; status: string }>(
     `/admin/integrity/runs/${encodeURIComponent(runId)}/cancel`,
     {

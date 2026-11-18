@@ -37,17 +37,38 @@ export function ScanLauncherDialog({
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
+  const checksByModule = React.useMemo(() => {
+    const map = new Map<string, IntegrityCheckDto[]>();
+    for (const c of checks) {
+      const list = map.get(c.module) ?? [];
+      list.push(c);
+      map.set(c.module, list);
+    }
+    return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b));
+  }, [checks]);
+
+  const modules = React.useMemo(() => {
+    return Array.from(new Set(checks.map((c) => c.module))).sort();
+  }, [checks]);
+
   // Sync initial check if provided
   React.useEffect(() => {
     if (initialCheckId) {
       setScopeMode('CHECK');
       setSelectedCheckId(initialCheckId);
+    } else if (
+      checks.length > 0 &&
+      (!selectedCheckId || !checks.some((c) => c.id === selectedCheckId))
+    ) {
+      setSelectedCheckId(checks[0]!.id);
     }
-  }, [initialCheckId]);
+  }, [initialCheckId, checks, selectedCheckId]);
 
-  const modules = React.useMemo(() => {
-    return Array.from(new Set(checks.map((c) => c.module))).sort();
-  }, [checks]);
+  React.useEffect(() => {
+    if (modules.length > 0 && !modules.includes(selectedModule)) {
+      setSelectedModule(modules[0]!);
+    }
+  }, [modules, selectedModule]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,7 +123,7 @@ export function ScanLauncherDialog({
 
           <div className="space-y-4 py-3 text-xs">
             {error && (
-              <div className="p-3 rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-800 dark:text-rose-300">
+              <div className="p-3 rounded-lg border border-destructive/30 bg-destructive/10 text-destructive">
                 {error}
               </div>
             )}
@@ -114,6 +135,7 @@ export function ScanLauncherDialog({
                 value={scopeMode}
                 onChange={(e) => setScopeMode(e.target.value as typeof scopeMode)}
                 className="h-9 text-xs"
+                aria-label="Scan scope selector"
               >
                 <option value="ALL">All Eligible Platform Checks (Comprehensive)</option>
                 <option value="MODULE">Specific Business Domain / Module</option>
@@ -129,6 +151,7 @@ export function ScanLauncherDialog({
                   value={selectedModule}
                   onChange={(e) => setSelectedModule(e.target.value)}
                   className="h-9 text-xs"
+                  aria-label="Select domain module"
                 >
                   {modules.map((m) => (
                     <option key={m} value={m}>
@@ -147,11 +170,16 @@ export function ScanLauncherDialog({
                   value={selectedCheckId}
                   onChange={(e) => setSelectedCheckId(e.target.value)}
                   className="h-9 text-xs"
+                  aria-label="Select integrity check rule"
                 >
-                  {checks.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({c.id}) — {c.cost} COST
-                    </option>
+                  {checksByModule.map(([moduleName, moduleChecks]) => (
+                    <optgroup key={moduleName} label={moduleName}>
+                      {moduleChecks.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} ({c.id}) — {c.cost} COST
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </NativeSelect>
               </div>
@@ -176,12 +204,14 @@ export function ScanLauncherDialog({
             </div>
 
             {/* Cost & Operational Advice */}
-            <div className="p-3 rounded-lg border border-muted bg-muted/30 text-2xs text-muted-foreground space-y-1">
+            <div className="p-3 rounded-lg border border-border bg-muted/20 text-2xs text-muted-foreground space-y-1">
               <span className="font-semibold text-foreground flex items-center gap-1">
-                <Zap className="size-3 text-amber-500" /> Operational Notice
+                <Zap className="size-3 text-warning" /> Operational Notice
               </span>
               <p className="leading-relaxed">
-                Full-system scans evaluate cross-domain transactional databases (Costing layers, Inventory ledgers, and Analytics). Scans are concurrency-protected to prevent overlapping execution.
+                Full-system scans evaluate cross-domain transactional databases (Costing layers,
+                Inventory ledgers, and Analytics). Scans are concurrency-protected to prevent
+                overlapping execution.
               </p>
             </div>
           </div>

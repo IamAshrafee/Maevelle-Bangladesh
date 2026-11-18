@@ -11,13 +11,13 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { PagePanel } from '@/components/ui/page-shell';
 import { executeFindingRepair, previewFindingRepair } from '@/lib/integrity/api';
 import type { IntegrityFindingDetailDto, IntegrityRepairPreviewDto } from '@/lib/integrity/types';
@@ -108,31 +108,39 @@ export function RepairWorkflowDialog({
   };
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full sm:max-w-xl overflow-y-auto p-6">
-        <SheetHeader className="p-0 pb-4 border-b border-border/60">
+    <Dialog
+      open={open}
+      onOpenChange={(isOpen) => {
+        if (step === 'executing') return;
+        onOpenChange(isOpen);
+      }}
+    >
+      <DialogContent className="sm:max-w-lg" showCloseButton={step !== 'executing'}>
+        <DialogHeader>
           <div className="flex items-center gap-2 text-primary text-xs font-semibold uppercase tracking-wider mb-1">
             <Wrench className="size-3.5" />
             Controlled Recovery Workflow
           </div>
-          <SheetTitle className="text-lg font-bold text-foreground">
+          <DialogTitle className="text-lg font-bold text-foreground">
             Repair: {finding.summary}
-          </SheetTitle>
-          <SheetDescription className="text-xs text-muted-foreground">
+          </DialogTitle>
+          <DialogDescription className="text-xs text-muted-foreground">
             Idempotent domain projection rebuild followed by authoritative verification.
-          </SheetDescription>
-        </SheetHeader>
+          </DialogDescription>
+        </DialogHeader>
 
         {/* STEP 1: PREVIEW */}
         {step === 'preview' && (
-          <div className="space-y-4 py-2">
+          <div className="space-y-3.5 py-2">
             {loadingPreview ? (
               <div className="flex h-40 flex-col items-center justify-center gap-2 text-muted-foreground">
                 <RefreshCw className="size-5 animate-spin text-primary" />
-                <p className="text-xs">Evaluating preconditions and recovery dry-run…</p>
+                <p className="text-xs font-medium">
+                  Evaluating preconditions and recovery dry-run…
+                </p>
               </div>
             ) : previewError ? (
-              <PagePanel className="p-4 border-rose-200 bg-rose-50/50 text-rose-800 text-xs space-y-1">
+              <PagePanel className="p-4 border-destructive/30 bg-destructive/10 text-destructive text-xs space-y-1">
                 <p className="font-semibold">Repair Preview Unavailable</p>
                 <p>{previewError}</p>
               </PagePanel>
@@ -159,7 +167,7 @@ export function RepairWorkflowDialog({
                   <div className="p-3 rounded-lg border border-border bg-card space-y-1">
                     <span className="font-semibold text-foreground">Risk Category</span>
                     <div className="flex items-center gap-1.5">
-                      <span className="px-2 py-0.5 rounded text-2xs font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
+                      <span className="px-2 py-0.5 rounded text-2xs font-semibold bg-success/15 text-success">
                         {preview.risk} RISK
                       </span>
                     </div>
@@ -173,11 +181,13 @@ export function RepairWorkflowDialog({
                 </div>
 
                 {/* Verification Strategy */}
-                <div className="p-3.5 rounded-lg border border-sky-500/20 bg-sky-500/5 space-y-1 text-sky-800 dark:text-sky-300">
-                  <span className="font-semibold flex items-center gap-1">
-                    <ShieldCheck className="size-3.5" /> Post-Repair Verification Plan
+                <div className="p-3.5 rounded-lg border border-info/30 bg-info/10 space-y-1 text-info-foreground">
+                  <span className="font-semibold flex items-center gap-1 text-foreground">
+                    <ShieldCheck className="size-3.5 text-primary" /> Post-Repair Verification Plan
                   </span>
-                  <p className="leading-relaxed opacity-90">{preview.verification}</p>
+                  <p className="leading-relaxed opacity-90 text-muted-foreground">
+                    {preview.verification}
+                  </p>
                 </div>
               </div>
             ) : null}
@@ -191,7 +201,7 @@ export function RepairWorkflowDialog({
             <h4 className="text-sm font-semibold text-foreground">
               Rebuilding projection & verifying…
             </h4>
-            <p className="text-xs text-muted-foreground max-w-sm mx-auto">
+            <p className="text-xs text-muted-foreground max-w-sm mx-auto leading-relaxed">
               The domain rebuild is executing. Immediately upon completion, a targeted verification
               check will confirm whether the discrepancy is fully resolved.
             </p>
@@ -202,37 +212,37 @@ export function RepairWorkflowDialog({
         {step === 'result' && (
           <div className="space-y-4 py-2">
             {executionError ? (
-              <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-800 dark:text-rose-300 space-y-2">
+              <div className="p-4 rounded-xl border border-destructive/30 bg-destructive/10 text-destructive space-y-2">
                 <div className="flex items-center gap-2 font-semibold">
-                  <ShieldAlert className="size-4 text-rose-600" />
+                  <ShieldAlert className="size-4 text-destructive" />
                   Repair Execution Rejected
                 </div>
                 <p className="text-xs leading-relaxed">{executionError}</p>
               </div>
             ) : repairResult?.status === 'SUCCEEDED' ? (
-              <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 space-y-2">
-                <div className="flex items-center gap-2 font-semibold text-sm">
-                  <CheckCircle2 className="size-5 text-emerald-600" />
+              <div className="p-4 rounded-xl border border-success/30 bg-success/10 text-success-foreground space-y-2">
+                <div className="flex items-center gap-2 font-semibold text-sm text-success">
+                  <CheckCircle2 className="size-5" />
                   Verified Resolved
                 </div>
-                <p className="text-xs leading-relaxed">
+                <p className="text-xs leading-relaxed text-muted-foreground">
                   The domain rebuild completed successfully. The immediate post-repair verification
                   check re-evaluated the invariant and confirmed that the discrepancy is cleared.
                   The finding has been marked <strong>RESOLVED</strong>.
                 </p>
                 {repairResult.verificationRunId && (
-                  <p className="text-2xs font-mono opacity-80">
+                  <p className="text-2xs font-mono text-muted-foreground">
                     Verification scan ID: {repairResult.verificationRunId}
                   </p>
                 )}
               </div>
             ) : (
-              <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 space-y-2">
-                <div className="flex items-center gap-2 font-semibold text-sm">
-                  <AlertTriangle className="size-5 text-amber-600" />
+              <div className="p-4 rounded-xl border border-warning/30 bg-warning/10 text-warning-foreground space-y-2">
+                <div className="flex items-center gap-2 font-semibold text-sm text-warning">
+                  <AlertTriangle className="size-5" />
                   Repair Completed; Issue Remains Detected
                 </div>
-                <p className="text-xs leading-relaxed">
+                <p className="text-xs leading-relaxed text-muted-foreground">
                   The rebuild operation finished, but the post-repair verification check still
                   observed discrepancies. The finding remains <strong>OPEN</strong> for manual
                   operator investigation.
@@ -242,7 +252,7 @@ export function RepairWorkflowDialog({
           </div>
         )}
 
-        <SheetFooter className="p-0 pt-3 border-t border-border sm:flex-row sm:justify-end">
+        <DialogFooter className="pt-2 border-t border-border sm:flex-row sm:justify-end">
           {step === 'preview' && (
             <div className="flex items-center justify-between w-full">
               <Button
@@ -274,8 +284,8 @@ export function RepairWorkflowDialog({
               Close
             </Button>
           )}
-        </SheetFooter>
-      </SheetContent>
-    </Sheet>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

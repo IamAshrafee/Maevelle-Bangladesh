@@ -3,21 +3,13 @@
 import * as React from 'react';
 import { useTransition } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import {
-  Activity,
-  AlertTriangle,
-  Calendar,
-  Clock,
-  Layers,
-  Play,
-  ShieldCheck,
-  Wrench,
-} from 'lucide-react';
+import { Play } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { RefreshButton } from '@/components/ui/refresh-button';
 import { AdminPage, PageHeader } from '@/components/ui/page-shell';
+import { WorkspaceTabs, type WorkspaceTabItem } from '@/components/ui/workspace-tabs';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAdminCapability } from '@/components/admin-capabilities';
-import { cn } from '@/lib/utils';
 import { OverviewTab } from './overview-tab';
 import { FindingsTab, type FindingsTabProps } from './findings-tab';
 import { FindingDetailSheet } from './finding-detail-sheet';
@@ -30,6 +22,7 @@ import { OperationsTab } from './operations-tab';
 import { SettingsTab } from './settings-tab';
 import {
   fetchIntegrityChecks,
+  fetchIntegrityFinding,
   fetchIntegrityFindings,
   fetchIntegrityOverview,
   fetchIntegrityRuns,
@@ -43,21 +36,6 @@ import type {
   IntegrityTab,
 } from '@/lib/integrity/types';
 
-const TABS: readonly {
-  readonly id: IntegrityTab;
-  readonly label: string;
-  readonly icon: React.ComponentType<{ className?: string }>;
-  readonly badgeKey?: 'findings' | 'recovery' | 'scans';
-}[] = [
-  { id: 'overview', label: 'Overview', icon: ShieldCheck },
-  { id: 'findings', label: 'Findings Worklist', icon: AlertTriangle, badgeKey: 'findings' },
-  { id: 'checks', label: 'Checks Catalog', icon: Layers },
-  { id: 'scans', label: 'Scans & Runs', icon: Clock, badgeKey: 'scans' },
-  { id: 'recovery', label: 'Recovery Center', icon: Wrench, badgeKey: 'recovery' },
-  { id: 'operations', label: 'Operations & Health', icon: Activity },
-  { id: 'settings', label: 'Schedules & Cadence', icon: Calendar },
-];
-
 export function IntegrityCenter() {
   const router = useRouter();
   const pathname = usePathname();
@@ -69,7 +47,7 @@ export function IntegrityCenter() {
 
   // Capabilities
   const canRunChecks = useAdminCapability('admin.integrity.run');
-  useAdminCapability('admin.integrity.repair');
+  const canRepair = useAdminCapability('admin.integrity.repair');
 
   // Overview state
   const [overview, setOverview] = React.useState<IntegrityOverviewDto | null>(null);
@@ -85,6 +63,12 @@ export function IntegrityCenter() {
   const [findingsPages, setFindingsPages] = React.useState(1);
   const [findingsPage, setFindingsPage] = React.useState(1);
   const [loadingFindings, setLoadingFindings] = React.useState(false);
+
+  // Dedicated repairable findings state for Recovery tab (solves pagination leak)
+  const [repairableFindings, setRepairableFindings] = React.useState<
+    readonly IntegrityFindingListItemDto[]
+  >([]);
+  const [loadingRepairable, setLoadingRepairable] = React.useState(false);
 
   // Findings filters
   const [filters, setFilters] = React.useState({
@@ -104,7 +88,9 @@ export function IntegrityCenter() {
   const [loadingRuns, setLoadingRuns] = React.useState(false);
 
   // Modals & Selected items
-  const [selectedFinding, setSelectedFinding] = React.useState<IntegrityFindingListItemDto | null>(null);
+  const [selectedFinding, setSelectedFinding] = React.useState<IntegrityFindingListItemDto | null>(
+    null,
+  );
   const [findingDetailOpen, setFindingDetailOpen] = React.useState(false);
 
   const [repairFinding, setRepairFinding] = React.useState<IntegrityFindingDetailDto | null>(null);
@@ -163,7 +149,25 @@ export function IntegrityCenter() {
     }
   }, [findingsPage, filters]);
 
-  // 4. Fetch Runs
+  // 4. Fetch Dedicated Repairable Findings for Recovery Tab
+  const loadRepairableFindings = React.useCallback(async () => {
+    setLoadingRepairable(true);
+    try {
+      const data = await fetchIntegrityFindings({
+        page: 1,
+        pageSize: 50,
+        status: 'OPEN',
+        repairableOnly: true,
+      });
+      setRepairableFindings(data.items);
+    } catch {
+      // Ignored
+    } finally {
+      setLoadingRepairable(false);
+    }
+  }, []);
+
+  // 5. Fetch Runs
   const loadRuns = React.useCallback(async () => {
     setLoadingRuns(true);
     try {
@@ -187,12 +191,19 @@ export function IntegrityCenter() {
     loadChecks();
   }, [loadOverview, loadChecks]);
 
-  // Trigger findings load when on findings or recovery tab or when filters change
+  // Trigger findings load when on findings tab or when filters change
   React.useEffect(() => {
-    if (activeTab === 'findings' || activeTab === 'recovery') {
+    if (activeTab === 'findings') {
       loadFindings();
     }
   }, [activeTab, loadFindings]);
+
+  // Trigger recovery findings load when on recovery tab
+  React.useEffect(() => {
+    if (activeTab === 'recovery') {
+      loadRepairableFindings();
+    }
+  }, [activeTab, loadRepairableFindings]);
 
   // Trigger runs load when on scans tab
   React.useEffect(() => {
@@ -261,12 +272,25 @@ export function IntegrityCenter() {
     setRepairDialogOpen(true);
   };
 
+  const handleStartRepairFromListItem = async (f: IntegrityFindingListItemDto) => {
+    try {
+      const detail = await fetchIntegrityFinding(f.id);
+      handleStartRepair(detail);
+    } catch {
+      // Fallback: open detail sheet to show error
+      handleOpenFinding(f);
+    }
+  };
+
   const handleRunSingleCheck = (checkId: string) => {
     setLauncherInitialCheckId(checkId);
     setLauncherOpen(true);
   };
 
-  const handleFilterChange = <K extends keyof FindingsTabProps['filters']>(key: K, value: FindingsTabProps['filters'][K]) => {
+  const handleFilterChange = <K extends keyof FindingsTabProps['filters']>(
+    key: K,
+    value: FindingsTabProps['filters'][K],
+  ) => {
     setFindingsPage(1);
     setFilters((prev) => ({ ...prev, [key]: value }));
   };
@@ -288,6 +312,49 @@ export function IntegrityCenter() {
   const repairableCount = overview?.checksSummary.repairableCount ?? 0;
   const activeScanRunning = Boolean(overview?.activeRun);
 
+  // Tab definitions formatted for WorkspaceTabs
+  const workspaceTabItems: readonly WorkspaceTabItem<IntegrityTab>[] = [
+    {
+      value: 'overview',
+      label: 'Overview',
+      icon: 'shield-check',
+    },
+    {
+      value: 'findings',
+      label: 'Findings Worklist',
+      icon: 'package-search',
+      ...(openCount > 0 ? { count: openCount } : {}),
+    },
+    {
+      value: 'checks',
+      label: 'Checks Catalog',
+      icon: 'clipboard-check',
+      ...(checks.length > 0 ? { count: checks.length } : {}),
+    },
+    {
+      value: 'scans',
+      label: 'Scans & Runs',
+      icon: 'refresh-cw',
+      ...(activeScanRunning ? { count: 'LIVE' } : {}),
+    },
+    {
+      value: 'recovery',
+      label: 'Recovery Center',
+      icon: 'refresh-cw',
+      ...(repairableCount > 0 ? { count: repairableCount } : {}),
+    },
+    {
+      value: 'operations',
+      label: 'Operations & Health',
+      icon: 'activity',
+    },
+    {
+      value: 'settings',
+      label: 'Schedules & Cadence',
+      icon: 'settings',
+    },
+  ];
+
   return (
     <AdminPage>
       <PageHeader
@@ -295,91 +362,64 @@ export function IntegrityCenter() {
         title="System Integrity Control Center"
         description="Authoritative platform diagnostics, cross-domain consistency verification, anomaly investigations, and controlled projection recovery."
         actions={
-          <div className="flex items-center gap-2">
-            <RefreshButton
-              loading={loadingOverview}
-              onRefresh={() => {
-                loadOverview();
-                if (activeTab === 'findings') loadFindings();
-                if (activeTab === 'scans') loadRuns();
-              }}
-              tooltip="Refresh integrity center"
-            />
-            {canRunChecks && (
-              <Button
-                size="sm"
-                onClick={() => {
-                  setLauncherInitialCheckId(undefined);
-                  setLauncherOpen(true);
-                }}
-                className="h-9 cursor-pointer"
-              >
-                <Play className="size-3.5 mr-1.5" />
-                Launch Scan
-              </Button>
-            )}
-          </div>
+          <TooltipProvider delay={200}>
+            <div className="flex items-center gap-2">
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <RefreshButton
+                      loading={loadingOverview}
+                      onRefresh={() => {
+                        loadOverview();
+                        if (activeTab === 'findings') loadFindings();
+                        if (activeTab === 'recovery') loadRepairableFindings();
+                        if (activeTab === 'scans') loadRuns();
+                        if (activeTab === 'checks') loadChecks();
+                      }}
+                      tooltip="Refresh integrity workspace"
+                    />
+                  }
+                />
+                <TooltipContent side="bottom">Refresh all platform integrity data</TooltipContent>
+              </Tooltip>
+
+              {canRunChecks && (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          setLauncherInitialCheckId(undefined);
+                          setLauncherOpen(true);
+                        }}
+                        className="cursor-pointer"
+                      >
+                        <Play className="size-3.5 mr-1.5" />
+                        Launch Scan
+                      </Button>
+                    }
+                  />
+                  <TooltipContent side="bottom">
+                    Configure and trigger a platform or domain scan
+                  </TooltipContent>
+                </Tooltip>
+              )}
+            </div>
+          </TooltipProvider>
         }
       />
 
-      {/* Primary Sub-Navigation Bar */}
-      <div className="border-b border-border">
-        <nav
-          className="-mb-px flex space-x-1 sm:space-x-2 overflow-x-auto pb-1 scrollbar-none"
-          aria-label="System Integrity navigation tabs"
-        >
-          {TABS.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setTab(tab.id)}
-                className={cn(
-                  'group flex items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2 text-xs sm:text-sm font-medium transition-colors cursor-pointer',
-                  isActive
-                    ? 'border-primary text-primary font-semibold'
-                    : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground',
-                )}
-                aria-current={isActive ? 'page' : undefined}
-              >
-                <Icon
-                  className={cn(
-                    'size-4 transition-colors',
-                    isActive ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground',
-                  )}
-                />
-                <span>{tab.label}</span>
-
-                {/* Status Badges on Tab Labels */}
-                {tab.badgeKey === 'findings' && openCount > 0 && (
-                  <span
-                    className={cn(
-                      'px-1.5 py-0.2 rounded-full text-2xs font-mono font-semibold',
-                      overview?.findingsCounts.critical && overview.findingsCounts.critical > 0
-                        ? 'bg-rose-600 text-white'
-                        : 'bg-amber-500/20 text-amber-700 dark:text-amber-300',
-                    )}
-                  >
-                    {openCount}
-                  </span>
-                )}
-
-                {tab.badgeKey === 'scans' && activeScanRunning && (
-                  <span className="size-2 rounded-full bg-primary animate-pulse" />
-                )}
-
-                {tab.badgeKey === 'recovery' && repairableCount > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full text-2xs font-mono bg-teal-500/20 text-teal-700 dark:text-teal-300">
-                    {repairableCount}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
+      {/* Primary Workspace Navigation Tabs */}
+      <div className="border-b border-border/80 pb-2">
+        <WorkspaceTabs<IntegrityTab>
+          items={workspaceTabItems}
+          value={activeTab}
+          onValueChange={(tab) => setTab(tab)}
+          maxVisible={7}
+          variant="pill"
+          ariaLabel="System Integrity tabs"
+        />
       </div>
 
       {/* Tab Panels */}
@@ -391,11 +431,13 @@ export function IntegrityCenter() {
             onRefresh={loadOverview}
             onSelectTab={setTab}
             onOpenFinding={handleOpenFinding}
+            onStartRepair={handleStartRepairFromListItem}
             onOpenLauncher={() => {
               setLauncherInitialCheckId(undefined);
               setLauncherOpen(true);
             }}
             canRunChecks={canRunChecks}
+            canRepair={canRepair}
           />
         )}
 
@@ -412,6 +454,8 @@ export function IntegrityCenter() {
             onPageChange={setFindingsPage}
             onResetFilters={handleResetFilters}
             onOpenFinding={handleOpenFinding}
+            onStartRepair={handleStartRepairFromListItem}
+            canRepair={canRepair}
           />
         )}
 
@@ -447,23 +491,21 @@ export function IntegrityCenter() {
 
         {activeTab === 'recovery' && (
           <RecoveryTab
-            repairableFindings={findings.filter((f) => f.repairability === 'REBUILDABLE_PROJECTION')}
-            loading={loadingFindings}
+            repairableFindings={repairableFindings}
+            loading={loadingRepairable}
             onRefresh={() => {
               loadOverview();
-              loadFindings();
+              loadRepairableFindings();
             }}
             onStartRepair={handleStartRepair}
+            onStartRepairFromListItem={handleStartRepairFromListItem}
             onOpenFinding={handleOpenFinding}
+            canRepair={canRepair}
           />
         )}
 
         {activeTab === 'operations' && (
-          <OperationsTab
-            overview={overview}
-            loading={loadingOverview}
-            onRefresh={loadOverview}
-          />
+          <OperationsTab overview={overview} loading={loadingOverview} onRefresh={loadOverview} />
         )}
 
         {activeTab === 'settings' && <SettingsTab />}
@@ -484,11 +526,12 @@ export function IntegrityCenter() {
         onRefreshList={() => {
           loadOverview();
           loadFindings();
+          loadRepairableFindings();
         }}
         onStartRepair={handleStartRepair}
       />
 
-      {/* Repair Workflow Dialog */}
+      {/* Repair Workflow Modal Dialog */}
       <RepairWorkflowDialog
         finding={repairFinding}
         open={repairDialogOpen}
@@ -499,10 +542,11 @@ export function IntegrityCenter() {
         onRepairCompleted={() => {
           loadOverview();
           loadFindings();
+          loadRepairableFindings();
         }}
       />
 
-      {/* Scan Launcher Dialog */}
+      {/* Scan Launcher Modal Dialog */}
       <ScanLauncherDialog
         checks={checks}
         open={launcherOpen}

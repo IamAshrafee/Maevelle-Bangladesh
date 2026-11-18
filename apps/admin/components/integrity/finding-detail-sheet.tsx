@@ -10,7 +10,11 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/
 import { PagePanel } from '@/components/ui/page-shell';
 import { useAdminCapability } from '@/components/admin-capabilities';
 import { fetchIntegrityFinding, updateFindingStatus } from '@/lib/integrity/api';
-import type { IntegrityFindingDetailDto, IntegrityFindingListItemDto } from '@/lib/integrity/types';
+import {
+  resolveEntityLink,
+  type IntegrityFindingDetailDto,
+  type IntegrityFindingListItemDto,
+} from '@/lib/integrity/types';
 
 interface FindingDetailSheetProps {
   finding: IntegrityFindingListItemDto | null;
@@ -109,7 +113,7 @@ export function FindingDetailSheet({
 
       setStatusFeedback({
         type: 'success',
-        message: `Status updated to ${targetStatus}.`,
+        message: `Finding status successfully updated to ${targetStatus}.`,
       });
 
       // Reload detail & refresh list
@@ -156,46 +160,23 @@ export function FindingDetailSheet({
     }
   };
 
-  // Helper for entity link
-  const getEntityDestination = (entityType: string | null, entityId: string | null) => {
-    if (!entityType || !entityId) return null;
-    switch (entityType.toLowerCase()) {
-      case 'orders.order':
-        return { href: `/orders?order=${entityId}`, label: 'View Order in Orders Workspace' };
-      case 'customers.customer':
-        return { href: `/customers?customer=${entityId}`, label: 'View Customer Profile' };
-      case 'catalog.product':
-        return { href: `/products?product=${entityId}`, label: 'View Product in Catalog' };
-      case 'delivery.delivery':
-        return { href: `/deliveries?delivery=${entityId}`, label: 'View Delivery Shipment' };
-      case 'reviews.review':
-        return { href: `/reviews?review=${entityId}`, label: 'View Review in Moderation' };
-      case 'assets.asset':
-        return { href: `/assets`, label: 'View Asset in Fixed Assets' };
-      case 'media.asset':
-        return { href: `/media`, label: 'View Media Asset' };
-      default:
-        return null;
-    }
-  };
-
-  const entityDest =
-    finding.code === 'UNCOSTED_INVENTORY' && finding.entity_id && canViewCosting
-      ? { href: `/costing/needs-valuation/${finding.entity_id}`, label: 'Review stock valuation evidence' }
-      : getEntityDestination(finding.entity_type, finding.entity_id);
+  const entityDest = resolveEntityLink(finding.entity_type, finding.entity_id, {
+    code: finding.code,
+    canViewCosting,
+  });
   const isFinanceProtected = finding.domain === 'Finance' && !canViewFinance;
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="sm:max-w-xl md:max-w-2xl w-full overflow-y-auto p-0 flex flex-col h-full bg-background">
+      <SheetContent className="sm:max-w-xl md:max-w-2xl w-full overflow-y-auto p-0 flex flex-col h-full bg-background border-border">
         {/* Header */}
-        <div className="p-6 border-b border-border bg-card sticky top-0 z-10 space-y-3">
+        <div className="p-5 sm:p-6 border-b border-border bg-card sticky top-0 z-10 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <StatusBadge status={finding.severity} />
-              <StatusBadge status={finding.status} />
+              <StatusBadge status={detail?.status ?? finding.status} />
               {finding.occurrence_count > 1 && (
-                <span className="text-2xs px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-400 font-mono font-semibold">
+                <span className="text-2xs px-2 py-0.5 rounded-full bg-warning/15 text-warning font-mono font-semibold">
                   {finding.occurrence_count} occurrences
                 </span>
               )}
@@ -206,7 +187,9 @@ export function FindingDetailSheet({
           </div>
 
           <div>
-            <SheetTitle className="text-xl font-bold text-foreground">{finding.summary}</SheetTitle>
+            <SheetTitle className="text-lg sm:text-xl font-bold text-foreground">
+              {finding.summary}
+            </SheetTitle>
             <SheetDescription className="text-xs text-muted-foreground mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
               <span>
                 Domain: <strong className="text-foreground">{finding.domain}</strong>
@@ -224,14 +207,14 @@ export function FindingDetailSheet({
         </div>
 
         {/* Content Body */}
-        <div className="p-6 space-y-6 flex-1">
+        <div className="p-5 sm:p-6 space-y-6 flex-1">
           {loading && !detail ? (
             <div className="flex h-48 flex-col items-center justify-center gap-2 text-muted-foreground">
               <RefreshCw className="size-5 animate-spin text-primary" />
-              <p className="text-xs">Loading comprehensive evidence and timeline…</p>
+              <p className="text-xs font-medium">Loading comprehensive evidence and timeline…</p>
             </div>
           ) : error ? (
-            <PagePanel className="p-4 border-rose-200 bg-rose-50/50 text-rose-800 text-sm">
+            <PagePanel className="p-4 border-destructive/30 bg-destructive/10 text-destructive text-sm">
               {error}
             </PagePanel>
           ) : (
@@ -241,7 +224,7 @@ export function FindingDetailSheet({
                 <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Business Impact
                 </h4>
-                <div className="p-4 rounded-xl border border-border bg-card text-sm leading-relaxed text-foreground">
+                <div className="p-4 rounded-xl border border-border bg-card text-xs sm:text-sm leading-relaxed text-foreground">
                   {getBusinessImpact(finding.code, finding.domain)}
                 </div>
               </div>
@@ -252,12 +235,12 @@ export function FindingDetailSheet({
                   Expected vs Observed Evidence
                 </h4>
                 {isFinanceProtected ? (
-                  <PagePanel className="p-4 border-amber-200 bg-amber-50/40 dark:bg-amber-950/20 text-amber-800 dark:text-amber-300 text-xs flex items-center gap-2.5">
-                    <Lock className="size-4 shrink-0 text-amber-600" />
+                  <PagePanel className="p-4 border-warning/30 bg-warning/10 text-warning text-xs flex items-center gap-2.5">
+                    <Lock className="size-4 shrink-0 text-warning" />
                     <span>
                       Financial evidence details are restricted. Your role requires{' '}
                       <code className="font-mono font-semibold">finance.view</code> permission to
-                      inspect authoritative amounts.
+                      inspect authoritative ledger amounts.
                     </span>
                   </PagePanel>
                 ) : (
@@ -268,7 +251,7 @@ export function FindingDetailSheet({
                           <td className="p-3 font-medium text-muted-foreground w-1/3 bg-muted/20">
                             Expected Invariant
                           </td>
-                          <td className="p-3 font-mono font-semibold text-emerald-700 dark:text-emerald-400">
+                          <td className="p-3 font-mono font-semibold text-success">
                             {finding.details.expected ?? 'Consistent state (0 discrepancy)'}
                           </td>
                         </tr>
@@ -276,7 +259,7 @@ export function FindingDetailSheet({
                           <td className="p-3 font-medium text-muted-foreground w-1/3 bg-muted/20">
                             Observed Reality
                           </td>
-                          <td className="p-3 font-mono font-semibold text-rose-700 dark:text-rose-400">
+                          <td className="p-3 font-mono font-semibold text-destructive">
                             {finding.details.observed ?? 'Discrepancy detected during scan'}
                           </td>
                         </tr>
@@ -289,7 +272,7 @@ export function FindingDetailSheet({
                               {finding.confidence}
                             </span>{' '}
                             <span className="text-muted-foreground">
-                              (Evaluated via authoritative PostgreSQL verifier)
+                              (Evaluated via PostgreSQL verifier)
                             </span>
                           </td>
                         </tr>
@@ -365,7 +348,7 @@ export function FindingDetailSheet({
                           </Button>
                         )
                       ) : (
-                        <p className="text-xs text-amber-600 dark:text-amber-400">
+                        <p className="text-xs text-warning">
                           Your role does not possess{' '}
                           <code className="font-mono font-semibold">admin.integrity.repair</code>{' '}
                           capability.
@@ -395,7 +378,7 @@ export function FindingDetailSheet({
                                   <ArrowRight className="size-3 ml-1" />
                                 </Link>
                               }
-                              className="h-7 text-xs"
+                              className="h-7 text-xs cursor-pointer"
                             />
                           </div>
                         )}
@@ -415,9 +398,9 @@ export function FindingDetailSheet({
                     <button
                       type="button"
                       onClick={() => setTargetStatus('OPEN')}
-                      className={`px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+                      className={`px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors duration-150 ${
                         targetStatus === 'OPEN'
-                          ? 'bg-primary-subtle text-primary-hover dark:text-primary border-primary/30 font-semibold'
+                          ? 'bg-primary-subtle text-primary border-primary/30 font-semibold'
                           : 'bg-muted/50 border-border text-muted-foreground hover:bg-muted'
                       }`}
                     >
@@ -426,9 +409,9 @@ export function FindingDetailSheet({
                     <button
                       type="button"
                       onClick={() => setTargetStatus('INVESTIGATING')}
-                      className={`px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+                      className={`px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors duration-150 ${
                         targetStatus === 'INVESTIGATING'
-                          ? 'bg-amber-600 text-white border-amber-600'
+                          ? 'bg-warning text-warning-foreground border-warning font-semibold'
                           : 'bg-muted/50 border-border text-muted-foreground hover:bg-muted'
                       }`}
                     >
@@ -437,7 +420,7 @@ export function FindingDetailSheet({
                     <button
                       type="button"
                       onClick={() => setTargetStatus('ACCEPTED')}
-                      className={`px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+                      className={`px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors duration-150 ${
                         targetStatus === 'ACCEPTED'
                           ? 'bg-foreground text-background border-foreground font-semibold'
                           : 'bg-muted/50 border-border text-muted-foreground hover:bg-muted'
@@ -465,8 +448,8 @@ export function FindingDetailSheet({
                     <div
                       className={`text-xs p-2.5 rounded-lg border ${
                         statusFeedback.type === 'success'
-                          ? 'bg-emerald-50/50 border-emerald-200 text-emerald-800'
-                          : 'bg-rose-50/50 border-rose-200 text-rose-800'
+                          ? 'bg-success/10 border-success/30 text-success'
+                          : 'bg-destructive/10 border-destructive/30 text-destructive'
                       }`}
                     >
                       {statusFeedback.message}
@@ -512,7 +495,7 @@ export function FindingDetailSheet({
                                 → {evt.to_status}
                               </span>
                             )}
-                            <span className="text-2xs text-muted-foreground">
+                            <span className="text-2xs text-muted-foreground font-mono">
                               {new Date(evt.created_at).toLocaleString('en-BD')}
                             </span>
                           </div>
