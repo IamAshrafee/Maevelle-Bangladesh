@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Smartphone, Monitor, FileText, Copy, Check, ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
 interface EmailPreviewFrameProps {
@@ -55,19 +56,19 @@ export function EmailPreviewFrame({
   return (
     <div
       className={cn(
-        'flex flex-col rounded-xl border bg-card text-card-foreground shadow-sm overflow-hidden',
+        'flex flex-col rounded-xl border bg-card text-card-foreground shadow-2xs overflow-hidden',
         className,
       )}
     >
-      {/* Top Controls & Meta */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/40 p-3 sm:px-4">
+      {/* Top Device / Viewport Controls & Metadata */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/30 p-3 sm:px-4">
         <div className="flex items-center gap-2">
-          <div className="flex rounded-lg border bg-background p-0.5 text-xs shadow-xs">
+          <div className="flex rounded-lg border bg-background p-0.5 text-xs shadow-2xs">
             <button
               type="button"
               onClick={() => setMode('desktop')}
               className={cn(
-                'flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors',
+                'flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors text-xs',
                 mode === 'desktop'
                   ? 'bg-primary-subtle text-primary-hover dark:text-primary border border-primary/25 font-semibold shadow-2xs'
                   : 'text-muted-foreground hover:text-foreground',
@@ -80,7 +81,7 @@ export function EmailPreviewFrame({
               type="button"
               onClick={() => setMode('mobile')}
               className={cn(
-                'flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors',
+                'flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors text-xs',
                 mode === 'mobile'
                   ? 'bg-primary-subtle text-primary-hover dark:text-primary border border-primary/25 font-semibold shadow-2xs'
                   : 'text-muted-foreground hover:text-foreground',
@@ -93,7 +94,7 @@ export function EmailPreviewFrame({
               type="button"
               onClick={() => setMode('text')}
               className={cn(
-                'flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors',
+                'flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors text-xs',
                 mode === 'text'
                   ? 'bg-primary-subtle text-primary-hover dark:text-primary border border-primary/25 font-semibold shadow-2xs'
                   : 'text-muted-foreground hover:text-foreground',
@@ -109,19 +110,22 @@ export function EmailPreviewFrame({
           {isSampleFixture ? (
             <Badge
               variant="outline"
-              className="border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400"
+              className="border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 text-[10px]"
             >
               Sample Fixture {fixtureName ? `· ${fixtureName}` : ''}
             </Badge>
           ) : (
-            <Badge variant="secondary">Rendered with Real Order Data</Badge>
+            <Badge variant="secondary" className="text-[10px]">
+              Rendered with Real Order Data
+            </Badge>
           )}
+
           {mode === 'text' ? (
             <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={copyText}>
               {copied ? (
-                <Check className="mr-1 size-3 text-emerald-600" />
+                <Check className="mr-1 size-3 text-emerald-600" aria-hidden="true" />
               ) : (
-                <Copy className="mr-1 size-3" />
+                <Copy className="mr-1 size-3" aria-hidden="true" />
               )}
               {copied ? 'Copied' : 'Copy Text'}
             </Button>
@@ -137,13 +141,11 @@ export function EmailPreviewFrame({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-semibold text-muted-foreground w-16">From:</span>
-          <span className="text-foreground">{from}</span>
+          <span className="text-foreground font-mono">{from}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-semibold text-muted-foreground w-16">Reply-To:</span>
-          <span className="font-mono text-emerald-800 dark:text-emerald-400">
-            {effectiveReplyTo}
-          </span>
+          <span className="font-mono text-primary font-medium">{effectiveReplyTo}</span>
           <span className="text-[11px] text-muted-foreground">
             (Human customer support mailbox)
           </span>
@@ -156,22 +158,21 @@ export function EmailPreviewFrame({
 
       {/* Preview Warning Banner */}
       {showBanner ? (
-        <div className="flex items-center gap-2 bg-amber-500/15 border-b border-amber-500/30 px-4 py-2 text-xs font-medium text-amber-900 dark:text-amber-200">
+        <div className="flex items-center gap-2 bg-amber-500/10 border-b border-amber-500/25 px-4 py-2 text-xs font-medium text-amber-900 dark:text-amber-200">
           <ShieldAlert
             className="size-4 shrink-0 text-amber-600 dark:text-amber-400"
             aria-hidden="true"
           />
           <span>
-            PREVIEW ONLY — Zero business side effects. No email or external network request was
-            sent.
+            PREVIEW ONLY — Zero business side effects. No email or external network request was sent.
           </span>
         </div>
       ) : null}
 
       {/* Preview Body Area */}
-      <div className="flex min-h-[480px] max-h-[680px] w-full items-center justify-center overflow-auto bg-muted/30 p-4 sm:p-6">
+      <div className="flex min-h-[460px] max-h-[680px] w-full items-center justify-center overflow-auto bg-muted/20 p-4 sm:p-6">
         {mode === 'text' ? (
-          <div className="h-full w-full max-w-2xl rounded-lg border bg-background p-4 shadow-xs">
+          <div className="h-full w-full max-w-2xl rounded-lg border bg-background p-4 shadow-2xs">
             <pre className="whitespace-pre-wrap font-mono text-xs text-foreground leading-relaxed selection:bg-primary/20">
               {text}
             </pre>
@@ -179,7 +180,7 @@ export function EmailPreviewFrame({
         ) : (
           <div
             className={cn(
-              'transition-[width] duration-200 ease-in-out overflow-hidden rounded-xl border bg-white shadow-md',
+              'overflow-hidden rounded-xl border bg-white shadow-md transition-[max-width,width,box-shadow] duration-150 ease-in-out',
               mode === 'desktop'
                 ? 'w-full max-w-[640px]'
                 : 'w-[375px] max-w-full ring-8 ring-neutral-800/10',
@@ -192,7 +193,7 @@ export function EmailPreviewFrame({
               sandbox="allow-same-origin"
               className={cn(
                 'w-full border-none transition-[height] duration-150',
-                mode === 'desktop' ? 'min-h-[520px] h-[580px]' : 'min-h-[600px] h-[640px]',
+                mode === 'desktop' ? 'min-h-[500px] h-[560px]' : 'min-h-[580px] h-[620px]',
               )}
             />
           </div>

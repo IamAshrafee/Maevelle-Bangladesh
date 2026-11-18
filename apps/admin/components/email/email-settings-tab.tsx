@@ -21,13 +21,7 @@ import {
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import {
   Dialog,
   DialogContent,
@@ -59,7 +53,15 @@ interface EmailSettingsState {
   allowedTestRecipients: string[];
 }
 
-export function EmailSettingsTab() {
+export interface EmailSettingsTabProps {
+  readonly onSettingsSaved?: () => void;
+  readonly hideTitle?: boolean;
+}
+
+export function EmailSettingsTab({
+  onSettingsSaved,
+  hideTitle = false,
+}: EmailSettingsTabProps = {}) {
   const [initialData, setInitialData] = useState<ModuleSettingsResponseDto<EmailSettingsDto>>();
   const [form, setForm] = useState<EmailSettingsState>({
     enabled: false,
@@ -79,6 +81,7 @@ export function EmailSettingsTab() {
 
   // New recipient input state for allow list
   const [newRecipientInput, setNewRecipientInput] = useState('');
+  const [recipientError, setRecipientError] = useState('');
 
   // Confirmation dialogs
   const [disableConfirmOpen, setDisableConfirmOpen] = useState(false);
@@ -210,6 +213,7 @@ export function EmailSettingsTab() {
           type: 'success',
           message: 'Email settings saved successfully. Outbox workers updated.',
         });
+        onSettingsSaved?.();
       }
     } catch (err) {
       setFeedback({
@@ -255,6 +259,7 @@ export function EmailSettingsTab() {
         });
         setResetConfirmOpen(false);
         setFeedback({ type: 'success', message: 'Email settings reset to system defaults.' });
+        onSettingsSaved?.();
       }
     } catch (err) {
       setFeedback({
@@ -268,15 +273,22 @@ export function EmailSettingsTab() {
 
   // Add recipient to test allow-list
   const handleAddAllowedRecipient = () => {
+    setRecipientError('');
     const trimmed = newRecipientInput.trim().toLowerCase();
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!trimmed || !emailRegex.test(trimmed)) return;
-    if (!form.allowedTestRecipients.includes(trimmed)) {
-      setForm((prev) => ({
-        ...prev,
-        allowedTestRecipients: [...prev.allowedTestRecipients, trimmed],
-      }));
+    if (!trimmed) return;
+    if (!emailRegex.test(trimmed)) {
+      setRecipientError('Please enter a valid email address.');
+      return;
     }
+    if (form.allowedTestRecipients.includes(trimmed)) {
+      setRecipientError('This address is already in the allowed list.');
+      return;
+    }
+    setForm((prev) => ({
+      ...prev,
+      allowedTestRecipients: [...prev.allowedTestRecipients, trimmed],
+    }));
     setNewRecipientInput('');
   };
 
@@ -345,7 +357,9 @@ export function EmailSettingsTab() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="text-xl font-semibold tracking-tight text-foreground">Email Settings</h2>
+            {!hideTitle && (
+              <h2 className="text-xl font-semibold tracking-tight text-foreground">Email Settings</h2>
+            )}
             <SettingStatusBadge
               status={form.enabled ? readiness?.status ?? 'ready' : 'disabled'}
               label={form.enabled ? (readiness?.status === 'ready' ? 'Ready' : 'Needs attention') : 'Disabled'}
@@ -468,26 +482,24 @@ export function EmailSettingsTab() {
               label="Provider"
               description="Active engine used by background workers to send emails."
             >
-              <Select
+              <NativeSelect
+                id="email-provider-select"
                 value={form.provider}
-                onValueChange={(val) => {
+                onChange={(e) => {
+                  const val = e.target.value;
                   if (val === 'local' || val === 'resend') {
                     setForm((prev) => ({ ...prev, provider: val }));
                   }
                 }}
+                className="max-w-xs text-xs h-9"
               >
-                <SelectTrigger id="email-provider-select" className="max-w-xs text-xs h-9">
-                  <SelectValue placeholder="Select provider" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="resend" className="text-xs">
-                    Resend (Recommended for production delivery)
-                  </SelectItem>
-                  <SelectItem value="local" className="text-xs">
-                    Local Development (Capture in logs & database only)
-                  </SelectItem>
-                </SelectContent>
-              </Select>
+                <NativeSelectOption value="resend">
+                  Resend (Recommended for production delivery)
+                </NativeSelectOption>
+                <NativeSelectOption value="local">
+                  Local Development (Capture in logs & database only)
+                </NativeSelectOption>
+              </NativeSelect>
             </SettingField>
 
             {isResend && (
@@ -668,31 +680,39 @@ export function EmailSettingsTab() {
                 )}
               </div>
 
-              <div className="flex items-center gap-2 max-w-sm pt-2">
-                <Input
-                  type="email"
-                  placeholder="new-tester@example.com"
-                  value={newRecipientInput}
-                  onChange={(e) => setNewRecipientInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddAllowedRecipient();
-                    }
-                  }}
-                  className="text-xs h-8"
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleAddAllowedRecipient}
-                  disabled={!newRecipientInput.trim()}
-                  className="text-xs h-8 shrink-0"
-                >
-                  <Plus className="size-3.5 mr-1" />
-                  Add
-                </Button>
+              <div className="space-y-1.5 pt-2">
+                <div className="flex items-center gap-2 max-w-sm">
+                  <Input
+                    type="email"
+                    placeholder="new-tester@example.com"
+                    value={newRecipientInput}
+                    onChange={(e) => {
+                      setNewRecipientInput(e.target.value);
+                      if (recipientError) setRecipientError('');
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddAllowedRecipient();
+                      }
+                    }}
+                    className="text-xs h-8"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleAddAllowedRecipient}
+                    disabled={!newRecipientInput.trim()}
+                    className="text-xs h-8 shrink-0"
+                  >
+                    <Plus className="size-3.5 mr-1" />
+                    Add
+                  </Button>
+                </div>
+                {recipientError ? (
+                  <p className="text-[11px] text-destructive font-medium">{recipientError}</p>
+                ) : null}
               </div>
             </div>
           </div>
@@ -822,30 +842,27 @@ export function EmailSettingsTab() {
               <label htmlFor="test-template-select" className="font-medium text-foreground">
                 Notification Template
               </label>
-              <Select
+              <NativeSelect
+                id="test-template-select"
                 value={testNotificationType}
-                onValueChange={(val) => {
-                  if (val) setTestNotificationType(val);
+                onChange={(e) => {
+                  if (e.target.value) setTestNotificationType(e.target.value);
                 }}
+                className="w-full text-xs h-9"
               >
-                <SelectTrigger id="test-template-select" className="text-xs h-9">
-                  <SelectValue placeholder="Select template" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ORDER_PLACED_CONFIRMATION" className="text-xs">
-                    Order Confirmation (ORDER_PLACED_CONFIRMATION)
-                  </SelectItem>
-                  <SelectItem value="ORDER_PAYMENT_CONFIRMED" className="text-xs">
-                    Payment Receipt (ORDER_PAYMENT_CONFIRMED)
-                  </SelectItem>
-                  <SelectItem value="ORDER_SHIPPED_DELIVERY" className="text-xs">
-                    Order Shipped (ORDER_SHIPPED_DELIVERY)
-                  </SelectItem>
-                  <SelectItem value="ORDER_REFUND_CONFIRMATION" className="text-xs">
-                    Refund Notice (ORDER_REFUND_CONFIRMATION)
-                  </SelectItem>
-                </SelectContent>
-              </Select>
+                <NativeSelectOption value="ORDER_PLACED_CONFIRMATION">
+                  Order Confirmation (ORDER_PLACED_CONFIRMATION)
+                </NativeSelectOption>
+                <NativeSelectOption value="ORDER_PAYMENT_CONFIRMED">
+                  Payment Receipt (ORDER_PAYMENT_CONFIRMED)
+                </NativeSelectOption>
+                <NativeSelectOption value="ORDER_SHIPPED_DELIVERY">
+                  Order Shipped (ORDER_SHIPPED_DELIVERY)
+                </NativeSelectOption>
+                <NativeSelectOption value="ORDER_REFUND_CONFIRMATION">
+                  Refund Notice (ORDER_REFUND_CONFIRMATION)
+                </NativeSelectOption>
+              </NativeSelect>
             </div>
 
             <div className="space-y-1.5">

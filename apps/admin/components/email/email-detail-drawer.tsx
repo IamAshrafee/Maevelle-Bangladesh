@@ -29,6 +29,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { EmailStatusBadge } from './email-status-badge';
 import { EmailPreviewFrame } from './email-preview-frame';
 import {
@@ -119,43 +120,63 @@ export function EmailDetailDrawer({
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent className="w-full sm:max-w-2xl overflow-y-auto p-0 flex flex-col">
           {/* Header */}
-          <div className="sticky top-0 z-10 border-b bg-card px-6 py-4 shadow-2xs">
+          <div className="sticky top-0 z-10 border-b bg-card px-4 sm:px-6 py-4 shadow-2xs">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <div className="flex flex-wrap items-center gap-2 mb-1.5">
                   <EmailStatusBadge status={notification.status} />
-                  <Badge variant="outline" className="text-xs font-mono">
+                  <Badge variant="outline" className="text-xs font-mono uppercase">
                     {notification.trigger_type}
                   </Badge>
                   {notification.template_version ? (
-                    <Badge variant="secondary" className="text-xs">
+                    <Badge variant="secondary" className="text-xs font-mono tabular-nums">
                       v{notification.template_version}
                     </Badge>
                   ) : null}
                 </div>
-                <SheetTitle className="text-lg font-semibold leading-snug">
-                  {notification.rendered_subject || eventDisplayLabels[notification.notification_type] || notification.notification_type}
+                <SheetTitle className="text-base sm:text-lg font-semibold leading-snug">
+                  {notification.rendered_subject ||
+                    eventDisplayLabels[notification.notification_type] ||
+                    notification.notification_type}
                 </SheetTitle>
                 <div className="flex items-center gap-2 mt-1 text-xs text-muted-foreground">
                   <span className="font-mono">ID: {notification.id.slice(0, 13)}…</span>
-                  <button
-                    type="button"
-                    onClick={() => copyToClipboard(notification.id, 'id')}
-                    className="hover:text-foreground inline-flex items-center"
-                    title="Copy full Notification ID"
-                  >
-                    {copiedField === 'id' ? <Check className="size-3 text-emerald-600" /> : <Copy className="size-3" />}
-                  </button>
+                  <TooltipProvider delay={100}>
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <button
+                            type="button"
+                            onClick={() => copyToClipboard(notification.id, 'id')}
+                            className="hover:text-foreground inline-flex items-center p-0.5"
+                            aria-label="Copy full Notification ID"
+                          />
+                        }
+                      >
+                        {copiedField === 'id' ? (
+                          <Check className="size-3 text-emerald-600" />
+                        ) : (
+                          <Copy className="size-3" />
+                        )}
+                      </TooltipTrigger>
+                      <TooltipContent side="top" className="text-xs">
+                        {copiedField === 'id' ? 'Copied ID!' : 'Copy Full ID'}
+                      </TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
                 </div>
               </div>
             </div>
           </div>
 
           {/* Drawer Body */}
-          <div className="flex-1 space-y-6 p-6">
-            {/* Action Error if any */}
+          <div className="flex-1 space-y-5 p-4 sm:p-6 text-xs">
+            {/* Action Error Alert */}
             {actionError ? (
-              <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
+              <div
+                role="alert"
+                className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive"
+              >
                 {actionError}
               </div>
             ) : null}
@@ -163,48 +184,55 @@ export function EmailDetailDrawer({
             {/* Recipient Suppression Warning */}
             {notification.recipientSuppressed ? (
               <div className="flex items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
-                <ShieldAlert className="size-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
+                <ShieldAlert className="size-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" aria-hidden="true" />
                 <div>
                   <p className="font-semibold">Recipient Currently Suppressed</p>
-                  <p className="mt-0.5 text-muted-foreground">
-                    This email address is currently blocked in suppressions. Future automatic deliveries to this recipient will be prevented.
+                  <p className="mt-0.5 text-muted-foreground leading-snug">
+                    This email address is currently blocked in the suppression registry. Future
+                    automated deliveries to this recipient will be prevented.
                   </p>
                 </div>
               </div>
             ) : null}
 
-            {/* Development Overrides Notice */}
+            {/* Development Override Redirection Notice */}
             {isRedirected ? (
               <div className="flex items-start gap-3 rounded-lg border border-blue-500/40 bg-blue-500/10 p-3 text-xs text-blue-900 dark:text-blue-200">
-                <Info className="size-4 shrink-0 text-blue-600 dark:text-blue-400 mt-0.5" />
+                <Info className="size-4 shrink-0 text-blue-600 dark:text-blue-400 mt-0.5" aria-hidden="true" />
                 <div>
                   <p className="font-semibold">Development Override Redirect Active</p>
-                  <p className="mt-0.5">
-                    Intended customer: <span className="font-mono font-medium">{notification.intended_recipient}</span>
+                  <p className="mt-0.5 leading-snug">
+                    Intended customer:{' '}
+                    <span className="font-mono font-medium">{notification.intended_recipient}</span>
                     <br />
-                    Delivered to allow-listed test recipient: <span className="font-mono font-medium">{notification.effective_recipient}</span>
+                    Delivered to allow-listed test recipient:{' '}
+                    <span className="font-mono font-medium">{notification.effective_recipient}</span>
                   </p>
                 </div>
               </div>
             ) : null}
 
-            {/* Failure Analysis (if applicable) */}
-            {notification.status === 'FAILED' || notification.status === 'BOUNCED' ? (
+            {/* Failure Analysis */}
+            {notification.status === 'FAILED' ||
+            notification.status === 'BOUNCED' ||
+            notification.status === 'REJECTED' ? (
               <section className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-xs space-y-2">
                 <div className="flex items-center gap-2 font-medium text-destructive">
-                  <AlertTriangle className="size-4 shrink-0" />
+                  <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
                   <span>Delivery Technical Issue</span>
                 </div>
-                <div className="grid gap-1 sm:grid-cols-2">
+                <div className="grid gap-2 sm:grid-cols-2">
                   <div>
                     <span className="text-muted-foreground">Failure code:</span>
-                    <p className="font-mono font-semibold">{notification.failure_code || 'PROVIDER_DELIVERY_ERROR'}</p>
+                    <p className="font-mono font-semibold text-foreground">
+                      {notification.failure_code || 'PROVIDER_DELIVERY_ERROR'}
+                    </p>
                   </div>
                   <div>
                     <span className="text-muted-foreground">Action recommendation:</span>
                     <p className="font-medium text-foreground">
                       {notification.status === 'BOUNCED'
-                        ? 'Mailbox invalid. Check customer contact.'
+                        ? 'Mailbox permanently rejected. Check customer email address.'
                         : 'Temporary error. Safe to retry delivery.'}
                     </p>
                   </div>
@@ -222,14 +250,19 @@ export function EmailDetailDrawer({
 
             {/* Quick Actions Panel */}
             <div className="flex flex-wrap items-center gap-2">
-              {notification.availableActions.canRetry ? (
-                <Button size="sm" onClick={() => setRetryDialogOpen(true)}>
-                  <RotateCw className="mr-1.5 size-3.5" /> Retry Technical Send
+              {notification.availableActions?.canRetry ? (
+                <Button size="sm" onClick={() => setRetryDialogOpen(true)} className="h-8 text-xs">
+                  <RotateCw className="mr-1.5 size-3.5" aria-hidden="true" /> Retry Technical Send
                 </Button>
               ) : null}
-              {notification.availableActions.canResend ? (
-                <Button size="sm" variant="outline" onClick={() => setResendDialogOpen(true)}>
-                  <Send className="mr-1.5 size-3.5" /> Send Another Copy
+              {notification.availableActions?.canResend ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setResendDialogOpen(true)}
+                  className="h-8 text-xs"
+                >
+                  <Send className="mr-1.5 size-3.5" aria-hidden="true" /> Send Another Copy
                 </Button>
               ) : null}
               {notification.rendered_html ? (
@@ -237,6 +270,7 @@ export function EmailDetailDrawer({
                   size="sm"
                   variant="secondary"
                   onClick={() => setShowSnapshot(!showSnapshot)}
+                  className="h-8 text-xs"
                 >
                   {showSnapshot ? 'Hide Rendered Snapshot' : 'View Historical Snapshot'}
                 </Button>
@@ -244,22 +278,22 @@ export function EmailDetailDrawer({
               {notification.source_domain === 'orders.order' && notification.source_id ? (
                 <Link
                   href={`/orders/${notification.source_id}`}
-                  className="inline-flex items-center justify-center rounded-lg h-7 px-2.5 text-[0.8rem] font-medium text-foreground hover:bg-muted transition-colors"
+                  className="inline-flex items-center justify-center rounded-md border border-input bg-card h-8 px-2.5 text-xs font-medium text-foreground hover:bg-muted transition-colors"
                 >
-                  <ExternalLink className="mr-1.5 size-3.5" /> View Order
+                  <ExternalLink className="mr-1.5 size-3.5" aria-hidden="true" /> View Order
                 </Link>
               ) : null}
               {notification.customer_id ? (
                 <Link
                   href={`/customers/${notification.customer_id}`}
-                  className="inline-flex items-center justify-center rounded-lg h-7 px-2.5 text-[0.8rem] font-medium text-foreground hover:bg-muted transition-colors"
+                  className="inline-flex items-center justify-center rounded-md border border-input bg-card h-8 px-2.5 text-xs font-medium text-foreground hover:bg-muted transition-colors"
                 >
-                  <User className="mr-1.5 size-3.5" /> View Customer
+                  <User className="mr-1.5 size-3.5" aria-hidden="true" /> View Customer
                 </Link>
               ) : null}
             </div>
 
-            {/* Snapshot Preview Dropdown */}
+            {/* Snapshot Preview Accordion */}
             {showSnapshot && notification.rendered_html ? (
               <div className="pt-2">
                 <EmailPreviewFrame
@@ -277,45 +311,74 @@ export function EmailDetailDrawer({
             {/* Summary Metadata Grid */}
             <section className="rounded-xl border bg-card p-4 text-xs shadow-2xs">
               <h3 className="mb-3 font-semibold text-sm text-foreground flex items-center gap-2">
-                <Mail className="size-4 text-primary" /> Delivery Metadata
+                <Mail className="size-4 text-primary" aria-hidden="true" /> Delivery Metadata
               </h3>
               <dl className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <dt className="text-muted-foreground">Intended Recipient</dt>
-                  <dd className="font-medium font-mono text-foreground">{notification.intended_recipient || 'None'}</dd>
+                  <dd className="font-medium font-mono text-foreground">
+                    {notification.intended_recipient || 'None'}
+                  </dd>
                 </div>
                 <div>
                   <dt className="text-muted-foreground">Effective Delivery Recipient</dt>
-                  <dd className="font-medium font-mono text-foreground">{notification.effective_recipient || 'None'}</dd>
+                  <dd className="font-medium font-mono text-foreground">
+                    {notification.effective_recipient || 'None'}
+                  </dd>
                 </div>
                 <div>
                   <dt className="text-muted-foreground">Template Key</dt>
                   <dd className="font-medium text-foreground">
-                    {notification.template_key || '—'} {notification.template_version ? `(v${notification.template_version})` : ''}
+                    {notification.template_key || '—'}{' '}
+                    {notification.template_version ? `(v${notification.template_version})` : ''}
                   </dd>
                 </div>
                 <div>
                   <dt className="text-muted-foreground">Event Type</dt>
-                  <dd className="font-medium text-foreground">{eventDisplayLabels[notification.notification_type] || notification.notification_type}</dd>
+                  <dd className="font-medium text-foreground">
+                    {eventDisplayLabels[notification.notification_type] ||
+                      notification.notification_type}
+                  </dd>
                 </div>
                 <div>
                   <dt className="text-muted-foreground">Delivery Provider</dt>
-                  <dd className="font-medium capitalize text-foreground">{notification.provider || 'local'}</dd>
+                  <dd className="font-medium capitalize text-foreground">
+                    {notification.provider || 'local'}
+                  </dd>
                 </div>
                 <div>
                   <dt className="text-muted-foreground">Provider Message ID</dt>
                   <dd className="font-mono text-foreground flex items-center gap-1">
                     {notification.provider_message_id ? (
                       <>
-                        <span className="truncate max-w-[160px]">{notification.provider_message_id}</span>
-                        <button
-                          type="button"
-                          onClick={() => copyToClipboard(notification.provider_message_id!, 'provider_id')}
-                          className="hover:text-foreground"
-                          title="Copy Provider Message ID"
-                        >
-                          {copiedField === 'provider_id' ? <Check className="size-3 text-emerald-600" /> : <Copy className="size-3" />}
-                        </button>
+                        <span className="truncate max-w-[160px]">
+                          {notification.provider_message_id}
+                        </span>
+                        <TooltipProvider delay={100}>
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    copyToClipboard(notification.provider_message_id!, 'provider_id')
+                                  }
+                                  className="text-muted-foreground hover:text-foreground p-0.5"
+                                  aria-label="Copy Provider Message ID"
+                                />
+                              }
+                            >
+                              {copiedField === 'provider_id' ? (
+                                <Check className="size-3 text-emerald-600" />
+                              ) : (
+                                <Copy className="size-3" />
+                              )}
+                            </TooltipTrigger>
+                            <TooltipContent side="top" className="text-xs">
+                              {copiedField === 'provider_id' ? 'Copied ID!' : 'Copy Provider ID'}
+                            </TooltipContent>
+                          </Tooltip>
+                        </TooltipProvider>
                       </>
                     ) : (
                       'Not assigned yet'
@@ -324,11 +387,15 @@ export function EmailDetailDrawer({
                 </div>
                 <div>
                   <dt className="text-muted-foreground">Created At</dt>
-                  <dd className="font-medium text-foreground">{formatDateTime(notification.created_at)}</dd>
+                  <dd className="font-medium font-mono tabular-nums text-foreground">
+                    {formatDateTime(notification.created_at)}
+                  </dd>
                 </div>
                 <div>
                   <dt className="text-muted-foreground">Delivered / Updated At</dt>
-                  <dd className="font-medium text-foreground">{formatDateTime(notification.delivered_at || notification.created_at)}</dd>
+                  <dd className="font-medium font-mono tabular-nums text-foreground">
+                    {formatDateTime(notification.delivered_at || notification.created_at)}
+                  </dd>
                 </div>
               </dl>
             </section>
@@ -336,25 +403,32 @@ export function EmailDetailDrawer({
             {/* Delivery Timeline */}
             <section className="rounded-xl border bg-card p-4 text-xs shadow-2xs">
               <h3 className="mb-3 font-semibold text-sm text-foreground flex items-center gap-2">
-                <Clock className="size-4 text-primary" /> Delivery Lifecycle Timeline
+                <Clock className="size-4 text-primary" aria-hidden="true" /> Delivery Lifecycle Timeline
               </h3>
               <ol className="relative border-l border-muted pl-4 space-y-4">
-                {notification.timeline.map((event) => (
+                {(notification.timeline ?? []).map((event) => (
                   <li key={event.id} className="relative">
                     <span className="absolute -left-[21px] top-1 size-2 rounded-full bg-primary" />
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <EmailStatusBadge status={event.event_type} showTooltip={false} />
-                      <span className="text-[11px] text-muted-foreground">{formatDateTime(event.event_at)}</span>
+                      <EmailStatusBadge status={event.event_type} showTooltip={false} size="sm" />
+                      <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
+                        {formatDateTime(event.event_at)}
+                      </span>
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                      <span>Source: <strong className="text-foreground">{event.source}</strong></span>
+                      <span>
+                        Source: <strong className="text-foreground">{event.source}</strong>
+                      </span>
                       {event.provider_event_id ? (
-                        <span>· Webhook ID: <code className="font-mono">{event.provider_event_id.slice(0, 12)}…</code></span>
+                        <span>
+                          · Webhook ID:{' '}
+                          <code className="font-mono">{event.provider_event_id.slice(0, 12)}…</code>
+                        </span>
                       ) : null}
                     </div>
                   </li>
                 ))}
-                {notification.timeline.length === 0 ? (
+                {(!notification.timeline || notification.timeline.length === 0) ? (
                   <li className="text-muted-foreground">No chronological events logged yet.</li>
                 ) : null}
               </ol>
@@ -363,18 +437,24 @@ export function EmailDetailDrawer({
             {/* Attempts History */}
             <section className="rounded-xl border bg-card p-4 text-xs shadow-2xs">
               <h3 className="mb-3 font-semibold text-sm text-foreground flex items-center gap-2">
-                <Server className="size-4 text-primary" /> Delivery Attempt Log
+                <Server className="size-4 text-primary" aria-hidden="true" /> Delivery Attempt Log
               </h3>
               <div className="space-y-2">
-                {notification.attempts.map((attempt) => (
-                  <div key={attempt.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-2.5">
+                {(notification.attempts ?? []).map((attempt) => (
+                  <div
+                    key={attempt.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-2.5 bg-muted/10"
+                  >
                     <div>
                       <p className="font-medium text-foreground">
-                        Attempt #{attempt.attempt_number} · <span className="capitalize">{attempt.provider}</span>
+                        Attempt #{attempt.attempt_number} ·{' '}
+                        <span className="capitalize">{attempt.provider}</span>
                       </p>
-                      <p className="text-[11px] text-muted-foreground">
+                      <p className="text-[11px] font-mono tabular-nums text-muted-foreground">
                         Started: {formatDateTime(attempt.started_at)}
-                        {attempt.completed_at ? ` · Completed: ${formatDateTime(attempt.completed_at)}` : ''}
+                        {attempt.completed_at
+                          ? ` · Completed: ${formatDateTime(attempt.completed_at)}`
+                          : ''}
                       </p>
                       {attempt.error_code ? (
                         <p className="mt-1 font-mono text-[11px] text-destructive">
@@ -382,11 +462,13 @@ export function EmailDetailDrawer({
                         </p>
                       ) : null}
                     </div>
-                    <EmailStatusBadge status={attempt.status} showTooltip={false} />
+                    <EmailStatusBadge status={attempt.status} showTooltip={false} size="sm" />
                   </div>
                 ))}
-                {notification.attempts.length === 0 ? (
-                  <p className="text-muted-foreground">No attempt attempts have been logged by the worker yet.</p>
+                {(!notification.attempts || notification.attempts.length === 0) ? (
+                  <p className="text-muted-foreground">
+                    No individual attempts logged by worker yet.
+                  </p>
                 ) : null}
               </div>
             </section>
@@ -399,32 +481,55 @@ export function EmailDetailDrawer({
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Retry Technical Send</DialogTitle>
-            <DialogDescription>
-              This will re-queue the exact same notification in the worker after a technical timeout or network error. It does not create a duplicate customer notification.
+            <DialogDescription className="text-xs">
+              Re-queue the notification after a technical timeout or network error without creating
+              a duplicate customer notification.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4 py-2 text-sm">
-            <div className="rounded-md bg-muted p-3 text-xs space-y-1">
-              <p><strong>Recipient:</strong> {notification.effective_recipient || notification.intended_recipient}</p>
-              <p><strong>Last Error:</strong> {notification.failure_code || 'PROVIDER_NETWORK_ERROR'}</p>
-              <p><strong>Attempts So Far:</strong> {notification.attempts.length}</p>
+          <div className="space-y-4 py-2 text-xs">
+            <div className="rounded-lg bg-muted/40 border p-3 space-y-1">
+              <p>
+                <strong>Recipient:</strong>{' '}
+                <span className="font-mono">
+                  {notification.effective_recipient || notification.intended_recipient}
+                </span>
+              </p>
+              <p>
+                <strong>Last Error:</strong>{' '}
+                <span className="font-mono">
+                  {notification.failure_code || 'PROVIDER_NETWORK_ERROR'}
+                </span>
+              </p>
+              <p>
+                <strong>Attempts So Far:</strong> {notification.attempts.length}
+              </p>
             </div>
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <Label htmlFor="retry-reason">Operator Reason</Label>
               <Input
                 id="retry-reason"
                 value={retryReason}
                 onChange={(e) => setRetryReason(e.target.value)}
                 placeholder="Why is this send being retried?"
+                className="h-9 text-xs"
               />
             </div>
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setRetryDialogOpen(false)} disabled={submitting}>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              variant="outline"
+              onClick={() => setRetryDialogOpen(false)}
+              disabled={submitting}
+              className="h-9 text-xs"
+            >
               Cancel
             </Button>
-            <Button onClick={executeRetry} disabled={submitting || !retryReason.trim()}>
-              {submitting ? 'Queuing…' : 'Schedule Retry'}
+            <Button
+              onClick={executeRetry}
+              disabled={submitting || !retryReason.trim()}
+              className="h-9 text-xs font-semibold"
+            >
+              {submitting ? 'Queueing…' : 'Schedule Retry'}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -435,31 +540,50 @@ export function EmailDetailDrawer({
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Send Another Copy (Resend)</DialogTitle>
-            <DialogDescription>
-              This intentionally creates a <strong>new, audited delivery copy</strong> to the customer linked back to this parent notification. Use this when a customer requests a fresh receipt or tracking update.
+            <DialogDescription className="text-xs">
+              Creates a <strong>new, audited delivery copy</strong> to the customer linked back to
+              this parent record.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4 py-2 text-sm">
-            <div className="rounded-md bg-muted p-3 text-xs space-y-1">
-              <p><strong>Recipient:</strong> {notification.intended_recipient}</p>
-              <p><strong>Template:</strong> {notification.template_key} v{notification.template_version || 1}</p>
-              <p><strong>Original Send:</strong> {formatDateTime(notification.created_at)}</p>
+          <div className="space-y-4 py-2 text-xs">
+            <div className="rounded-lg bg-muted/40 border p-3 space-y-1">
+              <p>
+                <strong>Recipient:</strong>{' '}
+                <span className="font-mono">{notification.intended_recipient}</span>
+              </p>
+              <p>
+                <strong>Template:</strong> {notification.template_key} v
+                {notification.template_version || 1}
+              </p>
+              <p>
+                <strong>Original Send:</strong> {formatDateTime(notification.created_at)}
+              </p>
             </div>
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               <Label htmlFor="resend-reason">Audited Reason</Label>
               <Input
                 id="resend-reason"
                 value={resendReason}
                 onChange={(e) => setResendReason(e.target.value)}
-                placeholder="e.g. Customer requested another copy via WhatsApp support"
+                placeholder="e.g. Customer requested copy via WhatsApp support"
+                className="h-9 text-xs"
               />
             </div>
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setResendDialogOpen(false)} disabled={submitting}>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              variant="outline"
+              onClick={() => setResendDialogOpen(false)}
+              disabled={submitting}
+              className="h-9 text-xs"
+            >
               Cancel
             </Button>
-            <Button onClick={executeResend} disabled={submitting || !resendReason.trim()}>
+            <Button
+              onClick={executeResend}
+              disabled={submitting || !resendReason.trim()}
+              className="h-9 text-xs font-semibold"
+            >
               {submitting ? 'Creating Copy…' : 'Send New Copy'}
             </Button>
           </DialogFooter>

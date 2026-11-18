@@ -11,6 +11,7 @@ import {
   AlertTriangle,
   Info,
   CheckCircle2,
+  RotateCcw,
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -18,6 +19,16 @@ import { RefreshButton } from '@/components/ui/refresh-button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { SearchInput } from '@/components/ui/search-input';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import {
   Dialog,
   DialogContent,
@@ -26,14 +37,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { type EmailSuppressionDto, formatDateTime, fetchEmailApi } from './email-types';
 
 interface EmailSuppressionsTabProps {
@@ -57,7 +61,7 @@ const reasonExplanations: Record<
   },
   ADMINISTRATOR: {
     label: 'Administrator Block',
-    desc: 'Manually suppressed by an operator or team member for operational or legal reasons.',
+    desc: 'Manually suppressed by an operator or team member for operational or customer request reasons.',
     severity: 'medium',
   },
   PROVIDER: {
@@ -71,15 +75,20 @@ export function EmailSuppressionsTab({ suppressions, onRefresh }: EmailSuppressi
   const [search, setSearch] = useState('');
   const [filterReason, setFilterReason] = useState('');
   const [filterActive, setFilterActive] = useState('active');
+
+  // Clear suppression dialog state
   const [selectedToClear, setSelectedToClear] = useState<EmailSuppressionDto | null>(null);
   const [clearReason, setClearReason] = useState(
     'Customer confirmed email address is valid and requested delivery resumption',
   );
+
+  // Add suppression dialog state
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [newEmail, setNewEmail] = useState('');
   const [newReason, setNewReason] = useState(
     'Customer requested to be unsubscribed from all transactional emails',
   );
+
   const [submitting, setSubmitting] = useState(false);
   const [copiedEmail, setCopiedEmail] = useState<string | null>(null);
   const [message, setMessage] = useState('');
@@ -155,49 +164,55 @@ export function EmailSuppressionsTab({ suppressions, onRefresh }: EmailSuppressi
     return true;
   });
 
+  const hasFilters = Boolean(search || filterReason || filterActive !== 'active');
+
   return (
     <div className="space-y-6">
       {/* Informational Guidance Cards */}
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Card className="border-rose-500/30 bg-rose-500/5">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Card className="border-rose-500/25 bg-rose-500/5 shadow-2xs">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold flex items-center gap-1.5 text-rose-800 dark:text-rose-300">
-              <Ban className="size-4 shrink-0" /> Hard Bounces
+            <CardTitle className="text-xs font-semibold flex items-center gap-1.5 text-rose-800 dark:text-rose-300">
+              <Ban className="size-3.5 shrink-0" aria-hidden="true" /> Hard Bounces
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">
-            {reasonExplanations['HARD_BOUNCE']?.desc ??
-              'The recipient mail server permanently rejected the message.'}
+          <CardContent className="text-[11px] text-muted-foreground leading-snug">
+            {reasonExplanations['HARD_BOUNCE']?.desc}
           </CardContent>
         </Card>
 
-        <Card className="border-purple-500/30 bg-purple-500/5">
+        <Card className="border-purple-500/25 bg-purple-500/5 shadow-2xs">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold flex items-center gap-1.5 text-purple-800 dark:text-purple-300">
-              <ShieldAlert className="size-4 shrink-0" /> Spam Complaints
+            <CardTitle className="text-xs font-semibold flex items-center gap-1.5 text-purple-800 dark:text-purple-300">
+              <ShieldAlert className="size-3.5 shrink-0" aria-hidden="true" /> Spam Complaints
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">
-            {reasonExplanations['COMPLAINT']?.desc ?? 'The recipient marked this email as spam.'}
+          <CardContent className="text-[11px] text-muted-foreground leading-snug">
+            {reasonExplanations['COMPLAINT']?.desc}
           </CardContent>
         </Card>
 
-        <Card className="border-muted">
+        <Card className="border-border shadow-2xs">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-semibold flex items-center gap-1.5 text-foreground">
-              <Info className="size-4 shrink-0" /> Reputation Protection
+            <CardTitle className="text-xs font-semibold flex items-center gap-1.5 text-foreground">
+              <Info className="size-3.5 shrink-0 text-primary" aria-hidden="true" /> Reputation Shield
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">
-            Suppressed addresses protect Maevelle from mailbox provider blacklisting and maintain
-            99%+ deliverability.
+          <CardContent className="text-[11px] text-muted-foreground leading-snug">
+            Suppressed addresses preserve mailbox reputation across Gmail and Yahoo, preventing account blacklisting.
           </CardContent>
         </Card>
       </div>
 
       {message ? (
-        <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-900 dark:text-emerald-200">
-          {message}
+        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-900 dark:text-emerald-200 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="size-4 text-emerald-600" aria-hidden="true" />
+            <span>{message}</span>
+          </div>
+          <Button size="sm" variant="ghost" className="h-6 text-xs" onClick={() => setMessage('')}>
+            Dismiss
+          </Button>
         </div>
       ) : null}
 
@@ -210,8 +225,8 @@ export function EmailSuppressionsTab({ suppressions, onRefresh }: EmailSuppressi
         </div>
       ) : null}
 
-      {/* Main Table Card */}
-      <Card>
+      {/* Suppression Registry Card */}
+      <Card className="shadow-2xs">
         <CardHeader className="pb-3 border-b bg-muted/20">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
@@ -223,11 +238,10 @@ export function EmailSuppressionsTab({ suppressions, onRefresh }: EmailSuppressi
             <div className="flex items-center gap-2">
               <Button
                 size="sm"
-                variant="outline"
                 onClick={() => setAddDialogOpen(true)}
-                className="h-8 text-xs"
+                className="h-8 text-xs font-semibold"
               >
-                <Plus className="mr-1.5 size-3.5" /> Suppress Address
+                <Plus className="mr-1.5 size-3.5" aria-hidden="true" /> Suppress Address
               </Button>
               <RefreshButton
                 size="icon-sm"
@@ -239,145 +253,183 @@ export function EmailSuppressionsTab({ suppressions, onRefresh }: EmailSuppressi
           </div>
 
           {/* Filters Bar */}
-          <div className="mt-4 flex flex-wrap items-center gap-3 pt-2">
-            <div className="relative flex-1 min-w-[220px]">
-              <Search className="absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" />
-              <Input
+          <div className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-12 pt-2">
+            <div className="sm:col-span-2 lg:col-span-6">
+              <SearchInput
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={setSearch}
+                onClear={() => setSearch('')}
                 placeholder="Search suppressed email addresses…"
-                className="h-9 pl-8 text-xs"
+                className="h-9 text-xs"
               />
             </div>
 
-            <select
-              value={filterActive}
-              onChange={(e) => setFilterActive(e.target.value)}
-              className="h-9 pointer-coarse:min-h-11 rounded-md border bg-background px-3 text-base md:text-xs pointer-coarse:text-base text-foreground focus:outline-hidden"
-              aria-label="Filter active suppressions"
-            >
-              <option value="active">Active Blocks Only</option>
-              <option value="cleared">Cleared Historical Blocks</option>
-              <option value="all">All Suppressions</option>
-            </select>
+            <div className="lg:col-span-3">
+              <NativeSelect
+                value={filterActive}
+                onChange={(e) => setFilterActive(e.target.value)}
+                className="w-full h-9"
+                aria-label="Filter active status"
+              >
+                <NativeSelectOption value="active">Active Blocks Only</NativeSelectOption>
+                <NativeSelectOption value="cleared">Cleared Historical Blocks</NativeSelectOption>
+                <NativeSelectOption value="all">All Suppressions</NativeSelectOption>
+              </NativeSelect>
+            </div>
 
-            <select
-              value={filterReason}
-              onChange={(e) => setFilterReason(e.target.value)}
-              className="h-9 pointer-coarse:min-h-11 rounded-md border bg-background px-3 text-base md:text-xs pointer-coarse:text-base text-foreground focus:outline-hidden"
-              aria-label="Filter by suppression reason"
-            >
-              <option value="">All Reasons</option>
-              <option value="HARD_BOUNCE">Hard Bounce</option>
-              <option value="COMPLAINT">Spam Complaint</option>
-              <option value="ADMINISTRATOR">Administrator Block</option>
-              <option value="PROVIDER">Provider Block</option>
-            </select>
+            <div className="lg:col-span-3">
+              <NativeSelect
+                value={filterReason}
+                onChange={(e) => setFilterReason(e.target.value)}
+                className="w-full h-9"
+                aria-label="Filter by reason"
+              >
+                <NativeSelectOption value="">All Reasons</NativeSelectOption>
+                <NativeSelectOption value="HARD_BOUNCE">Hard Bounce</NativeSelectOption>
+                <NativeSelectOption value="COMPLAINT">Spam Complaint</NativeSelectOption>
+                <NativeSelectOption value="ADMINISTRATOR">Administrator Block</NativeSelectOption>
+                <NativeSelectOption value="PROVIDER">Provider Block</NativeSelectOption>
+              </NativeSelect>
+            </div>
           </div>
         </CardHeader>
 
         <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[750px] text-xs">
-              <thead className="border-b bg-muted/40 text-left text-muted-foreground font-medium">
-                <tr>
-                  <th className="p-3 pl-4">Email Address</th>
-                  <th className="p-3">Reason</th>
-                  <th className="p-3">Origin / Source</th>
-                  <th className="p-3">Status</th>
-                  <th className="p-3">Logged Date</th>
-                  <th className="p-3 pr-4 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {filtered.map((item) => (
-                  <tr key={item.id} className="hover:bg-muted/30 transition-colors">
-                    <td className="p-3 pl-4 font-mono font-medium text-foreground">
-                      <div className="flex items-center gap-1.5">
-                        <span>{item.normalized_email}</span>
-                        <button
-                          type="button"
-                          onClick={() => copyEmail(item.normalized_email)}
-                          className="hover:text-primary transition-colors"
-                          title="Copy email address"
-                        >
-                          {copiedEmail === item.normalized_email ? (
-                            <Check className="size-3 text-emerald-600" />
-                          ) : (
-                            <Copy className="size-3 text-muted-foreground" />
-                          )}
-                        </button>
-                      </div>
-                    </td>
-                    <td className="p-3">
-                      <Badge
-                        variant={
-                          item.reason === 'COMPLAINT'
-                            ? 'destructive'
-                            : item.reason === 'HARD_BOUNCE'
-                              ? 'outline'
-                              : 'secondary'
-                        }
-                        className="text-[10px]"
+          <Table density="comfortable">
+            <TableHeader>
+              <TableRow>
+                <TableHead className="pl-4">Email Address</TableHead>
+                <TableHead>Reason</TableHead>
+                <TableHead className="hidden sm:table-cell">Origin / Source</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="hidden md:table-cell">Logged Date</TableHead>
+                <TableHead className="pr-4 text-right">Action</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filtered.map((item) => (
+                <TableRow key={item.id} className="hover:bg-muted/30 transition-colors">
+                  {/* Email Address with Copy Button */}
+                  <TableCell className="pl-4 font-mono font-medium text-xs text-foreground">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate max-w-[140px] sm:max-w-xs">{item.normalized_email}</span>
+                      <TooltipProvider delay={100}>
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <button
+                                type="button"
+                                onClick={() => copyEmail(item.normalized_email)}
+                                className="text-muted-foreground hover:text-foreground p-0.5"
+                                aria-label="Copy email address"
+                              />
+                            }
+                          >
+                            {copiedEmail === item.normalized_email ? (
+                              <Check className="size-3 text-emerald-600" />
+                            ) : (
+                              <Copy className="size-3" />
+                            )}
+                          </TooltipTrigger>
+                          <TooltipContent side="top" className="text-xs">
+                            {copiedEmail === item.normalized_email ? 'Copied!' : 'Copy Email'}
+                          </TooltipContent>
+                        </Tooltip>
+                      </TooltipProvider>
+                    </div>
+                  </TableCell>
+
+                  {/* Reason Badge */}
+                  <TableCell className="whitespace-nowrap">
+                    <Badge
+                      variant={
+                        item.reason === 'COMPLAINT'
+                          ? 'destructive'
+                          : item.reason === 'HARD_BOUNCE'
+                          ? 'outline'
+                          : 'secondary'
+                      }
+                      className="text-[10px]"
+                    >
+                      {reasonExplanations[item.reason]?.label || item.reason}
+                    </Badge>
+                  </TableCell>
+
+                  {/* Origin / Source */}
+                  <TableCell className="hidden sm:table-cell text-xs text-muted-foreground capitalize whitespace-nowrap">
+                    {item.source} {item.provider ? `(${item.provider})` : ''}
+                  </TableCell>
+
+                  {/* Active / Cleared Status */}
+                  <TableCell className="whitespace-nowrap">
+                    {item.active ? (
+                      <span className="inline-flex items-center gap-1 text-destructive font-medium text-xs">
+                        <Ban className="size-3 shrink-0" aria-hidden="true" /> Active Block
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-muted-foreground font-medium text-xs">
+                        <CheckCircle2 className="size-3 text-emerald-600 shrink-0" aria-hidden="true" /> Cleared
+                      </span>
+                    )}
+                  </TableCell>
+
+                  {/* Logged Date */}
+                  <TableCell className="hidden md:table-cell font-mono text-xs text-muted-foreground whitespace-nowrap tabular-nums">
+                    {formatDateTime(item.created_at)}
+                    {item.cleared_at ? (
+                      <p className="text-[10px] text-muted-foreground">
+                        Cleared: {formatDateTime(item.cleared_at)}
+                      </p>
+                    ) : null}
+                  </TableCell>
+
+                  {/* Action */}
+                  <TableCell className="pr-4 text-right whitespace-nowrap">
+                    {item.active ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs"
+                        onClick={() => setSelectedToClear(item)}
                       >
-                        {reasonExplanations[item.reason]?.label || item.reason}
-                      </Badge>
-                    </td>
-                    <td className="p-3 text-muted-foreground capitalize">
-                      {item.source} {item.provider ? `(${item.provider})` : ''}
-                    </td>
-                    <td className="p-3">
-                      {item.active ? (
-                        <span className="inline-flex items-center gap-1 text-destructive font-medium">
-                          <Ban className="size-3" /> Active Block
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-muted-foreground font-medium">
-                          <CheckCircle2 className="size-3 text-emerald-600" /> Cleared
-                        </span>
-                      )}
-                    </td>
-                    <td className="p-3 text-muted-foreground whitespace-nowrap">
-                      {formatDateTime(item.created_at)}
-                      {item.cleared_at ? (
-                        <p className="text-[10px] text-muted-foreground">
-                          Cleared: {formatDateTime(item.cleared_at)}
-                        </p>
-                      ) : null}
-                    </td>
-                    <td className="p-3 pr-4 text-right whitespace-nowrap">
-                      {item.active ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-7 text-xs"
-                          onClick={() => setSelectedToClear(item)}
-                        >
-                          Clear Block
-                        </Button>
-                      ) : (
-                        <span className="text-[11px] text-muted-foreground italic">
-                          {item.clear_reason ? `Reason: ${item.clear_reason}` : 'Cleared'}
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                        Clear Block
+                      </Button>
+                    ) : (
+                      <span className="text-[11px] text-muted-foreground italic truncate max-w-[120px] inline-block">
+                        {item.clear_reason ? `${item.clear_reason}` : 'Cleared'}
+                      </span>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
 
           {filtered.length === 0 ? (
             <div className="flex flex-col items-center justify-center p-12 text-center text-muted-foreground">
-              <CheckCircle2 className="mb-2 size-8 text-emerald-600 opacity-60" />
+              <CheckCircle2 className="mb-2 size-8 text-emerald-600 opacity-60" aria-hidden="true" />
               <p className="font-semibold text-sm text-foreground">
                 No matching email suppressions
               </p>
               <p className="mt-1 text-xs max-w-sm">
-                {search || filterReason
-                  ? 'No suppressed email matches your current search filters.'
+                {hasFilters
+                  ? 'No suppressed email matches your current filter criteria.'
                   : 'Great news! No customer email addresses are currently suppressed in this organization.'}
               </p>
+              {hasFilters ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setSearch('');
+                    setFilterReason('');
+                    setFilterActive('active');
+                  }}
+                  className="mt-4 text-xs h-8"
+                >
+                  <RotateCcw className="mr-1.5 size-3" /> Reset Filters
+                </Button>
+              ) : null}
             </div>
           ) : null}
         </CardContent>
@@ -391,37 +443,44 @@ export function EmailSuppressionsTab({ suppressions, onRefresh }: EmailSuppressi
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Clear Recipient Suppression</DialogTitle>
-            <DialogDescription>
-              Clearing a suppression will re-allow automated transactional emails to be dispatched
-              to this address.
+            <DialogDescription className="text-xs">
+              Clearing a suppression will re-allow transactional emails to be dispatched to this
+              address.
             </DialogDescription>
           </DialogHeader>
+
           {selectedToClear ? (
-            <div className="space-y-4 py-2 text-sm">
+            <div className="space-y-4 py-2 text-xs">
               {selectedToClear.reason === 'COMPLAINT' ? (
-                <div className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive space-y-1">
+                <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive space-y-1">
                   <div className="flex items-center gap-1.5 font-bold">
-                    <AlertTriangle className="size-4" /> Warning: Spam Complaint
+                    <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+                    Warning: Spam Complaint Origin
                   </div>
-                  <p>
-                    This recipient actively flagged Maevelle as spam. Resending without explicit,
-                    written customer confirmation may cause Resend or Gmail/Yahoo to degrade domain
-                    deliverability.
+                  <p className="leading-relaxed">
+                    This recipient previously flagged Maevelle as spam. Resending without explicit,
+                    written customer confirmation may damage domain deliverability.
                   </p>
                 </div>
               ) : null}
 
-              <div className="rounded-md bg-muted p-3 text-xs space-y-1">
-                <p>
-                  <strong>Target Email:</strong>{' '}
-                  <code className="font-mono">{selectedToClear.normalized_email}</code>
-                </p>
-                <p>
-                  <strong>Original Reason:</strong> {selectedToClear.reason}
-                </p>
-                <p>
-                  <strong>First Blocked:</strong> {formatDateTime(selectedToClear.created_at)}
-                </p>
+              <div className="rounded-lg bg-muted/40 border p-3 space-y-1.5">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Target Email:</span>
+                  <span className="font-mono font-medium text-foreground">
+                    {selectedToClear.normalized_email}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Original Reason:</span>
+                  <span className="font-medium text-foreground">{selectedToClear.reason}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">First Blocked:</span>
+                  <span className="font-mono text-muted-foreground tabular-nums">
+                    {formatDateTime(selectedToClear.created_at)}
+                  </span>
+                </div>
               </div>
 
               <div className="space-y-1.5">
@@ -433,37 +492,44 @@ export function EmailSuppressionsTab({ suppressions, onRefresh }: EmailSuppressi
                   value={clearReason}
                   onChange={(e) => setClearReason(e.target.value)}
                   placeholder="Why is this block being removed?"
-                  className="text-xs"
+                  className="h-9 text-xs"
                 />
               </div>
             </div>
           ) : null}
-          <DialogFooter>
+
+          <DialogFooter className="gap-2 sm:gap-0">
             <Button
               variant="outline"
               onClick={() => setSelectedToClear(null)}
               disabled={submitting}
+              className="h-9 text-xs"
             >
               Cancel
             </Button>
-            <Button onClick={handleClear} disabled={submitting || !clearReason.trim()}>
+            <Button
+              onClick={handleClear}
+              disabled={submitting || !clearReason.trim()}
+              className="h-9 text-xs font-semibold"
+            >
               {submitting ? 'Clearing…' : 'Confirm & Unblock'}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* Add Manual Suppression Sheet */}
-      <Sheet open={addDialogOpen} onOpenChange={setAddDialogOpen}>
-        <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-md">
-          <SheetHeader className="border-b border-border px-6 py-4">
-            <SheetTitle>Manually Suppress Email Address</SheetTitle>
-            <SheetDescription>
+      {/* Add Manual Suppression Dialog */}
+      <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Manually Suppress Email Address</DialogTitle>
+            <DialogDescription className="text-xs">
               Proactively prevent future automated transactional emails from reaching this customer
               address.
-            </SheetDescription>
-          </SheetHeader>
-          <div className="flex-1 space-y-4 overflow-y-auto px-6 py-4 text-sm">
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2 text-xs">
             <div className="space-y-1.5">
               <Label htmlFor="manual-suppress-email">Email Address</Label>
               <Input
@@ -472,7 +538,7 @@ export function EmailSuppressionsTab({ suppressions, onRefresh }: EmailSuppressi
                 value={newEmail}
                 onChange={(e) => setNewEmail(e.target.value)}
                 placeholder="customer@example.com"
-                className="text-xs font-mono"
+                className="h-9 text-xs font-mono"
               />
             </div>
             <div className="space-y-1.5">
@@ -482,23 +548,30 @@ export function EmailSuppressionsTab({ suppressions, onRefresh }: EmailSuppressi
                 value={newReason}
                 onChange={(e) => setNewReason(e.target.value)}
                 placeholder="Why should this recipient be blocked?"
-                className="text-xs"
+                className="h-9 text-xs"
               />
             </div>
           </div>
-          <SheetFooter className="border-t border-border px-6 py-4 sm:flex-row sm:justify-end">
-            <Button variant="outline" onClick={() => setAddDialogOpen(false)} disabled={submitting}>
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              variant="outline"
+              onClick={() => setAddDialogOpen(false)}
+              disabled={submitting}
+              className="h-9 text-xs"
+            >
               Cancel
             </Button>
             <Button
               onClick={handleAddSuppression}
               disabled={submitting || !newEmail.trim() || !newReason.trim()}
+              className="h-9 text-xs font-semibold"
             >
               {submitting ? 'Suppressing…' : 'Add to Suppression List'}
             </Button>
-          </SheetFooter>
-        </SheetContent>
-      </Sheet>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

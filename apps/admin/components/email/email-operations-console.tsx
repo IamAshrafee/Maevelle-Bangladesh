@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, useTransition } from 'react';
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AlertTriangle } from 'lucide-react';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
@@ -58,7 +58,11 @@ export function EmailOperationsConsole() {
 
   // Loading & error state
   const [loading, setLoading] = useState(true);
+  const [activityLoading, setActivityLoading] = useState(false);
   const [error, setError] = useState('');
+
+  // Track initial load to prevent duplicate fetches
+  const hasInitialized = useRef(false);
 
   // Synchronize Tab with URL
   const handleTabChange = (newTab: string) => {
@@ -82,12 +86,48 @@ export function EmailOperationsConsole() {
     }
   }, []);
 
-  // Primary data loader
-  const reload = useCallback(async () => {
+  // Track latest request to avoid race conditions
+  const activeRequestId = useRef(0);
+
+  // Fetch only activity emails (lightweight and fast)
+  const fetchActivity = useCallback(async () => {
+    const currentId = ++activeRequestId.current;
+    setActivityLoading(true);
+    try {
+      const activityParams = new URLSearchParams({
+        page: String(page),
+        pageSize: String(pageSize),
+      });
+      if (statusFilter) activityParams.set('status', statusFilter);
+      if (eventFilter) activityParams.set('notificationType', eventFilter);
+      if (triggerFilter) activityParams.set('triggerType', triggerFilter);
+      if (searchQuery.trim()) activityParams.set('search', searchQuery.trim());
+
+      const emailRes = await fetchEmailApi<{
+        data: EmailNotificationRowDto[];
+        pagination: { totalItems: number };
+      }>(`/admin/email/operations?${activityParams.toString()}`);
+
+      if (currentId === activeRequestId.current) {
+        setEmails(emailRes.data);
+        setTotalEmails(emailRes.pagination.totalItems);
+      }
+    } catch (err) {
+      if (currentId === activeRequestId.current) {
+        setError(err instanceof Error ? err.message : 'Failed to load email activity.');
+      }
+    } finally {
+      if (currentId === activeRequestId.current) {
+        setActivityLoading(false);
+      }
+    }
+  }, [page, pageSize, statusFilter, eventFilter, triggerFilter, searchQuery]);
+
+  // Comprehensive reload of all metadata and current activity page
+  const reloadAll = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      // Build query string for activity
       const activityParams = new URLSearchParams({
         page: String(page),
         pageSize: String(pageSize),
@@ -149,21 +189,27 @@ export function EmailOperationsConsole() {
     inspectEmail,
   ]);
 
+  // Initial load
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    if (!hasInitialized.current) {
+      hasInitialized.current = true;
+      void reloadAll();
+    } else {
+      void fetchActivity();
+    }
+  }, [reloadAll, fetchActivity]);
 
-  // Polling for active operations: if any email is in QUEUED or PROCESSING, refresh every 6 seconds
+  // Polling for active operations: if any email is in QUEUED or PROCESSING, refresh activity every 6s
   useEffect(() => {
     const hasPending = emails.some((e) => e.status === 'QUEUED' || e.status === 'PROCESSING');
     if (!hasPending) return;
 
     const timer = setInterval(() => {
-      void reload();
+      void fetchActivity();
     }, 6000);
 
     return () => clearInterval(timer);
-  }, [emails, reload]);
+  }, [emails, fetchActivity]);
 
   const activeSuppressionCount = suppressions.filter((s) => s.active).length;
   const emailTabs: WorkspaceTabItem<EmailTabKey>[] = [
@@ -196,8 +242,12 @@ export function EmailOperationsConsole() {
           <div className="flex flex-wrap items-center gap-2">
             {diagnostic ? (
               <Badge
-                variant={diagnostic.enabled ? 'default' : 'secondary'}
-                className={diagnostic.enabled ? 'bg-emerald-600 text-xs text-white' : 'text-xs'}
+                variant={diagnostic.enabled ? 'outline' : 'secondary'}
+                className={
+                  diagnostic.enabled
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-xs'
+                    : 'text-xs'
+                }
               >
                 {diagnostic.enabled ? 'Sending Active' : 'Sending Disabled'}
               </Badge>
@@ -212,9 +262,9 @@ export function EmailOperationsConsole() {
         description="Authoritative transactional email control center: delivery lifecycles, Resend provider integration, policies, template rendering, safe testing, suppressions, and diagnostics."
         actions={
           <RefreshButton
-            loading={loading || isPending}
-            onRefresh={reload}
-            tooltip="Refresh email operations"
+            loading={loading || activityLoading || isPending}
+            onRefresh={reloadAll}
+            tooltip="Refresh all email operations"
           />
         }
       />
@@ -225,7 +275,7 @@ export function EmailOperationsConsole() {
           role="alert"
           className="flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-xs text-destructive"
         >
-          <AlertTriangle className="size-4 shrink-0" />
+          <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
           <span>{error}</span>
         </div>
       ) : null}
@@ -236,7 +286,7 @@ export function EmailOperationsConsole() {
           items={emailTabs}
           value={activeTab}
           onValueChange={handleTabChange}
-          maxVisible={5}
+          maxVisible={6}
           variant="pill"
           ariaLabel="Email operations tabs"
         />
@@ -248,7 +298,7 @@ export function EmailOperationsConsole() {
             recentEmails={emails}
             onSelectTab={handleTabChange}
             onInspectEmail={inspectEmail}
-            onRefresh={reload}
+            onRefresh={reloadAll}
           />
         </TabsContent>
 
@@ -263,7 +313,7 @@ export function EmailOperationsConsole() {
             eventFilter={eventFilter}
             triggerFilter={triggerFilter}
             searchQuery={searchQuery}
-            loading={loading}
+            loading={activityLoading || loading}
             onSearchChange={(q) => {
               setSearchQuery(q);
               setPage(1);
@@ -282,7 +332,7 @@ export function EmailOperationsConsole() {
             }}
             onPageChange={setPage}
             onInspectEmail={inspectEmail}
-            onRefresh={reload}
+            onRefresh={fetchActivity}
           />
         </TabsContent>
 
@@ -298,28 +348,28 @@ export function EmailOperationsConsole() {
             templates={templates}
             recentEmails={emails}
             onInspectEmail={inspectEmail}
-            onRefresh={reload}
+            onRefresh={reloadAll}
           />
         </TabsContent>
 
         {/* Tab 5: Policy Controls */}
         <TabsContent value="policies" className="mt-6">
-          <EmailPoliciesTab policies={policies} diagnostic={diagnostic} onRefresh={reload} />
+          <EmailPoliciesTab policies={policies} diagnostic={diagnostic} onRefresh={reloadAll} />
         </TabsContent>
 
         {/* Tab 6: Suppression Registry */}
         <TabsContent value="suppressions" className="mt-6">
-          <EmailSuppressionsTab suppressions={suppressions} onRefresh={reload} />
+          <EmailSuppressionsTab suppressions={suppressions} onRefresh={reloadAll} />
         </TabsContent>
 
         {/* Tab 7: Diagnostics & Setup Checklist */}
         <TabsContent value="diagnostics" className="mt-6">
-          <EmailDiagnosticsTab diagnostic={diagnostic} onRefresh={reload} />
+          <EmailDiagnosticsTab diagnostic={diagnostic} onRefresh={reloadAll} />
         </TabsContent>
 
         {/* Tab 8: Runtime Email Settings */}
         <TabsContent value="settings" className="mt-6">
-          <EmailSettingsTab />
+          <EmailSettingsTab onSettingsSaved={reloadAll} hideTitle />
         </TabsContent>
       </Tabs>
 
@@ -338,7 +388,7 @@ export function EmailOperationsConsole() {
             }
           }
         }}
-        onActionCompleted={reload}
+        onActionCompleted={reloadAll}
       />
     </AdminPage>
   );

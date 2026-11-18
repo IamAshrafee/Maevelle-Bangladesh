@@ -11,6 +11,7 @@ import type {
   OrderEmailEligibilityDto,
   OrderEmailEventEligibilityDto,
 } from '@maevelle/contracts';
+import { apiRequest } from '@/lib/api';
 
 export type {
   EmailNotificationStatus,
@@ -117,22 +118,11 @@ export const statusExplanations: Record<EmailNotificationStatus, string> = {
   READ: 'In-app notification was marked as read by the recipient.',
 };
 
+/**
+ * Standard API fetcher for email module delegating to authoritative apiRequest.
+ */
 export async function fetchEmailApi<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api${path}`, {
-    credentials: 'include',
-    ...init,
-    headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
-  });
-  const payload = (await response.json().catch(() => undefined)) as
-    T | { error?: { message?: string } } | undefined;
-  if (!response.ok) {
-    const errorMsg =
-      payload && typeof payload === 'object' && 'error' in payload && payload.error?.message
-        ? payload.error.message
-        : 'Email operation failed.';
-    throw new Error(errorMsg);
-  }
-  return payload as T;
+  return apiRequest<T>(path, init);
 }
 
 export function formatDateTime(value: string | null | undefined): string {

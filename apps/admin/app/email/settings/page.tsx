@@ -16,7 +16,7 @@ export default function EmailSettingsRoutePage() {
         title="Email Provider & Sending Settings"
         description="Transactional email provider configuration, sender identity, and testing rules."
       />
-      <EmailSettingsTab />
+      <EmailSettingsTab hideTitle />
     </AdminPage>
   );
 }

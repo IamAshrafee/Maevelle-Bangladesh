@@ -1,12 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { Eye } from 'lucide-react';
+import { Eye, Boxes, CheckCircle2, AlertTriangle, ArrowRight } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import {
   Dialog,
   DialogContent,
@@ -68,6 +68,7 @@ export function EmailTemplatesTab({ templates, policies }: EmailTemplatesTabProp
       );
       setPreviewData(response.data);
     } catch (err) {
+      setPreviewData(null);
       setPreviewError(err instanceof Error ? err.message : 'Could not generate email preview.');
     } finally {
       setPreviewLoading(false);
@@ -92,16 +93,16 @@ export function EmailTemplatesTab({ templates, policies }: EmailTemplatesTabProp
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-lg font-semibold tracking-tight">
-          Transactional Email Template Gallery
+        <h2 className="text-base sm:text-lg font-bold tracking-tight text-foreground">
+          Transactional Email Template Gallery ({templates.length})
         </h2>
-        <p className="text-xs text-muted-foreground mt-0.5">
-          Version-controlled, code-backed HTML and plain-text templates with real order rendering
-          and deterministic test fixtures.
+        <p className="text-xs text-muted-foreground mt-0.5 max-w-2xl">
+          Version-controlled HTML and plain-text templates with deterministic fixture rendering and
+          real customer order data testing.
         </p>
       </div>
 
-      {/* Template Grid */}
+      {/* Template Card Grid */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {templates.map((tpl) => {
           const eventType = templateKeyToEventMap[tpl.key] ?? 'ORDER_CONFIRMED';
@@ -111,32 +112,36 @@ export function EmailTemplatesTab({ templates, policies }: EmailTemplatesTabProp
           return (
             <Card
               key={tpl.key}
-              className="flex flex-col justify-between transition-[border-color,box-shadow] duration-150 hover:border-primary/50 hover:shadow-xs group"
+              className="flex flex-col justify-between transition-colors duration-150 hover:border-primary/50 shadow-2xs group"
             >
               <CardHeader className="pb-3">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <CardTitle className="text-base font-semibold group-hover:text-primary transition-colors">
+                    <CardTitle className="text-sm sm:text-base font-semibold group-hover:text-primary transition-colors">
                       {friendlyTitle}
                     </CardTitle>
                     <p className="font-mono text-[11px] text-muted-foreground mt-0.5">{tpl.key}</p>
                   </div>
-                  <Badge variant="outline" className="font-mono text-xs">
+                  <Badge variant="outline" className="font-mono text-xs tabular-nums">
                     v{tpl.version}
                   </Badge>
                 </div>
-                <CardDescription className="text-xs line-clamp-2 mt-2">
+                <CardDescription className="text-xs line-clamp-2 mt-2 leading-relaxed">
                   {tpl.description}
                 </CardDescription>
               </CardHeader>
 
-              <CardContent className="space-y-4 pt-0">
+              <CardContent className="space-y-3 pt-0">
                 {/* Policy Badges */}
                 <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t text-[11px]">
                   <span className="text-muted-foreground">Policy:</span>
                   <Badge
-                    variant={policy?.automatic_enabled ? 'default' : 'secondary'}
-                    className="text-[10px]"
+                    variant={policy?.automatic_enabled ? 'outline' : 'secondary'}
+                    className={
+                      policy?.automatic_enabled
+                        ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-[10px]'
+                        : 'text-[10px]'
+                    }
                   >
                     Auto: {policy?.automatic_enabled ? 'ON' : 'OFF'}
                   </Badge>
@@ -148,17 +153,17 @@ export function EmailTemplatesTab({ templates, policies }: EmailTemplatesTabProp
                   </Badge>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <span className="text-[11px] text-muted-foreground truncate">
+                <div className="flex items-center justify-between gap-2 pt-1 border-t">
+                  <span className="text-[11px] text-muted-foreground truncate max-w-[170px]">
                     Subject: &quot;{tpl.subject}&quot;
                   </span>
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-8 text-xs shrink-0"
+                    className="h-8 text-xs shrink-0 font-medium"
                     onClick={() => void openPreview(tpl)}
                   >
-                    <Eye className="mr-1.5 size-3.5" /> Preview
+                    <Eye className="mr-1.5 size-3.5" aria-hidden="true" /> Preview
                   </Button>
                 </div>
               </CardContent>
@@ -178,27 +183,27 @@ export function EmailTemplatesTab({ templates, policies }: EmailTemplatesTabProp
           }
         }}
       >
-        <DialogContent className="sm:max-w-4xl max-h-[90vh] overflow-y-auto p-0 flex flex-col">
-          <DialogHeader className="p-4 sm:px-6 border-b bg-muted/20">
+        <DialogContent className="sm:max-w-4xl max-h-[92vh] overflow-y-auto p-0 flex flex-col">
+          <DialogHeader className="p-4 sm:px-6 border-b bg-muted/20 sticky top-0 z-10">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <DialogTitle className="text-lg">
+                <DialogTitle className="text-base sm:text-lg">
                   {selectedTemplate
                     ? eventDisplayLabels[templateKeyToEventMap[selectedTemplate.key] ?? ''] ||
                       selectedTemplate.key
                     : 'Email Preview'}
                 </DialogTitle>
                 <DialogDescription className="text-xs font-mono">
-                  Template key: {selectedTemplate?.key} · Version {selectedTemplate?.version ?? 1}
+                  Template: {selectedTemplate?.key} · Version {selectedTemplate?.version ?? 1}
                 </DialogDescription>
               </div>
             </div>
 
             {/* Data Source Switcher */}
-            <div className="mt-4 flex flex-wrap items-center gap-3 pt-2 border-t">
+            <div className="mt-3 flex flex-wrap items-center gap-3 pt-2 border-t">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-medium text-muted-foreground">Data source:</span>
-                <div className="flex rounded-md border bg-background p-0.5 text-xs">
+                <div className="flex rounded-md border bg-background p-0.5 text-xs shadow-2xs">
                   <button
                     type="button"
                     onClick={() => {
@@ -230,22 +235,30 @@ export function EmailTemplatesTab({ templates, policies }: EmailTemplatesTabProp
 
               {previewMode === 'fixture' ? (
                 <div className="flex items-center gap-2">
-                  <select
+                  <NativeSelect
                     value={activeFixtureKey}
                     onChange={(e) => handleFixtureChange(e.target.value)}
-                    className="h-8 pointer-coarse:min-h-11 rounded-md border bg-background px-2.5 text-base md:text-xs pointer-coarse:text-base text-foreground focus:outline-hidden"
+                    className="h-8 text-xs"
                   >
-                    <option value="multi-item">Multi-item Order (Fatema · Kurti & Dupatta)</option>
-                    <option value="simple-cod">
+                    <NativeSelectOption value="multi-item">
+                      Multi-item Order (Fatema · Kurti & Dupatta)
+                    </NativeSelectOption>
+                    <NativeSelectOption value="simple-cod">
                       Simple COD Order (Tanvir · Minimalist Wallet)
-                    </option>
-                    <option value="discounted">Discounted Order (Sabrina · Jewelry Promo)</option>
-                    <option value="large-order">
+                    </NativeSelectOption>
+                    <NativeSelectOption value="discounted">
+                      Discounted Order (Sabrina · Jewelry Promo)
+                    </NativeSelectOption>
+                    <NativeSelectOption value="large-order">
                       Large Order (Dr. Nusrat · Saree & Accessories)
-                    </option>
-                    <option value="cancelled">Cancelled Order (Rafiqul · Cotton Panjabi)</option>
-                    <option value="refunded">Refunded Order (Mehzabin · Anarkali Gown)</option>
-                  </select>
+                    </NativeSelectOption>
+                    <NativeSelectOption value="cancelled">
+                      Cancelled Order (Rafiqul · Cotton Panjabi)
+                    </NativeSelectOption>
+                    <NativeSelectOption value="refunded">
+                      Refunded Order (Mehzabin · Anarkali Gown)
+                    </NativeSelectOption>
+                  </NativeSelect>
                 </div>
               ) : (
                 <form onSubmit={handleOrderPreviewSubmit} className="flex items-center gap-2">
@@ -253,7 +266,7 @@ export function EmailTemplatesTab({ templates, policies }: EmailTemplatesTabProp
                     value={orderIdInput}
                     onChange={(e) => setOrderIdInput(e.target.value)}
                     placeholder="Enter Order ID or Number (e.g. MV-10248)…"
-                    className="h-8 w-60 text-xs"
+                    className="h-8 w-56 text-xs font-mono"
                   />
                   <Button
                     type="submit"
@@ -269,7 +282,7 @@ export function EmailTemplatesTab({ templates, policies }: EmailTemplatesTabProp
             </div>
           </DialogHeader>
 
-          {/* Dialog Body with Preview */}
+          {/* Dialog Body with Preview Frame */}
           <div className="p-4 sm:p-6 flex-1">
             {previewError ? (
               <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-xs text-destructive">
