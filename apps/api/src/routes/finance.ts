@@ -323,6 +323,40 @@ export function registerFinanceRoutes(
       }
     },
   );
+  app.patch(
+    '/admin/finance/categories/:id',
+    {
+      schema: {
+        body: Type.Object({
+          name: Type.Optional(Type.String({ minLength: 1 })),
+          code: Type.Optional(Type.String({ minLength: 1 })),
+          status: Type.Optional(Type.Union([Type.Literal('ACTIVE'), Type.Literal('INACTIVE')])),
+          classification: Type.Optional(Type.String()),
+        }),
+      },
+    },
+    async (req, reply) => {
+      const a = await admin(database, auth, req.headers, 'finance.categories.manage');
+      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      try {
+        const p = body<{
+          name?: string;
+          code?: string;
+          status?: 'ACTIVE' | 'INACTIVE';
+          classification?: string;
+        }>(req.body);
+        return reply.send({
+          data: await finance.updateExpenseCategory(database.db, {
+            ...p,
+            organizationId: a.organizationId,
+            categoryId: (req.params as { id: string }).id,
+          }),
+        });
+      } catch (e) {
+        return failure(reply, e);
+      }
+    },
+  );
   app.get(
     '/admin/finance/expenses',
     {
@@ -376,6 +410,13 @@ export function registerFinanceRoutes(
       };
     },
   );
+  app.get('/admin/finance/expenses/summary', async (req, reply) => {
+    const a = await admin(database, auth, req.headers, 'finance.expenses.view');
+    if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+    return {
+      data: await finance.getExpensesSummary(database.db, a.organizationId),
+    };
+  });
   app.get('/admin/finance/expenses/:id', async (req, reply) => {
     const a = await admin(database, auth, req.headers, 'finance.expenses.view');
     if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
@@ -434,6 +475,39 @@ export function registerFinanceRoutes(
             ...p,
             organizationId: a.organizationId,
             actorId: a.actorId,
+          }),
+        });
+      } catch (e) {
+        return failure(reply, e);
+      }
+    },
+  );
+  app.patch(
+    '/admin/finance/expenses/:id',
+    {
+      schema: {
+        body: Type.Object({
+          payeeName: Type.Optional(Type.Union([Type.String({ maxLength: 200 }), Type.Null()])),
+          externalReference: Type.Optional(Type.Union([Type.String({ maxLength: 200 }), Type.Null()])),
+          notes: Type.Optional(Type.Union([Type.String({ maxLength: 2000 }), Type.Null()])),
+        }),
+      },
+    },
+    async (req, reply) => {
+      const a = await admin(database, auth, req.headers, 'finance.expenses.create');
+      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      try {
+        const p = body<{
+          payeeName?: string | null;
+          externalReference?: string | null;
+          notes?: string | null;
+        }>(req.body);
+        return reply.send({
+          data: await finance.updateExpense(database.db, {
+            ...p,
+            organizationId: a.organizationId,
+            actorId: a.actorId,
+            expenseId: (req.params as { id: string }).id,
           }),
         });
       } catch (e) {

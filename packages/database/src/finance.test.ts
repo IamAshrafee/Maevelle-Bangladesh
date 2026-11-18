@@ -198,6 +198,95 @@ describe('Finance operational cash ledger', () => {
     expect(overview.recentActivity.length).toBeGreaterThan(0);
     expect(await finance.verifyFinanceIntegrity(database.db, org)).toEqual([]);
   });
+
+  it('calculates expenses summary, updates categories, and allows updating expense metadata', async () => {
+    const org = await organization('expenses-summary-test');
+    const cash = await account(org, 'Petty Cash', '20000');
+    const cat = await finance.createExpenseCategory(database.db, {
+      organizationId: org,
+      code: `OFF-${crypto.randomUUID().slice(0, 6)}`,
+      name: 'Office Supplies',
+    });
+    expect(cat?.id).toBeDefined();
+
+    // Test updating category
+    await finance.updateExpenseCategory(database.db, {
+      organizationId: org,
+      categoryId: cat!.id,
+      name: 'Office & Facility Supplies',
+      status: 'ACTIVE',
+    });
+    const updatedCats = await finance.listExpenseCategories(database.db, org);
+    const foundCat = updatedCats.find((c) => c.id === cat!.id);
+    expect(foundCat?.name).toBe('Office & Facility Supplies');
+
+    // Blank category name is rejected
+    await expect(
+      finance.updateExpenseCategory(database.db, {
+        organizationId: org,
+        categoryId: cat!.id,
+        name: '   ',
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+
+    // Create an unpaid expense
+    const exp1 = await finance.createExpense(database.db, {
+      organizationId: org,
+      actorId: actor,
+      categoryId: cat!.id,
+      amount: '3500',
+      currencyCode: 'BDT',
+      description: 'Printer Toner and Paper',
+      expenseDate: '2026-09-18',
+      payeeName: 'Original Vendor',
+      idempotencyKey: crypto.randomUUID(),
+    });
+
+    // Create a paid expense
+    await finance.createExpense(database.db, {
+      organizationId: org,
+      actorId: actor,
+      categoryId: cat!.id,
+      amount: '1500',
+      currencyCode: 'BDT',
+      description: 'Snacks & Tea',
+      expenseDate: '2026-09-18',
+      accountId: cash.id,
+      idempotencyKey: crypto.randomUUID(),
+    });
+
+    // Test updating expense metadata
+    await finance.updateExpense(database.db, {
+      organizationId: org,
+      actorId: actor,
+      expenseId: exp1.id,
+      payeeName: 'Corrected Vendor Ltd',
+      notes: 'Purchased with bulk discount',
+    });
+    const detail = await finance.getExpenseDetail(database.db, org, exp1.id);
+    expect(detail.payee_name).toBe('Corrected Vendor Ltd');
+    expect(detail.notes).toBe('Purchased with bulk discount');
+
+    // Test clearing payeeName to null
+    await finance.updateExpense(database.db, {
+      organizationId: org,
+      actorId: actor,
+      expenseId: exp1.id,
+      payeeName: null,
+    });
+    const clearedDetail = await finance.getExpenseDetail(database.db, org, exp1.id);
+    expect(clearedDetail.payee_name).toBeNull();
+    expect(clearedDetail.notes).toBe('Purchased with bulk discount');
+
+    // Test getExpensesSummary
+    const summary = await finance.getExpensesSummary(database.db, org);
+    expect(summary.currencyCode).toBe('BDT');
+    expect(decimal(summary.totalRecordedAmount)).toBe('5000.0000');
+    expect(decimal(summary.totalPaidAmount)).toBe('1500.0000');
+    expect(decimal(summary.totalOutstandingAmount)).toBe('3500.0000');
+    expect(summary.outstandingCount).toBe(1);
+    expect(summary.totalCount).toBe(2);
+  });
   it('posts same-currency transfers as one zero-sum transaction and keeps tenant data isolated', async () => {
     const org = await organization('transfer');
     const other = await organization('other');

@@ -2665,6 +2665,16 @@ export interface FinanceExpenseDto {
   readonly version: number;
 }
 
+export interface FinanceExpensesSummaryDto {
+  readonly totalRecordedAmount: string;
+  readonly totalPaidAmount: string;
+  readonly totalOutstandingAmount: string;
+  readonly outstandingCount: number;
+  readonly totalCount: number;
+  readonly mtdPaidAmount: string;
+  readonly currencyCode: string;
+}
+
 export interface FinanceExpenseDetailDto extends FinanceExpenseDto {
   readonly payments: readonly {
     readonly id: string;

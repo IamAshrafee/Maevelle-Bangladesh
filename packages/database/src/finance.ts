@@ -1122,6 +1122,44 @@ export async function listExpenseCategories(db: Kysely<DatabaseSchema>, org: str
   ).rows;
 }
 
+export async function updateExpenseCategory(
+  db: Kysely<DatabaseSchema>,
+  input: {
+    organizationId: string;
+    categoryId: string;
+    name?: string;
+    code?: string;
+    classification?: string;
+    status?: 'ACTIVE' | 'INACTIVE';
+  },
+) {
+  if (input.name !== undefined && !input.name.trim()) {
+    throw new FinanceDomainError('VALIDATION_FAILED', 'Category name cannot be blank.');
+  }
+  if (input.code !== undefined && !input.code.trim()) {
+    throw new FinanceDomainError('VALIDATION_FAILED', 'Category code cannot be blank.');
+  }
+
+  const existing = await sql<{ id: string; status: string }>`
+    select id, status from finance.expense_categories
+    where organization_id = ${input.organizationId} and id = ${input.categoryId}::uuid
+  `.execute(db);
+  if (!existing.rows[0]) {
+    throw new FinanceDomainError('NOT_FOUND', 'Expense category was not found.');
+  }
+
+  await sql`update finance.expense_categories set
+    name = case when ${input.name !== undefined} then ${input.name?.trim()} else name end,
+    code = case when ${input.code !== undefined} then ${input.code?.trim().toUpperCase()} else code end,
+    classification = case when ${input.classification !== undefined} then ${input.classification ?? null} else classification end,
+    status = case when ${input.status !== undefined} then ${input.status ?? null} else status end,
+    updated_at = now(),
+    version = version + 1
+    where organization_id = ${input.organizationId} and id = ${input.categoryId}::uuid`.execute(db);
+
+  return { id: input.categoryId };
+}
+
 async function recordExpensePayment(
   db: Kysely<DatabaseSchema>,
   input: {
@@ -1550,6 +1588,127 @@ export async function listExpenses(
       totalPages: Math.ceil(totalItems / pageSize),
     },
   };
+}
+
+export interface FinanceExpensesSummary {
+  readonly totalRecordedAmount: string;
+  readonly totalPaidAmount: string;
+  readonly totalOutstandingAmount: string;
+  readonly outstandingCount: number;
+  readonly totalCount: number;
+  readonly mtdPaidAmount: string;
+  readonly currencyCode: string;
+}
+
+export async function getExpensesSummary(
+  db: Kysely<DatabaseSchema>,
+  org: string,
+): Promise<FinanceExpensesSummary> {
+  const result = await sql<{
+    currency: string;
+    total_recorded: string;
+    total_paid: string;
+    total_outstanding: string;
+    outstanding_count: string;
+    total_count: string;
+    mtd_paid: string;
+  }>`
+    with organization as (
+      select default_currency::text as currency, timezone
+      from platform.organizations where id = ${org}
+    ), period as (
+      select currency,
+        (date_trunc('month', now() at time zone coalesce(timezone, 'Asia/Dhaka')) at time zone coalesce(timezone, 'Asia/Dhaka')) as month_start,
+        now() as month_end
+      from organization
+    ), expense_calc as (
+      select e.id, e.currency_code, e.amount, e.status,
+        coalesce((select sum(p.amount) from finance.expense_payments p where p.organization_id = e.organization_id and p.expense_id = e.id), 0) as paid,
+        coalesce((select sum(a.amount) from finance.expense_adjustments a where a.organization_id = e.organization_id and a.expense_id = e.id), 0) as adjustments,
+        greatest(
+          e.amount
+            + coalesce((select sum(a.amount) from finance.expense_adjustments a where a.organization_id = e.organization_id and a.expense_id = e.id), 0)
+            - coalesce((select sum(p.amount) from finance.expense_payments p where p.organization_id = e.organization_id and p.expense_id = e.id), 0),
+          0
+        ) as outstanding
+      from finance.expenses e
+      where e.organization_id = ${org} and e.status <> 'CANCELLED'
+    )
+    select
+      coalesce((select currency from period), 'BDT') as currency,
+      coalesce((select sum(amount) from expense_calc), 0)::numeric(20,4)::text as total_recorded,
+      coalesce((select sum(paid) from expense_calc), 0)::numeric(20,4)::text as total_paid,
+      coalesce((select sum(outstanding) from expense_calc), 0)::numeric(20,4)::text as total_outstanding,
+      coalesce((select count(*) from expense_calc where outstanding > 0), 0)::text as outstanding_count,
+      coalesce((select count(*) from expense_calc), 0)::text as total_count,
+      coalesce((
+        select sum(ep.amount)
+        from finance.expense_payments ep
+        join finance.expenses e on e.id = ep.expense_id
+        cross join period p
+        where ep.organization_id = ${org}
+          and e.status <> 'CANCELLED'
+          and ep.paid_at >= p.month_start and ep.paid_at <= p.month_end
+      ), 0)::numeric(20,4)::text as mtd_paid
+  `.execute(db);
+
+  const row = result.rows[0];
+  return {
+    currencyCode: row?.currency ?? 'BDT',
+    totalRecordedAmount: row?.total_recorded ?? '0',
+    totalPaidAmount: row?.total_paid ?? '0',
+    totalOutstandingAmount: row?.total_outstanding ?? '0',
+    outstandingCount: Number(row?.outstanding_count ?? 0),
+    totalCount: Number(row?.total_count ?? 0),
+    mtdPaidAmount: row?.mtd_paid ?? '0',
+  };
+}
+
+export async function updateExpense(
+  db: Kysely<DatabaseSchema>,
+  input: {
+    organizationId: string;
+    actorId: string;
+    expenseId: string;
+    payeeName?: string | null;
+    externalReference?: string | null;
+    notes?: string | null;
+  },
+) {
+  return db.transaction().execute(async (tx) => {
+    const exp = await sql<{
+      id: string;
+      status: string;
+    }>`select id, status from finance.expenses where organization_id=${input.organizationId} and id=${input.expenseId}::uuid for update`.execute(tx);
+    if (!exp.rows[0]) throw new FinanceDomainError('NOT_FOUND', 'Expense was not found.');
+    if (exp.rows[0].status === 'CANCELLED') {
+      throw new FinanceDomainError('CONFLICT', 'Cancelled expense details cannot be modified.');
+    }
+
+    await sql`update finance.expenses set
+      payee_name = case when ${input.payeeName !== undefined} then ${input.payeeName?.trim() || null} else payee_name end,
+      external_reference = case when ${input.externalReference !== undefined} then ${input.externalReference?.trim() || null} else external_reference end,
+      notes = case when ${input.notes !== undefined} then ${input.notes?.trim() || null} else notes end,
+      version = version + 1,
+      updated_at = now()
+      where organization_id = ${input.organizationId} and id = ${input.expenseId}::uuid`.execute(tx);
+
+    await appendAuditEvent(tx, {
+      organizationId: input.organizationId,
+      actorType: 'USER',
+      actorId: input.actorId,
+      action: 'finance.expense.updated',
+      targetType: 'finance.expense',
+      targetId: input.expenseId,
+      metadata: {
+        payeeName: input.payeeName,
+        externalReference: input.externalReference,
+        notes: input.notes,
+      },
+    });
+
+    return { id: input.expenseId };
+  });
 }
 export async function payExpense(
   db: Kysely<DatabaseSchema>,
