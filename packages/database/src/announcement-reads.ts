@@ -27,6 +27,8 @@ export interface AnnouncementRow {
   updated_by_name: string | null;
   status: AnnouncementStatus;
   evaluated_at: Date;
+  rotation_position?: number;
+  rotation_count?: number;
 }
 
 const scheduledHasStarted = sql`scheduled_starts_at <= statement_timestamp()`;
@@ -78,6 +80,14 @@ export function announcementDto(row: AnnouncementRow): AdminAnnouncementDto {
     updatedAt: row.updated_at.toISOString(),
     updatedBy: row.updated_by,
     updatedByName: row.updated_by_name,
+    ...(row.rotation_position !== undefined && row.rotation_count !== undefined
+      ? {
+          movement: {
+            up: row.rotation_position > 1,
+            down: row.rotation_position < row.rotation_count,
+          },
+        }
+      : {}),
   };
 }
 
@@ -125,19 +135,25 @@ export async function getAdminAnnouncement(
 export async function listAdminAnnouncements(
   db: Kysely<DatabaseSchema>,
   organizationId: string,
-  query: { page: number; pageSize: number; status?: AnnouncementStatus },
+  query: { page: number; pageSize: number; status?: AnnouncementStatus; sort?: 'rotation' },
 ): Promise<AdminAnnouncementsDto> {
   const org = sql`${organizationId}::uuid`;
   const filter = query.status ? sql`and ${announcementStatus} = ${query.status}` : sql``;
+  const rotation = query.sort === 'rotation';
+  const movement = rotation
+    ? sql`, (row_number() over(order by display_order, id))::integer as rotation_position,
+        (count(*) over())::integer as rotation_count`
+    : sql``;
+  const order = rotation ? sql`display_order, id` : sql`updated_at desc, id`;
   return db
     .transaction()
     .setIsolationLevel('repeatable read')
     .execute(async (tx) => {
       const { rows } = await sql<AnnouncementRow>`
-      select ${announcementReadColumns}
+      select ${announcementReadColumns} ${movement}
       from promotions.storefront_announcements
       where organization_id = ${org} ${filter}
-      order by updated_at desc, id limit ${query.pageSize} offset ${(query.page - 1) * query.pageSize}
+      order by ${order} limit ${query.pageSize} offset ${(query.page - 1) * query.pageSize}
     `.execute(tx);
       const {
         rows: [summary],

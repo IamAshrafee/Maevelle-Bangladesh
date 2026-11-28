@@ -1,19 +1,23 @@
 import {
   announcementLimits,
   type AnnouncementCopy,
+  type AnnouncementMoveInput,
   type AnnouncementOrderInput,
   type AnnouncementPublicationInput,
+  type AnnouncementScheduleInput,
 } from '@maevelle/contracts';
 import { sql, type Kysely } from 'kysely';
 import {
   announcementDto,
   announcementReadColumns,
+  announcementStatus,
   type AnnouncementRow,
 } from './announcement-reads.js';
 import type { DatabaseSchema } from './index.js';
 import { appendAuditEvent } from './platform.js';
 
 export { getAdminAnnouncement, listAdminAnnouncements } from './announcement-reads.js';
+export { getAnnouncementSchedule } from './announcement-schedule.js';
 
 type Db = Kysely<DatabaseSchema>;
 type Actor = { organizationId: string; actorId: string };
@@ -185,6 +189,87 @@ export function setAnnouncementPaused(db: Db, target: Target, paused: boolean) {
     `.execute(tx);
     await audit(tx, target, paused ? 'pause' : 'resume', row.id, { version: updated!.version });
     return announcementDto(updated!);
+  });
+}
+
+export function changeAnnouncementSchedule(
+  db: Db,
+  target: Target,
+  input: Omit<AnnouncementScheduleInput, 'version'> | null,
+) {
+  return db.transaction().execute(async (tx) => {
+    const row = await lockAnnouncement(tx, target);
+    if (!row.scheduled_starts_at || row.scheduled_starts_at <= row.evaluated_at) stale();
+    const starts = input ? new Date(input.startsAt) : null;
+    const ends = input?.endsAt ? new Date(input.endsAt) : null;
+    if (starts && (!(starts > row.evaluated_at) || (ends && !(ends > starts)))) {
+      invalid('Choose a future start and an end after the start.');
+    }
+    const change = starts
+      ? sql`scheduled_starts_at = ${starts}, scheduled_ends_at = ${ends}`
+      : sql`scheduled = null, scheduled_starts_at = null, scheduled_ends_at = null,
+          paused = paused and published is not null`;
+    const {
+      rows: [updated],
+    } = await sql<AnnouncementRow>`
+      update promotions.storefront_announcements set ${change}, ${touch(target)}
+      where id = ${row.id} and scheduled_starts_at > clock_timestamp()
+      returning ${announcementReadColumns}
+    `.execute(tx);
+    if (!updated) stale();
+    await audit(tx, target, starts ? 'reschedule' : 'cancel_schedule', row.id, {
+      version: updated.version,
+      previousStartsAt: row.scheduled_starts_at.toISOString(),
+      startsAt: starts?.toISOString() ?? null,
+      endsAt: ends?.toISOString() ?? null,
+    });
+    return announcementDto(updated);
+  });
+}
+
+export function moveAnnouncement(db: Db, target: Target, input: AnnouncementMoveInput) {
+  return db.transaction().execute(async (tx) => {
+    // Lock in UUID order, matching the existing order updates, then read positions from that set.
+    const { rows } = await sql<
+      Pick<AnnouncementRow, 'id' | 'version' | 'display_order' | 'status'>
+    >`
+      select id, version, display_order, ${announcementStatus} as status
+      from promotions.storefront_announcements
+      where organization_id = ${target.organizationId} order by id for update
+    `.execute(tx);
+    const item = rows.find(({ id }) => id === target.id.toLowerCase());
+    if (!item) throw new AnnouncementError('NOT_FOUND', 'Announcement not found.');
+    if (item.version !== target.version || (input.status && item.status !== input.status)) stale();
+    // Stable sort preserves UUID order when positions tie.
+    rows.sort((a, b) => a.display_order - b.display_order);
+    const displayed = input.status ? rows.filter((row) => row.status === input.status) : rows;
+    const position = displayed.indexOf(item);
+    const neighbor = displayed[position + (input.direction === 'up' ? -1 : 1)];
+    if (!neighbor) stale();
+    const a = rows.indexOf(item);
+    const b = rows.indexOf(neighbor);
+    const tied = rows.some(
+      (row, index) => index > 0 && row.display_order === rows[index - 1]?.display_order,
+    );
+    const slots = tied ? rows.map((_, index) => index) : rows.map((row) => row.display_order);
+    rows[a] = neighbor;
+    rows[b] = item;
+    const changes = rows.flatMap((row, index) =>
+      row !== item && row !== neighbor && row.display_order === slots[index]
+        ? []
+        : [{ id: row.id, order: slots[index]! }],
+    );
+    await sql`
+      update promotions.storefront_announcements
+      set display_order = moved.position, ${touch(target)}
+      from unnest(${changes.map(({ id }) => id)}::uuid[], ${changes.map(({ order }) => order)}::integer[]) moved(item_id, position)
+      where organization_id = ${target.organizationId} and id = moved.item_id
+    `.execute(tx);
+    await audit(tx, target, 'move', item.id, {
+      direction: input.direction,
+      neighborId: neighbor.id,
+    });
+    return { id: item.id };
   });
 }
 

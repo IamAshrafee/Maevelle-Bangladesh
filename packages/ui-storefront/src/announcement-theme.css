@@ -1,0 +1,12 @@
+/* Shared by the live strip and its Admin preview. */
+@theme static {
+  --color-announcement-strip: #7e0e35;
+  --color-announcement-strip-foreground: #ffffff;
+  --text-announcement-strip: 0.6875rem;
+  --text-announcement-strip--line-height: 0.875rem;
+  --text-announcement-strip--letter-spacing: 0.04em;
+}
+
+@theme inline {
+  --font-announcement-strip: var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, system-ui, sans-serif;
+}

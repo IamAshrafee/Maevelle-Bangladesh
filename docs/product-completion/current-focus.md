@@ -14,8 +14,28 @@ already received without inserting new campaigns into the page.
 Phase 3 adds the Announcements tab under Promotions and replaces the old
 Organization Settings editor with a link to that workspace. Local browser
 verification covered drafting, phone and desktop previews, publishing to the
-Storefront, scheduling a replacement, and hiding the strip. The production
-performance and SEO comparison remains open.
+Storefront, scheduling a replacement, and hiding the strip.
+
+Local production-build verification used a disposable store and product with
+throttled mobile Chrome. Across three cold runs per state, median LCP was
+1,052 → 1,056 ms on the homepage and 992 → 1,024 ms on the product page with
+the bar enabled. Time to first byte was about 82 ms in both states. Request
+counts and page SEO output matched, and rotation left the bar height and
+layout shift unchanged. These results describe the local fixture.
+
+Keep the three imported promotions as drafts. Local configuration showed a
+standard delivery rule, no configured delivery or payment methods, and no
+approved wallet destinations. The existing drafts' express-delivery threshold,
+delivery timelines, and instant fee-free wallet claims lack supporting evidence.
+A supported message can link shoppers to the Shipping & Delivery page.
+
+Pending releases can be rescheduled or canceled independently of their draft
+and current publication. Admin compares the three saved versions and previews
+each with the Storefront strip tokens. Move controls follow the selected status
+filter, and the Storefront summary shows the five messages actually in rotation.
+The Schedule tab projects starts, ends, and capacity over a selectable
+seven-day window in Bangladesh time. Overlaps show the five messages that
+would display in order. Paused releases do not use a slot.
 
 ## Accounts, treasury, and general ledger
 

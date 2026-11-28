@@ -3,8 +3,10 @@ import type {
   AdminAnnouncementsDto,
   AnnouncementBarSettingsDto,
   AnnouncementCopy,
-  AnnouncementOrderInput,
+  AnnouncementMoveInput,
   AnnouncementPublicationInput,
+  AnnouncementScheduleDto,
+  AnnouncementScheduleInput,
   AnnouncementStatus,
 } from '@maevelle/contracts';
 import { ApiRequestError, fetchApiData } from '@/lib/api';
@@ -23,9 +25,14 @@ export function announcementApi(organizationId: string) {
 
   return {
     list(page: number, filter: AnnouncementFilter, signal: AbortSignal) {
-      const query = new URLSearchParams({ page: String(page) });
+      const query = new URLSearchParams({ page: String(page), sort: 'rotation' });
       if (filter !== 'ALL') query.set('status', filter);
       return request<AdminAnnouncementsDto>(`?${query}`, { signal });
+    },
+    schedule(date: string, page: number, signal: AbortSignal) {
+      const query = new URLSearchParams({ page: String(page) });
+      if (date) query.set('date', date);
+      return request<AnnouncementScheduleDto>(`/schedule?${query}`, { signal });
     },
     create: (id: string, copy: AnnouncementCopy) =>
       write<AdminAnnouncementDto>('', 'POST', { id, copy }),
@@ -40,8 +47,12 @@ export function announcementApi(organizationId: string) {
       write<AdminAnnouncementDto>(`/${id}/publication`, 'POST', input),
     pause: (item: AdminAnnouncementDto, paused: boolean) =>
       write<AdminAnnouncementDto>(`/${item.id}/pause`, 'PUT', { paused, version: item.version }),
-    order: (item: AnnouncementOrderInput) =>
-      write<readonly AnnouncementOrderInput[]>('/order', 'PUT', { items: [item] }),
+    move: (id: string, input: AnnouncementMoveInput) =>
+      write<{ id: string }>(`/${id}/move`, 'POST', input),
+    reschedule: (id: string, input: AnnouncementScheduleInput) =>
+      write<AdminAnnouncementDto>(`/${id}/schedule`, 'PATCH', input),
+    cancelSchedule: (item: AdminAnnouncementDto) =>
+      write<AdminAnnouncementDto>(`/${item.id}/schedule/cancel`, 'POST', { version: item.version }),
     visibility: (settings: AnnouncementBarSettingsDto, hidden: boolean) =>
       write<AnnouncementBarSettingsDto>('/settings', 'PUT', { hidden, version: settings.version }),
   };
@@ -51,7 +62,7 @@ export type AnnouncementApi = ReturnType<typeof announcementApi>;
 
 export function announcementError(error: unknown, fallback: string) {
   if (error instanceof ApiRequestError && error.status === 409) {
-    return 'This item changed while you were working. Close this window, refresh the list, and try again.';
+    return 'This item changed while you were working. Refresh the list and try again.';
   }
   return error instanceof Error ? error.message : fallback;
 }

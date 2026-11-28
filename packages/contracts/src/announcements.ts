@@ -40,6 +40,7 @@ export interface AdminAnnouncementDto {
   readonly updatedAt: string;
   readonly updatedBy: string | null;
   readonly updatedByName: string | null;
+  readonly movement?: { readonly up: boolean; readonly down: boolean };
 }
 
 export interface AnnouncementBarSettingsDto {
@@ -68,4 +69,41 @@ export interface AnnouncementOrderInput {
   readonly id: string;
   readonly version: number;
   readonly order: number;
+}
+
+export interface AnnouncementMoveInput {
+  readonly version: number;
+  readonly direction: 'up' | 'down';
+  readonly status?: AnnouncementStatus;
+}
+
+export interface AnnouncementScheduleInput {
+  readonly version: number;
+  readonly startsAt: string;
+  readonly endsAt: string | null;
+}
+
+export const announcementScheduleDays = 7;
+
+export interface AnnouncementScheduleEventDto {
+  readonly id: string;
+  readonly at: string;
+  readonly kind: 'START' | 'END' | 'CARRY_IN';
+  readonly announcementId: string | null;
+  readonly text: string | null;
+  readonly paused: boolean;
+  readonly nextChangeAt: string;
+  readonly eligibleCount: number;
+  readonly rotation: readonly { readonly id: string; readonly text: string }[];
+}
+
+export interface AnnouncementScheduleDto {
+  readonly today: string;
+  readonly startDate: string;
+  readonly endDateExclusive: string;
+  readonly hidden: boolean;
+  readonly page: number;
+  readonly pageSize: number;
+  readonly total: number;
+  readonly events: readonly AnnouncementScheduleEventDto[];
 }

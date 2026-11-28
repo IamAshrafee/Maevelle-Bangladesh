@@ -70,7 +70,7 @@ export function AnnouncementBar({
       aria-hidden={!active || undefined}
       inert={!active}
       className={cx(
-        'bg-primary px-2 text-center text-label-sm font-medium text-on-primary sm:px-4',
+        'bg-announcement-strip px-2 text-center font-announcement-strip text-announcement-strip font-medium text-announcement-strip-foreground sm:px-4',
         isCheckout && 'hidden lg:block',
         !active && 'opacity-0',
       )}

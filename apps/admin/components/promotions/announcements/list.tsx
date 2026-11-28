@@ -1,10 +1,26 @@
-import type { AdminAnnouncementDto, AdminAnnouncementsDto } from '@maevelle/contracts';
+import type {
+  AdminAnnouncementDto,
+  AdminAnnouncementsDto,
+  AnnouncementMoveInput,
+} from '@maevelle/contracts';
+import { ArrowDown, ArrowUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PagePanel, EmptyState } from '@/components/ui/page-shell';
 import { StatusBadge } from '@/components/status-badge';
 import type { AnnouncementAction } from './action';
 import type { AnnouncementEditorMode } from './editor';
 import { formatAnnouncementDate } from './time';
+import type { AnnouncementVersionsTarget } from './versions';
+
+type RowActions = {
+  canEdit: boolean;
+  canPublish: boolean;
+  movePending: boolean;
+  onEditor: (mode: AnnouncementEditorMode) => void;
+  onAction: (action: AnnouncementAction) => void;
+  onMove: (item: AdminAnnouncementDto, direction: AnnouncementMoveInput['direction']) => void;
+  onCompare: (target: AnnouncementVersionsTarget) => void;
+};
 
 export function AnnouncementDate({ value }: { value: string }) {
   return (
@@ -16,22 +32,15 @@ export function AnnouncementDate({ value }: { value: string }) {
 
 export function AnnouncementList({
   data,
-  canEdit,
-  canPublish,
-  onEditor,
-  onAction,
   onPage,
-}: {
+  ...actions
+}: RowActions & {
   data: AdminAnnouncementsDto;
-  canEdit: boolean;
-  canPublish: boolean;
-  onEditor: (mode: AnnouncementEditorMode) => void;
-  onAction: (action: AnnouncementAction) => void;
   onPage: (page: number) => void;
 }) {
   const { items, visible, page, pageSize, total } = data;
   const pages = Math.max(1, Math.ceil(total / pageSize));
-  const visibleIds = new Set(visible.map((item) => item.id));
+  const visiblePositions = new Map(visible.map((item, index) => [item.id, index + 1]));
   return (
     <PagePanel>
       {items.length === 0 ? (
@@ -45,12 +54,9 @@ export function AnnouncementList({
             <AnnouncementRow
               key={item.id}
               item={item}
-              isVisible={visibleIds.has(item.id)}
+              visiblePosition={visiblePositions.get(item.id)}
               barHidden={data.settings.hidden}
-              canEdit={canEdit}
-              canPublish={canPublish}
-              onEditor={onEditor}
-              onAction={onAction}
+              {...actions}
             />
           ))}
         </ul>
@@ -79,22 +85,22 @@ export function AnnouncementList({
 
 function AnnouncementRow({
   item,
-  isVisible,
+  visiblePosition,
   barHidden,
   canEdit,
   canPublish,
+  movePending,
   onEditor,
   onAction,
-}: {
+  onCompare,
+  onMove,
+}: RowActions & {
   item: AdminAnnouncementDto;
-  isVisible: boolean;
+  visiblePosition: number | undefined;
   barHidden: boolean;
-  canEdit: boolean;
-  canPublish: boolean;
-  onEditor: (mode: AnnouncementEditorMode) => void;
-  onAction: (action: AnnouncementAction) => void;
 }) {
   const { publication, scheduledPublication } = item;
+  const isVisible = visiblePosition !== undefined;
   const latestPublication = scheduledPublication?.copy ?? publication?.copy ?? item.draft;
   const effective = item.status === 'LIVE' && publication ? publication.copy : latestPublication;
   const hasUnpublishedCopy =
@@ -123,9 +129,9 @@ function AnnouncementRow({
           {hasUnpublishedCopy && (
             <span className="text-xs text-muted-foreground">Draft differs from published copy</span>
           )}
-          {canPublish && (
+          {isVisible && (
             <span className="font-mono text-xs tabular-nums text-muted-foreground">
-              Order {item.order}
+              Storefront #{visiblePosition}
             </span>
           )}
         </div>
@@ -164,8 +170,15 @@ function AnnouncementRow({
           </span>
         </div>
       </div>
-      {(canEdit || canPublish) && (
-        <div className="flex shrink-0 flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-1.5 lg:max-w-[21rem] lg:justify-end">
+        <Button
+          variant="outline"
+          className="min-h-10"
+          onClick={() => onCompare({ item, isVisible })}
+        >
+          Compare versions
+        </Button>
+        {(canEdit || canPublish) && (
           <Button
             variant="outline"
             className="min-h-10"
@@ -173,36 +186,71 @@ function AnnouncementRow({
           >
             {canEdit ? 'Edit' : 'Review draft'}
           </Button>
-          {canEdit && (
+        )}
+        {canEdit && (
+          <Button
+            variant="ghost"
+            className="min-h-10"
+            onClick={() => onEditor({ kind: 'duplicate', item })}
+          >
+            Duplicate
+          </Button>
+        )}
+        {canPublish && item.movement && (
+          <>
             <Button
               variant="ghost"
               className="min-h-10"
-              onClick={() => onEditor({ kind: 'duplicate', item })}
+              aria-disabled={movePending || !item.movement.up}
+              onClick={() => {
+                if (!movePending && item.movement?.up) onMove(item, 'up');
+              }}
             >
-              Duplicate
+              <ArrowUp data-icon="inline-start" />
+              Move up
             </Button>
-          )}
-          {canPublish && (
             <Button
               variant="ghost"
               className="min-h-10"
-              onClick={() => onAction({ kind: 'order', item })}
+              aria-disabled={movePending || !item.movement.down}
+              onClick={() => {
+                if (!movePending && item.movement?.down) onMove(item, 'down');
+              }}
             >
-              Display order
+              <ArrowDown data-icon="inline-start" />
+              Move down
+            </Button>
+          </>
+        )}
+        {canPublish && scheduledPublication && (
+          <>
+            <Button
+              variant="ghost"
+              className="min-h-10"
+              onClick={() => onAction({ kind: 'reschedule', item })}
+            >
+              Reschedule
+            </Button>
+            <Button
+              variant="ghost"
+              className="min-h-10"
+              onClick={() => onAction({ kind: 'cancel-schedule', item })}
+            >
+              Cancel schedule
+            </Button>
+          </>
+        )}
+        {canPublish &&
+          (item.status === 'LIVE' || item.status === 'SCHEDULED' || item.status === 'PAUSED') && (
+            <Button
+              variant="ghost"
+              className="min-h-10"
+              onClick={() => onAction({ kind: 'pause', item })}
+            >
+              {item.status === 'PAUSED' ? 'Resume' : 'Pause'}
             </Button>
           )}
-          {canPublish &&
-            (item.status === 'LIVE' || item.status === 'SCHEDULED' || item.status === 'PAUSED') && (
-              <Button
-                variant="ghost"
-                className="min-h-10"
-                onClick={() => onAction({ kind: 'pause', item })}
-              >
-                {item.status === 'PAUSED' ? 'Resume' : 'Pause'}
-              </Button>
-            )}
-        </div>
-      )}
+      </div>
     </li>
   );
 }

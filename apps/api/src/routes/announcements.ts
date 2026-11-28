@@ -2,10 +2,13 @@ import { announcementLimits, announcementStatuses } from '@maevelle/contracts';
 import type { DatabaseClient } from '@maevelle/database';
 import {
   AnnouncementError,
+  changeAnnouncementSchedule,
   createAnnouncement,
   duplicateAnnouncement,
   getAdminAnnouncement,
+  getAnnouncementSchedule,
   listAdminAnnouncements,
+  moveAnnouncement,
   publishAnnouncement,
   reorderAnnouncements,
   saveAnnouncementDraft,
@@ -21,6 +24,7 @@ const uuid = Type.String({ format: 'uuid' });
 const version = Type.Integer({ minimum: 1, maximum: 2147483647 });
 const dateTime = Type.Union([Type.String({ format: 'date-time' }), Type.Null()]);
 const params = Type.Object({ id: uuid }, { additionalProperties: false });
+const status = Type.Union(announcementStatuses.map((value) => Type.Literal(value)));
 const copy = Type.Object(
   {
     text: Type.String({ minLength: 1, maxLength: announcementLimits.text }),
@@ -41,7 +45,16 @@ const query = Type.Object(
   {
     page: Type.Optional(Type.Integer({ minimum: 1, maximum: 1000000 })),
     pageSize: Type.Optional(Type.Integer({ minimum: 1, maximum: announcementLimits.pageSize })),
-    status: Type.Optional(Type.Union(announcementStatuses.map((value) => Type.Literal(value)))),
+    status: Type.Optional(status),
+    sort: Type.Optional(Type.Literal('rotation')),
+  },
+  { additionalProperties: false },
+);
+const scheduleQuery = Type.Object(
+  {
+    date: Type.Optional(Type.String({ format: 'date' })),
+    page: query.properties.page,
+    pageSize: query.properties.pageSize,
   },
   { additionalProperties: false },
 );
@@ -53,6 +66,19 @@ const publication = Type.Object(
   { additionalProperties: false },
 );
 const pause = Type.Object({ version, paused: Type.Boolean() }, { additionalProperties: false });
+const schedule = Type.Object(
+  { version, startsAt: Type.String({ format: 'date-time' }), endsAt: dateTime },
+  { additionalProperties: false },
+);
+const cancelSchedule = Type.Object({ version }, { additionalProperties: false });
+const move = Type.Object(
+  {
+    version,
+    direction: Type.Union([Type.Literal('up'), Type.Literal('down')]),
+    status: Type.Optional(status),
+  },
+  { additionalProperties: false },
+);
 const visibility = Type.Object(
   {
     version: Type.Integer({ minimum: 0, maximum: 2147483647 }),
@@ -124,6 +150,17 @@ export function registerAnnouncementRoutes(
       }),
     ),
   );
+  app.get<{ Querystring: Static<typeof scheduleQuery> }>(
+    `${prefix}/schedule`,
+    { schema: { querystring: scheduleQuery } },
+    operation('view', (actor, request) =>
+      getAnnouncementSchedule(db, actor.organizationId, {
+        ...request.query,
+        page: request.query.page ?? 1,
+        pageSize: request.query.pageSize ?? 20,
+      }),
+    ),
+  );
   app.get<Target>(
     `${prefix}/:id`,
     { schema: { params } },
@@ -183,6 +220,27 @@ export function registerAnnouncementRoutes(
         { ...actor, ...request.params, version: request.body.version },
         request.body.paused,
       ),
+    ),
+  );
+  app.patch<Target & { Body: Static<typeof schedule> }>(
+    `${prefix}/:id/schedule`,
+    { schema: { params, body: schedule } },
+    operation('publish', (actor, { params, body }) =>
+      changeAnnouncementSchedule(db, { ...actor, ...params, version: body.version }, body),
+    ),
+  );
+  app.post<Target & { Body: Static<typeof cancelSchedule> }>(
+    `${prefix}/:id/schedule/cancel`,
+    { schema: { params, body: cancelSchedule } },
+    operation('publish', (actor, { params, body }) =>
+      changeAnnouncementSchedule(db, { ...actor, ...params, version: body.version }, null),
+    ),
+  );
+  app.post<Target & { Body: Static<typeof move> }>(
+    `${prefix}/:id/move`,
+    { schema: { params, body: move } },
+    operation('publish', (actor, { params, body }) =>
+      moveAnnouncement(db, { ...actor, ...params, version: body.version }, body),
     ),
   );
   app.put<{ Body: Static<typeof reorder> }>(

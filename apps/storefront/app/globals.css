@@ -2,3 +2,4 @@
 @import '../styles/theme.css';
 @import '../styles/legacy.css' layer(base);
 @import '../styles/base.css';
+@import '../../../packages/ui-storefront/src/announcement-theme.css';

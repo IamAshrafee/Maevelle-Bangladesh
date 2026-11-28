@@ -22,7 +22,20 @@ export function announcementDateInput(value: string | null | undefined) {
   return value ? formTime.format(new Date(value)).replace(' ', 'T') : '';
 }
 
-export function announcementDateIso(value: string) {
+function announcementDateIso(value: string) {
   // Bangladesh scheduling uses Dhaka civil time, regardless of the operator's browser timezone.
   return value ? new Date(`${value}:00+06:00`).toISOString() : null;
+}
+
+export function announcementWindow(startsAt: string | null, endsAt: string) {
+  const start = announcementDateIso(startsAt ?? '');
+  const end = announcementDateIso(endsAt);
+  const now = Date.now();
+  if (startsAt !== null && (!start || Date.parse(start) <= now)) {
+    throw new Error('Choose a future start time in Bangladesh time.');
+  }
+  if (end && Date.parse(end) <= (start ? Date.parse(start) : now)) {
+    throw new Error('Choose an end time after the start.');
+  }
+  return { startsAt: start, endsAt: end };
 }

@@ -13,7 +13,8 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { Textarea } from '@/components/ui/textarea';
 import { announcementError, type AnnouncementApi } from './api';
 import { AnnouncementPreview } from './preview';
-import { announcementDateInput, announcementDateIso } from './time';
+import { ScheduleFields } from './schedule-fields';
+import { announcementDateInput, announcementWindow } from './time';
 
 export type AnnouncementEditorMode =
   { kind: 'create' } | { kind: 'edit' | 'duplicate'; item: AdminAnnouncementDto };
@@ -88,14 +89,10 @@ export function AnnouncementEditor({
       if (copy.link && (!copy.link.label || !copy.link.href)) {
         throw new Error('Enter both a button label and a link, or clear both fields.');
       }
-      const start = intent === 'schedule' ? announcementDateIso(startsAt) : null;
-      const end = intent === 'draft' ? null : announcementDateIso(endsAt);
-      if (intent === 'schedule' && (!start || Date.parse(start) <= Date.now())) {
-        throw new Error('Choose a future start time in Bangladesh time.');
-      }
-      if (end && Date.parse(end) <= (start ? Date.parse(start) : Date.now())) {
-        throw new Error('Choose an end time after the start.');
-      }
+      const publicationWindow =
+        intent === 'draft'
+          ? null
+          : announcementWindow(intent === 'schedule' ? startsAt : null, endsAt);
       let item = savedItem;
       if (!item) {
         item =
@@ -108,8 +105,8 @@ export function AnnouncementEditor({
         draftWasSaved = true;
       }
       setSavedItem(item);
-      if (intent !== 'draft') {
-        await api.publish(item.id, { version: item.version, startsAt: start, endsAt: end });
+      if (publicationWindow) {
+        await api.publish(item.id, { version: item.version, ...publicationWindow });
       }
       onSaved(
         intent === 'draft'
@@ -206,33 +203,13 @@ export function AnnouncementEditor({
           </Field>
         )}
         {intent !== 'draft' && (
-          <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-            {intent === 'schedule' && (
-              <Field className="min-w-0">
-                <FieldLabel htmlFor={`${field}-start`}>Starts at (Bangladesh time)</FieldLabel>
-                <Input
-                  id={`${field}-start`}
-                  type="datetime-local"
-                  required
-                  value={startsAt}
-                  disabled={busy}
-                  className="min-w-0 font-mono tabular-nums"
-                  onChange={(event) => setStartsAt(event.target.value)}
-                />
-              </Field>
-            )}
-            <Field className="min-w-0">
-              <FieldLabel htmlFor={`${field}-end`}>Ends at (optional, Bangladesh time)</FieldLabel>
-              <Input
-                id={`${field}-end`}
-                type="datetime-local"
-                value={endsAt}
-                disabled={busy}
-                className="min-w-0 font-mono tabular-nums"
-                onChange={(event) => setEndsAt(event.target.value)}
-              />
-            </Field>
-          </div>
+          <ScheduleFields
+            startsAt={startsAt}
+            endsAt={endsAt}
+            disabled={busy}
+            {...(intent === 'schedule' ? { onStartChange: setStartsAt } : {})}
+            onEndChange={setEndsAt}
+          />
         )}
       </div>
     </ActionDialog>
