@@ -21,10 +21,8 @@ import { SEARCH_PLACEHOLDER } from './search-constants';
 import { SearchDropdownPanel } from './search-dropdown-panel';
 import { categoryHref } from '@/features/catalog/search-params';
 import { useRecentSearches } from './use-recent-searches';
-import { AnnouncementBar } from './announcement-bar';
 
 export type DesktopNavbarProps = {
-  announcement?: string | null | undefined;
   cartCount?: number | undefined;
   categories?: readonly StorefrontCategoryDto[] | undefined;
   className?: string | undefined;
@@ -192,7 +190,6 @@ const MEGA_MENUS: Record<string, MegaMenuSection> = {
 };
 
 export function DesktopNavbar({
-  announcement,
   categories,
   cartCount: initialCartCount,
   className,
@@ -383,18 +380,6 @@ export function DesktopNavbar({
           className,
         )}
       >
-        {/* MARKETING BAR (Collapses upward smoothly on scroll) */}
-        <div
-          className={cx(
-            'overflow-hidden transition-[max-height,opacity,transform] duration-300 ease-out',
-            isScrolled
-              ? 'max-h-0 opacity-0 -translate-y-2 pointer-events-none'
-              : 'max-h-12 opacity-100 translate-y-0',
-          )}
-        >
-          <AnnouncementBar announcement={announcement} />
-        </div>
-
         {/* Keep the search anchor expanded and let its dropdown clear the category row. */}
         <div
           className={cx(
@@ -834,7 +819,7 @@ export function DesktopNavbar({
       {activeMenu && (
         <div
           aria-hidden="true"
-          className="fixed inset-0 top-[124px] z-30 bg-[#1E1B19]/20 backdrop-blur-2xs transition-opacity duration-200 hidden lg:block"
+          className="fixed inset-0 z-30 bg-[#1E1B19]/20 backdrop-blur-2xs transition-opacity duration-200 hidden lg:block"
           onClick={() => setActiveMenu(null)}
         />
       )}

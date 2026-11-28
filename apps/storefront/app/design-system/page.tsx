@@ -1910,7 +1910,13 @@ export default function StorefrontDesignSystemPage() {
                   Announcement Header Bar
                 </span>
               </div>
-              <AnnouncementBar dismissible={false} />
+              <AnnouncementBar
+                dismissible={false}
+                messages={[
+                  { id: 'new', text: 'Discover our new arrivals', link: { label: 'Shop now', href: '/new-arrivals' }, endsAt: null },
+                  { id: 'sample', text: 'নতুন কালেকশন এখন পাওয়া যাচ্ছে', link: null, endsAt: null },
+                ]}
+              />
             </div>
 
             {/* Mobile & Tablet Specimen */}

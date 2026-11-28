@@ -6,11 +6,13 @@ endpoint. PostgreSQL resolves publication windows. A scheduled replacement keeps
 the current copy live until its start. The five-item public list follows display
 order, and Admin can see exactly which messages it contains.
 
-Phase 2 should render the new list in the navbar and remove the hardcoded
-rotation. An empty list hides the bar. The legacy singular `announcement` field
-supports the previous frontend during rollout. Phase 3 adds the Announcements tab
-under Promotions and replaces the old Organization Settings editor with a link
-to that workspace.
+Phase 2 renders the published list in the initial Storefront header and removes
+the hardcoded rotation. An empty list hides the bar. Rotation reserves the
+height of the longest message, and returning tabs recheck the messages they
+already received without inserting new campaigns into the page.
+
+Phase 3 adds the Announcements tab under Promotions and replaces the old
+Organization Settings editor with a link to that workspace.
 
 ## Accounts, treasury, and general ledger
 

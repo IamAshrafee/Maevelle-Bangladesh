@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useState } from 'react';
-import type { StorefrontCategoryDto } from '@maevelle/contracts';
+import type { PublicAnnouncementDto, StorefrontCategoryDto } from '@maevelle/contracts';
 import { AnnouncementBar } from '@/components/layout/announcement-bar';
 import { DesktopNavbar } from '@/components/layout/desktop-navbar';
 import { MobileNavbar } from '@/components/layout/mobile-navbar';
@@ -12,13 +12,13 @@ const CartDrawer = dynamic(() =>
 );
 
 export type HeaderClientShellProps = {
-  announcement?: string | null | undefined;
+  announcements: readonly PublicAnnouncementDto[];
   categories?: readonly StorefrontCategoryDto[] | undefined;
   storeName?: string | undefined;
 };
 
 export function HeaderClientShell({
-  announcement,
+  announcements,
   categories,
   storeName = 'Maevelle',
 }: HeaderClientShellProps) {
@@ -26,16 +26,11 @@ export function HeaderClientShell({
   const openBag = () => setBagOpen(true);
   return (
     <>
+      {announcements.length > 0 && <AnnouncementBar messages={announcements} recheckOnReturn />}
       <div className="lg:hidden">
-        <AnnouncementBar announcement={announcement} />
         <MobileNavbar storeName={storeName} onOpenCart={openBag} />
       </div>
-      <DesktopNavbar
-        announcement={announcement}
-        categories={categories}
-        storeName={storeName}
-        onOpenCart={openBag}
-      />
+      <DesktopNavbar categories={categories} storeName={storeName} onOpenCart={openBag} />
       {bagOpen && <CartDrawer isOpen onClose={() => setBagOpen(false)} />}
     </>
   );

@@ -1,5 +1,6 @@
 import { HeaderClientShell } from '@/components/layout/header-client-shell';
 import { loadPublicCategories, loadPublicStorefrontContext } from '@/lib/api/server/catalog';
+import { readPublishedAnnouncements } from './published-announcements';
 
 export async function StorefrontHeader() {
   const [context, categories] = await Promise.all([
@@ -9,7 +10,7 @@ export async function StorefrontHeader() {
 
   return (
     <HeaderClientShell
-      announcement={context?.announcement}
+      announcements={readPublishedAnnouncements(context?.announcements)}
       categories={categories}
       storeName={context?.storeName ?? 'Maevelle'}
     />

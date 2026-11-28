@@ -1,129 +1,174 @@
 'use client';
 
+import type { PublicAnnouncementDto } from '@maevelle/contracts';
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
-
 import { cx } from '@/components/ui/classnames';
-import { ArrowDownIcon, ArrowUpIcon, CloseIcon, SparklesIcon } from '@/components/ui/icons';
+import { ChevronLeftIcon, ChevronRightIcon, CloseIcon, SparklesIcon } from '@/components/ui/icons';
+import { useAvailableAnnouncements } from './use-available-announcements';
 
-export type AnnouncementBarProps = {
-  announcement?: string | null | undefined;
-  className?: string | undefined;
-  dismissible?: boolean | undefined;
+type AnnouncementBarProps = {
+  messages: readonly PublicAnnouncementDto[];
+  dismissible?: boolean;
+  recheckOnReturn?: boolean;
 };
 
-const DEFAULT_MESSAGES = [
-  'Complimentary Express Delivery across Bangladesh on orders over ৳3,000',
-  'Fast Delivery · Dhaka Next-Day & Nationwide within 2–3 Days',
-  'Cash on Delivery & Instant bKash / Nagad with zero extra fees',
-];
+const buttonClass =
+  'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded hover:bg-white/15';
+const rotationIntervalMs = 6500;
 
 export function AnnouncementBar({
-  announcement,
-  className,
+  messages,
   dismissible = true,
+  recheckOnReturn = false,
 }: AnnouncementBarProps) {
   const pathname = usePathname();
+  const isCheckout = pathname === '/checkout' || pathname?.startsWith('/checkout/');
+  const available = useAvailableAnnouncements(messages, recheckOnReturn);
+  const [dismissed, setDismissed] = useState(false);
+  const [selectedId, setSelectedId] = useState<string>();
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [manualAnnouncement, setManualAnnouncement] = useState('');
+  const selectedIndex = Math.max(
+    0,
+    available.findIndex((message) => message.id === selectedId),
+  );
+  const active = available[selectedIndex];
+  const canRotate = available.length > 1;
 
-  const isCheckout = pathname?.startsWith('/checkout');
-  const [isDismissed, setIsDismissed] = useState(false);
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [isPaused, setIsPaused] = useState(false);
-  const [manualPause, setManualPause] = useState(false);
-
-  const messages = announcement ? [announcement, ...DEFAULT_MESSAGES] : DEFAULT_MESSAGES;
-
-  // Auto-rotate messages every 4.8 seconds when not paused
   useEffect(() => {
-    if (messages.length <= 1 || isPaused || manualPause || isDismissed) return;
-
+    if (!canRotate || paused || hovered || focused || dismissed) return;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const timer = setInterval(() => {
-      setCurrentIndex((prev) => (prev + 1) % messages.length);
-    }, 4800);
-
+      if (reducedMotion.matches || document.visibilityState !== 'visible') return;
+      setSelectedId((previous) => {
+        const index = Math.max(
+          0,
+          available.findIndex((message) => message.id === previous),
+        );
+        return available[(index + 1) % available.length]?.id;
+      });
+    }, rotationIntervalMs);
     return () => clearInterval(timer);
-  }, [messages.length, isPaused, manualPause, isDismissed]);
+  }, [available, canRotate, dismissed, focused, hovered, paused]);
 
-  const handleDismiss = () => setIsDismissed(true);
+  function selectAdjacent(direction: -1 | 1) {
+    const next = available[(selectedIndex + direction + available.length) % available.length];
+    if (!next) return;
+    setSelectedId(next.id);
+    setManualAnnouncement(next.text);
+  }
 
-  if (isDismissed) return null;
-
-  const handleNext = () => {
-    setCurrentIndex((prev) => (prev + 1) % messages.length);
-  };
-
-  const handlePrev = () => {
-    setCurrentIndex((prev) => (prev - 1 + messages.length) % messages.length);
-  };
+  if (dismissed || !messages.length) return null;
 
   return (
     <aside
-      aria-label="Store announcement"
+      aria-label="Store announcements"
+      aria-hidden={!active || undefined}
+      inert={!active}
       className={cx(
-        'relative z-50 flex min-w-0 w-full flex-wrap items-center justify-center gap-1 bg-primary px-3 py-1 text-center text-label-sm font-medium text-on-primary',
-        isCheckout && 'hidden lg:flex',
-        className,
+        'bg-primary px-2 text-center text-label-sm font-medium text-on-primary sm:px-4',
+        isCheckout && 'hidden lg:block',
+        !active && 'opacity-0',
       )}
-      onMouseEnter={() => setIsPaused(true)}
-      onMouseLeave={() => setIsPaused(false)}
-      onFocusCapture={() => setIsPaused(true)}
+      onPointerEnter={(event) => setHovered(event.pointerType === 'mouse')}
+      onPointerLeave={() => setHovered(false)}
+      onFocusCapture={() => setFocused(true)}
       onBlurCapture={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setIsPaused(false);
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
       }}
-      onTouchEnd={() => setIsPaused(false)}
-      onTouchStart={() => setIsPaused(true)}
     >
-      <div className="flex min-w-0 flex-1 basis-48 items-center justify-center gap-2">
-        <SparklesIcon className="shrink-0 text-white/90" size={13} />
-        <span className="min-w-0 break-words" key={currentIndex}>
-          {messages[currentIndex]}
-        </span>
-      </div>
-
-      {/* Rotating Arrow Controls (when more than 1 message) */}
-      {messages.length > 1 && (
-        <div className="flex min-w-0 max-w-full flex-wrap items-center justify-center text-on-primary">
-          <button
-            aria-label="Previous announcement"
-            className="flex min-h-12 min-w-12 items-center justify-center rounded hover:bg-white/15 hover:text-white active:scale-90 transition-[background-color,transform] duration-150 cursor-pointer"
-            onClick={handlePrev}
-            type="button"
-          >
-            <ArrowUpIcon className="-rotate-90" size={11} />
-          </button>
-          <button
-            type="button"
-            className="min-h-12 px-2 underline"
-            aria-pressed={manualPause}
-            onClick={() => setManualPause((value) => !value)}
-          >
-            {manualPause ? 'Resume announcements' : 'Pause announcements'}
-          </button>
-          <span className="text-[10px] font-mono opacity-70 tabular-nums">
-            {currentIndex + 1}/{messages.length}
-          </span>
-          <button
-            aria-label="Next announcement"
-            className="flex min-h-12 min-w-12 items-center justify-center rounded hover:bg-white/15 hover:text-white active:scale-90 transition-[background-color,transform] duration-150 cursor-pointer"
-            onClick={handleNext}
-            type="button"
-          >
-            <ArrowDownIcon className="-rotate-90" size={11} />
-          </button>
+      <div className="mx-auto grid min-h-11 max-w-7xl grid-cols-[minmax(0,1fr)_auto] items-center sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+        {/* Stacked messages share one cell, sized to the longest copy at the current width. */}
+        <div className="col-start-1 row-start-1 grid min-w-0">
+          {messages.map((message) => {
+            const visible = active?.id === message.id;
+            const link = message.link;
+            return (
+              <div
+                key={message.id}
+                aria-hidden={!visible || undefined}
+                inert={!visible}
+                className={cx(
+                  'col-start-1 row-start-1 flex min-w-0 items-center justify-center gap-1.5 px-2 py-2',
+                  !visible && 'opacity-0',
+                )}
+              >
+                <SparklesIcon aria-hidden="true" className="shrink-0" size={13} />
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  {message.text}
+                  {link && (
+                    <>
+                      {' '}
+                      <Link
+                        href={link.href}
+                        prefetch={false}
+                        className="inline-flex min-h-6 items-center underline underline-offset-2"
+                      >
+                        {link.label}
+                      </Link>
+                    </>
+                  )}
+                </span>
+              </div>
+            );
+          })}
         </div>
-      )}
-
-      {/* Dismiss Button with Silky Smooth Collapse */}
-      {dismissible && (
-        <button
-          aria-label="Dismiss announcement"
-          className="flex min-h-12 min-w-12 items-center justify-center rounded-full text-white/80 hover:bg-white/15 hover:text-white active:scale-90 transition-[background-color,transform] duration-150 cursor-pointer"
-          onClick={handleDismiss}
-          type="button"
-        >
-          <CloseIcon size={13} />
-        </button>
-      )}
+        {messages.length > 1 && (
+          <div
+            aria-hidden={!canRotate || undefined}
+            inert={!canRotate}
+            className={cx(
+              'col-span-2 row-start-2 flex items-center justify-center sm:col-span-1 sm:col-start-2 sm:row-start-1',
+              !canRotate && 'opacity-0',
+            )}
+          >
+            <button
+              type="button"
+              aria-label="Previous announcement"
+              className={buttonClass}
+              onClick={() => selectAdjacent(-1)}
+            >
+              <ChevronLeftIcon aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label="Pause automatic rotation"
+              aria-pressed={paused}
+              className={cx(buttonClass, 'px-2 underline underline-offset-2 motion-reduce:hidden')}
+              onClick={() => setPaused((previous) => !previous)}
+            >
+              {paused ? 'Play' : 'Pause'}
+            </button>
+            <button
+              type="button"
+              aria-label="Next announcement"
+              className={buttonClass}
+              onClick={() => selectAdjacent(1)}
+            >
+              <ChevronRightIcon aria-hidden="true" />
+            </button>
+          </div>
+        )}
+        {dismissible && (
+          <button
+            type="button"
+            aria-label="Dismiss announcements"
+            className={cx(buttonClass, 'col-start-2 row-start-1 sm:col-start-3')}
+            onClick={() => setDismissed(true)}
+          >
+            <CloseIcon aria-hidden="true" size={14} />
+          </button>
+        )}
+        {canRotate && (
+          <span role="status" className="sr-only">
+            {manualAnnouncement}
+          </span>
+        )}
+      </div>
     </aside>
   );
 }
