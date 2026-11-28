@@ -603,6 +603,18 @@ export const ROUTE_REGISTRY: readonly RouteEntry[] = [
     keywords: 'coupons codes flash sales discounts',
   },
   {
+    pattern: '/promotions/announcements',
+    href: '/promotions/announcements',
+    label: 'Announcements',
+    description: 'Write, schedule, and publish messages in the Storefront navbar.',
+    pillar: 'catalog',
+    pageVariant: 'wide',
+    capability: 'promotions.announcements.view',
+    breadcrumbParent: '/promotions',
+    icon: 'message-square',
+    keywords: 'announcement bar storefront marketing schedule',
+  },
+  {
     pattern: '/media',
     href: '/media',
     label: 'Media Library',
@@ -2587,7 +2599,13 @@ export function getSidebarPillars(
 ): readonly SidebarPillarGroup[] {
   return SIDEBAR_PILLARS.map((group) => ({
     ...group,
-    items: group.items.filter((item) => hasRoutePermission(context, item)),
+    items: group.items.flatMap((item) => {
+      if (hasRoutePermission(context, item)) return [item];
+      if (item.id === 'promotions' && hasRoutePermission(context, { capability: 'promotions.announcements.view' })) {
+        return [{ ...item, href: '/promotions/announcements', capability: 'promotions.announcements.view' }];
+      }
+      return [];
+    }),
   })).filter((group) => group.items.length > 0);
 }
 

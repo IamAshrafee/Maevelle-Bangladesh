@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
   AlertCircle,
   Building2,
@@ -13,7 +14,7 @@ import {
 import { AdminPage, PageHeader } from '@/components/ui/page-shell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
+import { useAdminContext } from '@/components/admin-capabilities';
 import { Stats, StatsCard, StatsTitle, StatsValue, StatsDescription } from '@/components/ui/stats';
 import { SettingsCard, SettingsSection } from '@/components/settings/settings-card';
 import { SettingField } from '@/components/settings/setting-field';
@@ -40,7 +41,6 @@ export interface OrganizationProfileDto {
   } | null;
   readonly storefront_profile: {
     readonly publicStoreName?: string;
-    readonly announcement?: string;
   } | null;
   readonly updated_at: string | null;
 }
@@ -51,10 +51,11 @@ interface OrganizationFormState {
   supportPhone: string;
   lowStockThreshold: number;
   publicStoreName: string;
-  announcement: string;
 }
 
 export function OrganizationSettingsConsole() {
+  const { isOwner, capabilities } = useAdminContext();
+  const canViewAnnouncements = isOwner || capabilities.includes('promotions.announcements.view');
   const [initialData, setInitialData] = useState<OrganizationProfileDto>();
   const [form, setForm] = useState<OrganizationFormState>({
     businessName: '',
@@ -62,7 +63,6 @@ export function OrganizationSettingsConsole() {
     supportPhone: '',
     lowStockThreshold: 5,
     publicStoreName: '',
-    announcement: '',
   });
 
   const [loading, setLoading] = useState(true);
@@ -89,7 +89,6 @@ export function OrganizationSettingsConsole() {
           publicStoreName: String(
             res.storefront_profile?.publicStoreName ?? res.display_name ?? '',
           ),
-          announcement: String(res.storefront_profile?.announcement ?? ''),
         });
       }
     } catch (err) {
@@ -115,7 +114,6 @@ export function OrganizationSettingsConsole() {
   const initialPublicStoreName = String(
     initialData?.storefront_profile?.publicStoreName ?? initialData?.display_name ?? '',
   );
-  const initialAnnouncement = String(initialData?.storefront_profile?.announcement ?? '');
 
   const isDirty = Boolean(
     initialData &&
@@ -123,8 +121,7 @@ export function OrganizationSettingsConsole() {
       form.supportEmail !== initialSupportEmail ||
       form.supportPhone !== initialSupportPhone ||
       form.lowStockThreshold !== initialLowStock ||
-      form.publicStoreName !== initialPublicStoreName ||
-      form.announcement !== initialAnnouncement),
+      form.publicStoreName !== initialPublicStoreName),
   );
 
   const { guardDialog } = useUnsavedChangesGuard({
@@ -140,7 +137,6 @@ export function OrganizationSettingsConsole() {
       supportPhone: initialSupportPhone,
       lowStockThreshold: initialLowStock,
       publicStoreName: initialPublicStoreName,
-      announcement: initialAnnouncement,
     });
     setFeedback(null);
   };
@@ -183,7 +179,6 @@ export function OrganizationSettingsConsole() {
           },
           storefrontProfile: {
             publicStoreName: form.publicStoreName.trim(),
-            announcement: form.announcement.trim(),
           },
         }),
       });
@@ -421,7 +416,7 @@ export function OrganizationSettingsConsole() {
         <SettingsCard
           icon={Store}
           title="Customer-Facing Store Identity"
-          description="Public brand name and sitewide announcement."
+          description="Public brand name displayed on the Storefront."
         >
           <div className="space-y-4">
             <SettingField
@@ -441,22 +436,15 @@ export function OrganizationSettingsConsole() {
               />
             </SettingField>
 
-            <SettingField
-              id="announcement"
-              label="Storefront Announcement"
-              description="Optional sitewide announcement or alert banner."
-              consequenceHint="Displayed at the top of supported storefront layouts."
-            >
-              <Textarea
-                id="announcement"
-                value={form.announcement}
-                onChange={(e) => setForm({ ...form, announcement: e.target.value })}
-                placeholder="e.g. Free express delivery across Dhaka for orders over ৳3,000"
-                rows={3}
-                maxLength={500}
-                disabled={loading || saving}
-              />
-            </SettingField>
+            {canViewAnnouncements && (
+              <Button
+                variant="outline"
+                nativeButton={false}
+                render={<Link href="/promotions/announcements" />}
+              >
+                Manage Storefront announcements
+              </Button>
+            )}
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between text-xs text-muted-foreground border-t border-border/50 pt-3 gap-2">
               <span>

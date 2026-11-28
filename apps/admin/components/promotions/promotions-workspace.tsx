@@ -15,6 +15,7 @@ import { EditPromotionDialog } from './edit-promotion-dialog';
 import { PromotionDetailDrawer } from './promotion-detail-drawer';
 import { AddCouponDialog } from './coupon-dialog';
 import { PromotionStatusDialog } from './promotion-status-dialog';
+import { PromotionsNav } from './promotions-nav';
 import type { PromotionItem, PromotionStatus } from './types';
 
 export function PromotionsWorkspace() {
@@ -108,6 +109,7 @@ export function PromotionsWorkspace() {
           </PageActions>
         }
       />
+      <PromotionsNav />
 
       {/* Floating Notification Banner */}
       <AnimatePresence>

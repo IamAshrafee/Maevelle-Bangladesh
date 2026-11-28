@@ -12,7 +12,10 @@ height of the longest message, and returning tabs recheck the messages they
 already received without inserting new campaigns into the page.
 
 Phase 3 adds the Announcements tab under Promotions and replaces the old
-Organization Settings editor with a link to that workspace.
+Organization Settings editor with a link to that workspace. Local browser
+verification covered drafting, phone and desktop previews, publishing to the
+Storefront, scheduling a replacement, and hiding the strip. The production
+performance and SEO comparison remains open.
 
 ## Accounts, treasury, and general ledger
 
