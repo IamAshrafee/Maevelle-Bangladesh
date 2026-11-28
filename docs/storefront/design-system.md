@@ -134,14 +134,15 @@ Glass is allowed only for sticky global chrome, a sticky mobile purchase bar, or
 | `WishlistButton` | Animated heart toggle with tactile scale pop and accessibility labeling. |
 | `PhoneInput` | Courier contact input with 🇧🇩 `+880` prefix chip, validation, and verified check indicator. |
 | `Toggle` | Tactile iOS/Maevelle 1-tap checkout switch with smooth sliding thumb. |
-| `BottomNav` | Mobile 4-tab bottom navigation with safe-area padding and active indicator. |
+| `BottomNav` | Floating mobile and tablet navigation for Shop, Categories, Wishlist, and Account with a beveled glass capsule, sliding selection, and safe-area clearance. Chromium bends the live backdrop at the rim. Other engines use lightly diffused glass, and accessibility preferences can make the surface opaque. |
 | `TrustBadges` | Maevelle White Glove Dispatch 3-pillar customer trust banner. |
 | `FilterDrawer` | Multi-faceted bottom sheet drawer for collection refinement (price slider, palette swatches, material chips, Dhaka express toggles). |
 | `FilterTriggerButton` | Ergonomic catalog bar trigger button with dynamic active criteria badge. |
 | `AnnouncementBar` | High-visibility top marquee for Dhaka courier promise and promotions with dismiss control. |
 | `MobileNavbar` | Viewport `< lg` header matching Stitch mobile design with brand logo, search expander drawer, and badged cart icon (no hamburger, no account). |
 | `DesktopNavbar` | Viewport `lg+` 2-row luxury header with brand typography, prominent search bar, badged utilities, and an interactive category mega-menu. |
-| `MobileFooter` | Viewport `< lg` minimal footer with compact brand header, quick utility links, local payment pills, and bottom-nav safe clearance. |
+| `StorefrontBottomControls` | Positions the privacy notice, chat launcher, and mobile navigation together. The page reserves the measured space for scrolling and keyboard focus. |
+| `MobileFooter` | Viewport `< lg` minimal footer with compact brand header, quick utility links, and local payment pills. |
 | `DesktopFooter` | Viewport `lg+` luxury noir footer with VIP atelier newsletter dispatch, 4-column atelier architecture, white glove trust standards, and verified payment badges. |
 | `StorefrontFooter` | Master footer component automatically rendering `MobileFooter` on mobile/tablet and `DesktopFooter` on desktop. |
 

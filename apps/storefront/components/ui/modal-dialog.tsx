@@ -33,13 +33,15 @@ export function ModalDialog({
         if (
           !document.querySelector('dialog[open]') &&
           previous instanceof HTMLElement &&
+          previous !== document.body &&
+          previous !== document.documentElement &&
           previous.isConnected
         )
           previous.focus({ preventScroll: true });
         else if (!document.querySelector('dialog[open]') && fallbackFocusSelector)
           [...document.querySelectorAll<HTMLElement>(fallbackFocusSelector)]
             .find((e) => e.getClientRects().length)
-            ?.focus({ preventScroll: true });
+            ?.focus();
       });
     };
   }, [open, fallbackFocusSelector]);
@@ -48,7 +50,7 @@ export function ModalDialog({
       ref={dialog}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
-      className="fixed inset-0 m-auto max-h-dvh w-full max-w-lg overflow-y-auto wrap-anywhere rounded-2xl border border-border bg-surface-container-lowest p-4 text-on-surface shadow-modal backdrop:bg-scrim sm:w-11/12 sm:p-6"
+      className="pointer-events-auto fixed inset-0 m-auto max-h-dvh w-full max-w-lg overflow-y-auto wrap-anywhere rounded-2xl border border-border bg-surface-container-lowest p-4 text-on-surface shadow-modal backdrop:bg-scrim sm:w-11/12 sm:p-6"
       onCancel={(event) => {
         event.preventDefault();
         onClose();

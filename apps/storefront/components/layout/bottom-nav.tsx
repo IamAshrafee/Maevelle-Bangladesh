@@ -1,174 +1,159 @@
 'use client';
 
-import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import Link, { useLinkStatus } from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useEffect, useState } from 'react';
 
+import { BottomNavGlass } from '@/components/layout/bottom-nav-glass';
+import { BottomNavSelection } from '@/components/layout/bottom-nav-selection';
 import { cx } from '@/components/ui/classnames';
-import { GridIcon, HeartIcon, PersonIcon, StorefrontIcon, TruckIcon } from '@/components/ui/icons';
-import { useWishlist } from '@/features/wishlist/use-wishlist';
+import { GridIcon, HeartIcon, PersonIcon, StorefrontIcon } from '@/components/ui/icons';
 import { WishlistDrawer } from '@/features/wishlist/components/wishlist-drawer';
+import { Spinner } from '@/components/ui/spinner';
+import { useWishlist } from '@/features/wishlist/use-wishlist';
+
+const tabs = [
+  { id: 'shop', label: 'Shop', href: '/shop', Icon: StorefrontIcon, offset: 'translate-x-0' },
+  { id: 'categories', label: 'Categories', href: '/categories', Icon: GridIcon, offset: 'translate-x-full' },
+  { id: 'wishlist', label: 'Wishlist', Icon: HeartIcon, offset: 'translate-x-[200%]' },
+  { id: 'account', label: 'Account', href: '/account', Icon: PersonIcon, offset: 'translate-x-[300%]' },
+] as const;
+
+type TabId = (typeof tabs)[number]['id'];
 
 export type BottomNavProps = {
-  activeTab?: 'explore' | 'categories' | 'wishlist' | 'orders' | 'account' | undefined;
+  activeTab?: TabId | undefined;
   className?: string | undefined;
-  onTabClick?: ((tab: 'explore' | 'categories' | 'wishlist' | 'orders' | 'account') => void) | undefined;
+  onTabClick?: ((tab: TabId) => void) | undefined;
+  placement?: 'dock' | 'inline' | undefined;
   responsive?: boolean | undefined;
-  wishlistCount?: number | undefined;
 };
+
+function getCurrentTab(pathname: string): TabId | undefined {
+  if (pathname === '/' || pathname === '/shop') return 'shop';
+  if (/^\/categories(?:\/|$)/.test(pathname)) return 'categories';
+  if (/^\/wishlist(?:\/|$)/.test(pathname)) return 'wishlist';
+  if (/^\/account(?:\/|$)/.test(pathname)) return 'account';
+  if (/^\/(collections|new-arrivals|sale|search)(?:\/|$)/.test(pathname)) return 'shop';
+}
 
 export function BottomNav({
   activeTab,
   className,
   onTabClick,
+  placement = 'dock',
   responsive = true,
 }: BottomNavProps) {
   const pathname = usePathname();
-  const wishlist = useWishlist();
-  const wishlistCount = wishlist.count;
+  const { count: wishlistCount, mode: wishlistMode } = useWishlist();
   const [wishlistOpen, setWishlistOpen] = useState(false);
+
   useEffect(() => { setWishlistOpen(false); }, [pathname]);
   useEffect(() => {
+    if (!responsive) return;
     const desktop = window.matchMedia('(min-width: 1024px)');
     const closeOnDesktop = () => { if (desktop.matches) setWishlistOpen(false); };
     desktop.addEventListener('change', closeOnDesktop);
     return () => desktop.removeEventListener('change', closeOnDesktop);
-  }, []);
+  }, [responsive]);
 
   if (pathname?.startsWith('/checkout') || pathname?.startsWith('/products')) {
     return null;
   }
 
-  const currentTab =
-    activeTab ||
-    (pathname === '/'
-      ? 'explore'
-      : pathname === '/shop' || pathname?.startsWith('/categories')
-        ? 'categories'
-        : pathname?.startsWith('/wishlist')
-          ? 'wishlist'
-          : pathname?.startsWith('/orders')
-            ? 'orders'
-          : pathname?.startsWith('/account')
-            ? 'account'
-            : 'explore');
+  const currentTab = activeTab ?? getCurrentTab(pathname ?? '');
+  const selectedTab = wishlistOpen ? 'wishlist' : currentTab;
+  const selection = tabs.find(({ id }) => id === selectedTab);
+  const availableCount = wishlistMode === 'resolving' || wishlistMode === 'expired'
+    ? undefined
+    : wishlistCount;
+  const wishlistLabel = availableCount === undefined
+    ? 'Wishlist, count unavailable'
+    : `Wishlist, ${availableCount} saved ${availableCount === 1 ? 'product' : 'products'}`;
 
-  return (<>
-    <nav
-      aria-label="Mobile navigation"
-      className={cx(
-        'fixed bottom-0 inset-x-0 z-40 bg-surface/95 backdrop-blur-xl shadow-[0_-4px_20px_rgba(158,42,75,0.06)] pb-safe border-t border-border/40 transition-[background-color,border-color] duration-150',
-        responsive && 'lg:hidden',
-        className,
-      )}
-    >
-      <div className="grid h-16 grid-cols-5 items-center px-2">
-        {/* Explore Tab */}
-        <Link
-          className={cx(
-            'group flex h-full min-h-12 flex-col items-center justify-center py-1 transition-colors duration-150 active:scale-95',
-            currentTab === 'explore'
-              ? 'text-primary font-semibold'
-              : 'text-on-surface-variant hover:text-primary',
-          )}
-          href="/"
-          onClick={() => onTabClick?.('explore')}
-        >
-          <StorefrontIcon className="transition-transform duration-150 group-hover:scale-105" size={22} />
-          <span className="mt-0.5 text-label-sm tracking-wide text-[11px]">Explore</span>
-          {currentTab === 'explore' ? (
-            <span className="mt-0.5 size-1 rounded-full bg-primary opacity-90 transition-opacity duration-150" />
-          ) : (
-            <span className="mt-0.5 size-1" />
-          )}
-        </Link>
+  return (
+    <>
+      <nav
+        aria-label={placement === 'inline' ? 'Mobile navigation preview' : 'Mobile navigation'}
+        className={cx(
+          'mx-auto w-full max-w-md px-2 min-[360px]:px-3',
+          responsive && 'lg:hidden',
+          className,
+        )}
+      >
+        <BottomNavGlass>
+          <div className="relative grid grid-cols-4">
+            <BottomNavSelection offset={selection?.offset} />
+            {tabs.map((tab) => {
+              const selected = tab.id === selectedTab;
+              const tabClass = cx(
+                'relative flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-full py-1.5 text-label-sm tracking-tight [-webkit-tap-highlight-color:transparent] active:bg-primary/10 focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus motion-safe:transition-[color,scale] motion-safe:duration-150 motion-safe:active:scale-95',
+                selected ? 'font-bold text-primary' : 'font-semibold text-on-surface hover:text-primary',
+              );
 
-        {/* Categories Tab */}
-        <Link
-          className={cx(
-            'group flex h-full min-h-12 flex-col items-center justify-center py-1 transition-colors duration-150 active:scale-95',
-            currentTab === 'categories'
-              ? 'text-primary font-semibold'
-              : 'text-on-surface-variant hover:text-primary',
-          )}
-          href="/categories"
-          onClick={() => onTabClick?.('categories')}
-        >
-          <GridIcon className="transition-transform duration-150 group-hover:scale-105" size={22} />
-          <span className="mt-0.5 text-label-sm tracking-wide text-[11px]">Categories</span>
-          {currentTab === 'categories' ? (
-            <span className="mt-0.5 size-1 rounded-full bg-primary opacity-90 transition-opacity duration-150" />
-          ) : (
-            <span className="mt-0.5 size-1" />
-          )}
-        </Link>
+              if (tab.id === 'wishlist') {
+                return (
+                  <button
+                    key={tab.id}
+                    aria-label={wishlistLabel}
+                    aria-current={currentTab === tab.id ? 'location' : undefined}
+                    aria-haspopup="dialog"
+                    aria-expanded={wishlistOpen}
+                    className={tabClass}
+                    onClick={() => {
+                      setWishlistOpen(true);
+                      onTabClick?.(tab.id);
+                    }}
+                    type="button"
+                  >
+                    <span className="relative" aria-hidden="true">
+                      <HeartIcon filled={selected} size={21} />
+                      {availableCount !== undefined && availableCount > 0 && (
+                        <span className="absolute -top-1 -right-3 grid min-h-4 min-w-4 place-items-center rounded-full bg-primary px-0.5 font-mono text-[9px] leading-none font-bold text-on-primary tabular-nums ring-1 ring-surface">
+                          {availableCount > 99 ? '99+' : availableCount}
+                        </span>
+                      )}
+                    </span>
+                    {tab.label}
+                  </button>
+                );
+              }
 
-        {/* Wishlist Tab */}
-        <button
-          className={cx(
-            'group relative flex h-full min-h-12 flex-col items-center justify-center py-1 transition-colors duration-150 active:scale-95',
-            wishlistOpen || currentTab === 'wishlist'
-              ? 'text-primary font-semibold'
-              : 'text-on-surface-variant hover:text-primary',
-          )}
-          aria-label={wishlist.mode === 'resolving' || wishlist.mode === 'expired' ? 'Wishlist, count unavailable' : `Wishlist, ${wishlistCount} saved products`}
-          aria-haspopup="dialog"
-          aria-expanded={wishlistOpen}
-          onClick={() => { setWishlistOpen(true); onTabClick?.('wishlist'); }}
-          type="button"
-        >
-          <div className="relative">
-            <HeartIcon
-              className="transition-transform duration-150 group-hover:scale-105"
-              filled={wishlistOpen || currentTab === 'wishlist'}
-              size={22}
-            />
-            {wishlistCount > 0 && (
-              <span className="absolute -top-1 -right-3 flex min-h-4 min-w-4 items-center justify-center rounded-full bg-secondary-container px-1 font-mono text-[9px] font-bold text-on-secondary-container tabular-nums">
-                {wishlistCount > 99 ? '99+' : wishlistCount}
-              </span>
-            )}
+              return (
+                <Link
+                  key={tab.id}
+                  aria-current={currentTab === tab.id ? (pathname === tab.href ? 'page' : 'location') : undefined}
+                  className={tabClass}
+                  aria-label={tab.label}
+                  href={tab.href}
+                  onClick={() => onTabClick?.(tab.id)}
+                >
+                  <BottomNavLinkIcon Icon={tab.Icon} label={tab.label} />
+                  {tab.label}
+                </Link>
+              );
+            })}
           </div>
-          <span className="mt-0.5 text-label-sm tracking-wide text-[11px]">Wishlist</span>
-          {wishlistOpen || currentTab === 'wishlist' ? (
-            <span className="mt-0.5 size-1 rounded-full bg-primary opacity-90 transition-opacity duration-150" />
-          ) : (
-            <span className="mt-0.5 size-1" />
-          )}
-        </button>
+        </BottomNavGlass>
+      </nav>
+      <WishlistDrawer isOpen={wishlistOpen} onClose={() => setWishlistOpen(false)} />
+    </>
+  );
+}
 
-        {/* Track Order Tab */}
-        <Link
-          className={cx(
-            'group flex h-full min-h-12 flex-col items-center justify-center py-1 transition-colors duration-150 active:scale-95',
-            currentTab === 'orders'
-              ? 'text-primary font-semibold'
-              : 'text-on-surface-variant hover:text-primary',
-          )}
-          href="/orders/track"
-          onClick={() => onTabClick?.('orders')}
-        >
-          <TruckIcon className="transition-transform duration-150 group-hover:scale-105" size={22} />
-          <span className="mt-0.5 text-label-sm tracking-wide text-[11px]">Track</span>
-          {currentTab === 'orders' ? (
-            <span className="mt-0.5 size-1 rounded-full bg-primary opacity-90 transition-opacity duration-150" />
-          ) : (
-            <span className="mt-0.5 size-1" />
-          )}
-        </Link>
-        <Link
-          className={cx(
-            'group flex h-full min-h-12 flex-col items-center justify-center py-1 transition-colors duration-150',
-            currentTab === 'account' ? 'text-primary font-semibold' : 'text-on-surface-variant hover:text-primary',
-          )}
-          href="/account"
-          onClick={() => onTabClick?.('account')}
-        >
-          <PersonIcon size={22} />
-          <span className="mt-0.5 text-label-sm tracking-wide text-[11px]">Account</span>
-        </Link>
-      </div>
-    </nav>
-    <WishlistDrawer isOpen={wishlistOpen} onClose={() => setWishlistOpen(false)} />
-  </>);
+function BottomNavLinkIcon({
+  Icon,
+  label,
+}: {
+  Icon: typeof StorefrontIcon;
+  label: string;
+}) {
+  const { pending } = useLinkStatus();
+
+  return (
+    <span className="grid size-[21px] place-items-center">
+      {pending ? <Spinner aria-hidden="true" size="sm" /> : <Icon size={21} />}
+      <span className="sr-only" role="status">{pending ? `Opening ${label}…` : ''}</span>
+    </span>
+  );
 }

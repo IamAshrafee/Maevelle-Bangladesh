@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { Button } from '@/components/ui/button';
 import { cx } from '@/components/ui/classnames';
@@ -100,7 +101,7 @@ export function ChatPanel({
       siblings.forEach((element, index) => {
         element.inert = previousInert[index] ?? false;
       });
-      previous?.focus();
+      previous?.focus({ preventScroll: true });
     };
   }, [onClose, open]);
 
@@ -109,7 +110,7 @@ export function ChatPanel({
   const status = chat.conversation?.status;
   const composerAvailable = acceptsMessages && status !== 'CLOSED' && chat.phase === 'ready';
 
-  return (
+  return createPortal(
     <div
       aria-hidden={!open}
       aria-label="Maevelle customer support chat"
@@ -317,6 +318,7 @@ export function ChatPanel({
             ? 'Live chat reconnecting'
             : ''}
       </span>
-    </div>
+    </div>,
+    document.body,
   );
 }

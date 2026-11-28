@@ -1,4 +1,3 @@
-import { BottomNav } from '@/components/layout/bottom-nav';
 import { DesktopFooter } from '@/components/layout/desktop-footer';
 import { MobileFooter } from '@/components/layout/mobile-footer';
 
@@ -11,7 +10,6 @@ export function StorefrontFooter({ storeName = 'Maevelle' }: StorefrontFooterPro
     <>
       <MobileFooter storeName={storeName} />
       <DesktopFooter storeName={storeName} />
-      <BottomNav />
     </>
   );
 }

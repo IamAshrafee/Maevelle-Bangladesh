@@ -2,12 +2,11 @@ import type { Metadata, Viewport } from 'next';
 import { Noto_Sans_Bengali, Playfair_Display, Plus_Jakarta_Sans } from 'next/font/google';
 
 import './globals.css';
+import { StorefrontBottomControls } from '@/components/layout/storefront-bottom-controls';
 import { StorefrontFooter } from '@/components/layout/storefront-footer';
 import { StorefrontHeader } from '@/components/layout/storefront-header';
 import { SkipLink } from '@/components/ui/skip-link';
-import { StorefrontChat } from '@/features/chat/chat-root';
 import { CartFeedback } from '@/features/cart/components/cart-feedback';
-import { AnalyticsConsent } from '@/components/layout/analytics-consent';
 import { storefrontPublicBaseUrl } from '@/lib/env/storefront';
 
 // Fastify is a runtime service in the standalone deployment, so routes must not
@@ -47,9 +46,9 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html className="scroll-pb-[var(--storefront-bottom-clearance,0px)]" lang="en" suppressHydrationWarning>
       <body
-        className={`${uiFont.variable} ${editorialFont.variable} ${bengaliFont.variable}`}
+        className={`${uiFont.variable} ${editorialFont.variable} ${bengaliFont.variable} pb-[var(--storefront-bottom-clearance,0px)]`}
         suppressHydrationWarning
       >
         <SkipLink>Skip to content</SkipLink>
@@ -59,8 +58,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           {children}
         </div>
         <StorefrontFooter />
-        <StorefrontChat />
-        <AnalyticsConsent />
+        <StorefrontBottomControls />
       </body>
     </html>
   );

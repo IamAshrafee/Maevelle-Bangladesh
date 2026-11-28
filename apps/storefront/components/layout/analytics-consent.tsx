@@ -40,20 +40,20 @@ export function AnalyticsConsent() {
       {!open && !dismissed && undecided ? (
         <aside
           aria-label="Privacy choices"
-          className="fixed inset-x-3 bottom-20 z-50 mx-auto max-w-lg rounded-xl border border-border bg-surface-container-lowest p-4 shadow-lg md:bottom-4"
+          className="pointer-events-auto max-h-[42dvh] w-full max-w-lg self-center overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface-container-lowest p-3 shadow-lg min-[35rem]:col-start-1 min-[35rem]:row-start-1 min-[35rem]:justify-self-center"
         >
-          <p className="font-semibold">Your privacy choices</p>
-          <p className="mt-1 text-body-sm text-on-surface-variant">
+          <p className="text-body-md font-semibold">Your privacy choices</p>
+          <p className="mt-0.5 text-body-sm text-on-surface-variant">
             Optional measurement stays off until you choose.
           </p>
-          <div className="mt-3 flex flex-wrap gap-3">
-            <Button variant="outline" onClick={() => void savePrivacyChoices(false, false)}>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button className="min-h-12" size="sm" variant="outline" onClick={() => void savePrivacyChoices(false, false)}>
               Decline optional purposes
             </Button>
-            <Button variant="outline" onClick={() => setOpen(true)}>
+            <Button className="min-h-12" size="sm" variant="outline" onClick={() => setOpen(true)}>
               Choose preferences
             </Button>
-            <Button variant="ghost" onClick={() => setDismissed(true)}>
+            <Button className="min-h-12" size="sm" variant="ghost" onClick={() => setDismissed(true)}>
               Not now
             </Button>
           </div>

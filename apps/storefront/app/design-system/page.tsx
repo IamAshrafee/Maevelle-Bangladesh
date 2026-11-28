@@ -53,6 +53,7 @@ import {
 import { TrustBadges } from '@/components/layout/trust-badges';
 import { AnnouncementBar } from '@/components/layout/announcement-bar';
 import { MobileNavbar } from '@/components/layout/mobile-navbar';
+import { BottomNav } from '@/components/layout/bottom-nav';
 import { DesktopNavbar } from '@/components/layout/desktop-navbar';
 import { MobileFooter } from '@/components/layout/mobile-footer';
 import { DesktopFooter } from '@/components/layout/desktop-footer';
@@ -1936,6 +1937,15 @@ export default function StorefrontDesignSystemPage() {
                   responsive={false}
                   storeName="Maevelle"
                 />
+              </div>
+            </div>
+
+            <div className="overflow-hidden rounded-2xl border border-border/60 bg-surface-container-lowest shadow-xs">
+              <h3 className="border-b border-border/40 bg-surface-container-low px-4 py-2 text-label-md font-semibold text-on-surface">
+                Floating mobile navigation
+              </h3>
+              <div className="bg-linear-[125deg,var(--color-surface-container-low)_0%_25%,var(--color-primary-fixed-dim)_25%_48%,var(--color-surface-dim)_48%_72%,var(--color-surface-container-low)_72%] py-8">
+                <BottomNav activeTab="shop" placement="inline" responsive={false} />
               </div>
             </div>
 

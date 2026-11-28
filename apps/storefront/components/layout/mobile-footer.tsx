@@ -33,8 +33,7 @@ export function MobileFooter({
       aria-label="Mobile and tablet site footer"
       className={cx(
         'border-t border-border/30 bg-surface text-on-surface select-none transition-colors duration-150',
-        // Phone and tablet padding clears the fixed BottomNav and safe area.
-        'px-4 pt-6 pb-28 sm:px-6 sm:pt-8 sm:pb-28',
+        'px-4 py-6 sm:px-6 sm:py-8',
         responsive && 'lg:hidden',
         className,
       )}
