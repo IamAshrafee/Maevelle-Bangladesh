@@ -997,6 +997,7 @@ export interface StorefrontContextDto {
   readonly currency: string;
   readonly locale: string;
   readonly announcement?: string;
+  readonly announcements?: readonly import('./announcements.js').PublicAnnouncementDto[];
 }
 
 export * from './storefront-discovery.js';
@@ -6315,4 +6316,5 @@ export type * from './privacy-preferences.js';
 export type * from './retail-money.js';
 export * from './money-presentation.js';
 export * from './merchandising.js';
+export * from './announcements.js';
 export type * from './inventory-valuation.js';

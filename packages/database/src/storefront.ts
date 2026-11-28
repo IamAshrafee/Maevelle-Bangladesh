@@ -1,5 +1,7 @@
 import { sql, type Kysely } from 'kysely';
+import type { PublicAnnouncementDto, StorefrontContextDto } from '@maevelle/contracts';
 
+import { publicAnnouncements } from './announcement-reads.js';
 import { catalogProductHasCoherentActiveVariants } from './catalog-variant-integrity.js';
 import type { DatabaseSchema } from './index.js';
 import { categoryTreeSql } from './storefront-categories.js';
@@ -15,25 +17,22 @@ export { searchStorefront, type StorefrontDiscoveryQuery } from './storefront-di
 export async function resolveStorefrontContext(
   db: Kysely<DatabaseSchema>,
   organizationCode: string,
-): Promise<
-  | {
-      organizationId: string;
-      storeName: string;
-      currency: string;
-      locale: string;
-      announcement?: string;
-    }
-  | undefined
-> {
+  includeAnnouncements = false,
+): Promise<StorefrontContextDto | undefined> {
+  const announcementColumn = includeAnnouncements
+    ? sql`, ${publicAnnouncements(sql.ref('organization.id'))} as announcements`
+    : sql``;
   const result = await sql<{
     organization_id: string;
     display_name: string;
     default_currency: string;
     default_locale: string;
     storefront_profile: Record<string, unknown> | null;
+    announcements?: PublicAnnouncementDto[];
   }>`
     select organization.id::text as organization_id,organization.display_name,
       organization.default_currency,organization.default_locale,profile.storefront_profile
+      ${announcementColumn}
     from platform.organizations organization
     left join settings.organization_profiles profile on profile.organization_id=organization.id
     where organization.code=${organizationCode} and organization.status='ACTIVE'
@@ -52,6 +51,7 @@ export async function resolveStorefrontContext(
         : row.display_name,
     currency: row.default_currency,
     locale: row.default_locale,
+    ...(includeAnnouncements ? { announcements: row.announcements ?? [] } : {}),
     ...(typeof announcement === 'string' && announcement.trim()
       ? { announcement: announcement.trim() }
       : {}),

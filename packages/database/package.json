@@ -108,6 +108,10 @@
       "types": "./src/promotions.ts",
       "default": "./dist/src/promotions.js"
     },
+    "./announcements": {
+      "types": "./src/announcements.ts",
+      "default": "./dist/src/announcements.js"
+    },
     "./cart": {
       "types": "./src/cart.ts",
       "default": "./dist/src/cart.js"

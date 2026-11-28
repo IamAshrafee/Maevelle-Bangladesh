@@ -1,4 +1,18 @@
-## Current work: Accounts, treasury, and general ledger
+## Storefront Announcement Bar
+
+Phase 1 adds migration `3248_storefront_announcements`, the Announcements Admin
+API, and a bounded `announcements` list on the existing Storefront context
+endpoint. PostgreSQL resolves publication windows. A scheduled replacement keeps
+the current copy live until its start. The five-item public list follows display
+order, and Admin can see exactly which messages it contains.
+
+Phase 2 should render the new list in the navbar and remove the hardcoded
+rotation. An empty list hides the bar. The legacy singular `announcement` field
+supports the previous frontend during rollout. Phase 3 adds the Announcements tab
+under Promotions and replaces the old Organization Settings editor with a link
+to that workspace.
+
+## Accounts, treasury, and general ledger
 
 Treasury now has paginated account search, cross-page COD settlement selection,
 statement import and reconciliation, historical comparison and CSV export,

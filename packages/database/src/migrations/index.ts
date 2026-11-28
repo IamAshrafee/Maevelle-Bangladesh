@@ -179,6 +179,7 @@ export const migrations = {
   '3245_financial_evidence': financialEvidence,
   '3246_pending_finance_commands': pendingFinanceCommands,
   '3247_finance_recovery_review': financeRecoveryReview,
+  '3248_storefront_announcements': storefrontAnnouncements,
 } satisfies Record<string, Migration>;
 
 export const migrationProvider: MigrationProvider = {
@@ -195,6 +196,7 @@ import * as existingStockValuationCorrection from './3234_existing_stock_valuati
 import * as historicalStockCostReview from './3235_historical_stock_cost_review.js';
 import * as exactReturnCost from './3236_exact_return_cost.js';
 import * as financeRecoveryReview from './3247_finance_recovery_review.js';
+import * as storefrontAnnouncements from './3248_storefront_announcements.js';
 import * as pendingFinanceCommands from './3246_pending_finance_commands.js';
 import * as financialEvidence from './3245_financial_evidence.js';
 import * as generalLedger from './3244_general_ledger.js';

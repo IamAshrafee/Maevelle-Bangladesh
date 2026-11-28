@@ -33,9 +33,9 @@ export function registerPublicCatalogRoutes(
   storefrontOrganizationCode: string,
 ): void {
   const db = database.db;
-  async function contextFor(reply: FastifyReply, requestedOrganization?: string) {
+  async function contextFor(reply: FastifyReply, requestedOrganization?: string, includeAnnouncements = false) {
     reply.header('cache-control', 'no-store');
-    const context = await resolveStorefrontContext(db, storefrontOrganizationCode);
+    const context = await resolveStorefrontContext(db, storefrontOrganizationCode, includeAnnouncements);
     if (!context) {
       void reply.code(503).send({
         error: { code: 'STOREFRONT_UNAVAILABLE', message: 'The Storefront is not configured.' },
@@ -50,7 +50,7 @@ export function registerPublicCatalogRoutes(
   }
 
   app.get('/storefront/v1/context', async (_request, reply) => {
-    const context = await contextFor(reply);
+    const context = await contextFor(reply, undefined, true);
     if (context) return { data: context };
     return reply;
   });
