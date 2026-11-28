@@ -9,6 +9,7 @@ import type { DatabaseClient } from '@maevelle/database';
 import type { RuntimeConfig } from '@maevelle/config';
 import { resolveCorrelationId } from '@maevelle/observability';
 import { incrementAuthStorageValue } from '@maevelle/database/platform';
+import { isFinanceWriteGuardError } from '@maevelle/database/finance';
 import type { ShopperAuthEmailSender } from './auth/shopper-auth.js';
 
 import { rateLimitClientIp } from './rate-limit-client.js';
@@ -281,6 +282,14 @@ export function buildApi(options: BuildApiOptions) {
   });
 
   app.setErrorHandler((error, request, reply) => {
+    if (isFinanceWriteGuardError(error)) {
+      request.log.error({ requestId: request.id, route: request.routeOptions.url, code: 'FINANCIAL_SAFETY_BLOCKED' }, 'Financial database guard rejected a write.');
+      return reply.status(409).send({ error: {
+        code: 'FINANCIAL_SAFETY_BLOCKED',
+        message: 'A financial safety check blocked this operation. Refresh the record and review System Integrity before trying another change.',
+        requestId: request.id,
+      } });
+    }
     if (
       typeof error === 'object' &&
       error !== null &&
@@ -312,6 +321,7 @@ export function buildApi(options: BuildApiOptions) {
       request.url.startsWith('/storefront/v1/analytics/') ||
       request.url.startsWith('/admin/analytics/commerce') ||
       /^\/admin\/(?:payments|refunds)(?:[/?]|$)/.test(request.url) ||
+      /^\/admin\/(?:finance|assets)(?:[/?]|$)/.test(request.url) ||
       /^\/storefront\/v1\/(?:checkout|checkouts|orders)(?:[/?]|$)/.test(request.url)
         ? { requestId: request.id, route: request.routeOptions.url }
         : { err: error, requestId: request.id };

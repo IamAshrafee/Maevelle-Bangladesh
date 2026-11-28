@@ -394,7 +394,7 @@ it('keeps a courier remittance shortage separate from an already fulfilled custo
     outstanding: '0.0000',
     settlementStatus: 'SETTLED_BY_RECEIPTS',
   });
-  expect(await listOutstandingCodSettlementPayments(db(), f.organizationId)).toEqual([
+  expect((await listOutstandingCodSettlementPayments(db(), f.organizationId)).items).toEqual([
     expect.objectContaining({ paymentId: c.paymentId, outstandingAmount: '1.0000' }),
   ]);
   await expect(engine.settle(db(), context(f), c.input, key())).rejects.toMatchObject({

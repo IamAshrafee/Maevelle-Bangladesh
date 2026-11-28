@@ -73,9 +73,11 @@ describe('Asset Management', () => {
     expect(after.rows[0]?.count).toBe(before.rows[0]?.count);
     const userId = crypto.randomUUID();
     const membershipId = crypto.randomUUID();
-    await sql`insert into iam.users (id,name,email,email_normalized) values (${userId}::uuid,'Other person',${`${userId}@example.test`},${`${userId}@example.test`});insert into iam.organization_memberships (id,organization_id,user_id,membership_type,status) values (${membershipId}::uuid,${otherOrganizationId},${userId}::uuid,'STANDARD','ACTIVE')`.execute(
+    await sql`insert into iam.users (id,name,email,email_normalized) values (${userId}::uuid,'Other person',${`${userId}@example.test`},${`${userId}@example.test`})`.execute(
       database.db,
     );
+    await sql`insert into iam.organization_memberships (id,organization_id,user_id,membership_type,status)
+      values (${membershipId}::uuid,${otherOrganizationId},${userId}::uuid,'STANDARD','ACTIVE')`.execute(database.db);
     await expect(
       assets.assignAsset(database.db, {
         organizationId,

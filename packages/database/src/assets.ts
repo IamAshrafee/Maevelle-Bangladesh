@@ -1276,24 +1276,6 @@ export async function sellAsset(
   },
 ) {
   return db.transaction().execute(async (tx) => {
-    const a = await lockedAsset(tx, input.organizationId, input.assetId);
-    if (TERMINAL.has(a.status))
-      throw new AssetDomainError('CONFLICT', 'Asset already has a final lifecycle state.');
-    const amount = money(input.amount);
-    if (!amount || Number(amount) <= 0)
-      throw new AssetDomainError('VALIDATION_FAILED', 'Sale amount must be greater than zero.');
-    const account = await sql<{
-      id: string;
-      name: string;
-      currency: string;
-      status: string;
-    }>`select id,name,currency_code as currency,status from finance.financial_accounts where organization_id=${input.organizationId} and id=${input.accountId} for update`.execute(
-      tx,
-    );
-    if (!account.rows[0])
-      throw new AssetDomainError('NOT_FOUND', 'Financial Account was not found.');
-    if (account.rows[0].status !== 'ACTIVE')
-      throw new AssetDomainError('CONFLICT', 'Financial Account is inactive.');
     const c = await claim(tx, {
       organizationId: input.organizationId,
       actorId: input.actorId,
@@ -1306,6 +1288,24 @@ export async function sellAsset(
       if (id) return { id };
       throw new AssetDomainError('CONFLICT', 'Asset sale is already being processed.');
     }
+    const a = await lockedAsset(tx, input.organizationId, input.assetId);
+    if (TERMINAL.has(a.status))
+      throw new AssetDomainError('CONFLICT', 'Asset already has a final lifecycle state.');
+    const amount = money(input.amount);
+    if (!amount || Number(amount) <= 0)
+      throw new AssetDomainError('VALIDATION_FAILED', 'Sale amount must be greater than zero.');
+    const account = await sql<{
+      id: string;
+      name: string;
+      currency: string;
+      status: string;
+    }>`select id,name,currency_code as currency,status from finance.financial_accounts where organization_id=${input.organizationId} and id=${input.accountId} for no key update`.execute(
+      tx,
+    );
+    if (!account.rows[0])
+      throw new AssetDomainError('NOT_FOUND', 'Financial Account was not found.');
+    if (account.rows[0].status !== 'ACTIVE')
+      throw new AssetDomainError('CONFLICT', 'Financial Account is inactive.');
     const number = await nextFinanceNumber(tx, input.organizationId);
     const transaction = await sql<{
       id: string;

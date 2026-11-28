@@ -540,11 +540,12 @@ export async function recordCapitalAccountMovement(
     const transactionType =
       input.type === 'CONTRIBUTION' ? 'CAPITAL_CONTRIBUTION' : 'CAPITAL_WITHDRAWAL';
     const number = await nextTransactionNumber(tx, input.organizationId);
+    const capitalEventId = crypto.randomUUID();
     const transaction = await sql<{ id: string }>`insert into finance.finance_transactions
-      (organization_id,transaction_number,transaction_type,occurred_at,description,source_domain,created_by)
+      (organization_id,transaction_number,transaction_type,occurred_at,description,source_domain,source_id,created_by)
       values (${input.organizationId},${number},${transactionType},${input.occurredAt}::timestamptz,
         ${input.type === 'CONTRIBUTION' ? `Capital contribution from ${owner.display_name}` : `Capital withdrawal by ${owner.display_name}`},
-        'finance.capital_event',${input.actorId}::uuid) returning id`.execute(tx);
+        'finance.capital_event',${capitalEventId}::uuid,${input.actorId}::uuid) returning id`.execute(tx);
     const financeTransactionId = transaction.rows[0]?.id;
     if (!financeTransactionId) throw new Error('Finance transaction was not created.');
     await sql`insert into finance.financial_account_entries
@@ -554,17 +555,14 @@ export async function recordCapitalAccountMovement(
       tx,
     );
     const event = await sql<{ id: string }>`insert into finance.capital_events
-      (organization_id,contributor_id,finance_transaction_id,event_type,amount_delta,currency_code,
+      (id,organization_id,contributor_id,finance_transaction_id,event_type,amount_delta,currency_code,
         financial_account_id,reference,note,occurred_at,created_by)
-      values (${input.organizationId},${input.contributorId}::uuid,${financeTransactionId}::uuid,
+      values (${capitalEventId}::uuid,${input.organizationId},${input.contributorId}::uuid,${financeTransactionId}::uuid,
         ${input.type},${amountDelta}::numeric,${destination.currency_code},${input.accountId}::uuid,
         ${input.reference?.trim() || null},${input.note?.trim() || null},${input.occurredAt}::timestamptz,
         ${input.actorId}::uuid) returning id`.execute(tx);
     const id = event.rows[0]?.id;
     if (!id) throw new Error('Capital event was not created.');
-    await sql`update finance.finance_transactions set source_id=${id}::uuid where id=${financeTransactionId}`.execute(
-      tx,
-    );
     await finishIdempotency(tx, claimed.id, 'finance.capital_event', id, {
       capitalEventId: id,
       financeTransactionId,

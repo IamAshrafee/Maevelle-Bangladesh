@@ -6,6 +6,7 @@ import type { DatabaseSchema } from './index.js';
 import { verifyAnalyticsIntegrity, rebuildAnalyticsProjections } from './analytics.js';
 import { verifyCostingIntegrity } from './costing.js';
 import { verifyFinanceIntegrity } from './finance.js';
+import { scanFinancePostingEvidence } from './finance/safety-status.js';
 import { verifyInventoryIntegrity } from './inventory.js';
 import { verifyNotificationIntegrationIntegrity } from './notifications.js';
 import { verifyPaymentIntegrity } from './payments.js';
@@ -70,6 +71,8 @@ export interface IntegrityCheckDefinition {
 }
 
 const descriptions: Record<string, string> = {
+  FINANCIAL_GUARDS_MISSING: 'Financial database protections are missing or disabled. Restore the guarded schema before recording new money.',
+  FINANCIAL_TRANSACTION_INCOMPLETE: 'A financial transaction has missing or unexpected account entries or a missing source document. Review the authoritative records; do not add a balancing entry blindly.',
   RETURN_RECEIVED_EXCEEDS_AUTHORIZATION: 'Received Return quantity exceeds its authorization.',
   RETURN_RECEIPT_MISSING_INVENTORY:
     'A Return Receipt is missing its authoritative Inventory posting.',
@@ -77,7 +80,7 @@ const descriptions: Record<string, string> = {
   COGS_RECOVERY_WITHOUT_ORIGINAL_COGS: 'A COGS recovery has no original COGS recognition.',
   ACCOUNT_ENTRY_CURRENCY_MISMATCH: 'A Finance entry currency differs from its Account currency.',
   TRANSFER_ENTRY_MISMATCH:
-    'An internal Finance Transfer does not have one balanced pair of entries.',
+    'Transfer entries do not match the exact source, destination, amount, or currency of the transfer.',
   EXPENSE_OVERPAID: 'Expense payments exceed the authoritative Expense obligation.',
   COD_SETTLEMENT_ENTRY_MISMATCH:
     'A COD Settlement does not reconcile to its allocations and Finance entries.',
@@ -388,22 +391,24 @@ export const integrityCheckRegistry: readonly IntegrityCheckDefinition[] = [
   },
   {
     id: 'finance.core',
-    version: 2,
+    version: 4,
     name: 'Finance consistency',
     module: 'Finance',
     category: 'FINANCIAL',
-    description: 'Checks Account currencies, balanced Transfers, Expenses, and COD Settlements.',
+    description: 'Checks treasury, bank statements, and general-ledger journal consistency.',
     invariant:
       'Immutable Finance facts balance and agree with their authoritative source documents.',
     defaultSeverity: 'CRITICAL',
     cost: 'MODERATE',
     supportedScopes: ['ORGANIZATION', 'MODULE'],
-    schedule: 'NIGHTLY',
+    schedule: 'FREQUENT',
     repairKeys: [],
     requiredCapability: 'admin.integrity.view',
     run: async (db, organizationId) => {
       const rows = await verifyFinanceIntegrity(db, organizationId);
-      return { recordsInspected: rows.length, findings: fromCodes(rows, 'finance.record') };
+      const evidence = await scanFinancePostingEvidence(db, organizationId);
+      const count = await sql<{ count: string }>`select ((select count(*) from finance.finance_transactions where organization_id=${organizationId}) + (select count(*) from accounting.journals where organization_id=${organizationId}) + (select count(*) from finance.bank_statements where organization_id=${organizationId} and closed_at is not null))::text as count`.execute(db);
+      return { recordsInspected: Number(count.rows[0]?.count ?? 0), findings: [...fromCodes(rows, 'finance.record'), ...evidence] };
     },
   },
   {
@@ -763,9 +768,9 @@ export async function executeIntegrityRun(
         await persistFindings(connection, { runId, organizationId: claimed.organization_id, definition, findings: result.findings });
         return result;
       };
-      const result = checkId === 'costing.core' ? await db.transaction().execute(async (tx) => {
+      const result = ['costing.core','finance.core'].includes(checkId) ? await db.transaction().execute(async (tx) => {
         // Serialize scan evidence with its persistence so an older snapshot cannot overwrite a newer verification.
-        await sql`select pg_advisory_xact_lock(hashtextextended(${`${claimed.organization_id}:costing.core`}, 0))`.execute(tx);
+        await sql`select pg_advisory_xact_lock(hashtextextended(${`${claimed.organization_id}:${checkId}`}, 0))`.execute(tx);
         return assess(tx);
       }) : await assess(db);
       completed += 1;
@@ -917,7 +922,7 @@ export async function cancelIntegrityRun(
 }
 
 export async function getIntegrityOverview(db: Kysely<DatabaseSchema>, organizationId: string) {
-  const [countsResult, latestRunResult, activeRunResult, moduleRows, recentRows, queueRows] =
+  const [countsResult, latestRunResult, activeRunResult, moduleRows, recentRows, queueRows, coverageRows] =
     await Promise.all([
       sql<{
         open_count: string;
@@ -983,6 +988,20 @@ export async function getIntegrityOverview(db: Kysely<DatabaseSchema>, organizat
         count(*) filter (where status in ('FAILED', 'INTERRUPTED'))::text as failed_runs
       from platform.integrity_runs
       where organization_id = ${organizationId}`.execute(db),
+
+      sql<{
+        check_id: string;
+        check_version: number | null;
+        status: string | null;
+        completed_at: string | null;
+      }>`
+        select distinct on (selected.check_id) selected.check_id, assessment.check_version,
+          assessment.status, assessment.completed_at::text
+        from platform.integrity_runs run
+        cross join lateral unnest(run.selected_check_ids) selected(check_id)
+        left join platform.integrity_run_checks assessment on assessment.run_id=run.id and assessment.check_id=selected.check_id
+        where run.organization_id=${organizationId}
+        order by selected.check_id,run.created_at desc,run.id desc`.execute(db),
     ]);
 
   const counts = countsResult.rows[0];
@@ -1055,20 +1074,29 @@ export async function getIntegrityOverview(db: Kysely<DatabaseSchema>, organizat
     moduleMap.set(row.domain, existing);
   }
 
-  const modules = [...moduleMap.entries()].map(([mod, data]) => ({
-    module: mod,
-    checkCount: data.checkCount,
-    openFindingsCount: data.openFindingsCount,
-    criticalCount: data.criticalCount,
-    lastDetectedAt: data.lastDetectedAt,
-    status: (data.criticalCount > 0
-      ? 'CRITICAL_ISSUES'
-      : data.openFindingsCount > 0
-        ? 'ATTENTION_REQUIRED'
-        : latestRun
-          ? 'HEALTHY'
-          : 'NOT_RUN') as 'HEALTHY' | 'CRITICAL_ISSUES' | 'ATTENTION_REQUIRED' | 'NOT_RUN',
-  }));
+  const coverage = new Map(coverageRows.rows.map(row => [row.check_id, row]));
+  const modules = [...moduleMap.entries()].map(([mod, data]) => {
+    const checks = integrityCheckRegistry.filter(check => check.module === mod);
+    const assessed = checks.some(check => coverage.has(check.id));
+    const completed = checks.length > 0 && checks.every(check => {
+      const result = coverage.get(check.id);
+      const maximumAge = check.schedule === 'FREQUENT' ? 2 * 60 * 60_000
+        : check.schedule === 'NIGHTLY' ? 26 * 60 * 60_000 : Infinity;
+      return result?.status === 'SUCCEEDED' && result.check_version === check.version && result.completed_at &&
+        Date.now() - Date.parse(result.completed_at) <= maximumAge;
+    });
+    return {
+      module: mod,
+      checkCount: data.checkCount,
+      openFindingsCount: data.openFindingsCount,
+      criticalCount: data.criticalCount,
+      lastDetectedAt: data.lastDetectedAt,
+      status: (data.criticalCount > 0 ? 'CRITICAL_ISSUES'
+        : data.openFindingsCount > 0 ? 'ATTENTION_REQUIRED'
+          : completed ? 'HEALTHY' : assessed ? 'ATTENTION_REQUIRED' : 'NOT_RUN') as
+          'HEALTHY' | 'CRITICAL_ISSUES' | 'ATTENTION_REQUIRED' | 'NOT_RUN',
+    };
+  });
 
   const queueHealth = {
     queuedRuns: Number(queueRows.rows[0]?.queued_runs ?? 0),

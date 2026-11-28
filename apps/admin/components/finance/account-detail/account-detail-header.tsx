@@ -41,25 +41,22 @@ function getAccountVisual(type: string) {
     case 'BANK':
       return {
         icon: Landmark,
-        iconBoxClass: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 ring-1 ring-blue-500/20',
-        badgeClass: 'bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/20',
+        iconBoxClass: 'bg-info/10 text-info ring-1 ring-info/20',
+        badgeClass: 'bg-info/10 text-info border-info/20',
         label: 'Bank Account',
       };
     case 'MOBILE_WALLET':
       return {
         icon: Smartphone,
-        iconBoxClass:
-          'bg-purple-500/10 text-purple-600 dark:text-purple-400 ring-1 ring-purple-500/20',
-        badgeClass: 'bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/20',
+        iconBoxClass: 'bg-primary/10 text-primary ring-1 ring-primary/20',
+        badgeClass: 'bg-primary/10 text-primary border-primary/20',
         label: 'Mobile Wallet',
       };
     case 'CASH':
       return {
         icon: Banknote,
-        iconBoxClass:
-          'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 ring-1 ring-emerald-500/20',
-        badgeClass:
-          'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20',
+        iconBoxClass: 'bg-success/10 text-success ring-1 ring-success/20',
+        badgeClass: 'bg-success/10 text-success border-success/20',
         label: 'Cash Account',
       };
     default:
@@ -111,7 +108,7 @@ export function AccountDetailHeader({
           ]}
         />
 
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
           <div className="flex items-start gap-3.5 min-w-0">
             <div
               className={`flex size-11 shrink-0 items-center justify-center rounded-xl ${visual.iconBoxClass}`}
@@ -122,7 +119,7 @@ export function AccountDetailHeader({
 
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground truncate">
+                <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground break-words">
                   {account.name}
                 </h1>
                 <StatusBadge status={account.status} />
@@ -136,7 +133,7 @@ export function AccountDetailHeader({
                   >
                     <span>{account.account_number}</span>
                     {copiedCode ? (
-                      <Check className="size-3 text-emerald-600" />
+                      <Check className="size-3 text-success" />
                     ) : (
                       <Copy className="size-3 text-muted-foreground" />
                     )}
@@ -167,7 +164,7 @@ export function AccountDetailHeader({
           </div>
 
           {/* Action Toolbar */}
-          <div className="flex flex-wrap items-center gap-2 sm:self-center">
+          <div className="flex flex-wrap items-center gap-2 xl:self-center">
             {canTransfer && isAccountActive ? (
               <Button variant="outline" size="sm" onClick={onOpenTransfer} className="gap-1.5">
                 <ArrowLeftRight className="size-3.5" />
@@ -198,7 +195,13 @@ export function AccountDetailHeader({
               <Tooltip>
                 <TooltipTrigger
                   render={
-                    <Button variant="outline" size="sm" onClick={onOpenEdit} className="gap-1.5">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={onOpenEdit}
+                      aria-label="Edit account"
+                      className="gap-1.5"
+                    >
                       <Pencil className="size-3.5" />
                       <span className="hidden sm:inline">Edit</span>
                     </Button>

@@ -1181,6 +1181,18 @@ export const ROUTE_REGISTRY: readonly RouteEntry[] = [
     icon: 'landmark',
   },
   {
+    pattern: '/finance/accounting',
+    href: '/finance/accounting',
+    label: 'General ledger',
+    description: 'Chart of accounts, journals, period close, and trial balance.',
+    pillar: 'finance-intel',
+    pageVariant: 'wide',
+    moduleId: 'finance',
+    capability: 'finance.accounting.view',
+    breadcrumbParent: '/finance',
+    icon: 'landmark',
+  },
+  {
     pattern: '/finance/expenses',
     href: '/finance/expenses',
     label: 'Operating Expenses',
@@ -2333,6 +2345,12 @@ export const MODULE_NAV_CONFIGS: Record<ModuleNavId, readonly ModuleNavItem[]> =
       icon: 'landmark',
       capability: 'finance.accounts.view',
       aliases: ['/finance/accounts/'],
+    },
+    {
+      label: 'General Ledger',
+      href: '/finance/accounting',
+      icon: 'landmark',
+      capability: 'finance.accounting.view',
     },
     {
       label: 'COD Settlements',

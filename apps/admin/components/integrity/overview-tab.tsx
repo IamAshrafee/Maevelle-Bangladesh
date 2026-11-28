@@ -387,7 +387,7 @@ export function OverviewTab({
         {recentFindings.length === 0 ? (
           <EmptyState
             title="No open findings requiring attention"
-            description="All platform integrity checks completed without surfacing unresolved discrepancies."
+            description="No open findings are recorded. Review check coverage and freshness before assuming a domain has been assessed."
             icon={CheckCircle2}
             className="p-8 border border-border bg-card"
           />
@@ -609,13 +609,22 @@ export function OverviewTab({
                     </span>
                     <StatusBadge
                       status={
-                        isCritical
-                          ? 'CRITICAL'
-                          : hasIssues
-                            ? 'ATTENTION'
-                            : latestRun
-                              ? 'HEALTHY'
+                        mod.status === 'HEALTHY'
+                          ? 'Completed clean'
+                          : mod.status === 'CRITICAL_ISSUES'
+                            ? 'CRITICAL'
+                            : mod.status === 'ATTENTION_REQUIRED'
+                              ? 'ATTENTION'
                               : 'NOT_RUN'
+                      }
+                      tone={
+                        mod.status === 'HEALTHY'
+                          ? 'success'
+                          : mod.status === 'CRITICAL_ISSUES'
+                            ? 'danger'
+                            : mod.status === 'ATTENTION_REQUIRED'
+                              ? 'warning'
+                              : 'neutral'
                       }
                     />
                   </div>
@@ -647,7 +656,7 @@ export function OverviewTab({
                   <span className="truncate">
                     {mod.lastDetectedAt
                       ? `Last: ${new Date(mod.lastDetectedAt).toLocaleDateString()}`
-                      : 'Clean record'}
+                      : 'No recorded findings'}
                   </span>
                   <span className="text-primary font-semibold group-hover:translate-x-0.5 transition-transform duration-150 flex items-center shrink-0">
                     Explore

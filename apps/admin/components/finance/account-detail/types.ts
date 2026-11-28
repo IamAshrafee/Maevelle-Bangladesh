@@ -23,7 +23,9 @@ export type LedgerTransactionTypeFilter =
   | 'COD_SETTLEMENT'
   | 'CAPITAL_CONTRIBUTION'
   | 'CAPITAL_WITHDRAWAL'
-  | 'CAPITAL_REVERSAL';
+  | 'CAPITAL_REVERSAL'
+  | 'OWNER_FUNDED_EXPENSE'
+  | 'ASSET_SALE';
 
 export interface LedgerFilterState {
   readonly query: string;

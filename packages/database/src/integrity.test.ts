@@ -135,6 +135,7 @@ describe('durable System Integrity orchestration', () => {
     const initialOverview = await getIntegrityOverview(database.db, tenant.id);
     expect(initialOverview.overallStatus).toBe('NOT_ASSESSED');
     expect(initialOverview.latestRun).toBeNull();
+    expect(initialOverview.modules.every(module=>module.status==='NOT_RUN')).toBe(true);
     expect(initialOverview.checksSummary.total).toBe(13);
 
     // Create a dead letter job to produce a finding
@@ -158,6 +159,8 @@ describe('durable System Integrity orchestration', () => {
       expect.objectContaining({ status: 'SUCCEEDED', findings_detected: 1 }),
     );
     expect(postOverview.recentFindings.length).toBe(1);
+    expect(postOverview.modules.find(module=>module.module==='Finance')?.status).toBe('NOT_RUN');
+    expect(postOverview.modules.find(module=>module.module==='Inventory')?.status).toBe('NOT_RUN');
 
     // Search query filter
     const matchSearch = await listIntegrityFindings(database.db, {

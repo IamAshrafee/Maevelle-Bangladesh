@@ -10,7 +10,8 @@ import { Badge } from '@/components/ui/badge';
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
 import { MoneyField } from '@/components/ui/money-field';
 import { Textarea } from '@/components/ui/textarea';
-import { apiRequest } from '@/lib/api';
+import { useAdminContext } from '@/components/admin-capabilities';
+import { createFinanceCommand } from '@/lib/finance/command';
 import { formatMoney } from '@/lib/finance/types';
 
 export interface SetOpeningBalanceDialogProps {
@@ -27,6 +28,8 @@ export function SetOpeningBalanceDialog({
   onSuccess,
 }: SetOpeningBalanceDialogProps) {
   const [amount, setAmount] = useState('');
+  const owner = useAdminContext();
+  const [sendCommand] = useState(createFinanceCommand);
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,16 +63,13 @@ export function SetOpeningBalanceDialog({
 
     setBusy(true);
     try {
-      await apiRequest(
+      await sendCommand(
         `/admin/finance/accounts/${encodeURIComponent(account.id)}/opening-balance`,
         {
-          method: 'POST',
-          body: JSON.stringify({
-            amount: cleanAmount,
-            description: description.trim() || undefined,
-            idempotencyKey: crypto.randomUUID(),
-          }),
+          amount: cleanAmount,
+          description: description.trim() || undefined,
         },
+        owner,
       );
       handleOpenChange(false);
       await onSuccess();
@@ -115,12 +115,12 @@ export function SetOpeningBalanceDialog({
           </div>
         </div>
 
-        <Alert className="border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-200">
-          <AlertTriangle className="size-4 text-amber-600 dark:text-amber-400" />
+        <Alert className="border-warning/30 bg-warning/10 text-warning">
+          <AlertTriangle className="size-4 text-warning" />
           <AlertTitle className="text-xs font-semibold">One-time action</AlertTitle>
           <AlertDescription className="text-xs">
-            This opening balance can only be set once while the account balance is zero. After
-            posting, it cannot be changed or resubmitted.
+            This opening balance can only be set once, before any account movements. After posting,
+            it cannot be changed or resubmitted.
           </AlertDescription>
         </Alert>
 
@@ -146,6 +146,8 @@ export function SetOpeningBalanceDialog({
           <Textarea
             id="opening-balance-description"
             rows={2}
+            maxLength={500}
+            disabled={busy}
             placeholder="e.g. Initial float, Owner capital, or Cash drawer opening"
             value={description}
             onChange={(e) => setDescription(e.target.value)}

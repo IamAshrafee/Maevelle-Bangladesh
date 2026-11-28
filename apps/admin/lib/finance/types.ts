@@ -4,11 +4,14 @@ import type {
   FinanceLedgerEntryDto,
   FinanceOverviewDto,
   FinanceReconciliationDto,
+  FinanceReconciliationPageDto,
   FinanceTrendsDto,
   FinancialAccountDto,
   OutstandingCodSettlementPaymentDto,
+  OutstandingCodSettlementPageDto,
   PaginatedResultDto,
 } from '@maevelle/contracts';
+import { presentMoney } from '@maevelle/contracts';
 
 export type FinanceSection =
   | 'overview'
@@ -35,7 +38,9 @@ export interface FinanceWorkspaceData {
   readonly ledgerPagination: PaginatedResultDto<FinanceLedgerEntryDto>['pagination'];
   readonly categories: readonly ExpenseCategoryDto[];
   readonly reconciliations: readonly FinanceReconciliationDto[];
+  readonly reconciliationPagination: FinanceReconciliationPageDto['pagination'];
   readonly outstandingCodPayments: readonly OutstandingCodSettlementPaymentDto[];
+  readonly outstandingCodPage: OutstandingCodSettlementPageDto;
   readonly codSettlements: PaginatedResultDto<FinanceCodSettlementDto>;
   readonly overview: FinanceOverviewDto | null;
   readonly trends: FinanceTrendsDto | null;
@@ -49,7 +54,15 @@ export const emptyFinanceWorkspace: FinanceWorkspaceData = {
   ledgerPagination: { page: 1, pageSize: 25, totalItems: 0, totalPages: 0 },
   categories: [],
   reconciliations: [],
+  reconciliationPagination: { page: 1, pageSize: 25, totalItems: 0, totalPages: 0 },
   outstandingCodPayments: [],
+  outstandingCodPage: {
+    items: [],
+    pagination: { page: 1, pageSize: 100, totalItems: 0, totalPages: 0 },
+    totals: [],
+    readyCount: 0,
+    blockedCount: 0,
+  },
   codSettlements: {
     items: [],
     pagination: { page: 1, pageSize: 25, totalItems: 0, totalPages: 0 },
@@ -59,13 +72,7 @@ export const emptyFinanceWorkspace: FinanceWorkspaceData = {
 };
 
 export function formatMoney(amount: string | number, currency = 'BDT'): string {
-  return new Intl.NumberFormat('en-BD', {
-    style: 'currency',
-    currency,
-    currencyDisplay: 'narrowSymbol',
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  }).format(Number(amount));
+  return presentMoney(String(amount), { currency }).text;
 }
 
 export function formatFinanceDate(value: string, withTime = false): string {

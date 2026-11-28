@@ -11,22 +11,27 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type {
   FinanceCodSettlementDto,
   FinanceExpenseDto,
   FinanceLedgerEntryDto,
   FinanceOverviewDto,
-  FinanceReconciliationDto,
+  FinanceReconciliationPageDto,
   FinanceTrendRangeDto,
   FinanceTrendsDto,
   FinancialAccountDto,
-  OutstandingCodSettlementPaymentDto,
+  OutstandingCodSettlementPageDto,
   PaginatedResultDto,
 } from '@maevelle/contracts';
 
-import { useAdminCapability } from '@/components/admin-capabilities';
+import { useAdminCapability, useAdminContext } from '@/components/admin-capabilities';
+import { createFinanceCommand } from '@/lib/finance/command';
+import {
+  ReconciliationControls,
+  type ReconciliationStatus,
+} from '@/components/finance/reconciliation-controls';
 import {
   FinanceCommandDialog,
   type FinanceDialogState,
@@ -35,13 +40,14 @@ import { CodSettlementDialog } from '@/components/finance/cod-settlement-dialog'
 import { CodSettlementSection } from '@/components/finance/cod-settlement-section';
 import { ExpenseControls } from '@/components/finance/expense-controls';
 import {
-  AccountsSection,
+  AccountsTable,
   ActivitySection,
   ExpensesSection,
   FinanceOverview,
   ReconciliationSection,
 } from '@/components/finance/finance-sections';
 import { OperationalFeedback } from '@/components/operational-worklist';
+import { FinanceSafetyPanel } from '@/components/finance/finance-safety-panel';
 import { Button } from '@/components/ui/button';
 import { AdminPage, PageHeader } from '@/components/ui/page-shell';
 import { useQueryParamsSync } from '@/lib/navigation/use-query-params-sync';
@@ -63,6 +69,7 @@ const idempotentPaths = new Set([
   '/admin/finance/expenses',
   '/admin/finance/transfers',
   '/admin/finance/movements',
+  '/admin/finance/reconciliations',
   '/admin/finance/cod-settlements',
 ]);
 
@@ -146,6 +153,8 @@ export function FinanceConsole({
   readonly initialSection?: string | undefined;
 }) {
   const searchParams = useSearchParams();
+  const owner = useAdminContext();
+  const [sendCommand] = useState(createFinanceCommand);
   const paramTab = searchParams.get('tab');
 
   const [activeSection, setActiveSection] = useState<FinanceSection>(() => {
@@ -158,9 +167,7 @@ export function FinanceConsole({
   useEffect(() => {
     if (mode === 'treasury') {
       const currentTab = searchParams.get('tab');
-      if (currentTab) {
-        setActiveSection(resolveTreasurySection(currentTab));
-      }
+      setActiveSection(resolveTreasurySection(currentTab));
     }
   }, [mode, searchParams]);
 
@@ -191,12 +198,17 @@ export function FinanceConsole({
   const canManageCodSettlements = useAdminCapability('finance.cod_settlements.manage');
 
   const [data, setData] = useState<FinanceWorkspaceData>(emptyFinanceWorkspace);
+  const loadSequence = useRef(0);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [dialog, setDialog] = useState<FinanceDialogState>();
+  const [directoryRevision, setDirectoryRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [messageTone, setMessageTone] = useState<'success' | 'warning' | 'danger'>('success');
   const [codSettlementPage, setCodSettlementPage] = useState(1);
+  const [outstandingCodPage, setOutstandingCodPage] = useState(1);
+  const [reconciliationPage, setReconciliationPage] = useState(1);
+  const [reconciliationStatus, setReconciliationStatus] = useState<ReconciliationStatus>('ALL');
   const [codDialogOpen, setCodDialogOpen] = useState(false);
   const [trendRange, setTrendRange] = useState<FinanceTrendRangeDto>('LAST_30_DAYS');
   const [expenseQuery, setExpenseQuery] = useState('');
@@ -213,29 +225,20 @@ export function FinanceConsole({
   const [appliedLedgerQuery, setAppliedLedgerQuery] = useState('');
   const [ledgerDirection, setLedgerDirection] = useState<'ALL' | 'IN' | 'OUT'>('ALL');
   const [ledgerTransactionType, setLedgerTransactionType] = useState('ALL');
-  const [ledgerAccountId, setLedgerAccountId] = useState('');
+  const [ledgerAccount, setLedgerAccount] = useState<FinancialAccountDto | null>(null);
+  const ledgerAccountId = ledgerAccount?.id;
   const [ledgerFrom, setLedgerFrom] = useState('');
   const [ledgerTo, setLedgerTo] = useState('');
   const [ledgerPage, setLedgerPage] = useState(1);
 
   const load = useCallback(async () => {
+    const request = ++loadSequence.current;
     setState('loading');
     try {
       const isOverview = mode === 'overview';
       const isExpenses = mode === 'expenses';
       const isCodSettlements = mode === 'cod-settlements';
-      const needsAccounts =
-        isOverview ||
-        isExpenses ||
-        isCodSettlements ||
-        [
-          'accounts',
-          'expenses',
-          'movements',
-          'transfers',
-          'cod-settlements',
-          'reconciliation',
-        ].includes(activeSection);
+      const needsAccounts = isOverview || isExpenses;
       const needsExpenses = isOverview || isExpenses;
       const needsLedger =
         !isExpenses &&
@@ -305,8 +308,13 @@ export function FinanceConsole({
           ? fetchApiData<readonly ExpenseCategoryDto[]>('/admin/finance/categories')
           : Promise.resolve([]),
         canViewReconciliation && needsChecks
-          ? fetchApiData<readonly FinanceReconciliationDto[]>('/admin/finance/reconciliations')
-          : Promise.resolve([]),
+          ? fetchApiData<FinanceReconciliationPageDto>(
+              `/admin/finance/reconciliations?page=${reconciliationPage}&status=${reconciliationStatus}`,
+            )
+          : Promise.resolve({
+              items: [],
+              pagination: emptyFinanceWorkspace.reconciliationPagination,
+            }),
         canViewCash && isOverview
           ? fetchApiData<FinanceOverviewDto>('/admin/finance/overview')
           : Promise.resolve(null),
@@ -314,10 +322,10 @@ export function FinanceConsole({
           ? fetchApiData<FinanceTrendsDto>(`/admin/finance/trends?range=${trendRange}`)
           : Promise.resolve(null),
         canViewCodSettlements && needsCodSettlements
-          ? fetchApiData<readonly OutstandingCodSettlementPaymentDto[]>(
-              '/admin/finance/cod-settlements/outstanding',
+          ? fetchApiData<OutstandingCodSettlementPageDto>(
+              `/admin/finance/cod-settlements/outstanding?page=${outstandingCodPage}&pageSize=100`,
             )
-          : Promise.resolve([]),
+          : Promise.resolve(emptyFinanceWorkspace.outstandingCodPage),
         canViewCodSettlements && needsCodSettlements
           ? fetchApiData<PaginatedResultDto<FinanceCodSettlementDto>>(
               `/admin/finance/cod-settlements?page=${codSettlementPage}&pageSize=25`,
@@ -327,34 +335,25 @@ export function FinanceConsole({
               pagination: { page: 1, pageSize: 25, totalItems: 0, totalPages: 0 },
             }),
       ]);
-      setData((prev) => ({
-        accounts: accounts.length > 0 || !prev.accounts.length ? accounts : prev.accounts,
-        expenses:
-          expenseResult.items.length > 0 || !prev.expenses.length
-            ? expenseResult.items
-            : prev.expenses,
+      if (request !== loadSequence.current) return;
+      setData({
+        accounts,
+        expenses: expenseResult.items,
         expensePagination: expenseResult.pagination,
-        ledger:
-          ledgerResult.items.length > 0 || !prev.ledger.length ? ledgerResult.items : prev.ledger,
+        ledger: ledgerResult.items,
         ledgerPagination: ledgerResult.pagination,
-        categories: categories.length > 0 || !prev.categories.length ? categories : prev.categories,
-        reconciliations:
-          reconciliations.length > 0 || !prev.reconciliations.length
-            ? reconciliations
-            : prev.reconciliations,
-        outstandingCodPayments:
-          outstandingCodPayments.length > 0 || !prev.outstandingCodPayments.length
-            ? outstandingCodPayments
-            : prev.outstandingCodPayments,
-        codSettlements:
-          codSettlements.items.length > 0 || !prev.codSettlements.items.length
-            ? codSettlements
-            : prev.codSettlements,
-        overview: financeOverview ?? prev.overview,
-        trends: financeTrends ?? prev.trends,
-      }));
+        categories,
+        reconciliations: reconciliations.items,
+        reconciliationPagination: reconciliations.pagination,
+        outstandingCodPayments: outstandingCodPayments.items,
+        outstandingCodPage: outstandingCodPayments,
+        codSettlements,
+        overview: financeOverview ?? null,
+        trends: financeTrends ?? null,
+      });
       setState('ready');
     } catch (error) {
+      if (request !== loadSequence.current) return;
       setMessage(error instanceof Error ? error.message : 'Finance could not be loaded.');
       setMessageTone('danger');
       setState('error');
@@ -369,6 +368,9 @@ export function FinanceConsole({
     canViewExpenses,
     canViewReconciliation,
     codSettlementPage,
+    outstandingCodPage,
+    reconciliationPage,
+    reconciliationStatus,
     expenseAccountId,
     expenseCategoryId,
     expenseFrom,
@@ -398,21 +400,17 @@ export function FinanceConsole({
         idempotentPaths.has(path) ||
         path.endsWith('/pay') ||
         path.endsWith('/owner-funded-payments');
-      await fetchApiData(path, {
-        method: 'POST',
-        body: JSON.stringify({
-          ...body,
-          ...(requiresKey ? { idempotencyKey: crypto.randomUUID() } : {}),
-        }),
-      });
+      await sendCommand(path, body, owner, requiresKey);
       setDialog(undefined);
       setCodDialogOpen(false);
       setMessage('Financial record saved. Balances and activity have been refreshed.');
       setMessageTone('success');
+      setDirectoryRevision((revision) => revision + 1);
       await load();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'The finance operation was rejected.');
       setMessageTone('danger');
+      throw error;
     } finally {
       setBusy(false);
     }
@@ -450,7 +448,7 @@ export function FinanceConsole({
       canManageCodSettlements ? (
         <Button
           onClick={() => setCodDialogOpen(true)}
-          disabled={!data.outstandingCodPayments.some((payment) => payment.canSettle)}
+          disabled={data.outstandingCodPage.readyCount === 0}
         >
           <Banknote /> Record settlement
         </Button>
@@ -492,7 +490,6 @@ export function FinanceConsole({
       key: 'accounts' as const,
       label: 'Accounts',
       icon: Landmark,
-      badge: data.accounts.length || undefined,
     },
     {
       key: 'movements' as const,
@@ -503,7 +500,7 @@ export function FinanceConsole({
       key: 'cod-settlements' as const,
       label: 'COD settlements',
       icon: Banknote,
-      badge: data.outstandingCodPayments.filter((p) => p.canSettle).length || undefined,
+      badge: data.outstandingCodPage.readyCount || undefined,
     },
     {
       key: 'reconciliation' as const,
@@ -517,7 +514,7 @@ export function FinanceConsole({
 
   return (
     <AdminPage variant="wide">
-      <div className="grid gap-6">
+      <div className="grid min-w-0 grid-cols-1 gap-6">
         <PageHeader
           eyebrow="Payments & finance"
           title={copy.title}
@@ -525,6 +522,7 @@ export function FinanceConsole({
           actions={actions}
         />
         {message ? <OperationalFeedback tone={messageTone}>{message}</OperationalFeedback> : null}
+        {mode !== 'expenses' && canViewAccounts ? <FinanceSafetyPanel /> : null}
 
         {mode === 'treasury' ? (
           <Tabs
@@ -532,9 +530,9 @@ export function FinanceConsole({
             onValueChange={(val) => {
               handleTabChange(val as FinanceSection);
             }}
-            className="w-full"
+            className="w-full min-w-0 max-w-full"
           >
-            <TabsList className="inline-flex h-9 w-full justify-start overflow-x-auto overscroll-x-contain sm:w-fit">
+            <TabsList className="inline-flex min-h-12 w-full max-w-full justify-start overflow-x-auto overflow-y-hidden p-0.5 overscroll-x-contain sm:w-fit">
               {treasuryTabs.map((tab) => {
                 const Icon = tab.icon;
                 return (
@@ -650,19 +648,23 @@ export function FinanceConsole({
           />
         ) : null}
 
-        {state === 'ready' && mode === 'treasury' && activeSection === 'accounts' ? (
-          <AccountsSection
-            accounts={data.accounts}
-            onTransfer={(accountId) =>
-              setDialog({ kind: 'transfer', defaultSourceAccountId: accountId })
-            }
-            onViewActivity={(accountId) => {
-              setLedgerAccountId(accountId);
+        {canViewAccounts && mode === 'treasury' && activeSection === 'accounts' ? (
+          <AccountsTable
+            key={owner.organizationId}
+            organizationId={owner.organizationId}
+            revision={directoryRevision}
+            onTransfer={canTransfer ? (account) =>
+              setDialog({ kind: 'transfer', defaultSourceAccount: account })
+              : undefined}
+
+            onViewActivity={canViewCash ? (account) => {
+              setLedgerAccount(account);
+              setLedgerPage(1);
               handleTabChange('movements');
-            }}
-            onReconcile={(accountId) =>
-              setDialog({ kind: 'balance-check', defaultAccountId: accountId })
-            }
+            } : undefined}
+            onReconcile={canManageReconciliation ? (account) =>
+              setDialog({ kind: 'balance-check', defaultAccount: account })
+              : undefined}
             onCreateAccount={canManageAccounts ? () => setDialog({ kind: 'account' }) : undefined}
           />
         ) : null}
@@ -684,10 +686,9 @@ export function FinanceConsole({
             query={ledgerQuery}
             direction={ledgerDirection}
             transactionType={ledgerTransactionType}
-            accountId={ledgerAccountId}
+            selectedAccount={ledgerAccount}
             from={ledgerFrom}
             to={ledgerTo}
-            accounts={data.accounts}
             loading={busy}
             onQueryChange={setLedgerQuery}
             onDirectionChange={(dir) => {
@@ -698,8 +699,8 @@ export function FinanceConsole({
               setLedgerTransactionType(type);
               setLedgerPage(1);
             }}
-            onAccountChange={(id) => {
-              setLedgerAccountId(id);
+            onAccountChange={(account) => {
+              setLedgerAccount(account);
               setLedgerPage(1);
             }}
             onFromChange={(f) => {
@@ -725,7 +726,7 @@ export function FinanceConsole({
               setAppliedLedgerQuery('');
               setLedgerDirection('ALL');
               setLedgerTransactionType('ALL');
-              setLedgerAccountId('');
+              setLedgerAccount(null);
               setLedgerFrom('');
               setLedgerTo('');
               setLedgerPage(1);
@@ -735,12 +736,24 @@ export function FinanceConsole({
         ) : null}
 
         {state === 'ready' && mode === 'treasury' && activeSection === 'reconciliation' ? (
-          <ReconciliationSection
-            checks={data.reconciliations}
-            canManage={canManageReconciliation}
-            onResolve={(check) => setDialog({ kind: 'reconciliation-resolution', check })}
-            onReopen={(check) => setDialog({ kind: 'reconciliation-reopen', check })}
-          />
+          <div className="grid gap-4">
+            <ReconciliationControls
+              pagination={data.reconciliationPagination}
+              status={reconciliationStatus}
+              onPageChange={setReconciliationPage}
+              onStatusChange={(value) => {
+                setReconciliationStatus(value);
+                setReconciliationPage(1);
+              }}
+            />
+            <ReconciliationSection
+              checks={data.reconciliations}
+              filtered={reconciliationStatus !== 'ALL'}
+              canManage={canManageReconciliation}
+              onResolve={(check) => setDialog({ kind: 'reconciliation-resolution', check })}
+              onReopen={(check) => setDialog({ kind: 'reconciliation-reopen', check })}
+            />
+          </div>
         ) : null}
 
         {state === 'ready' &&
@@ -748,6 +761,8 @@ export function FinanceConsole({
           (mode === 'treasury' && activeSection === 'cod-settlements')) ? (
           <CodSettlementSection
             outstanding={data.outstandingCodPayments}
+            queue={data.outstandingCodPage}
+            onQueuePageChange={setOutstandingCodPage}
             settlements={data.codSettlements}
             onPageChange={setCodSettlementPage}
           />
@@ -764,9 +779,10 @@ export function FinanceConsole({
         {codDialogOpen ? (
           <CodSettlementDialog
             open
+            page={data.outstandingCodPage.pagination.page} totalPages={data.outstandingCodPage.pagination.totalPages}
+            onPageChange={setOutstandingCodPage}
             payments={data.outstandingCodPayments}
-            accounts={data.accounts}
-            busy={busy}
+            busy={busy || state === 'loading'}
             onOpenChange={setCodDialogOpen}
             onCommand={command}
           />

@@ -168,8 +168,17 @@ export const migrations = {
   '3234_existing_stock_valuation_correction': existingStockValuationCorrection,
   '3235_historical_stock_cost_review': historicalStockCostReview,
   '3236_exact_return_cost': exactReturnCost,
+  '3237_finance_write_guards': financeWriteGuards,
   '3238_historical_cost_posting': historicalCostPosting,
   '3239_reviewed_cost_posting_authorization':reviewedCostPostingAuthorization,
+  '3240_statement_date': statementDate,
+  '3241_transfer_reversal': transferReversal,
+  '3242_bank_statements': bankStatements,
+  '3243_adjustment_reversal': adjustmentReversal,
+  '3244_general_ledger': generalLedger,
+  '3245_financial_evidence': financialEvidence,
+  '3246_pending_finance_commands': pendingFinanceCommands,
+  '3247_finance_recovery_review': financeRecoveryReview,
 } satisfies Record<string, Migration>;
 
 export const migrationProvider: MigrationProvider = {
@@ -185,5 +194,14 @@ import * as existingStockValuation from './3233_existing_stock_valuation.js';
 import * as existingStockValuationCorrection from './3234_existing_stock_valuation_correction.js';
 import * as historicalStockCostReview from './3235_historical_stock_cost_review.js';
 import * as exactReturnCost from './3236_exact_return_cost.js';
+import * as financeRecoveryReview from './3247_finance_recovery_review.js';
+import * as pendingFinanceCommands from './3246_pending_finance_commands.js';
+import * as financialEvidence from './3245_financial_evidence.js';
+import * as generalLedger from './3244_general_ledger.js';
+import * as adjustmentReversal from './3243_adjustment_reversal.js';
+import * as bankStatements from './3242_bank_statements.js';
+import * as transferReversal from './3241_transfer_reversal.js';
+import * as statementDate from './3240_statement_date.js';
+import * as financeWriteGuards from './3237_finance_write_guards.js';
 import * as historicalCostPosting from './3238_historical_cost_posting.js';
 import * as reviewedCostPostingAuthorization from './3239_reviewed_cost_posting_authorization.js';

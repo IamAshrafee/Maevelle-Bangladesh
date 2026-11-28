@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { DatabaseClient } from '@maevelle/database';
 import { findActiveAdminContext } from '@maevelle/database/platform';
 import { resolveTwoFactorAccessState } from '@maevelle/database/iam';
+import { getFinanceDatabaseGuards } from '@maevelle/database/finance';
 import type { MaevelleAuth } from './auth.js';
 
 /** Authentication and organization security policy are mandatory before route-specific RBAC. */
@@ -35,6 +36,19 @@ export function registerAdminAccessGuard(
           .send({ error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' } });
       }
       const selected = request.headers['x-organization-id'];
+      const expectedActor = request.headers['x-expected-actor-id'];
+      if (typeof expectedActor === 'string' && expectedActor !== session.user.id) {
+        return reply
+          .code(409)
+          .send({
+            error: {
+              code: 'FINANCIAL_OWNER_CHANGED',
+              message:
+                'Your signed-in account changed. Reload the authorized workspace and review the original financial request before another action.',
+              requestId: request.id,
+            },
+          });
+      }
       const active = await findActiveAdminContext(database.db, session.user.id, {
         ...(typeof selected === 'string' ? { organizationId: selected } : {}),
       });
@@ -67,6 +81,33 @@ export function registerAdminAccessGuard(
             details: { enrollmentDeadline: state.policy.enrollmentDeadline },
           },
         });
+      }
+      const moneyMutation =
+        !['GET', 'HEAD', 'OPTIONS'].includes(request.method) &&
+        /^\/admin\/(?:finance|payments|refunds|assets)(?:\/|$)/.test(path);
+      if (moneyMutation) {
+        let guarded = false;
+        try {
+          guarded = (await getFinanceDatabaseGuards(database.db)).enforced;
+        } catch {
+          /* An unavailable guard catalog must not permit a financial write. */
+        }
+        if (!guarded) {
+          request.log.error(
+            { requestId: request.id, code: 'FINANCIAL_PROTECTION_UNAVAILABLE' },
+            'Financial writes blocked: database guards could not be verified.',
+          );
+          return reply
+            .code(503)
+            .send({
+              error: {
+                code: 'FINANCIAL_PROTECTION_UNAVAILABLE',
+                message:
+                  'Financial writes are temporarily blocked because database protections could not be verified. Contact the operator; this request was not executed.',
+                requestId: request.id,
+              },
+            });
+        }
       }
     } catch {
       request.log.warn(

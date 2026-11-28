@@ -560,7 +560,9 @@ describe('payment facts, manual wallet verification, and refunds', () => {
       idempotencyKey: crypto.randomUUID(),
     });
     await expect(
-      finance.listOutstandingCodSettlementPayments(database.db, input.organizationId),
+      finance
+        .listOutstandingCodSettlementPayments(database.db, input.organizationId)
+        .then((result) => result.items),
     ).resolves.toEqual([
       expect.objectContaining({
         paymentId: payment.id,
@@ -678,7 +680,9 @@ describe('payment facts, manual wallet verification, and refunds', () => {
       }),
     ).rejects.toMatchObject({ code: 'CONFLICT' });
     await expect(
-      finance.listOutstandingCodSettlementPayments(database.db, input.organizationId),
+      finance
+        .listOutstandingCodSettlementPayments(database.db, input.organizationId)
+        .then((result) => result.items),
     ).resolves.toEqual([
       expect.objectContaining({
         paymentId: payment.id,
@@ -706,16 +710,52 @@ describe('payment facts, manual wallet verification, and refunds', () => {
         },
       ],
     });
-    await finance.createCodSettlement(database.db, {
+    // Extra unrelated funds ensure the account balance cannot mask an
+    // over-allocation race against this individual Payment.
+    const beyondQueue = await finance.listOutstandingCodSettlementPayments(
+      database.db,
+      input.organizationId,
+      { page: 2, pageSize: 1 },
+    );
+    expect(beyondQueue.items).toEqual([]);
+    expect(beyondQueue.pagination).toMatchObject({ totalItems: 1, totalPages: 1 });
+    expect(beyondQueue.totals).toEqual([{ currency: 'BDT', amount: '561.0000' }]);
+    await finance.createExternalMovement(database.db, {
       organizationId: input.organizationId,
       actorId: financeActor,
-      destinationAccountId: bank.id,
-      remittanceReference: 'TEST-REMIT-002',
-      allocations: [{ paymentId: payment.id, amount: '561.0000' }],
+      accountId: holding.id,
+      amount: '561',
+      description: 'Unrelated courier-held funds',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const competingSettlements = await Promise.allSettled(
+      [0, 1].map((index) =>
+        finance.createCodSettlement(database.db, {
+          organizationId: input.organizationId,
+          actorId: financeActor,
+          destinationAccountId: bank.id,
+          remittanceReference: `TEST-REMIT-002-${index}`,
+          allocations: [{ paymentId: payment.id, amount: '561.0000' }],
+          idempotencyKey: crypto.randomUUID(),
+        }),
+      ),
+    );
+    expect(competingSettlements.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(competingSettlements.find((result) => result.status === 'rejected')).toMatchObject({
+      reason: { code: 'CONFLICT' },
+    });
+    await finance.createExternalMovement(database.db, {
+      organizationId: input.organizationId,
+      actorId: financeActor,
+      accountId: holding.id,
+      amount: '-561',
+      description: 'Remove unrelated courier-held fixture funds',
       idempotencyKey: crypto.randomUUID(),
     });
     await expect(
-      finance.listOutstandingCodSettlementPayments(database.db, input.organizationId),
+      finance
+        .listOutstandingCodSettlementPayments(database.db, input.organizationId)
+        .then((result) => result.items),
     ).resolves.toEqual([]);
     const balances = await finance.listFinancialAccounts(database.db, input.organizationId);
     expect(decimal(balances.find((value) => value.id === holding.id)?.ledger_balance)).toBe(

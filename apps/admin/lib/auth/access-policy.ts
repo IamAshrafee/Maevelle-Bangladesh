@@ -84,6 +84,7 @@ const pageCapabilities: readonly (readonly [string, string])[] = [
   ['/rto', 'returns.view'],
   ['/returns', 'returns.view'],
   ['/payments', 'payments.view'],
+  ['/finance/accounting', 'finance.accounting.view'],
   ['/finance', 'finance.view'],
   ['/costing/needs-valuation/batch', 'costing.valuation.post'],
   ['/costing/needs-valuation', 'costing.view'],

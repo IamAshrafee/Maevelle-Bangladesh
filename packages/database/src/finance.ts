@@ -2,15 +2,13 @@ import { sql, type Kysely } from 'kysely';
 import type { DatabaseSchema } from './index.js';
 import { appendAuditEvent, claimIdempotencyRecord, IdempotencyKeyReuseError } from './platform.js';
 import { nextFinanceNumber as nextNumber } from './finance/document-numbers.js';
+import { completeFinanceTransaction, replayFinanceTransaction } from './finance/command-result.js';
+import { getFinanceSafetyStatus } from './finance/safety-status.js';
 
-export class FinanceDomainError extends Error {
-  public constructor(
-    public readonly code: 'NOT_FOUND' | 'CONFLICT' | 'VALIDATION_FAILED',
-    message: string,
-  ) {
-    super(message);
-  }
-}
+import { FinanceDomainError } from './finance/error.js';
+export { FinanceDomainError } from './finance/error.js';
+export { isFinanceWriteGuardError } from './finance/error.js';
+export { getFinanceSafetyStatus, getFinanceDatabaseGuards } from './finance/safety-status.js';
 const money = /^(?:0|[1-9]\d*)(?:\.\d{1,4})?$/;
 const signedMoney = /^-?(?:0|[1-9]\d*)(?:\.\d{1,4})?$/;
 
@@ -25,6 +23,11 @@ function moneyUnits(value: string): bigint {
   const negative = normalized.startsWith('-');
   const unsigned = negative ? normalized.slice(1) : normalized;
   const [whole = '0', fraction = ''] = unsigned.split('.');
+  if (whole.length > 16)
+    throw new FinanceDomainError(
+      'VALIDATION_FAILED',
+      'Amount exceeds the supported monetary range.',
+    );
   const result = BigInt(whole) * 10_000n + BigInt(fraction.padEnd(4, '0'));
   return negative ? -result : result;
 }
@@ -590,6 +593,7 @@ export async function getFinancialAccountDetail(
     hasOpeningBalance: Boolean(account.has_opening_balance),
     canSetOpeningBalance:
       !account.has_opening_balance &&
+      Number(account.entry_count) === 0 &&
       moneyUnits(account.ledger_balance) === 0n &&
       account.status === 'ACTIVE',
     summary: {
@@ -669,6 +673,7 @@ export async function listLedger(
       amount_delta: string;
       currency_code: string;
       created_at: string;
+      reversed_by_number: string | null;
       transaction_id: string;
       transaction_number: string;
       transaction_type: string;
@@ -678,6 +683,8 @@ export async function listLedger(
       account_id: string;
       account_name: string;
     }>`select entry.id::text,entry.amount_delta::text,entry.currency_code,
+      (select reversal.transaction_number from finance.finance_transactions reversal where reversal.organization_id=entry.organization_id
+        and reversal.source_domain in ('finance.transfer_reversal','finance.adjustment_reversal') and reversal.source_id=transaction.id) as reversed_by_number,
       transaction.occurred_at::text as created_at,transaction.id as transaction_id,
       transaction.transaction_number,transaction.transaction_type,transaction.description,
       transaction.source_domain,transaction.source_id,account.id as account_id,account.name as account_name
@@ -730,7 +737,7 @@ export async function changeFinancialAccountStatus(
       status: 'ACTIVE' | 'INACTIVE';
       version: string;
     }>`select status,version::text from finance.financial_accounts
-      where organization_id=${input.organizationId} and id=${input.accountId} for update`.execute(
+      where organization_id=${input.organizationId} and id=${input.accountId} for no key update`.execute(
       tx,
     );
     const account = current.rows[0];
@@ -805,7 +812,7 @@ export async function updateFinancialAccount(
     }>`select id, name, reference_label, version::text
        from finance.financial_accounts
        where organization_id = ${input.organizationId} and id = ${input.accountId}
-       for update`.execute(tx);
+       for no key update`.execute(tx);
 
     const account = current.rows[0];
     if (!account) {
@@ -999,6 +1006,7 @@ export async function setFinancialAccountOpeningBalance(
         organizationId: input.organizationId,
         accountId: input.accountId,
         amount: rawAmount,
+        description: input.description?.trim() || 'Opening balance',
       },
     });
 
@@ -1019,12 +1027,18 @@ export async function setFinancialAccountOpeningBalance(
       }
     }
 
+    // Lock before reading entries: a statement waiting on a row lock can retain
+    // a snapshot taken before the preceding money command committed.
+    await sql`select id from finance.financial_accounts
+      where organization_id=${input.organizationId} and id=${input.accountId}
+      for no key update`.execute(tx);
     const accountResult = await sql<{
       id: string;
       status: string;
       currency_code: string;
       ledger_balance: string;
       has_opening_balance: boolean;
+      has_entries: boolean;
     }>`select account.id, account.status, account.currency_code,
         coalesce((
           select sum(entry.amount_delta)
@@ -1038,11 +1052,14 @@ export async function setFinancialAccountOpeningBalance(
             and t.source_domain = 'finance.account'
             and t.source_id = account.id
             and t.transaction_type = 'OPENING_BALANCE'
-        ) as has_opening_balance
+        ) as has_opening_balance,
+        exists(select 1 from finance.financial_account_entries entry
+          where entry.organization_id=account.organization_id
+            and entry.financial_account_id=account.id) as has_entries
       from finance.financial_accounts account
       where account.organization_id = ${input.organizationId}
         and account.id = ${input.accountId}
-      for update`.execute(tx);
+      `.execute(tx);
 
     const account = accountResult.rows[0];
     if (!account) {
@@ -1060,10 +1077,10 @@ export async function setFinancialAccountOpeningBalance(
         'An opening balance has already been set for this account.',
       );
     }
-    if (moneyUnits(account.ledger_balance) !== 0n) {
+    if (account.has_entries || moneyUnits(account.ledger_balance) !== 0n) {
       throw new FinanceDomainError(
         'CONFLICT',
-        'Opening balance can only be set when current account balance is zero.',
+        'Opening balance can only be set before the first account movement.',
       );
     }
 
@@ -1116,7 +1133,13 @@ export async function createExpenseCategory(
 }
 export async function listExpenseCategories(db: Kysely<DatabaseSchema>, org: string) {
   return (
-    await sql`select id,code,name,classification,status from finance.expense_categories where organization_id=${org} order by name`.execute(
+    await sql<{
+      id: string;
+      code: string;
+      name: string;
+      classification: string;
+      status: string;
+    }>`select id,code,name,classification,status from finance.expense_categories where organization_id=${org} order by name`.execute(
       db,
     )
   ).rows;
@@ -1679,7 +1702,9 @@ export async function updateExpense(
     const exp = await sql<{
       id: string;
       status: string;
-    }>`select id, status from finance.expenses where organization_id=${input.organizationId} and id=${input.expenseId}::uuid for update`.execute(tx);
+    }>`select id, status from finance.expenses where organization_id=${input.organizationId} and id=${input.expenseId}::uuid for update`.execute(
+      tx,
+    );
     if (!exp.rows[0]) throw new FinanceDomainError('NOT_FOUND', 'Expense was not found.');
     if (exp.rows[0].status === 'CANCELLED') {
       throw new FinanceDomainError('CONFLICT', 'Cancelled expense details cannot be modified.');
@@ -1691,7 +1716,9 @@ export async function updateExpense(
       notes = case when ${input.notes !== undefined} then ${input.notes?.trim() || null} else notes end,
       version = version + 1,
       updated_at = now()
-      where organization_id = ${input.organizationId} and id = ${input.expenseId}::uuid`.execute(tx);
+      where organization_id = ${input.organizationId} and id = ${input.expenseId}::uuid`.execute(
+      tx,
+    );
 
     await appendAuditEvent(tx, {
       organizationId: input.organizationId,
@@ -2289,9 +2316,7 @@ export async function adjustExpense(
     return { id: adjustmentId, expenseId: input.expenseId, version };
   });
 }
-export async function createInternalTransfer(
-  db: Kysely<DatabaseSchema>,
-  input: {
+type TransferInput = {
     organizationId: string;
     actorId: string;
     sourceAccountId: string;
@@ -2299,15 +2324,47 @@ export async function createInternalTransfer(
     amount: string;
     reference?: string;
     idempotencyKey: string;
-  },
-) {
+  };
+export async function createInternalTransfer(db: Kysely<DatabaseSchema>, input: TransferInput) {
+  return db.transaction().execute(tx=>postTransfer(tx,input));
+}
+
+export async function reverseInternalTransfer(db: Kysely<DatabaseSchema>, input: {
+  organizationId:string;actorId:string;transactionId:string;reason:string;idempotencyKey:string;
+}) {
+  const reason=input.reason.trim();
+  if(reason.length<4 || reason.length>500) throw new FinanceDomainError('VALIDATION_FAILED','Enter a correction reason of 4 to 500 characters.');
+  return db.transaction().execute(async tx=>{
+    const original=(await sql<{source_account_id:string;destination_account_id:string;amount:string;transaction_number:string;source_domain:string|null}>`
+      select d.source_account_id,d.destination_account_id,d.amount::text,t.transaction_number,t.source_domain
+      from finance.internal_transfers d join finance.finance_transactions t on t.organization_id=d.organization_id and t.id=d.finance_transaction_id
+      where d.organization_id=${input.organizationId} and t.id=${input.transactionId} for update of d`.execute(tx)).rows[0];
+    if(!original) throw new FinanceDomainError('NOT_FOUND','Transfer was not found.');
+    if(original.source_domain==='finance.transfer_reversal') throw new FinanceDomainError('CONFLICT','This entry is already a reversal.');
+    return postTransfer(tx,{organizationId:input.organizationId,actorId:input.actorId,sourceAccountId:original.destination_account_id,
+      destinationAccountId:original.source_account_id,amount:original.amount,idempotencyKey:input.idempotencyKey,
+      reference:`Reversal of ${original.transaction_number}: ${reason}`},input.transactionId);
+  });
+}
+
+async function postTransfer(tx: Kysely<DatabaseSchema>,input:TransferInput,original?:string) {
   const cleanAmount = input.amount.replace(/,/g, '').trim();
   const cleanReference = input.reference?.trim() || null;
   const amount = positive(cleanAmount, 'Transfer amount');
 
-  return db.transaction().execute(async (tx) => {
+
     if (input.sourceAccountId === input.destinationAccountId)
       throw new FinanceDomainError('VALIDATION_FAILED', 'Transfer accounts must differ.');
+    const c = await claim(tx, {
+      organizationId: input.organizationId,
+      actorId: input.actorId,
+      operation: original ? 'finance.transfer.reverse' : 'finance.transfer.create',
+      key: input.idempotencyKey,
+      body: { ...input, amount: cleanAmount, reference: cleanReference },
+    });
+    if (!c.created) return replayFinanceTransaction(tx, c.id);
+    if (original && (await sql`select id from finance.finance_transactions where organization_id=${input.organizationId} and source_domain='finance.transfer_reversal' and source_id=${original}`.execute(tx)).rows.length)
+      throw new FinanceDomainError('CONFLICT','This transfer already has a reversal.');
     const ids = [input.sourceAccountId, input.destinationAccountId].sort();
     for (const id of ids) await account(tx, input.organizationId, id, true);
     const source = await account(tx, input.organizationId, input.sourceAccountId);
@@ -2327,18 +2384,10 @@ export async function createInternalTransfer(
         'CONFLICT',
         `Source account has insufficient balance (available: ${source.currency_code} ${moneyFromUnits(moneyUnits(sourceBalance))}).`,
       );
-    const c = await claim(tx, {
-      organizationId: input.organizationId,
-      actorId: input.actorId,
-      operation: 'finance.transfer.create',
-      key: input.idempotencyKey,
-      body: { ...input, amount: cleanAmount, reference: cleanReference },
-    });
-    if (!c.created) throw new FinanceDomainError('CONFLICT', 'Transfer was already processed.');
     const n = await nextNumber(tx, input.organizationId, 'FIN');
     const tr = await sql<{
       id: string;
-    }>`insert into finance.finance_transactions (organization_id,transaction_number,transaction_type,description,created_by) values (${input.organizationId},${n},'INTERNAL_TRANSFER',${cleanReference ?? 'Internal transfer'},${input.actorId}::uuid) returning id`.execute(
+    }>`insert into finance.finance_transactions (organization_id,transaction_number,transaction_type,description,created_by,source_domain,source_id) values (${input.organizationId},${n},'INTERNAL_TRANSFER',${cleanReference ?? 'Internal transfer'},${input.actorId}::uuid,${original ? 'finance.transfer_reversal' : null},${original ?? null}::uuid) returning id`.execute(
       tx,
     );
     const tid = tr.rows[0]?.id;
@@ -2353,13 +2402,14 @@ export async function createInternalTransfer(
       organizationId: input.organizationId,
       actorType: 'USER',
       actorId: input.actorId,
-      action: 'finance.transfer.created',
+      action: original ? 'finance.transfer.reversed' : 'finance.transfer.created',
+      ...(original ? {metadata:{originalTransactionId:original},reason:cleanReference!} : {}),
       targetType: 'finance.internal_transfer',
       targetId: tid,
     });
-    await outbox(tx, input.organizationId, 'finance.transfer.created', tid);
+    await outbox(tx, input.organizationId, original ? 'finance.transfer.reversed' : 'finance.transfer.created', tid);
+    await completeFinanceTransaction(tx, c.id, tid);
     return { financeTransactionId: tid };
-  });
 }
 export async function createExternalMovement(
   db: Kysely<DatabaseSchema>,
@@ -2372,25 +2422,30 @@ export async function createExternalMovement(
     idempotencyKey: string;
   },
 ) {
+  const value = signed(input.amount);
+  const description = input.description.trim();
+  if (description.length < 4 || description.length > 1000)
+    throw new FinanceDomainError(
+      'VALIDATION_FAILED',
+      'Adjustment explanation must contain 4–1000 characters.',
+    );
   return db.transaction().execute(async (tx) => {
-    const a = await account(tx, input.organizationId, input.accountId, true);
-    if (a.status !== 'ACTIVE')
-      throw new FinanceDomainError('VALIDATION_FAILED', 'Financial account is inactive.');
-    const value = signed(input.amount);
-    if (
-      moneyUnits(value) < 0n &&
-      moneyUnits(await balance(tx, input.organizationId, input.accountId)) < -moneyUnits(value)
-    )
-      throw new FinanceDomainError('CONFLICT', 'Financial account has insufficient balance.');
     const c = await claim(tx, {
       organizationId: input.organizationId,
       actorId: input.actorId,
       operation: 'finance.cash.adjust',
       key: input.idempotencyKey,
-      body: input,
+      body: { ...input, amount: value, description },
     });
-    if (!c.created)
-      throw new FinanceDomainError('CONFLICT', 'Cash movement was already processed.');
+    if (!c.created) return replayFinanceTransaction(tx, c.id);
+    const a = await account(tx, input.organizationId, input.accountId, true);
+    if (a.status !== 'ACTIVE')
+      throw new FinanceDomainError('VALIDATION_FAILED', 'Financial account is inactive.');
+    if (
+      moneyUnits(value) < 0n &&
+      moneyUnits(await balance(tx, input.organizationId, input.accountId)) < -moneyUnits(value)
+    )
+      throw new FinanceDomainError('CONFLICT', 'Financial account has insufficient balance.');
     const t = await movement(tx, {
       organizationId: input.organizationId,
       actorId: input.actorId,
@@ -2398,7 +2453,7 @@ export async function createExternalMovement(
       amount: value,
       currency: a.currency_code,
       type: 'EXTERNAL_ADJUSTMENT',
-      description: input.description,
+      description,
     });
     await appendAuditEvent(tx, {
       organizationId: input.organizationId,
@@ -2409,7 +2464,76 @@ export async function createExternalMovement(
       targetId: t,
     });
     await outbox(tx, input.organizationId, 'finance.cash.adjusted', t);
+    await completeFinanceTransaction(tx, c.id, t);
     return { financeTransactionId: t };
+  });
+}
+
+export async function reverseCashAdjustment(
+  db: Kysely<DatabaseSchema>,
+  input: { organizationId: string; actorId: string; transactionId: string; reason: string; idempotencyKey: string },
+) {
+  const reason = input.reason.trim();
+  if (reason.length < 4 || reason.length > 500)
+    throw new FinanceDomainError('VALIDATION_FAILED', 'Enter a correction reason of 4 to 500 characters.');
+
+  return db.transaction().execute(async (tx) => {
+    const c = await claim(tx, {
+      organizationId: input.organizationId,
+      actorId: input.actorId,
+      operation: 'finance.cash.adjust.reverse',
+      key: input.idempotencyKey,
+      body: { transactionId: input.transactionId, reason },
+    });
+    if (!c.created) return replayFinanceTransaction(tx, c.id);
+    const { rows } = await sql<{ account_id: string; amount: string; number: string; currency: string }>`
+      select e.financial_account_id as account_id, e.amount_delta::text as amount,
+        t.transaction_number as number, e.currency_code as currency
+      from finance.finance_transactions t
+      join finance.financial_account_entries e
+        on e.organization_id=t.organization_id and e.finance_transaction_id=t.id
+      where t.organization_id=${input.organizationId} and t.id=${input.transactionId}
+        and t.transaction_type='EXTERNAL_ADJUSTMENT' and t.source_domain is null
+      for no key update of t
+    `.execute(tx);
+    const original = rows[0];
+    if (!original || rows.length !== 1)
+      throw new FinanceDomainError('NOT_FOUND', 'A reversible cash adjustment was not found.');
+    const existing = await sql`select id from finance.finance_transactions
+      where organization_id=${input.organizationId} and source_domain='finance.adjustment_reversal'
+        and source_id=${input.transactionId}`.execute(tx);
+    if (existing.rows.length)
+      throw new FinanceDomainError('CONFLICT', 'This adjustment already has a reversal.');
+    const target = await account(tx, input.organizationId, original.account_id, true);
+    if (target.status !== 'ACTIVE')
+      throw new FinanceDomainError('CONFLICT', 'Reactivate this account before reversing its adjustment.');
+    const units = -moneyUnits(original.amount);
+    if (units < 0n && moneyUnits(await balance(tx, input.organizationId, original.account_id)) < -units)
+      throw new FinanceDomainError('CONFLICT', 'Financial account has insufficient balance for the reversal.');
+    const id = await movement(tx, {
+      organizationId: input.organizationId,
+      actorId: input.actorId,
+      accountId: original.account_id,
+      amount: moneyFromUnits(units),
+      currency: original.currency,
+      type: 'EXTERNAL_ADJUSTMENT',
+      description: `Reversal of ${original.number}`,
+      sourceDomain: 'finance.adjustment_reversal',
+      sourceId: input.transactionId,
+    });
+    await appendAuditEvent(tx, {
+      organizationId: input.organizationId,
+      actorType: 'USER',
+      actorId: input.actorId,
+      action: 'finance.cash.adjustment_reversed',
+      targetType: 'finance.finance_transaction',
+      targetId: id,
+      reason,
+      metadata: { originalTransactionId: input.transactionId },
+    });
+    await outbox(tx, input.organizationId, 'finance.cash.adjustment_reversed', id);
+    await completeFinanceTransaction(tx, c.id, id);
+    return { financeTransactionId: id };
   });
 }
 
@@ -2460,78 +2584,7 @@ export interface FinanceCodSettlementView {
   }[];
 }
 
-export async function listOutstandingCodSettlementPayments(
-  db: Kysely<DatabaseSchema>,
-  organizationId: string,
-): Promise<readonly OutstandingCodSettlementPaymentView[]> {
-  const result = await sql<{
-    payment_id: string;
-    payment_number: string;
-    order_id: string;
-    order_number: string;
-    delivery_id: string;
-    delivery_number: string;
-    carrier_name: string | null;
-    tracking_reference: string | null;
-    collected_at: string;
-    amount: string;
-    settled_amount: string;
-    outstanding_amount: string;
-    currency_code: string;
-    source_account_id: string | null;
-    source_account_name: string | null;
-    source_account_status: string | null;
-  }>`
-    select payment.id as payment_id,payment.payment_number,allocation.order_id,allocation.order_number_snapshot as order_number,
-      delivery.id as delivery_id,delivery.delivery_number,delivery.manual_carrier_name as carrier_name,
-      delivery.tracking_reference,payment.confirmed_at::text as collected_at,payment.amount::text,
-      coalesce(settled.amount,0)::numeric(20,4)::text as settled_amount,
-      greatest(payment.amount-coalesce(settled.amount,0),0)::numeric(20,4)::text as outstanding_amount,
-      payment.currency_code,posting.account_id as source_account_id,posting.account_name as source_account_name,
-      posting.account_status as source_account_status
-    from payments.payments payment
-    join payments.payment_methods method on method.id=payment.payment_method_id and method.code='COD'
-    join payments.payment_allocations allocation on allocation.organization_id=payment.organization_id and allocation.payment_id=payment.id
-    join delivery.deliveries delivery on delivery.organization_id=payment.organization_id and delivery.id=payment.source_delivery_id
-    left join lateral (
-      select sum(cod_allocation.amount) as amount
-      from finance.cod_settlement_allocations cod_allocation
-      where cod_allocation.organization_id=payment.organization_id and cod_allocation.payment_id=payment.id
-    ) settled on true
-    left join lateral (
-      select account.id as account_id,account.name as account_name,account.status as account_status
-      from finance.finance_transactions transaction
-      join finance.financial_account_entries entry on entry.organization_id=transaction.organization_id and entry.finance_transaction_id=transaction.id
-      join finance.financial_accounts account on account.organization_id=entry.organization_id and account.id=entry.financial_account_id
-      where transaction.organization_id=payment.organization_id
-        and transaction.transaction_type='PAYMENT_SOURCE_POSTING'
-        and transaction.source_domain='payments.payment' and transaction.source_id=payment.id
-      limit 1
-    ) posting on true
-    where payment.organization_id=${organizationId} and payment.status='CONFIRMED'
-      and greatest(payment.amount-coalesce(settled.amount,0),0)>0
-    order by payment.confirmed_at asc,payment.id asc
-    limit 200
-  `.execute(db);
-  return result.rows.map((row) => ({
-    paymentId: row.payment_id,
-    paymentNumber: row.payment_number,
-    orderId: row.order_id,
-    orderNumber: row.order_number,
-    deliveryId: row.delivery_id,
-    deliveryNumber: row.delivery_number,
-    carrierName: row.carrier_name ?? 'Unidentified courier',
-    trackingReference: row.tracking_reference,
-    collectedAt: row.collected_at,
-    amount: row.amount,
-    settledAmount: row.settled_amount,
-    outstandingAmount: row.outstanding_amount,
-    currency: row.currency_code,
-    sourceAccountId: row.source_account_id,
-    sourceAccountName: row.source_account_name,
-    canSettle: row.source_account_status === 'ACTIVE' && Boolean(row.carrier_name?.trim()),
-  }));
-}
+export { listOutstandingCodSettlementPayments } from './finance/cod-queries.js';
 
 export async function listCodSettlements(
   db: Kysely<DatabaseSchema>,
@@ -2681,10 +2734,10 @@ export async function createCodSettlement(
         };
       throw new FinanceDomainError('CONFLICT', 'COD settlement is already being processed.');
     }
-    if (!input.allocations.length || input.allocations.length > 100)
+    if (!input.allocations.length || input.allocations.length > 5000)
       throw new FinanceDomainError(
         'VALIDATION_FAILED',
-        'A COD settlement must allocate between 1 and 100 Payments.',
+        'A COD settlement must allocate between 1 and 5000 Payments.',
       );
     const paymentIds = input.allocations.map((allocation) => allocation.paymentId);
     if (new Set(paymentIds).size !== paymentIds.length)
@@ -2713,6 +2766,11 @@ export async function createCodSettlement(
     if (Number.isNaN(new Date(settledAt).valueOf()))
       throw new FinanceDomainError('VALIDATION_FAILED', 'Settlement time is invalid.');
 
+    // Wait for preceding allocations before taking the snapshot used for sums.
+    await sql`select id from payments.payments
+      where organization_id=${input.organizationId}
+        and id in (${sql.join(paymentIds.map((id) => sql`${id}::uuid`))})
+      order by id for update`.execute(tx);
     const payments = await sql<{
       id: string;
       payment_number: string;
@@ -2853,12 +2911,13 @@ export async function createCodSettlement(
         );
       throw error;
     }
-    for (const allocation of input.allocations)
-      await sql`insert into finance.cod_settlement_allocations
-        (organization_id,settlement_id,payment_id,amount)
-        values (${input.organizationId},${settlementId}::uuid,${allocation.paymentId}::uuid,${requested.get(allocation.paymentId)!}::numeric)`.execute(
-        tx,
-      );
+    const allocationRows = Array.from(requested, ([paymentId, amount]) => ({ paymentId, amount }));
+    await sql`insert into finance.cod_settlement_allocations
+      (organization_id,settlement_id,payment_id,amount)
+      select ${input.organizationId}::uuid, ${settlementId}::uuid, allocation."paymentId", allocation.amount
+      from jsonb_to_recordset(${JSON.stringify(allocationRows)}::jsonb) as allocation("paymentId" uuid, amount numeric)`.execute(
+      tx,
+    );
     await sql`update platform.idempotency_records set status='SUCCEEDED',result_entity_type='finance.cod_settlement',result_entity_id=${settlementId}::uuid,safe_response=${JSON.stringify({ settlementId, financeTransactionId })}::jsonb,completed_at=now() where id=${claimResult.id}`.execute(
       tx,
     );
@@ -3086,9 +3145,11 @@ export async function postRefundToFinancialAccount(
     }
   });
 }
+import { historicalClosingBalance } from './finance/statement-period.js';
+export { exportAccountStatement } from './finance/statement-export.js';
 export async function reconcileFinancialAccount(
   db: Kysely<DatabaseSchema>,
-  input: { organizationId: string; actorId: string; accountId: string; observedBalance: string },
+  input: { organizationId: string; actorId: string; accountId: string; observedBalance: string; statementDate?: string; idempotencyKey?: string },
 ) {
   const observed = input.observedBalance.replace(/,/g, '').trim();
   if (!observed) {
@@ -3101,13 +3162,33 @@ export async function reconcileFinancialAccount(
     );
 
   return db.transaction().execute(async (tx) => {
-    const a = await account(tx, input.organizationId, input.accountId);
-    const ledger = await balance(tx, input.organizationId, input.accountId);
+    type Result = { id: string; ledgerBalance: string; difference: string; status: 'OPEN' | 'CLOSED' };
+    const identity = input.idempotencyKey ? await claim(tx, {
+      organizationId: input.organizationId,
+      actorId: input.actorId,
+      operation: 'finance.reconciliation.create',
+      key: input.idempotencyKey,
+      body: { accountId: input.accountId, observed, statementDate: input.statementDate ?? null },
+    }) : null;
+    if (identity && !identity.created) {
+      const { rows: [previous] } = await sql<{ result: Result | null }>`
+        select safe_response as result from platform.idempotency_records
+        where id=${identity.id} and status='SUCCEEDED'
+        and result_entity_type='finance.reconciliation_session'
+      `.execute(tx);
+      if (!previous?.result) throw new FinanceDomainError('CONFLICT', 'The prior comparison has no recoverable result. Review the account history.');
+      return previous.result;
+    }
+    const a = await account(tx, input.organizationId, input.accountId, true);
+    const closing = input.statementDate === undefined ? null : await historicalClosingBalance(
+      tx, input.organizationId, a.id, input.statementDate,
+    );
+    const ledger = closing?.balance ?? await balance(tx, input.organizationId, input.accountId);
     const diff = moneyFromUnits(moneyUnits(observed) - moneyUnits(ledger));
     const status = moneyUnits(diff) === 0n ? 'CLOSED' : 'OPEN';
     const r = await sql<{
       id: string;
-    }>`insert into finance.reconciliation_sessions (organization_id,financial_account_id,observed_balance,ledger_balance,difference_amount,status,created_by) values (${input.organizationId},${a.id}::uuid,${observed}::numeric,${ledger}::numeric,${diff}::numeric,${status},${input.actorId}::uuid) returning id`.execute(
+    }>`insert into finance.reconciliation_sessions (organization_id,financial_account_id,observed_balance,ledger_balance,difference_amount,status,created_by,statement_date,cutoff_exclusive) values (${input.organizationId},${a.id}::uuid,${observed}::numeric,${ledger}::numeric,${diff}::numeric,${status},${input.actorId}::uuid,${input.statementDate ?? null}::date,${closing?.cutoff ?? null}::timestamptz) returning id`.execute(
       tx,
     );
     const id = r.rows[0]?.id;
@@ -3125,6 +3206,8 @@ export async function reconcileFinancialAccount(
       targetId: id,
       metadata: {
         accountId: a.id,
+        statementDate: input.statementDate ?? null,
+        cutoffExclusive: closing?.cutoff ?? null,
         observedBalance: observed,
         ledgerBalance: ledger,
         difference: diff,
@@ -3133,7 +3216,12 @@ export async function reconcileFinancialAccount(
     await sql`insert into platform.outbox_events (organization_id,event_type,event_version,aggregate_type,aggregate_id,aggregate_version,payload,occurred_at) values (${input.organizationId},'finance.reconciliation.created',1,'finance.reconciliation_session',${id}::uuid,1,${JSON.stringify({ reconciliationId: id, accountId: a.id, status })}::jsonb,now())`.execute(
       tx,
     );
-    return { id, ledgerBalance: ledger, difference: diff, status };
+    const result: Result = { id, ledgerBalance: ledger, difference: diff, status };
+    if (identity) await sql`update platform.idempotency_records set
+      status='SUCCEEDED',result_entity_type='finance.reconciliation_session',
+      result_entity_id=${id},safe_response=${JSON.stringify(result)}::jsonb,completed_at=now()
+      where id=${identity.id}`.execute(tx);
+    return result;
   });
 }
 
@@ -3262,78 +3350,35 @@ export async function reopenReconciliation(
     return { id: session.id, status: 'OPEN' as const };
   });
 }
-export async function listReconciliations(
-  db: Kysely<DatabaseSchema>,
-  org: string,
-  filters: { accountId?: string | undefined } = {},
-) {
-  const accountId = filters.accountId?.trim() || null;
-  const result = await sql<{
-    id: string;
-    account_id: string;
-    observed_balance: string;
-    ledger_balance: string;
-    difference_amount: string;
-    status: 'OPEN' | 'CLOSED';
-    created_at: string;
-    account_name: string;
-    resolution_code: ReconciliationResolutionCode | null;
-    resolution_note: string | null;
-    resolved_at: string | null;
-    resolved_by: string | null;
-  }>`
-    select s.id,s.financial_account_id as account_id,s.observed_balance::text,s.ledger_balance::text,
-      s.difference_amount::text,s.status,s.created_at::text,a.name as account_name,
-      resolution.metadata->>'resolutionCode' as resolution_code,
-      resolution.reason as resolution_note,resolution.created_at::text as resolved_at,
-      resolution.actor_id::text as resolved_by
-    from finance.reconciliation_sessions s
-    join finance.financial_accounts a on a.id=s.financial_account_id
-    left join lateral (
-      select event.metadata,event.reason,event.created_at,event.actor_id
-      from audit.audit_events event
-      where event.organization_id=s.organization_id
-        and event.action='finance.reconciliation.resolved'
-        and event.target_type='finance.reconciliation_session'
-        and event.target_id=s.id
-      order by event.created_at desc,event.id desc limit 1
-    ) resolution on true
-    where s.organization_id=${org}
-      and (${accountId}::uuid is null or s.financial_account_id=${accountId}::uuid)
-    order by s.created_at desc,s.id desc
-  `.execute(db);
-  return result.rows.map((row) => ({
-    id: row.id,
-    account_id: row.account_id,
-    account_name: row.account_name,
-    observed_balance: row.observed_balance,
-    ledger_balance: row.ledger_balance,
-    difference_amount: row.difference_amount,
-    status: row.status,
-    created_at: row.created_at,
-    resolution:
-      row.resolution_code && row.resolution_note && row.resolved_at
-        ? {
-            code: row.resolution_code,
-            note: row.resolution_note,
-            resolved_at: row.resolved_at,
-            resolved_by: row.resolved_by,
-          }
-        : null,
-  }));
-}
+export { listReconciliations } from './finance/reconciliation-queries.js';
+
 export async function verifyFinanceIntegrity(db: Kysely<DatabaseSchema>, organizationId: string) {
   const findings: string[] = [];
+  if (!(await getFinanceSafetyStatus(db, organizationId)).databaseGuards.enforced)
+    findings.push('FINANCIAL_GUARDS_MISSING');
   const badCurrency =
     await sql`select 1 from finance.financial_account_entries e join finance.financial_accounts a on a.id=e.financial_account_id where e.organization_id=${organizationId} and e.currency_code<>a.currency_code limit 1`.execute(
       db,
     );
   if (badCurrency.rows[0]) findings.push('ACCOUNT_ENTRY_CURRENCY_MISMATCH');
   const badTransfer =
-    await sql`select t.id from finance.internal_transfers t join finance.financial_account_entries e on e.finance_transaction_id=t.finance_transaction_id where t.organization_id=${organizationId} group by t.id having count(*)<>2 or coalesce(sum(e.amount_delta),0)<>0 limit 1`.execute(
+    await sql`select t.id from finance.internal_transfers t left join finance.financial_account_entries e on e.finance_transaction_id=t.finance_transaction_id and e.organization_id=t.organization_id where t.organization_id=${organizationId} group by t.id having count(e.id)<>2 or coalesce(sum(e.amount_delta),0)<>0
+      or count(*) filter(where e.financial_account_id=t.source_account_id and e.amount_delta=-t.amount and e.currency_code=t.currency_code)<>1
+      or count(*) filter(where e.financial_account_id=t.destination_account_id and e.amount_delta=t.amount and e.currency_code=t.currency_code)<>1 limit 1`.execute(
       db,
     );
   if (badTransfer.rows[0]) findings.push('TRANSFER_ENTRY_MISMATCH');
+  const incomplete = await sql`select t.id from finance.finance_transactions t
+    left join finance.financial_account_entries e on e.organization_id=t.organization_id and e.finance_transaction_id=t.id
+    where t.organization_id=${organizationId} group by t.id
+    having (t.transaction_type in ('OWNER_FUNDED_EXPENSE','CUSTOMER_BALANCE_WAIVER','CUSTOMER_BALANCE_WAIVER_REVERSAL') and count(e.id)<>0)
+      or (t.transaction_type='CAPITAL_REVERSAL' and count(e.id)>1)
+      or (t.transaction_type in ('INTERNAL_TRANSFER','COD_SETTLEMENT') and count(e.id)<>2)
+      or (t.transaction_type not in ('OWNER_FUNDED_EXPENSE','CAPITAL_REVERSAL','INTERNAL_TRANSFER','COD_SETTLEMENT','CUSTOMER_BALANCE_WAIVER','CUSTOMER_BALANCE_WAIVER_REVERSAL') and count(e.id)<>1)
+      or (t.transaction_type='INTERNAL_TRANSFER' and not exists(select 1 from finance.internal_transfers d where d.organization_id=t.organization_id and d.finance_transaction_id=t.id))
+      or (t.transaction_type='COD_SETTLEMENT' and not exists(select 1 from finance.cod_settlements d where d.organization_id=t.organization_id and d.finance_transaction_id=t.id))
+    limit 1`.execute(db);
+  if (incomplete.rows[0]) findings.push('FINANCIAL_TRANSACTION_INCOMPLETE');
   const overpaid =
     await sql`select e.id from finance.expenses e where e.organization_id=${organizationId} and coalesce((select sum(amount) from finance.expense_payments where expense_id=e.id),0)>e.amount+coalesce((select sum(amount) from finance.expense_adjustments where expense_id=e.id),0) limit 1`.execute(
       db,
@@ -3369,3 +3414,8 @@ export async function verifyFinanceIntegrity(db: Kysely<DatabaseSchema>, organiz
   if (overSettledCod.rows[0]) findings.push('COD_PAYMENT_OVER_SETTLED');
   return findings;
 }
+export * from './finance/bank-statements.js';
+export { listAccountDirectory, searchAccountOptions } from './finance/account-directory.js';
+export { listTreasuryReceipts } from './finance/treasury-receipts.js';
+export * from './finance/accounting.js';
+export * from './finance/pending-admin-command.js';

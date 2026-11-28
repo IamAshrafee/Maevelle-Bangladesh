@@ -6,6 +6,7 @@ export class ApiRequestError extends Error {
     public readonly code: string,
     public readonly status: number,
     public readonly details?: unknown,
+    public readonly requestId?: string,
   ) {
     super(message);
     this.name = 'ApiRequestError';
@@ -21,7 +22,7 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
     !headers.has('content-type')
   )
     headers.set('content-type', 'application/json');
-  
+
   const response = await fetch(`/api${path}`, {
     credentials: 'include',
     cache: 'no-store',
@@ -41,13 +42,14 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
     }
     const structured = payload && typeof payload.error === 'object' ? payload.error : undefined;
     throw new ApiRequestError(
-      structured?.message ?? (text.trim() ? text.trim().slice(0, 200) : 'The operation could not be completed. Try again.'),
+      `${structured?.message ?? 'The operation could not be completed. Refresh the record or try again.'}${structured?.requestId ? ` Reference: ${structured.requestId}` : ''}`,
       structured?.code ?? (typeof payload?.error === 'string' ? payload.error : 'REQUEST_FAILED'),
       response.status,
-      undefined,
+      structured?.details,
+      structured?.requestId,
     );
   }
-  
+
   if (response.status === 204) return undefined as T;
   const text = await response.text();
   if (!text || !text.trim()) return undefined as T;
@@ -63,10 +65,26 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
   }
 }
 
-export async function fetchApiData<T>(path: string, init?: RequestInit): Promise<T> {
+export async function fetchApiData<T>(
+  path: string,
+  init?: RequestInit,
+  options?: { readonly requireData?: boolean },
+): Promise<T> {
   const envelope = await apiRequest<ApiEnvelope<T> | undefined>(path, init);
   if (envelope && typeof envelope === 'object' && 'data' in envelope) {
+    if (options?.requireData && envelope.data == null)
+      throw new ApiRequestError(
+        'The server did not confirm a saved result. Review the record before another action.',
+        'INVALID_RESPONSE',
+        502,
+      );
     return envelope.data as T;
   }
+  if (options?.requireData)
+    throw new ApiRequestError(
+      'The server did not confirm a saved result. Review the record before another action.',
+      'INVALID_RESPONSE',
+      502,
+    );
   return envelope as T;
 }

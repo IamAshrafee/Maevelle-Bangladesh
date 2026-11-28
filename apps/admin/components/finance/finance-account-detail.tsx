@@ -1,13 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Coins, History, Info, Scale, ShieldAlert } from 'lucide-react';
 import type {
   FinanceAccountDetailDto,
   FinanceLedgerEntryDto,
   FinanceReconciliationDto,
-  FinancialAccountDto,
+  FinanceReconciliationPageDto,
   PaginatedResultDto,
 } from '@maevelle/contracts';
 
@@ -20,10 +20,16 @@ import { Button } from '@/components/ui/button';
 import { AdminPage, ErrorState, PageSkeleton } from '@/components/ui/page-shell';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { fetchApiData } from '@/lib/api';
+import { FinanceSafetyPanel } from './finance-safety-panel';
+import { createFinanceCommand } from '@/lib/finance/command';
+import { useAdminContext } from '@/components/admin-capabilities';
+import { ReconciliationControls, type ReconciliationStatus } from './reconciliation-controls';
 
 import { AccountDetailHeader } from './account-detail/account-detail-header';
 import { AccountDetailStats } from './account-detail/account-detail-stats';
 import { AccountInfoTab } from './account-detail/account-info-tab';
+import { BankStatements } from './account-detail/bank-statements';
+import { StatementExport } from './account-detail/statement-export';
 import { AccountLedgerTab } from './account-detail/account-ledger-tab';
 import { AccountReconciliationsTab } from './account-detail/account-reconciliations-tab';
 import { AccountStatusDialog } from './account-detail/account-status-dialog';
@@ -35,14 +41,21 @@ import type { AccountLedgerData, LedgerFilterState } from './account-detail/type
 export function FinanceAccountDetail({ accountId }: { readonly accountId: string }) {
   // Authorization capabilities
   const canManage = useAdminCapability('finance.accounts.manage');
+  const canAdjustCash = useAdminCapability('finance.cash.record_manual');
   const canTransfer = useAdminCapability('finance.transfers.create');
   const canReconcile = useAdminCapability('finance.reconciliation.manage');
   const canViewReconciliation = useAdminCapability('finance.reconciliation.view');
   const canViewAccounts = useAdminCapability('finance.accounts.view');
+  const canViewLedger = useAdminCapability('finance.cash.view');
+  const owner = useAdminContext();
+  const [sendCommand] = useState(createFinanceCommand);
+  const ledgerRequest = useRef(0);
+  const reconciliationRequest = useRef(0);
+  const [ledgerError, setLedgerError] = useState('');
+  const [reconciliationError, setReconciliationError] = useState('');
 
   // Account and environment state
   const [account, setAccount] = useState<FinanceAccountDetailDto>();
-  const [allAccounts, setAllAccounts] = useState<readonly FinancialAccountDto[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [errorMessage, setErrorMessage] = useState('');
   const [activeTab, setActiveTab] = useState('ledger');
@@ -80,22 +93,25 @@ export function FinanceAccountDetail({ accountId }: { readonly accountId: string
   // Reconciliation checks state
   const [reconciliations, setReconciliations] = useState<readonly FinanceReconciliationDto[]>([]);
   const [isReconciliationsLoading, setIsReconciliationsLoading] = useState(false);
+  const [reconciliationPage, setReconciliationPage] = useState(1);
+  const [reconciliationStatus, setReconciliationStatus] = useState<ReconciliationStatus>('ALL');
+  const [reconciliationPagination, setReconciliationPagination] = useState({
+    page: 1,
+    pageSize: 25,
+    totalItems: 0,
+    totalPages: 0,
+  });
+  const [openReconciliationsCount, setOpenReconciliationsCount] = useState(0);
 
   // 1. Load core account detail and list of all accounts
   const loadAccount = useCallback(async () => {
     try {
-      const [accountDetail, accountsList] = await Promise.all([
-        fetchApiData<FinanceAccountDetailDto>(
-          `/admin/finance/accounts/${encodeURIComponent(accountId)}`,
-        ),
-        canViewAccounts
-          ? fetchApiData<readonly FinancialAccountDto[]>('/admin/finance/accounts')
-          : Promise.resolve([]),
-      ]);
+      const accountDetail = await fetchApiData<FinanceAccountDetailDto>(
+        `/admin/finance/accounts/${encodeURIComponent(accountId)}`,
+      );
 
       if (!accountDetail) throw new Error('Financial account was not found.');
       setAccount(accountDetail);
-      setAllAccounts(accountsList ?? []);
       return accountDetail;
     } catch (err) {
       setErrorMessage(
@@ -104,12 +120,15 @@ export function FinanceAccountDetail({ accountId }: { readonly accountId: string
       setState('error');
       return null;
     }
-  }, [accountId, canViewAccounts]);
+  }, [accountId]);
 
   // 2. Load ledger movements for this account with filters
   const loadLedger = useCallback(
     async (filters: LedgerFilterState) => {
+      if (!canViewLedger) return true;
+      const request = ++ledgerRequest.current;
       setIsLedgerLoading(true);
+      setLedgerError('');
       try {
         const queryParams = new URLSearchParams({
           accountId,
@@ -128,6 +147,7 @@ export function FinanceAccountDetail({ accountId }: { readonly accountId: string
           `/admin/finance/ledger?${queryParams.toString()}`,
         );
 
+        if (request !== ledgerRequest.current) return false;
         setLedgerData({
           entries: result?.items ?? [],
           pagination: result?.pagination ?? {
@@ -137,57 +157,65 @@ export function FinanceAccountDetail({ accountId }: { readonly accountId: string
             totalPages: 0,
           },
         });
-      } catch {
-        // Fallback gracefully
-        setLedgerData({
-          entries: [],
-          pagination: {
-            page: filters.page,
-            pageSize: filters.pageSize,
-            totalItems: 0,
-            totalPages: 0,
-          },
-        });
+        return true;
+      } catch (error) {
+        if (request === ledgerRequest.current)
+          setLedgerError(
+            error instanceof Error ? error.message : 'Ledger movements could not be loaded.',
+          );
+        return false;
       } finally {
-        setIsLedgerLoading(false);
+        if (request === ledgerRequest.current) setIsLedgerLoading(false);
       }
     },
-    [accountId],
+    [accountId, canViewLedger],
   );
 
   // 3. Load statement reconciliations specifically for this account
   const loadReconciliations = useCallback(async () => {
-    if (!canViewReconciliation) return;
+    if (!canViewReconciliation) return true;
+    const request = ++reconciliationRequest.current;
     setIsReconciliationsLoading(true);
+    setReconciliationError('');
     try {
-      const result = await fetchApiData<readonly FinanceReconciliationDto[]>(
-        `/admin/finance/reconciliations?accountId=${encodeURIComponent(accountId)}`,
+      const result = await fetchApiData<FinanceReconciliationPageDto>(
+        `/admin/finance/reconciliations?accountId=${encodeURIComponent(accountId)}&page=${reconciliationPage}&status=${reconciliationStatus}`,
       );
-      setReconciliations(result ?? []);
-    } catch {
-      setReconciliations([]);
+      if (request !== reconciliationRequest.current) return false;
+      setReconciliations(result.items);
+      setReconciliationPagination(result.pagination);
+      setOpenReconciliationsCount(result.openCount);
+      return true;
+    } catch (error) {
+      if (request === reconciliationRequest.current)
+        setReconciliationError(
+          error instanceof Error ? error.message : 'Balance checks could not be loaded.',
+        );
+      return false;
     } finally {
-      setIsReconciliationsLoading(false);
+      if (request === reconciliationRequest.current) setIsReconciliationsLoading(false);
     }
-  }, [accountId, canViewReconciliation]);
+  }, [accountId, canViewReconciliation, reconciliationPage, reconciliationStatus]);
+
+  useEffect(() => {
+    void loadReconciliations();
+  }, [loadReconciliations]);
 
   // Initial load
   useEffect(() => {
     let isMounted = true;
     setState('loading');
 
-    void Promise.all([loadAccount(), loadLedger(ledgerFilters), loadReconciliations()]).then(
-      ([acc]) => {
-        if (isMounted && acc) {
-          setState('ready');
-        }
-      },
-    );
+    void Promise.all([loadAccount(), loadLedger(ledgerFilters)]).then(([acc]) => {
+      if (isMounted && acc) {
+        setState('ready');
+      }
+    });
 
     return () => {
       isMounted = false;
     };
-  }, [loadAccount, loadLedger, loadReconciliations]);
+  }, [loadAccount, loadLedger]);
 
   // Handle ledger filter adjustments
   const handleFiltersChange = (newFilters: Partial<LedgerFilterState>) => {
@@ -214,7 +242,17 @@ export function FinanceAccountDetail({ accountId }: { readonly accountId: string
   const handleRefresh = async () => {
     setIsRefreshing(true);
     try {
-      await Promise.all([loadAccount(), loadLedger(ledgerFilters), loadReconciliations()]);
+      const results = await Promise.all([
+        loadAccount(),
+        loadLedger(ledgerFilters),
+        loadReconciliations(),
+      ]);
+      if (results.some((result) => !result)) {
+        setFeedbackMessage('Some account data could not be refreshed. Retry the failed section.');
+        setFeedbackTone('danger');
+        return;
+      }
+      setState('ready');
       setFeedbackMessage('Financial account details and movements refreshed.');
       setFeedbackTone('success');
     } finally {
@@ -224,13 +262,7 @@ export function FinanceAccountDetail({ accountId }: { readonly accountId: string
 
   // Command executor for Transfer and Balance Check dialogs
   const handleCommand = async (path: string, body: Record<string, unknown>) => {
-    await fetchApiData(path, {
-      method: 'POST',
-      body: JSON.stringify({
-        ...body,
-        idempotencyKey: crypto.randomUUID(),
-      }),
-    });
+    await sendCommand(path, body, owner);
     setFeedbackMessage('Operation saved successfully. Account balances refreshed.');
     setFeedbackTone('success');
     await handleRefresh();
@@ -249,6 +281,7 @@ export function FinanceAccountDetail({ accountId }: { readonly accountId: string
         <ErrorState
           title="Financial account unavailable"
           message={errorMessage || 'Financial account could not be found.'}
+          onRetry={() => void handleRefresh()}
         />
         <div>
           <Button render={<Link href="/finance/accounts" />} variant="outline">
@@ -260,13 +293,11 @@ export function FinanceAccountDetail({ accountId }: { readonly accountId: string
   }
 
   const isAccountActive = account.status === 'ACTIVE';
-  const openReconciliationsCount = reconciliations.filter(
-    (r) => r.status === 'OPEN' && Number(r.difference_amount) !== 0,
-  ).length;
 
   return (
     <AdminPage variant="wide">
-      <div className="grid gap-6">
+      <div className="grid min-w-0 grid-cols-1 gap-6">
+        {canViewAccounts ? <FinanceSafetyPanel /> : null}
         {/* User Operational Feedback Banner */}
         {feedbackMessage ? (
           <OperationalFeedback tone={feedbackTone}>{feedbackMessage}</OperationalFeedback>
@@ -353,8 +384,12 @@ export function FinanceAccountDetail({ accountId }: { readonly accountId: string
         />
 
         {/* Tabbed Workflows: Ledger Activity, Reconciliations, and Account Details */}
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-          <TabsList className="inline-flex h-9 w-full justify-start overflow-x-auto sm:w-fit bg-muted/60 p-0.5 border border-border/40">
+        <Tabs
+          value={activeTab}
+          onValueChange={setActiveTab}
+          className="min-w-0 max-w-full space-y-4"
+        >
+          <TabsList className="inline-flex min-h-12 w-full max-w-full justify-start overflow-x-auto overflow-y-hidden p-0.5 sm:w-fit bg-muted/60 p-0.5 border border-border/40">
             <TabsTrigger value="ledger" className="gap-2 text-xs sm:text-sm px-3">
               <History className="size-3.5" />
               <span>Ledger movements</span>
@@ -363,15 +398,17 @@ export function FinanceAccountDetail({ accountId }: { readonly accountId: string
               </span>
             </TabsTrigger>
 
-            <TabsTrigger value="reconciliations" className="gap-2 text-xs sm:text-sm px-3">
-              <Scale className="size-3.5" />
-              <span>Statement audits</span>
-              {openReconciliationsCount > 0 ? (
-                <span className="ml-1 rounded-full bg-amber-500/20 px-1.5 py-0.2 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
-                  {openReconciliationsCount}
-                </span>
-              ) : null}
-            </TabsTrigger>
+            {canViewReconciliation ? (
+              <TabsTrigger value="reconciliations" className="gap-2 text-xs sm:text-sm px-3">
+                <Scale className="size-3.5" />
+                <span>Statement audits</span>
+                {openReconciliationsCount > 0 ? (
+                  <span className="ml-1 rounded-full bg-amber-500/20 px-1.5 py-0.2 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                    {openReconciliationsCount}
+                  </span>
+                ) : null}
+              </TabsTrigger>
+            ) : null}
 
             <TabsTrigger value="info" className="gap-2 text-xs sm:text-sm px-3">
               <Info className="size-3.5" />
@@ -380,25 +417,65 @@ export function FinanceAccountDetail({ accountId }: { readonly accountId: string
           </TabsList>
 
           <TabsContent value="ledger" className="outline-hidden">
-            <AccountLedgerTab
-              ledgerData={ledgerData}
-              filters={ledgerFilters}
-              isLoading={isLedgerLoading}
-              onFiltersChange={handleFiltersChange}
-              onResetFilters={handleResetFilters}
-            />
+            {!canViewLedger ? (
+              <p className="text-sm text-muted-foreground">
+                You do not have permission to view ledger movements.
+              </p>
+            ) : ledgerError ? (
+              <ErrorState
+                title="Ledger unavailable"
+                message={ledgerError}
+                onRetry={() => void loadLedger(ledgerFilters)}
+              />
+            ) : (
+              <>
+              <StatementExport accountId={accountId} />
+              <AccountLedgerTab
+                onReverseAdjustment={canAdjustCash ? (id, reason) =>
+                  handleCommand(`/admin/finance/cash-adjustments/${id}/reverse`, { reason }) : undefined}
+                onReverse={canTransfer ? (id,reason)=>handleCommand(`/admin/finance/transfers/${id}/reverse`,{reason}) : undefined}
+                ledgerData={ledgerData}
+                filters={ledgerFilters}
+                isLoading={isLedgerLoading}
+                onFiltersChange={handleFiltersChange}
+                onResetFilters={handleResetFilters}
+              />
+              </>
+            )}
           </TabsContent>
 
           <TabsContent value="reconciliations" className="outline-hidden">
-            <AccountReconciliationsTab
-              reconciliations={reconciliations}
-              account={account}
-              canManage={canManage}
-              isLoading={isReconciliationsLoading}
-              onOpenBalanceCheck={() => setBalanceCheckDialogOpen(true)}
-              onResolveDifference={(check) => setResolveCheck(check)}
-              onReopenDifference={(check) => setReopenCheck(check)}
-            />
+            {canViewReconciliation && <BankStatements accountId={accountId} currency={account.currency_code} manage={canReconcile}/> }
+            {canViewReconciliation ? (
+              <ReconciliationControls
+                pagination={reconciliationPagination}
+                status={reconciliationStatus}
+                busy={isReconciliationsLoading}
+                onPageChange={setReconciliationPage}
+                onStatusChange={(value) => {
+                  setReconciliationStatus(value);
+                  setReconciliationPage(1);
+                }}
+              />
+            ) : null}
+            {reconciliationError ? (
+              <ErrorState
+                title="Balance checks unavailable"
+                message={reconciliationError}
+                onRetry={() => void loadReconciliations()}
+              />
+            ) : canViewReconciliation ? (
+              <AccountReconciliationsTab
+                reconciliations={reconciliations}
+                account={account}
+                canManage={canReconcile}
+                isLoading={isReconciliationsLoading}
+                filtered={reconciliationStatus !== 'ALL'}
+                onOpenBalanceCheck={() => setBalanceCheckDialogOpen(true)}
+                onResolveDifference={(check) => setResolveCheck(check)}
+                onReopenDifference={(check) => setReopenCheck(check)}
+              />
+            ) : null}
           </TabsContent>
 
           <TabsContent value="info" className="outline-hidden">
@@ -458,8 +535,7 @@ export function FinanceAccountDetail({ accountId }: { readonly accountId: string
       {/* Transfer Funds Dialog */}
       <TransferFundsDialog
         open={transferDialogOpen}
-        accounts={allAccounts}
-        defaultSourceAccountId={account.id}
+        defaultSourceAccount={account}
         onOpenChange={setTransferDialogOpen}
         onSuccess={() => {
           setFeedbackMessage('Fund transfer completed and balances updated.');
@@ -472,8 +548,7 @@ export function FinanceAccountDetail({ accountId }: { readonly accountId: string
       {/* Balance Check / Statement Audit Dialog */}
       <BalanceCheckDialog
         open={balanceCheckDialogOpen}
-        accounts={allAccounts}
-        defaultAccountId={account.id}
+        defaultAccount={account}
         onOpenChange={setBalanceCheckDialogOpen}
         onSuccess={() => {
           setFeedbackMessage('Balance check recorded and reconciliation log updated.');

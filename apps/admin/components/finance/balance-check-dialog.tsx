@@ -12,13 +12,14 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from '@/components/ui/input-group';
-import { NativeSelect } from '@/components/ui/native-select';
+import { Input } from '@/components/ui/input';
+import { AccountPicker } from './account-picker';
 import { formatMoney } from '@/lib/finance/types';
+import { financeAmount, financeUnits } from '@/lib/finance/money';
 
 export interface BalanceCheckDialogProps {
   readonly open: boolean;
-  readonly accounts: readonly FinancialAccountDto[];
-  readonly defaultAccountId?: string | undefined;
+  readonly defaultAccount?: FinancialAccountDto | undefined;
   readonly busy?: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onSuccess?: () => void;
@@ -27,19 +28,15 @@ export interface BalanceCheckDialogProps {
 
 export function BalanceCheckDialog({
   open,
-  accounts,
-  defaultAccountId,
+  defaultAccount,
   busy = false,
   onOpenChange,
   onSuccess,
   onCommand,
 }: BalanceCheckDialogProps) {
-  const activeAccounts = useMemo(
-    () => accounts.filter((account) => account.status === 'ACTIVE'),
-    [accounts],
-  );
-
-  const [accountId, setAccountId] = useState('');
+  const [selectedAccount, setSelectedAccount] = useState<FinancialAccountDto | null>(null);
+  const accountId = selectedAccount?.id;
+  const [statementDate, setStatementDate] = useState('');
   const [observedBalance, setObservedBalance] = useState('');
   const [inDialogError, setInDialogError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -50,41 +47,34 @@ export function BalanceCheckDialog({
       setInDialogError(null);
       setIsSubmitting(false);
       setObservedBalance('');
+      setStatementDate('');
 
-      const targetId =
-        defaultAccountId && activeAccounts.some((a) => a.id === defaultAccountId)
-          ? defaultAccountId
-          : (activeAccounts[0]?.id ?? '');
-
-      setAccountId(targetId);
+      setSelectedAccount(defaultAccount?.status === 'ACTIVE' ? defaultAccount : null);
     }
-  }, [open, defaultAccountId, activeAccounts]);
-
-  const selectedAccount = useMemo(
-    () => activeAccounts.find((a) => a.id === accountId) ?? null,
-    [activeAccounts, accountId],
-  );
+  }, [open, defaultAccount]);
 
   const currencyCode = selectedAccount?.currency_code ?? 'BDT';
   const ledgerBalanceNum = useMemo(
-    () => (selectedAccount ? Number(selectedAccount.ledger_balance) : 0),
+    () => (selectedAccount ? financeUnits(selectedAccount.ledger_balance) : 0n),
     [selectedAccount],
   );
 
   const cleanObserved = useMemo(() => observedBalance.replace(/,/g, '').trim(), [observedBalance]);
   const parsedObserved = useMemo(() => {
-    if (!cleanObserved) return NaN;
-    const num = Number(cleanObserved);
-    return Number.isFinite(num) ? num : NaN;
+    try {
+      return cleanObserved ? financeUnits(cleanObserved) : null;
+    } catch {
+      return null;
+    }
   }, [cleanObserved]);
 
   const isObservedInvalid = useMemo(() => {
     if (!cleanObserved) return false;
-    return Number.isNaN(parsedObserved) || !/^-?\d+(\.\d{1,4})?$/.test(cleanObserved);
+    return parsedObserved === null || !/^-?(?:0|[1-9]\d{0,15})(\.\d{1,4})?$/.test(cleanObserved);
   }, [cleanObserved, parsedObserved]);
 
   const variance = useMemo(() => {
-    if (Number.isNaN(parsedObserved)) return null;
+    if (parsedObserved === null) return null;
     return parsedObserved - ledgerBalanceNum;
   }, [parsedObserved, ledgerBalanceNum]);
 
@@ -108,7 +98,7 @@ export function BalanceCheckDialog({
       return;
     }
 
-    if (isObservedInvalid || Number.isNaN(parsedObserved)) {
+    if (isObservedInvalid || parsedObserved === null) {
       setInDialogError('Observed balance must be a valid number (e.g. 15000 or 15000.50).');
       return;
     }
@@ -117,6 +107,7 @@ export function BalanceCheckDialog({
     try {
       await onCommand('/admin/finance/reconciliations', {
         accountId,
+        ...(statementDate ? { statementDate } : {}),
         observedBalance: cleanObserved,
       });
 
@@ -137,7 +128,7 @@ export function BalanceCheckDialog({
     Boolean(accountId) &&
     Boolean(cleanObserved) &&
     !isObservedInvalid &&
-    !Number.isNaN(parsedObserved);
+    parsedObserved !== null;
 
   return (
     <ActionDialog
@@ -159,44 +150,53 @@ export function BalanceCheckDialog({
         {/* Account Selector */}
         <Field>
           <div className="flex items-center justify-between">
-            <FieldLabel className="text-xs font-medium">Account</FieldLabel>
+            <FieldLabel htmlFor="balance-check-account" className="text-xs font-medium">
+              Account
+            </FieldLabel>
             {selectedAccount ? (
               <span className="text-[11px] text-muted-foreground">
-                Ledger:{' '}
+                Current ledger:{' '}
                 <strong className="text-foreground">
                   {formatMoney(selectedAccount.ledger_balance, currencyCode)}
                 </strong>
               </span>
             ) : null}
           </div>
-          <NativeSelect
-            name="accountId"
-            value={accountId}
-            onChange={(e) => setAccountId(e.target.value)}
-            disabled={isFormBusy}
-            required
-            className="w-full"
-          >
-            <option value="" disabled>
-              Choose account
-            </option>
-            {activeAccounts.map((account) => (
-              <option key={account.id} value={account.id}>
-                {account.name} ({account.account_number}) ·{' '}
-                {formatMoney(account.ledger_balance, account.currency_code)}
-              </option>
-            ))}
-          </NativeSelect>
+          {open && (
+            <AccountPicker
+              id="balance-check-account"
+              label="Account"
+              selected={selectedAccount}
+              onSelect={setSelectedAccount}
+              disabled={isFormBusy}
+            />
+          )}
         </Field>
 
-        {/* Observed Balance Input */}
         <Field>
-          <FieldLabel className="text-xs font-medium">Statement / counted balance</FieldLabel>
+          <FieldLabel htmlFor="statement-date">Statement closing date (optional)</FieldLabel>
+          <Input
+            id="statement-date"
+            type="date"
+            value={statementDate}
+            disabled={isFormBusy}
+            onChange={(event) => setStatementDate(event.target.value)}
+          />
+          <FieldDescription>
+            Choose a completed business day for a closing balance, or leave blank for the current
+            ledger.
+          </FieldDescription>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="balance-check-observed" className="text-xs font-medium">
+            Statement / counted balance
+          </FieldLabel>
           <InputGroup>
             <InputGroupAddon align="inline-start">
               <span className="text-xs font-medium text-muted-foreground">{currencyCode}</span>
             </InputGroupAddon>
             <InputGroupInput
+              id="balance-check-observed"
               name="observedBalance"
               value={observedBalance}
               onChange={(e) => setObservedBalance(e.target.value)}
@@ -205,7 +205,7 @@ export function BalanceCheckDialog({
               disabled={isFormBusy}
               required
             />
-            {selectedAccount ? (
+            {selectedAccount && !statementDate ? (
               <InputGroupButton
                 size="xs"
                 onClick={handleMatchLedger}
@@ -221,26 +221,24 @@ export function BalanceCheckDialog({
             <FieldError className="text-[11px]">
               Please enter a valid numeric amount (e.g. 50000 or 50000.50).
             </FieldError>
+          ) : statementDate ? (
+            <FieldDescription>
+              The saved comparison uses the ledger at the close of the selected day.
+            </FieldDescription>
           ) : variance !== null && selectedAccount ? (
-            Math.abs(variance) < 0.0001 ? (
-              <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+            variance === 0n ? (
+              <div className="flex items-center gap-1.5 text-[11px] font-medium text-success">
                 <CheckCircle2 className="size-3.5" />
                 <span>Exactly matches ledger balance (Difference: 0.00)</span>
               </div>
             ) : (
               <FieldDescription className="text-[11px] text-muted-foreground">
                 Variance:{' '}
-                <strong
-                  className={
-                    variance < 0
-                      ? 'text-amber-600 dark:text-amber-400'
-                      : 'text-blue-600 dark:text-blue-400'
-                  }
-                >
-                  {variance > 0 ? '+' : ''}
-                  {formatMoney(variance, currencyCode)}
+                <strong className={variance < 0n ? 'text-warning' : 'text-info'}>
+                  {variance > 0n ? '+' : ''}
+                  {formatMoney(financeAmount(variance), currencyCode)}
                 </strong>{' '}
-                ({variance < 0 ? 'shortage' : 'surplus'}). An open reconciliation will be recorded.
+                ({variance < 0n ? 'shortage' : 'surplus'}). An open reconciliation will be recorded.
               </FieldDescription>
             )
           ) : (

@@ -1,5 +1,23 @@
 # Payments & Finance Progress
 
+## Financial safeguards — 27 November 2026
+
+Implemented independent database posting/immutability/funds/source guards, atomic
+audit/outbox evidence, a fail-closed Admin financial-write gate, visible independent
+check status and reload-safe treasury recovery. 108 focused tests passed; synthetic
+browser fault injection verified one posting after response loss/retry and zero
+postings with a disabled guard. See [financial safeguards](financial-safety.md) for
+scope, operator behavior, compatibility and remaining must-have workflows.
+Whole Accounts remains **IN PROGRESS**. No deployment or persistent migration.
+
+## Accounts review — 27 November 2026
+
+Accounts & treasury remains **IN PROGRESS**. Repaired verified financial retry,
+concurrency, opening-history, currency/precision, permission, false-success,
+hook-order, pagination, and responsive-layout defects. See [the Accounts review](accounts-review.md)
+for focused evidence, coordinated API/Admin contract changes, and the remaining
+directory, large-remittance, statement, correction, and accounting-completeness work.
+
 ## Current checkpoint
 
 - Added an authoritative Finance overview read model using the organisation's

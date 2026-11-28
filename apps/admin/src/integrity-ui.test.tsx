@@ -5,7 +5,6 @@ import { OverviewTab } from '../components/integrity/overview-tab';
 import { FindingsTab } from '../components/integrity/findings-tab';
 import { ChecksTab } from '../components/integrity/checks-tab';
 import { RecoveryTab } from '../components/integrity/recovery-tab';
-import { ScanLauncherDialog } from '../components/integrity/scan-launcher-dialog';
 import { resolveEntityLink } from '../lib/integrity/entity-link';
 import type {
   IntegrityCheckDto,
@@ -23,15 +22,15 @@ const mockOverview: IntegrityOverviewDto = {
   overallStatus: 'HEALTHY_IN_COMPLETED_CHECKS',
   latestRun: {
     id: 'run-1',
-    organization_id: 'org-1',
     trigger_type: 'MANUAL',
     scope_type: 'ORGANIZATION',
     scope_module: null,
+    selected_check_ids: [],
     status: 'SUCCEEDED',
     checks_total: 13,
     checks_completed: 13,
     checks_failed: 0,
-    records_inspected: 1420,
+    records_inspected: '1420',
     findings_detected: 0,
     error_summary: null,
     started_at: new Date().toISOString(),
@@ -57,6 +56,7 @@ const mockOverview: IntegrityOverviewDto = {
   modules: [
     {
       module: 'Inventory',
+      status: 'NOT_RUN',
       checkCount: 1,
       openFindingsCount: 0,
       criticalCount: 0,
@@ -64,6 +64,7 @@ const mockOverview: IntegrityOverviewDto = {
     },
     {
       module: 'Reviews',
+      status: 'HEALTHY',
       checkCount: 1,
       openFindingsCount: 0,
       criticalCount: 0,
@@ -157,6 +158,9 @@ describe('System Integrity UI components', () => {
     expect(html).toContain('Reviews');
     expect(html).toContain('Checks Catalog');
     expect(html).toContain('Open Findings');
+    expect(html).toContain('not run');
+    expect(html).not.toContain('All platform integrity checks completed');
+    expect(html).not.toContain('Clean record');
   });
 
   it('renders FindingsTab with responsive table, filters, and rebuildable badge', () => {

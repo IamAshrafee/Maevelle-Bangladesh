@@ -1,5 +1,6 @@
 'use client';
 
+import { AccountPicker } from './account-picker';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 
 import type {
@@ -54,9 +55,9 @@ export type FinanceDialogState =
   | { readonly kind: 'expense' }
   | { readonly kind: 'category' }
   | { readonly kind: 'expense-payment'; readonly expense: FinanceExpenseDto }
-  | { readonly kind: 'transfer'; readonly defaultSourceAccountId?: string }
-  | { readonly kind: 'cash-adjustment'; readonly defaultAccountId?: string }
-  | { readonly kind: 'balance-check'; readonly defaultAccountId?: string }
+  | { readonly kind: 'transfer'; readonly defaultSourceAccount?: FinancialAccountDto }
+  | { readonly kind: 'cash-adjustment' }
+  | { readonly kind: 'balance-check'; readonly defaultAccount?: FinancialAccountDto }
   | { readonly kind: 'reconciliation-resolution'; readonly check: FinanceReconciliationDto }
   | { readonly kind: 'reconciliation-reopen'; readonly check: FinanceReconciliationDto };
 
@@ -98,6 +99,8 @@ export function FinanceCommandDialog({
     'UNPAID' | 'ACCOUNT' | 'OWNER_CAPITAL'
   >('UNPAID');
   const [paymentMethod, setPaymentMethod] = useState<'ACCOUNT' | 'OWNER_CAPITAL'>('ACCOUNT');
+  const [adjustmentAccount, setAdjustmentAccount] = useState<FinancialAccountDto | null>(null);
+  useEffect(() => { if (state?.kind !== 'cash-adjustment') setAdjustmentAccount(null); }, [state?.kind]);
 
   useEffect(() => {
     if (!canViewCapital) return;
@@ -112,52 +115,9 @@ export function FinanceCommandDialog({
     (path: string, map: (data: Record<string, FormDataEntryValue>) => Record<string, unknown>) =>
     async (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
-      await onCommand(path, map(values(event.currentTarget)));
+      // The workspace displays the error and keeps this form open.
+      await onCommand(path, map(values(event.currentTarget))).catch(() => {});
     };
-
-  if (state?.kind === 'account') {
-    return (
-      <CreateFinancialAccountDialog
-        open={true}
-        existingAccounts={accounts}
-        busy={busy}
-        onOpenChange={(open) => {
-          if (!open) onClose();
-        }}
-        onCommand={onCommand}
-      />
-    );
-  }
-
-  if (state?.kind === 'transfer') {
-    return (
-      <TransferFundsDialog
-        open={true}
-        accounts={accounts}
-        defaultSourceAccountId={state.defaultSourceAccountId}
-        busy={busy}
-        onOpenChange={(open) => {
-          if (!open) onClose();
-        }}
-        onCommand={onCommand}
-      />
-    );
-  }
-
-  if (state?.kind === 'balance-check') {
-    return (
-      <BalanceCheckDialog
-        open={true}
-        accounts={accounts}
-        defaultAccountId={state.defaultAccountId}
-        busy={busy}
-        onOpenChange={(open) => {
-          if (!open) onClose();
-        }}
-        onCommand={onCommand}
-      />
-    );
-  }
 
   const [isFormDirty, setIsFormDirty] = useState(false);
 
@@ -179,15 +139,54 @@ export function FinanceCommandDialog({
     confirmDescription: 'You have entered transaction details. Closing now will discard them.',
   });
 
+  if (state?.kind === 'account') {
+    return (
+      <CreateFinancialAccountDialog
+        open={true}
+        existingAccounts={accounts}
+        busy={busy}
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+        onCommand={onCommand}
+      />
+    );
+  }
+
+  if (state?.kind === 'transfer') {
+    return (
+      <TransferFundsDialog
+        open={true}
+        defaultSourceAccount={state.defaultSourceAccount}
+        busy={busy}
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+        onCommand={onCommand}
+      />
+    );
+  }
+
+  if (state?.kind === 'balance-check') {
+    return (
+      <BalanceCheckDialog
+        open={true}
+        defaultAccount={state.defaultAccount}
+        busy={busy}
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+        onCommand={onCommand}
+      />
+    );
+  }
+
   const isDialogGate =
     state?.kind === 'reconciliation-resolution' || state?.kind === 'reconciliation-reopen';
 
   return (
     <>
-      <Sheet
-        open={Boolean(state) && !isDialogGate}
-        onOpenChange={handleSheetOpenChange}
-      >
+      <Sheet open={Boolean(state) && !isDialogGate} onOpenChange={handleSheetOpenChange}>
         <SheetContent side="right" className="gap-0 p-0 sm:max-w-lg">
           {state?.kind === 'expense' ? (
             <form
@@ -403,22 +402,26 @@ export function FinanceCommandDialog({
               onSubmit={async (event) => {
                 event.preventDefault();
                 const formValues = values(event.currentTarget);
-                if (paymentMethod === 'OWNER_CAPITAL') {
-                  await onCommand(
-                    `/admin/finance/expenses/${state.expense.id}/owner-funded-payments`,
-                    {
-                      contributorId: formValues.contributorId,
+                try {
+                  if (paymentMethod === 'OWNER_CAPITAL') {
+                    await onCommand(
+                      `/admin/finance/expenses/${state.expense.id}/owner-funded-payments`,
+                      {
+                        contributorId: formValues.contributorId,
+                        amount: formValues.amount,
+                        reference: formValues.reference || undefined,
+                        occurredAt: new Date().toISOString(),
+                      },
+                    );
+                  } else {
+                    await onCommand(`/admin/finance/expenses/${state.expense.id}/pay`, {
+                      accountId: formValues.accountId,
                       amount: formValues.amount,
                       reference: formValues.reference || undefined,
-                      occurredAt: new Date().toISOString(),
-                    },
-                  );
-                } else {
-                  await onCommand(`/admin/finance/expenses/${state.expense.id}/pay`, {
-                    accountId: formValues.accountId,
-                    amount: formValues.amount,
-                    reference: formValues.reference || undefined,
-                  });
+                    });
+                  }
+                } catch {
+                  /* The workspace displays the rejection and keeps the form open. */
                 }
               }}
             >
@@ -514,7 +517,7 @@ export function FinanceCommandDialog({
             <form
               className="flex min-h-0 flex-1 flex-col"
               onSubmit={submit('/admin/finance/movements', (data) => ({
-                accountId: data.accountId,
+                accountId: adjustmentAccount?.id,
                 amount: data.amount,
                 description: data.description,
               }))}
@@ -527,25 +530,11 @@ export function FinanceCommandDialog({
                 </SheetDescription>
               </SheetHeader>
               <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-                <Field label="Account">
-                  <NativeSelect
-                    className="w-full"
-                    name="accountId"
-                    required
-                    defaultValue={
-                      state?.kind === 'cash-adjustment' ? (state.defaultAccountId ?? '') : ''
-                    }
-                  >
-                    <option value="" disabled>
-                      Choose account
-                    </option>
-                    {activeAccounts.map((account) => (
-                      <option key={account.id} value={account.id}>
-                        {account.name}
-                      </option>
-                    ))}
-                  </NativeSelect>
-                </Field>
+                <div className="grid gap-1 text-sm">
+                  <label htmlFor="cash-adjustment-account">Account</label>
+                  <AccountPicker id="cash-adjustment-account" label="Account"
+                    selected={adjustmentAccount} onSelect={setAdjustmentAccount} disabled={busy} />
+                </div>
                 <Field label="Signed amount">
                   <Input name="amount" inputMode="decimal" placeholder="1000 or -1000" required />
                 </Field>
@@ -557,7 +546,7 @@ export function FinanceCommandDialog({
                 <Button type="button" variant="outline" onClick={onClose}>
                   Cancel
                 </Button>
-                <Button type="submit" disabled={busy || activeAccounts.length === 0}>
+                <Button type="submit" disabled={busy || !adjustmentAccount}>
                   Record adjustment
                 </Button>
               </SheetFooter>

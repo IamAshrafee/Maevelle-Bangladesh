@@ -15,74 +15,109 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { Input } from '@/components/ui/input';
-import { NativeSelect } from '@/components/ui/native-select';
+import { AccountPicker } from './account-picker';
 import { Textarea } from '@/components/ui/textarea';
 import { formatFinanceDate, formatMoney } from '@/lib/finance/types';
+import { financeAmount, financeUnits } from '@/lib/finance/money';
 
 type Command = (path: string, body: Record<string, unknown>) => Promise<void>;
 
 export function CodSettlementDialog({
   open,
+  page,
+  totalPages,
+  onPageChange,
   payments,
-  accounts,
   busy,
   onOpenChange,
   onCommand,
 }: {
   readonly open: boolean;
+  readonly page: number;
+  readonly totalPages: number;
+  readonly onPageChange: (page: number) => void;
   readonly payments: readonly OutstandingCodSettlementPaymentDto[];
-  readonly accounts: readonly FinancialAccountDto[];
   readonly busy: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onCommand: Command;
 }) {
   const eligible = useMemo(() => payments.filter((payment) => payment.canSettle), [payments]);
-  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [amounts, setAmounts] = useState<Readonly<Record<string, string>>>({});
-  const selectedPayments = eligible.filter((payment) => selected.has(payment.paymentId));
-  const anchor = selectedPayments[0];
-  const gross = selectedPayments.reduce(
-    (total, payment) => total + Number(amounts[payment.paymentId] ?? payment.outstandingAmount),
-    0,
+  const [selected, setSelected] = useState<ReadonlyMap<string, OutstandingCodSettlementPaymentDto>>(
+    new Map(),
   );
+  const [amounts, setAmounts] = useState<Readonly<Record<string, string>>>({});
+  const selectedPayments = Array.from(selected.values());
+  const anchor = selectedPayments[0];
+  const [error, setError] = useState('');
+  const [destination, setDestination] = useState<FinancialAccountDto | null>(null);
+  const destinationId =
+    destination?.currency_code === anchor?.currency && destination?.id !== anchor?.sourceAccountId
+      ? destination?.id
+      : undefined;
+  const gross = (() => {
+    try {
+      return selectedPayments.reduce((total, payment) => {
+        const amount = financeUnits(amounts[payment.paymentId] ?? payment.outstandingAmount);
+        if (amount <= 0n || amount > financeUnits(payment.outstandingAmount))
+          throw new Error('Invalid allocation');
+        return total + amount;
+      }, 0n);
+    } catch {
+      return null;
+    }
+  })();
+
+  function selectPayments(rows: readonly OutstandingCodSettlementPaymentDto[]) {
+    if (selected.size + rows.length > 5000) {
+      setError(
+        'A remittance supports up to 5,000 allocations. Reduce the selection before submitting.',
+      );
+      return;
+    }
+    setError('');
+    setSelected(
+      (current) => new Map([...current, ...rows.map((row) => [row.paymentId, row] as const)]),
+    );
+  }
 
   function toggle(payment: OutstandingCodSettlementPaymentDto, checked: boolean) {
+    if (checked) {
+      selectPayments([payment]);
+      return;
+    }
+    if (selected.size === 1) setDestination(null);
     setSelected((current) => {
-      const next = new Set(current);
-      if (checked) next.add(payment.paymentId);
-      else next.delete(payment.paymentId);
+      const next = new Map(current);
+      next.delete(payment.paymentId);
       return next;
     });
-    if (checked)
-      setAmounts((current) => ({
-        ...current,
-        [payment.paymentId]: payment.outstandingAmount,
-      }));
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!destinationId || !selected.size) {
+      setError('Select the remittance payments and receiving account.');
+      return;
+    }
     const data = new FormData(event.currentTarget);
     const localDate = String(data.get('settledAt') ?? '').trim();
-    await onCommand('/admin/finance/cod-settlements', {
-      destinationAccountId: data.get('destinationAccountId'),
-      remittanceReference: data.get('remittanceReference'),
-      deductionAmount: data.get('deductionAmount') || '0',
-      deductionNote: data.get('deductionNote') || undefined,
-      settledAt: localDate ? new Date(localDate).toISOString() : undefined,
-      allocations: selectedPayments.map((payment) => ({
-        paymentId: payment.paymentId,
-        amount: amounts[payment.paymentId] ?? payment.outstandingAmount,
-      })),
-    });
+    setError('');
+    try {
+      await onCommand('/admin/finance/cod-settlements', {
+        destinationAccountId: destinationId,
+        remittanceReference: data.get('remittanceReference'),
+        deductionAmount: data.get('deductionAmount') || '0',
+        deductionNote: data.get('deductionNote') || undefined,
+        settledAt: localDate ? new Date(localDate).toISOString() : undefined,
+        allocations: selectedPayments.map((payment) => ({
+          paymentId: payment.paymentId,
+          amount: amounts[payment.paymentId] ?? payment.outstandingAmount,
+        })),
+      });
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Settlement could not be recorded.');
+    }
   }
-
-  const destinationAccounts = accounts.filter(
-    (account) =>
-      account.status === 'ACTIVE' &&
-      account.currency_code === anchor?.currency &&
-      account.id !== anchor.sourceAccountId,
-  );
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -100,8 +135,59 @@ export function CodSettlementDialog({
             </SheetDescription>
           </SheetHeader>
 
-          <fieldset className="grid gap-2">
-            <legend className="mb-2 text-sm font-medium">Payments included</legend>
+          {error ? (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy || page <= 1}
+              onClick={() => onPageChange(page - 1)}
+            >
+              Previous page
+            </Button>
+            <span className="font-mono text-sm tabular-nums">
+              Page {page} of {Math.max(1, totalPages)}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy || page >= totalPages}
+              onClick={() => onPageChange(page + 1)}
+            >
+              Next page
+            </Button>
+          </div>
+          <fieldset className="grid gap-2" disabled={busy}>
+            <legend className="mb-2 text-sm font-medium">
+              Choose payments for this remittance
+            </legend>
+            {eligible.length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  const group = anchor ?? eligible[0]!;
+                  selectPayments(
+                    eligible.filter(
+                      (p) =>
+                        p.currency === group.currency &&
+                        p.sourceAccountId === group.sourceAccountId &&
+                        p.carrierName.toLowerCase() === group.carrierName.toLowerCase() &&
+                        !selected.has(p.paymentId),
+                    ),
+                  );
+                }}
+              >
+                Select compatible payments on this page
+              </Button>
+            )}
             {eligible.length ? (
               eligible.map((payment) => {
                 const compatible =
@@ -157,19 +243,23 @@ export function CodSettlementDialog({
           </fieldset>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <label className="grid gap-1.5 text-sm font-medium">
-              Receiving account
-              <NativeSelect className="w-full" name="destinationAccountId" required defaultValue="">
-                <option value="" disabled>
-                  Choose account
-                </option>
-                {destinationAccounts.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.name} · {formatMoney(account.ledger_balance, account.currency_code)}
-                  </option>
-                ))}
-              </NativeSelect>
-            </label>
+            <div className="grid gap-1.5 text-sm font-medium">
+              <label htmlFor="cod-receiving-account">Receiving account</label>
+              {anchor ? (
+                <AccountPicker
+                  key={`${anchor.currency}-${anchor.sourceAccountId}`}
+                  id="cod-receiving-account"
+                  label="Receiving account"
+                  currency={anchor.currency}
+                  excludeId={anchor.sourceAccountId ?? undefined}
+                  selected={destinationId ? destination : null}
+                  onSelect={setDestination}
+                  disabled={busy}
+                />
+              ) : (
+                <p className="text-muted-foreground">Choose a payment to see eligible accounts.</p>
+              )}
+            </div>
             <label className="grid gap-1.5 text-sm font-medium">
               Remittance reference
               <Input name="remittanceReference" maxLength={200} required />
@@ -193,8 +283,42 @@ export function CodSettlementDialog({
           </label>
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-4 py-3 text-sm">
             <span>{selected.size} Payments selected</span>
-            <strong>Gross allocation {formatMoney(gross, anchor?.currency ?? 'BDT')}</strong>
+            <strong>
+              Gross allocation{' '}
+              {gross === null
+                ? 'Check allocation amounts'
+                : formatMoney(financeAmount(gross), anchor?.currency ?? 'BDT')}
+            </strong>
           </div>
+          {selected.size > 0 && (
+            <details>
+              <summary className="cursor-pointer text-sm">
+                Review selected payments across all pages
+              </summary>
+              <ul className="max-h-64 overflow-auto divide-y">
+                {selectedPayments.map((p) => (
+                  <li
+                    key={p.paymentId}
+                    className="flex items-center justify-between gap-2 py-1 text-sm"
+                  >
+                    <span>
+                      {p.paymentNumber} |{' '}
+                      {formatMoney(amounts[p.paymentId] ?? p.outstandingAmount, p.currency)}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => toggle(p, false)}
+                    >
+                      Remove
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
           <SheetFooter className="border-t border-border/60 p-0 pt-4 sm:flex-row sm:justify-end">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
@@ -202,7 +326,7 @@ export function CodSettlementDialog({
             <Button
               type="submit"
               disabled={
-                busy || selected.size === 0 || destinationAccounts.length === 0 || gross <= 0
+                busy || selected.size === 0 || !destinationId || gross === null || gross <= 0n
               }
             >
               Record settlement

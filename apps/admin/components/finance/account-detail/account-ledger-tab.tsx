@@ -13,6 +13,8 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { OperationalEmptyState } from '@/components/operational-worklist';
+import { ActionDialog } from '@/components/ui/action-dialog';
+import { Textarea } from '@/components/ui/textarea';
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -37,6 +39,8 @@ import type {
 } from './types';
 
 interface AccountLedgerTabProps {
+  readonly onReverse?: ((id: string, reason: string) => Promise<void>) | undefined;
+  readonly onReverseAdjustment?: ((id: string, reason: string) => Promise<void>) | undefined;
   readonly ledgerData: AccountLedgerData;
   readonly filters: LedgerFilterState;
   readonly isLoading: boolean;
@@ -45,12 +49,23 @@ interface AccountLedgerTabProps {
 }
 
 export function AccountLedgerTab({
+  onReverse,
+  onReverseAdjustment,
   ledgerData,
   filters,
   isLoading,
   onFiltersChange,
   onResetFilters,
 }: AccountLedgerTabProps) {
+  const [reversal, setReversal] = useState<{
+    id: string;
+    number: string;
+    amount: string;
+    kind: 'transfer' | 'adjustment';
+  }>();
+  const [reason, setReason] = useState('');
+  const [reversing, setReversing] = useState(false);
+  const [failure, setFailure] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const { items, pagination } = {
@@ -134,6 +149,8 @@ export function AccountLedgerTab({
                 <option value="COD_SETTLEMENT">COD Settlement</option>
                 <option value="OPENING_BALANCE">Opening Balance</option>
                 <option value="EXTERNAL_ADJUSTMENT">Adjustment</option>
+                <option value="OWNER_FUNDED_EXPENSE">Owner-funded expense</option>
+                <option value="ASSET_SALE">Asset sale</option>
               </NativeSelect>
 
               {hasActiveFilters ? (
@@ -278,6 +295,53 @@ export function AccountLedgerTab({
                       {/* Transaction Type */}
                       <TableCell>
                         <StatusBadge status={entry.transaction_type} />
+                        {entry.reversed_by_number ? (
+                          <p className="text-xs">Reversed by {entry.reversed_by_number}</p>
+                        ) : onReverse &&
+                          entry.transaction_type === 'INTERNAL_TRANSFER' &&
+                          entry.source_domain !== 'finance.transfer_reversal' ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setReason('');
+                              setFailure('');
+                              setReversal({
+                                kind: 'transfer',
+                                id: entry.transaction_id,
+                                number: entry.transaction_number,
+                                amount: formatMoney(
+                                  entry.amount_delta.replace(/^-/, ''),
+                                  entry.currency_code,
+                                ),
+                              });
+                            }}
+                          >
+                            Reverse transfer
+                          </Button>
+                        ) : onReverseAdjustment &&
+                          entry.transaction_type === 'EXTERNAL_ADJUSTMENT' &&
+                          !entry.source_domain ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setReason('');
+                              setFailure('');
+                              setReversal({
+                                kind: 'adjustment',
+                                id: entry.transaction_id,
+                                number: entry.transaction_number,
+                                amount: formatMoney(
+                                  entry.amount_delta.replace(/^-/, ''),
+                                  entry.currency_code,
+                                ),
+                              });
+                            }}
+                          >
+                            Reverse adjustment
+                          </Button>
+                        ) : null}
                       </TableCell>
 
                       {/* Business Source */}
@@ -427,6 +491,44 @@ export function AccountLedgerTab({
           ) : null}
         </Card>
       </div>
+      <ActionDialog
+        open={Boolean(reversal)}
+        onOpenChange={(open) => {
+          if (!open && !reversing) setReversal(undefined);
+        }}
+        title={reversal?.kind === 'adjustment' ? 'Reverse cash adjustment' : 'Reverse transfer'}
+        description={`Record an equal and opposite posting of ${reversal?.amount ?? ''} for ${reversal?.number ?? ''}.`}
+        busy={reversing}
+        error={failure || null}
+        submitLabel="Record reversal"
+        submitDisabled={reason.trim().length < 4}
+        onSubmit={async (event) => {
+          event.preventDefault();
+          const record = reversal?.kind === 'adjustment' ? onReverseAdjustment : onReverse;
+          if (!record || !reversal) return;
+          setReversing(true);
+          setFailure('');
+          try {
+            await record(reversal.id, reason.trim());
+            setReversal(undefined);
+          } catch (error) {
+            setFailure(error instanceof Error ? error.message : 'Reversal could not be confirmed.');
+          } finally {
+            setReversing(false);
+          }
+        }}
+      >
+        <label className="grid gap-1 text-sm">
+          Correction reason
+          <Textarea
+            required
+            minLength={4}
+            maxLength={500}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+          />
+        </label>
+      </ActionDialog>
     </TooltipProvider>
   );
 }

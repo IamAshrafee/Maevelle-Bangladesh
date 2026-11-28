@@ -111,6 +111,10 @@ export function resolveEntityLink(
         label: entityId ? `Costing Position ${idSlice}` : 'Costing Ledger',
         shortLabel: entityId ? `Costing ${idSlice}` : 'Costing',
       };
+    case 'finance.bank_statement':
+      return { href: '/finance/accounts', label: 'Bank statement reconciliation', shortLabel: 'Bank statement' };
+    case 'accounting.journal':
+      return { href: '/finance/accounting', label: 'General ledger journals', shortLabel: 'Journal' };
     case 'finance.record':
       return {
         href: '/finance',

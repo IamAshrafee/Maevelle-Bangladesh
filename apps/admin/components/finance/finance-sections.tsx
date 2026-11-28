@@ -39,6 +39,7 @@ import type {
 } from '@maevelle/contracts';
 
 import { AccountsTable } from '@/components/finance/accounts-table';
+import { AccountPicker } from './account-picker';
 import { OperationalEmptyState } from '@/components/operational-worklist';
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
@@ -500,30 +501,6 @@ export function FinanceOverview({
 
 export { AccountsTable };
 
-export function AccountsSection({
-  accounts,
-  onTransfer,
-  onViewActivity,
-  onReconcile,
-  onCreateAccount,
-}: {
-  readonly accounts: readonly FinancialAccountDto[];
-  readonly onTransfer?: ((accountId: string) => void) | undefined;
-  readonly onViewActivity?: ((accountId: string) => void) | undefined;
-  readonly onReconcile?: ((accountId: string) => void) | undefined;
-  readonly onCreateAccount?: (() => void) | undefined;
-}) {
-  return (
-    <AccountsTable
-      accounts={accounts}
-      onTransfer={onTransfer}
-      onViewActivity={onViewActivity}
-      onReconcile={onReconcile}
-      onCreateAccount={onCreateAccount}
-    />
-  );
-}
-
 export function ExpensesSection({
   expenses,
   canPay,
@@ -637,15 +614,14 @@ export interface ActivitySectionProps {
   readonly query: string;
   readonly direction: 'ALL' | 'IN' | 'OUT';
   readonly transactionType: string;
-  readonly accountId: string;
+  readonly selectedAccount: FinancialAccountDto | null;
   readonly from: string;
   readonly to: string;
-  readonly accounts: readonly FinancialAccountDto[];
   readonly loading: boolean;
   readonly onQueryChange: (query: string) => void;
   readonly onDirectionChange: (direction: 'ALL' | 'IN' | 'OUT') => void;
   readonly onTransactionTypeChange: (type: string) => void;
-  readonly onAccountChange: (accountId: string) => void;
+  readonly onAccountChange: (account: FinancialAccountDto | null) => void;
   readonly onFromChange: (from: string) => void;
   readonly onToChange: (to: string) => void;
   readonly onQuickRangeChange: (from: string, to: string) => void;
@@ -763,10 +739,9 @@ export function ActivitySection({
   query,
   direction,
   transactionType,
-  accountId,
+  selectedAccount,
   from,
   to,
-  accounts,
   loading,
   onQueryChange,
   onDirectionChange,
@@ -792,7 +767,7 @@ export function ActivitySection({
   };
 
   const hasFilters = Boolean(
-    query.trim() || direction !== 'ALL' || transactionType !== 'ALL' || accountId || from || to,
+    query.trim() || direction !== 'ALL' || transactionType !== 'ALL' || selectedAccount || from || to,
   );
 
   const presets = [
@@ -865,21 +840,11 @@ export function ActivitySection({
             </span>
           </label>
 
-          <label className="grid gap-1 text-sm font-medium">
-            Account
-            <NativeSelect
-              value={accountId}
-              onChange={(e) => onAccountChange(e.target.value)}
-              aria-label="Filter by account"
-            >
-              <option value="">All accounts</option>
-              {accounts.map((acc) => (
-                <option key={acc.id} value={acc.id}>
-                  {acc.name}
-                </option>
-              ))}
-            </NativeSelect>
-          </label>
+          <div className="grid gap-1 text-sm font-medium">
+            <label htmlFor="ledger-account-filter">Account</label>
+            <AccountPicker id="ledger-account-filter" label="Account" selected={selectedAccount}
+              onSelect={onAccountChange} activeOnly={false} disabled={loading} />
+          </div>
 
           <label className="grid gap-1 text-sm font-medium">
             Direction
@@ -1081,17 +1046,23 @@ export function ReconciliationSection({
   canManage,
   onResolve,
   onReopen,
+  filtered = false,
 }: {
   readonly checks: readonly FinanceReconciliationDto[];
   readonly canManage: boolean;
   readonly onResolve: (check: FinanceReconciliationDto) => void;
   readonly onReopen: (check: FinanceReconciliationDto) => void;
+  readonly filtered?: boolean;
 }) {
   if (!checks.length)
     return (
       <OperationalEmptyState
-        title="No balance checks yet"
-        description="Compare a real bank, wallet, cash, or courier balance with Maevelle's immutable ledger. This is a manual balance check, not automated statement matching."
+        title={filtered ? 'No matching balance checks' : 'No balance checks yet'}
+        description={
+          filtered
+            ? 'No checks match this status. Choose another status to review history.'
+            : "Compare a real bank, wallet, cash, or courier balance with Maevelle's immutable ledger. This is a manual balance check, not automated statement matching."
+        }
       />
     );
   return (
@@ -1109,7 +1080,7 @@ export function ReconciliationSection({
                 </span>
                 <StatusBadge status={matched ? 'MATCHED' : resolved ? 'RESOLVED' : 'EXCEPTION'} />
               </CardTitle>
-              <CardDescription>{formatFinanceDate(check.created_at, true)}</CardDescription>
+              <CardDescription>{check.statement_date ? `Statement ending ${check.statement_date}` : formatFinanceDate(check.created_at, true)}</CardDescription>
             </CardHeader>
             <CardContent className="grid grid-cols-3 gap-3 text-sm">
               <span>

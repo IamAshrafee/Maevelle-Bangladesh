@@ -338,7 +338,7 @@ describe('Finance operational cash ledger', () => {
     });
     expect(decimal(result.ledgerBalance)).toBe('10000.0000');
     expect(decimal(result.difference)).toBe('-200.0000');
-    expect(await finance.listReconciliations(database.db, org)).toMatchObject([
+    expect((await finance.listReconciliations(database.db, org)).items).toMatchObject([
       {
         id: result.id,
         status: 'OPEN',
@@ -358,7 +358,7 @@ describe('Finance operational cash ledger', () => {
         note: 'Cash count included a documented petty-cash handoff.',
       }),
     ).resolves.toEqual({ id: result.id, status: 'CLOSED' });
-    expect(await finance.listReconciliations(database.db, org)).toMatchObject([
+    expect((await finance.listReconciliations(database.db, org)).items).toMatchObject([
       {
         id: result.id,
         status: 'CLOSED',
@@ -388,7 +388,7 @@ describe('Finance operational cash ledger', () => {
         note: 'New evidence requires the discrepancy to be reviewed again.',
       }),
     ).resolves.toEqual({ id: result.id, status: 'OPEN' });
-    expect((await finance.listReconciliations(database.db, org))[0]).toMatchObject({
+    expect((await finance.listReconciliations(database.db, org)).items[0]).toMatchObject({
       id: result.id,
       status: 'OPEN',
       resolution: { code: 'EXPLAINED_DIFFERENCE' },
@@ -411,7 +411,7 @@ describe('Finance operational cash ledger', () => {
       resolutionCode: 'EXTERNAL_BALANCE_CORRECTED',
       note: 'The external cash count was corrected and independently checked.',
     });
-    expect((await finance.listReconciliations(database.db, org))[0]).toMatchObject({
+    expect((await finance.listReconciliations(database.db, org)).items[0]).toMatchObject({
       id: result.id,
       status: 'CLOSED',
       resolution: {
@@ -451,7 +451,7 @@ describe('Finance operational cash ledger', () => {
       observedBalance: '10000',
     });
     expect(matched.difference).toBe('0.0000');
-    expect((await finance.listReconciliations(database.db, org))[0]).toMatchObject({
+    expect((await finance.listReconciliations(database.db, org)).items[0]).toMatchObject({
       id: matched.id,
       status: 'CLOSED',
       resolution: null,
@@ -956,6 +956,7 @@ describe('Finance operational cash ledger', () => {
       actorId: actor,
       accountId: zeroAcc.id,
       amount: ' 10,500.00 ',
+      description: 'Initial drawer float',
       idempotencyKey,
     });
     expect(replayResult.transactionId).toBe(setResult.transactionId);

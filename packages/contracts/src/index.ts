@@ -1,5 +1,6 @@
 export * from './checkout-delivery.js';
 export * from './checkout.js';
+export * from './finance-safety.js';
 /** Explicit transport DTOs shared by API clients; domain entities stay private to their owners. */
 import type { CustomerLifecycleStageDto } from './crm.js';
 import type { VerifiedReceiptDto } from './checkout-payment.js';
@@ -1831,7 +1832,7 @@ export interface SetSizeGuideMeasurementsBulkDto {
 }
 
 export interface ApiErrorDto {
-  readonly error: string | { code: string; message: string; details?: unknown };
+  readonly error: string | { code: string; message: string; details?: unknown; requestId?: string };
 }
 
 /** Decimal quantities remain strings across HTTP so JavaScript never becomes inventory authority. */
@@ -2612,6 +2613,21 @@ export interface FinancialAccountDto {
   readonly updated_at?: string;
 }
 
+export interface FinanceAccountDirectoryDto {
+  readonly items: readonly FinancialAccountDto[];
+  readonly pagination: PaginationDto;
+  readonly summary: {
+    readonly activeCount: number;
+    readonly totalCount: number;
+    readonly balances: readonly {
+      readonly currency: string;
+      readonly total: string;
+      readonly bank: string;
+      readonly cash_and_wallet: string;
+    }[];
+  };
+}
+
 export interface FinanceAccountDetailDto extends FinancialAccountDto {
   readonly summary: {
     readonly totalInflow: string;
@@ -2784,6 +2800,7 @@ export interface CapitalOverviewDto {
 }
 
 export interface FinanceLedgerEntryDto {
+  readonly reversed_by_number?: string | null;
   readonly id: string;
   readonly amount_delta: string;
   readonly currency_code: string;
@@ -2798,7 +2815,12 @@ export interface FinanceLedgerEntryDto {
   readonly account_name: string;
 }
 
+export interface FinanceReconciliationPageDto extends PaginatedResultDto<FinanceReconciliationDto> {
+  readonly openCount: number;
+}
+
 export interface FinanceReconciliationDto {
+  readonly statement_date?: string | null;
   readonly id: string;
   readonly account_id: string;
   readonly account_name: string;
@@ -2813,6 +2835,12 @@ export interface FinanceReconciliationDto {
     readonly resolved_at: string;
     readonly resolved_by: string | null;
   } | null;
+}
+
+export interface OutstandingCodSettlementPageDto extends PaginatedResultDto<OutstandingCodSettlementPaymentDto> {
+  readonly totals: readonly { readonly currency: string; readonly amount: string }[];
+  readonly readyCount: number;
+  readonly blockedCount: number;
 }
 
 export interface OutstandingCodSettlementPaymentDto {

@@ -1,14 +1,14 @@
 {
   "program": "Maevelle Product Completion V2",
   "version": 2,
-  "active_area": "storefront-checkout",
-  "active_substage": "CHECKOUT_PHASE_09A5_LOCAL_TECHNICAL_ACCEPTANCE_PARTIAL",
+  "active_area": "admin-payments-finance",
+  "active_substage": "ACCOUNTS_TREASURY_REVIEW_PARTIAL",
   "active_status": "IN_PROGRESS",
   "baseline_commit": "d2cce2c",
   "last_checkpoint_commit": "c3413e3",
   "last_verified_commit": "16f648a",
-  "last_completed_action": "Phase 09A.5 safely formatted seven reviewed files plus package tooling, froze inherited formatter debt, added a no-new-debt gate and expanded nonpublishing CI validation. Full formatting1129→1121 remains FAIL; lint0,806/806 tests/83 files, both production builds, types, migration/security/tooling checks pass on matching source hashes. Fixed mixed-clock receipt fixture without production guard change. Browser15 journeys NOT VERIFIED. No commit/push/publication/deployment/persistent migration/activation.",
-  "next_action": "Read PHASE_09A5_IMPLEMENTATION_REPORT.md, formatting register, final local acceptance and authorization handoff. Review remaining scoped formatting; execute owner-transition browser tests only in permitted runtime, obtain policy/provider/human evidence, and separately authorize candidate/Linux/HTTPS/staging work. Public financial gates remain closed.",
+  "last_completed_action": "Added paginated treasury account search, cross-page COD selection, historical comparison and CSV exports, bank statement matching and guarded close, linked reversals, durable request recovery, treasury receipts, and manual General Ledger with period close and management reports. Accounts remains in progress.",
+  "next_action": "Continue Accounts with source-to-journal posting and mapping, statutory and FX policies, recovery override workflow, superseding statement evidence, and remittance import for larger batches. See areas/admin-payments-finance/accounts-review.md. Preserve existing inventory-valuation edits.",
   "interrupted": false,
   "blocked_by": [
     "SIZING_OWNER_RESPONSIVE_AND_ACCESSIBILITY_ACCEPTANCE_PENDING",
@@ -54,7 +54,8 @@
     "CHECKOUT_PHASE09A2_MONETARY_UI_AND_FINANCIAL_CORRECTION_GATES_OPEN",
     "CHECKOUT_PHASE09A2_AUTHORING_POLICY_AND_FINANCIAL_UI_HUMAN_ACCEPTANCE_PENDING",
     "CHECKOUT_PHASE09A5_BROWSER_OWNER_TRANSITIONS_NOT_VERIFIED",
-    "CHECKOUT_REPOSITORY_FORMATTING_DEBT_OPEN"
+    "CHECKOUT_REPOSITORY_FORMATTING_DEBT_OPEN",
+    "ACCOUNTS_TREASURY_COMPLETION_GAPS_OPEN"
   ],
   "owner_review_status": "PENDING",
   "verified_complete_areas": [

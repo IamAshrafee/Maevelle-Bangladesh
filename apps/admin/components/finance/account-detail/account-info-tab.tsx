@@ -1,29 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import {
-  Check,
-  Copy,
-  Pencil,
-  ShieldCheck,
-} from 'lucide-react';
+import { Check, Copy, Pencil, ShieldCheck } from 'lucide-react';
 import type { FinanceAccountDetailDto } from '@maevelle/contracts';
 
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { formatFinanceDate, humanizeFinanceCode } from '@/lib/finance/types';
 
 interface AccountInfoTabProps {
@@ -32,11 +16,7 @@ interface AccountInfoTabProps {
   readonly onOpenEdit: () => void;
 }
 
-export function AccountInfoTab({
-  account,
-  canManage,
-  onOpenEdit,
-}: AccountInfoTabProps) {
+export function AccountInfoTab({ account, canManage, onOpenEdit }: AccountInfoTabProps) {
   const [copiedId, setCopiedId] = useState(false);
 
   const copyUuid = async () => {
@@ -180,7 +160,11 @@ export function AccountInfoTab({
               <div className="flex items-center justify-between py-2.5">
                 <span className="text-muted-foreground">Opening float recorded</span>
                 <span className="font-medium text-foreground">
-                  {account.hasOpeningBalance ? 'Yes (immutable)' : 'No (eligible for float)'}
+                  {account.hasOpeningBalance
+                    ? 'Recorded'
+                    : account.canSetOpeningBalance
+                      ? 'Not recorded � available before first movement'
+                      : 'Not recorded � account already used or inactive'}
                 </span>
               </div>
             </CardContent>
@@ -194,15 +178,11 @@ export function AccountInfoTab({
               <ShieldCheck className="size-5" />
             </div>
             <div className="space-y-1 text-sm">
-              <h3 className="font-semibold text-foreground">
-                Immutable Ledger Architecture Guarantee
-              </h3>
+              <h3 className="font-semibold text-foreground">Account balance & history</h3>
               <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                Maevelle does not store a standalone mutable balance column that can be arbitrarily edited.
-                The displayed ledger balance of this account ({account.name}) is mathematically derived by summing
-                all recorded credit and debit transaction entries in the database. Every operation (payments, transfers,
-                expenses, and reconciliations) creates an immutable audit event and outbox message with optimistic
-                version locking.
+                The balance is calculated from recorded money movements. Corrections add new
+                entries; they do not overwrite earlier movements. Recording or resolving a balance
+                check documents the comparison and does not move money.
               </p>
             </div>
           </div>

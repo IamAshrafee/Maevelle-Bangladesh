@@ -1,3 +1,5 @@
+import { registerFinanceCommandRecovery } from './finance-command-recovery.js';
+import { registerAccountingRoutes } from './accounting.js';
 import type { FastifyInstance } from 'fastify';
 import { Type } from 'typebox';
 import type { DatabaseClient } from '@maevelle/database';
@@ -18,12 +20,12 @@ async function admin(
   database: DatabaseClient,
   auth: Auth,
   source: Record<string, string | string[] | undefined>,
-  capability: string,
+  capability?: string,
 ) {
   const session = await auth.api.getSession({ headers: headers(source) });
   if (!session?.user?.id) return;
   const active = await findActiveAdminContext(database.db, session.user.id, {
-    requiredCapability: capability,
+    ...(capability ? { requiredCapability: capability } : {}),
     ...(typeof source['x-organization-id'] === 'string'
       ? { organizationId: source['x-organization-id'] }
       : {}),
@@ -41,15 +43,138 @@ function failure(
   throw error;
 }
 const key = Type.String({ minLength: 8 });
+const accountParams = Type.Object({ id: Type.String({ format: 'uuid' }) });
 
 export function registerFinanceRoutes(
   app: FastifyInstance,
   database: DatabaseClient,
   auth: Auth,
 ): void {
+  registerFinanceCommandRecovery(app, database, (req, capability) => admin(database, auth, req.headers, capability), failure);
+  app.get('/admin/finance/accounts/:id/statement.csv', {
+    schema: { params: accountParams, querystring: Type.Object({
+      from: Type.String({format:'date'}), to: Type.String({format:'date'}),
+    }) },
+  }, async (req, reply) => {
+    const actor = await admin(database, auth, req.headers, 'finance.cash.view');
+    if (!actor) return reply.code(403).send({error:{code:'FORBIDDEN',message:'Ledger access is required.'}});
+    const { id } = req.params as { id: string };
+    const { from, to } = req.query as { from: string; to: string };
+    try {
+      const csv = await finance.exportAccountStatement(database.db, actor.organizationId, id, from, to);
+      return reply.type('text/csv; charset=utf-8').header('Content-Disposition',`attachment; filename="statement-${from}-${to}.csv"`).send(csv);
+    } catch (error) {
+  registerAccountingRoutes(app, database, (req, capability) => admin(database, auth, req.headers, capability), failure); return failure(reply,error); }
+  });
+  app.post(
+    '/admin/finance/cash-adjustments/:id/reverse',
+    { schema: { params: accountParams, body: Type.Object({
+      reason: Type.String({ minLength: 4, maxLength: 500 }), idempotencyKey: key,
+    }) } },
+    async (req, reply) => {
+      const a = await admin(database, auth, req.headers, 'finance.cash.record_manual');
+      if (!a) return reply.code(403).send({
+        error: { code: 'FORBIDDEN', message: 'Manual cash adjustment permission is required.' },
+      });
+      const { id } = body<{ id: string }>(req.params);
+      const input = body<{ reason: string; idempotencyKey: string }>(req.body);
+      try {
+        return { data: await finance.reverseCashAdjustment(database.db, {
+          organizationId: a.organizationId, actorId: a.actorId, transactionId: id, reason: input.reason, idempotencyKey: input.idempotencyKey,
+        }) };
+      } catch (error) {
+        return failure(reply, error);
+      }
+    },
+  );
+  app.post('/admin/finance/transfers/:id/reverse', {schema:{params:accountParams,body:Type.Object({
+    reason:Type.String({minLength:4,maxLength:500}),idempotencyKey:key,
+  })}}, async(req,reply)=>{
+    const actor = await admin(database,auth,req.headers,'finance.transfers.create');
+    if (!actor) return reply.code(403).send({error:{code:'FORBIDDEN',message:'Transfer permission is required.'}});
+    const input = body<{reason:string;idempotencyKey:string}>(req.body);
+    try {return {data:await finance.reverseInternalTransfer(database.db,{
+      organizationId:actor.organizationId, actorId:actor.actorId, transactionId:(req.params as {id:string}).id, reason:input.reason, idempotencyKey:input.idempotencyKey
+    })};} catch(error){return failure(reply,error);}
+  });
+  const statementPage = Type.Object({page:Type.Optional(Type.Integer({minimum:1,maximum:1000000}))});
+  const statementAmount = Type.String({minLength:1,maxLength:22});
+  const statementLine = Type.Object({date:Type.String({format:'date'}), reference:Type.String({minLength:1,maxLength:300}),amount:statementAmount});
+  app.get('/admin/finance/accounts/:id/statements',{schema:{params:accountParams,querystring:statementPage}},async(req,reply)=>{
+    const a=await admin(database,auth,req.headers,'finance.reconciliation.view');
+    if(!a)return reply.code(403).send({error:{code:'FORBIDDEN',message:'Statement access is required.'}});
+    return {data:await finance.listStatements(database.db,a.organizationId,(req.params as {id:string}).id,(req.query as {page?:number}).page ?? 1)};
+  });
+  app.post('/admin/finance/accounts/:id/statements',{schema:{params:accountParams,body:Type.Object({
+    reference:Type.String({minLength:1,maxLength:160}), currency:Type.String({pattern:'^[A-Z]{3}$'}),from:Type.String({format:'date'}),to:Type.String({format:'date'}),
+    opening:statementAmount,closing:statementAmount,lines:Type.Array(statementLine,{maxItems:5000})
+  })}},async(req,reply)=>{
+    const a=await admin(database,auth,req.headers,'finance.reconciliation.manage');
+    if(!a)return reply.code(403).send({error:{code:'FORBIDDEN',message:'Reconciliation management permission is required.'}});
+    try{return {data:await finance.importStatement(database.db,a,{...body<Parameters<typeof finance.importStatement>[2]>(req.body),accountId:(req.params as {id:string}).id})};}catch(e){return failure(reply,e);}
+  });
+  app.get('/admin/finance/statements/:id',{schema:{params:accountParams,querystring:statementPage}},async(req,reply)=>{
+    const a=await admin(database,auth,req.headers,'finance.reconciliation.view');
+    if(!a)return reply.code(403).send({error:{code:'FORBIDDEN',message:'Statement access is required.'}});
+    try{return {data:await finance.getStatement(database.db,a.organizationId,(req.params as {id:string}).id,(req.query as {page?:number}).page ?? 1)};}catch(e){return failure(reply,e);}
+  });
+  app.get(
+    '/admin/finance/statements/:id/lines/:lineId/candidates',
+    { schema: {
+      params: Type.Object({ id: Type.String({ format: 'uuid' }), lineId: Type.String({ format: 'uuid' }) }),
+      querystring: Type.Object({
+        page: Type.Optional(Type.Integer({ minimum: 1, maximum: 1000000 })),
+        q: Type.Optional(Type.String({ maxLength: 120 })),
+      }),
+    } },
+    async (req, reply) => {
+      const a = await admin(database, auth, req.headers, 'finance.reconciliation.manage');
+      if (!a) return reply.code(403).send({
+        error: { code: 'FORBIDDEN', message: 'Reconciliation management permission is required.' },
+      });
+      const { id, lineId } = body<{ id: string; lineId: string }>(req.params);
+      const { page = 1, q = '' } = body<{ page?: number; q?: string }>(req.query);
+      try { return { data: await finance.statementMatchCandidates(database.db, a.organizationId, id, lineId, page, q.trim()) }; }
+      catch (error) { return failure(reply, error); }
+    },
+  );
+  app.post('/admin/finance/statements/:id/lines/:lineId/match',{schema:{params:Type.Object({id:Type.String({format:'uuid'}),lineId:Type.String({format:'uuid'})}),body:Type.Object({transactionNumber:Type.Union([Type.Null(),Type.String({minLength:1,maxLength:160})]),expectedTransactionNumber:Type.Optional(Type.String({minLength:1,maxLength:160}))})}},async(req,reply)=>{
+    const a=await admin(database,auth,req.headers,'finance.reconciliation.manage');
+    if(!a)return reply.code(403).send({error:{code:'FORBIDDEN',message:'Reconciliation management permission is required.'}});
+    const {id,lineId}=req.params as {id:string;lineId:string};
+    try{const input=body<{transactionNumber:string|null;expectedTransactionNumber?:string}>(req.body);return {data:await finance.matchStatementLine(database.db,a,id,lineId,input.transactionNumber,input.expectedTransactionNumber)};}catch(e){return failure(reply,e);}
+  });
+  app.post('/admin/finance/statements/:id/close',{schema:{params:accountParams}},async(req,reply)=>{
+    const a=await admin(database,auth,req.headers,'finance.reconciliation.manage');
+    if(!a)return reply.code(403).send({error:{code:'FORBIDDEN',message:'Reconciliation management permission is required.'}});
+    try{return {data:await finance.closeStatement(database.db,a,(req.params as {id:string}).id)};}catch(e){return failure(reply,e);}
+  });
+  app.get(
+    '/admin/finance/treasury-receipts',
+    { schema: { querystring: Type.Object({ page: Type.Optional(Type.Integer({ minimum: 1, maximum: 1000000 })) }) } },
+    async (req, reply) => {
+      const a = await admin(database, auth, req.headers, 'finance.accounts.view');
+      if (!a) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Access denied.' } });
+      const { page = 1 } = body<{ page?: number }>(req.query);
+      return { data: await finance.listTreasuryReceipts(database.db, a.organizationId, a.actorId, page) };
+    },
+  );
+  app.get('/admin/finance/safety', async (req, reply) => {
+    const a = await admin(database, auth, req.headers, 'finance.accounts.view');
+    if (!a) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Access denied.' } });
+    return { data: await finance.getFinanceSafetyStatus(database.db, a.organizationId) };
+  });
   app.get('/admin/finance/overview', async (req, reply) => {
     const a = await admin(database, auth, req.headers, 'finance.cash.view');
-    if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+    if (!a)
+      return reply
+        .code(403)
+        .send({
+          error: {
+            code: 'FORBIDDEN',
+            message: 'You do not have permission for this finance operation.',
+          },
+        });
     return { data: await finance.getFinanceOverview(database.db, a.organizationId) };
   });
   app.get(
@@ -70,16 +195,84 @@ export function registerFinanceRoutes(
     },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.cash.view');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       const range = (req.query as { range?: finance.FinanceTrendRange }).range ?? 'LAST_30_DAYS';
       return { data: await finance.getFinanceTrends(database.db, a.organizationId, range) };
     },
   );
   app.get('/admin/finance/accounts', async (req, reply) => {
     const a = await admin(database, auth, req.headers, 'finance.accounts.view');
-    if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+    if (!a)
+      return reply
+        .code(403)
+        .send({
+          error: {
+            code: 'FORBIDDEN',
+            message: 'You do not have permission for this finance operation.',
+          },
+        });
     return { data: await finance.listFinancialAccounts(database.db, a.organizationId) };
   });
+  app.get(
+    '/admin/finance/accounts/options',
+    {
+      schema: {
+        querystring: Type.Object({
+          q: Type.Optional(Type.String({ maxLength: 120 })),
+          currency: Type.Optional(Type.String({ pattern: '^[A-Z]{3}$' })),
+          status: Type.Optional(Type.Union([Type.Literal('ACTIVE'), Type.Literal('INACTIVE')])),
+          excludeId: Type.Optional(Type.String({ format: 'uuid' })),
+          page: Type.Optional(Type.Integer({ minimum: 1, maximum: 1000000 })),
+        }),
+      },
+    },
+    async (req, reply) => {
+      const a = await admin(database, auth, req.headers, 'finance.accounts.view');
+      if (!a)
+        return reply.code(403).send({
+          error: { code: 'FORBIDDEN', message: 'You do not have permission to view accounts.' },
+        });
+      return { data: await finance.searchAccountOptions(database.db, a.organizationId, body(req.query)) };
+    },
+  );
+  app.get(
+    '/admin/finance/accounts/directory',
+    {
+      schema: {
+        querystring: Type.Object({
+          q: Type.Optional(Type.String({ maxLength: 120 })),
+          type: Type.Optional(Type.Union([
+            Type.Literal('BANK'), Type.Literal('CASH'),
+            Type.Literal('MOBILE_WALLET'), Type.Literal('OTHER'),
+          ])),
+          status: Type.Optional(Type.Union([Type.Literal('ACTIVE'), Type.Literal('INACTIVE')])),
+          currency: Type.Optional(Type.String({ pattern: '^[A-Z]{3}$' })),
+          sort: Type.Optional(Type.Union([
+            Type.Literal('balance'), Type.Literal('name'), Type.Literal('activity'),
+          ])),
+          order: Type.Optional(Type.Union([Type.Literal('asc'), Type.Literal('desc')])),
+          page: Type.Optional(Type.Integer({ minimum: 1, maximum: 1000000 })),
+          pageSize: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+        }),
+      },
+    },
+    async (req, reply) => {
+      const a = await admin(database, auth, req.headers, 'finance.accounts.view');
+      if (!a)
+        return reply.code(403).send({
+          error: { code: 'FORBIDDEN', message: 'You do not have permission to view accounts.' },
+        });
+      return { data: await finance.listAccountDirectory(database.db, a.organizationId, body(req.query)) };
+    },
+  );
   app.get(
     '/admin/finance/ledger',
     {
@@ -101,6 +294,7 @@ export function registerFinanceRoutes(
               Type.Literal('OWNER_FUNDED_EXPENSE'),
               Type.Literal('CAPITAL_WITHDRAWAL'),
               Type.Literal('CAPITAL_REVERSAL'),
+              Type.Literal('ASSET_SALE'),
             ]),
           ),
           direction: Type.Optional(
@@ -115,7 +309,15 @@ export function registerFinanceRoutes(
     },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.cash.view');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       const query = req.query as {
         accountId?: string;
         q?: string;
@@ -135,25 +337,38 @@ export function registerFinanceRoutes(
       };
     },
   );
-  app.get('/admin/finance/accounts/:id', async (req, reply) => {
-    const a = await admin(database, auth, req.headers, 'finance.accounts.view');
-    if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
-    try {
-      return {
-        data: await finance.getFinancialAccountDetail(
-          database.db,
-          a.organizationId,
-          (req.params as { id: string }).id,
-        ),
-      };
-    } catch (e) {
-      return failure(reply, e);
-    }
-  });
+  app.get(
+    '/admin/finance/accounts/:id',
+    { schema: { params: accountParams } },
+    async (req, reply) => {
+      const a = await admin(database, auth, req.headers, 'finance.accounts.view');
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
+      try {
+        return {
+          data: await finance.getFinancialAccountDetail(
+            database.db,
+            a.organizationId,
+            (req.params as { id: string }).id,
+          ),
+        };
+      } catch (e) {
+        return failure(reply, e);
+      }
+    },
+  );
   app.post(
     '/admin/finance/accounts/:id/status',
     {
       schema: {
+        params: accountParams,
         body: Type.Object({
           status: Type.Union([Type.Literal('ACTIVE'), Type.Literal('INACTIVE')]),
           expectedVersion: Type.Integer({ minimum: 1 }),
@@ -163,7 +378,15 @@ export function registerFinanceRoutes(
     },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.accounts.manage');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       try {
         const p = body<{
           status: 'ACTIVE' | 'INACTIVE';
@@ -187,6 +410,7 @@ export function registerFinanceRoutes(
     '/admin/finance/accounts/:id',
     {
       schema: {
+        params: accountParams,
         body: Type.Object({
           name: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
           referenceLabel: Type.Optional(Type.Union([Type.String({ maxLength: 200 }), Type.Null()])),
@@ -196,7 +420,15 @@ export function registerFinanceRoutes(
     },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.accounts.manage');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       try {
         const p = body<{
           name?: string;
@@ -220,21 +452,30 @@ export function registerFinanceRoutes(
     '/admin/finance/accounts/:id/opening-balance',
     {
       schema: {
+        params: accountParams,
         body: Type.Object({
           amount: Type.String({ minLength: 1, maxLength: 30 }),
           description: Type.Optional(Type.String({ maxLength: 500 })),
-          idempotencyKey: Type.Optional(key),
+          idempotencyKey: key,
         }),
       },
     },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.accounts.manage');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       try {
         const p = body<{
           amount: string;
           description?: string;
-          idempotencyKey?: string;
+          idempotencyKey: string;
         }>(req.body);
         return reply.code(201).send({
           data: await finance.setFinancialAccountOpeningBalance(database.db, {
@@ -243,7 +484,7 @@ export function registerFinanceRoutes(
             accountId: (req.params as { id: string }).id,
             amount: p.amount,
             ...(p.description ? { description: p.description } : {}),
-            idempotencyKey: p.idempotencyKey ?? crypto.randomUUID(),
+            idempotencyKey: p.idempotencyKey,
           }),
         });
       } catch (e) {
@@ -273,7 +514,15 @@ export function registerFinanceRoutes(
     },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.accounts.manage');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       try {
         const p = body<
           Omit<Parameters<typeof finance.createFinancialAccount>[1], 'organizationId' | 'actorId'>
@@ -292,7 +541,15 @@ export function registerFinanceRoutes(
   );
   app.get('/admin/finance/categories', async (req, reply) => {
     const a = await admin(database, auth, req.headers, 'finance.expenses.view');
-    if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+    if (!a)
+      return reply
+        .code(403)
+        .send({
+          error: {
+            code: 'FORBIDDEN',
+            message: 'You do not have permission for this finance operation.',
+          },
+        });
     return { data: await finance.listExpenseCategories(database.db, a.organizationId) };
   });
   app.post(
@@ -308,7 +565,15 @@ export function registerFinanceRoutes(
     },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.categories.manage');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       try {
         return reply.code(201).send({
           data: await finance.createExpenseCategory(database.db, {
@@ -337,7 +602,15 @@ export function registerFinanceRoutes(
     },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.categories.manage');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       try {
         const p = body<{
           name?: string;
@@ -387,7 +660,15 @@ export function registerFinanceRoutes(
     },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.expenses.view');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       const query = req.query as {
         q?: string;
         categoryId?: string;
@@ -412,14 +693,30 @@ export function registerFinanceRoutes(
   );
   app.get('/admin/finance/expenses/summary', async (req, reply) => {
     const a = await admin(database, auth, req.headers, 'finance.expenses.view');
-    if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+    if (!a)
+      return reply
+        .code(403)
+        .send({
+          error: {
+            code: 'FORBIDDEN',
+            message: 'You do not have permission for this finance operation.',
+          },
+        });
     return {
       data: await finance.getExpensesSummary(database.db, a.organizationId),
     };
   });
   app.get('/admin/finance/expenses/:id', async (req, reply) => {
     const a = await admin(database, auth, req.headers, 'finance.expenses.view');
-    if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+    if (!a)
+      return reply
+        .code(403)
+        .send({
+          error: {
+            code: 'FORBIDDEN',
+            message: 'You do not have permission for this finance operation.',
+          },
+        });
     try {
       return {
         data: await finance.getExpenseDetail(
@@ -461,14 +758,30 @@ export function registerFinanceRoutes(
     },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.expenses.create');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       try {
         const p = body<
           Omit<Parameters<typeof finance.createExpense>[1], 'organizationId' | 'actorId'>
         >(req.body);
         if (p.capitalContributorId) {
           const capitalAdmin = await admin(database, auth, req.headers, 'finance.capital.manage');
-          if (!capitalAdmin) return reply.code(403).send({ error: 'FORBIDDEN' });
+          if (!capitalAdmin)
+            return reply
+              .code(403)
+              .send({
+                error: {
+                  code: 'FORBIDDEN',
+                  message: 'You do not have permission for this finance operation.',
+                },
+              });
         }
         return reply.code(201).send({
           data: await finance.createExpense(database.db, {
@@ -488,14 +801,24 @@ export function registerFinanceRoutes(
       schema: {
         body: Type.Object({
           payeeName: Type.Optional(Type.Union([Type.String({ maxLength: 200 }), Type.Null()])),
-          externalReference: Type.Optional(Type.Union([Type.String({ maxLength: 200 }), Type.Null()])),
+          externalReference: Type.Optional(
+            Type.Union([Type.String({ maxLength: 200 }), Type.Null()]),
+          ),
           notes: Type.Optional(Type.Union([Type.String({ maxLength: 2000 }), Type.Null()])),
         }),
       },
     },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.expenses.create');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       try {
         const p = body<{
           payeeName?: string | null;
@@ -529,7 +852,15 @@ export function registerFinanceRoutes(
     },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.expenses.pay');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       try {
         const p = body<
           Omit<Parameters<typeof finance.payExpense>[1], 'organizationId' | 'actorId' | 'expenseId'>
@@ -568,7 +899,15 @@ export function registerFinanceRoutes(
     },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.expenses.pay');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       try {
         const p = body<
           Omit<Parameters<typeof finance.settleExpenses>[1], 'organizationId' | 'actorId'>
@@ -597,7 +936,15 @@ export function registerFinanceRoutes(
     },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.expenses.create');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       try {
         const p = body<{ expectedVersion: number; reason: string }>(req.body);
         return {
@@ -632,7 +979,15 @@ export function registerFinanceRoutes(
     },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.expenses.create');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       try {
         const p = body<
           Omit<
@@ -658,8 +1013,8 @@ export function registerFinanceRoutes(
     {
       schema: {
         body: Type.Object({
-          sourceAccountId: Type.String({ minLength: 1 }),
-          destinationAccountId: Type.String({ minLength: 1 }),
+          sourceAccountId: Type.String({ format: 'uuid' }),
+          destinationAccountId: Type.String({ format: 'uuid' }),
           amount: Type.String({ minLength: 1, maxLength: 30 }),
           reference: Type.Optional(Type.String({ maxLength: 200 })),
           idempotencyKey: key,
@@ -668,7 +1023,15 @@ export function registerFinanceRoutes(
     },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.transfers.create');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       try {
         const p = body<
           Omit<Parameters<typeof finance.createInternalTransfer>[1], 'organizationId' | 'actorId'>
@@ -690,16 +1053,24 @@ export function registerFinanceRoutes(
     {
       schema: {
         body: Type.Object({
-          accountId: Type.String(),
-          amount: Type.String(),
-          description: Type.String(),
+          accountId: Type.String({ format: 'uuid' }),
+          amount: Type.String({ minLength: 1, maxLength: 30 }),
+          description: Type.String({ minLength: 4, maxLength: 1000 }),
           idempotencyKey: key,
         }),
       },
     },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.cash.record_manual');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       try {
         const p = body<
           Omit<Parameters<typeof finance.createExternalMovement>[1], 'organizationId' | 'actorId'>
@@ -716,13 +1087,36 @@ export function registerFinanceRoutes(
       }
     },
   );
-  app.get('/admin/finance/cod-settlements/outstanding', async (req, reply) => {
-    const a = await admin(database, auth, req.headers, 'finance.cod_settlements.view');
-    if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
-    return {
-      data: await finance.listOutstandingCodSettlementPayments(database.db, a.organizationId),
-    };
-  });
+  app.get(
+    '/admin/finance/cod-settlements/outstanding',
+    {
+      schema: {
+        querystring: Type.Object({
+          page: Type.Optional(Type.Integer({ minimum: 1 })),
+          pageSize: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+        }),
+      },
+    },
+    async (req, reply) => {
+      const a = await admin(database, auth, req.headers, 'finance.cod_settlements.view');
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
+      return {
+        data: await finance.listOutstandingCodSettlementPayments(
+          database.db,
+          a.organizationId,
+          req.query as { page?: number; pageSize?: number },
+        ),
+      };
+    },
+  );
   app.get(
     '/admin/finance/cod-settlements',
     {
@@ -735,7 +1129,15 @@ export function registerFinanceRoutes(
     },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.cod_settlements.view');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       const query = req.query as { page?: number; pageSize?: number };
       return {
         data: await finance.listCodSettlements(database.db, a.organizationId, query),
@@ -757,7 +1159,7 @@ export function registerFinanceRoutes(
               paymentId: Type.String({ minLength: 1 }),
               amount: Type.String({ minLength: 1 }),
             }),
-            { minItems: 1, maxItems: 100 },
+            { minItems: 1, maxItems: 5000 },
           ),
           idempotencyKey: key,
         }),
@@ -765,7 +1167,15 @@ export function registerFinanceRoutes(
     },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.cod_settlements.manage');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       try {
         const p = body<
           Omit<Parameters<typeof finance.createCodSettlement>[1], 'organizationId' | 'actorId'>
@@ -788,17 +1198,33 @@ export function registerFinanceRoutes(
       schema: {
         querystring: Type.Object({
           accountId: Type.Optional(Type.String({ format: 'uuid' })),
+          status: Type.Optional(
+            Type.Union([Type.Literal('ALL'), Type.Literal('OPEN'), Type.Literal('CLOSED')]),
+          ),
+          page: Type.Optional(Type.Integer({ minimum: 1 })),
+          pageSize: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
         }),
       },
     },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.reconciliation.view');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
-      const query = req.query as { accountId?: string };
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
+      const query = req.query as {
+        accountId?: string;
+        status?: 'ALL' | 'OPEN' | 'CLOSED';
+        page?: number;
+        pageSize?: number;
+      };
       return {
-        data: await finance.listReconciliations(database.db, a.organizationId, {
-          ...(query.accountId ? { accountId: query.accountId } : {}),
-        }),
+        data: await finance.listReconciliations(database.db, a.organizationId, query),
       };
     },
   );
@@ -807,14 +1233,24 @@ export function registerFinanceRoutes(
     {
       schema: {
         body: Type.Object({
-          accountId: Type.String({ minLength: 1 }),
+          accountId: Type.String({ format: 'uuid' }),
+          idempotencyKey: Type.Optional(key),
+          statementDate: Type.Optional(Type.String({ format: 'date' })),
           observedBalance: Type.String({ minLength: 1, maxLength: 30 }),
         }),
       },
     },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.reconciliation.manage');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       try {
         const p = body<
           Omit<
@@ -849,7 +1285,15 @@ export function registerFinanceRoutes(
     },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.reconciliation.manage');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       try {
         const p = body<{
           resolutionCode: finance.ReconciliationResolutionCode;
@@ -873,7 +1317,15 @@ export function registerFinanceRoutes(
     { schema: { body: Type.Object({ note: Type.String({ minLength: 4, maxLength: 1000 }) }) } },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.reconciliation.manage');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       try {
         return {
           data: await finance.reopenReconciliation(database.db, {
@@ -893,7 +1345,15 @@ export function registerFinanceRoutes(
     { schema: { body: Type.Object({ accountId: Type.String(), idempotencyKey: key }) } },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.cash.record_manual');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       try {
         const p = body<
           Omit<
@@ -919,7 +1379,15 @@ export function registerFinanceRoutes(
     { schema: { body: Type.Object({ accountId: Type.String(), idempotencyKey: key }) } },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.cash.record_manual');
-      if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (!a)
+        return reply
+          .code(403)
+          .send({
+            error: {
+              code: 'FORBIDDEN',
+              message: 'You do not have permission for this finance operation.',
+            },
+          });
       try {
         const p = body<
           Omit<
@@ -942,7 +1410,15 @@ export function registerFinanceRoutes(
   );
   app.get('/admin/finance/integrity', async (req, reply) => {
     const a = await admin(database, auth, req.headers, 'finance.cash.view');
-    if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
+    if (!a)
+      return reply
+        .code(403)
+        .send({
+          error: {
+            code: 'FORBIDDEN',
+            message: 'You do not have permission for this finance operation.',
+          },
+        });
     return { data: await finance.verifyFinanceIntegrity(database.db, a.organizationId) };
   });
 }

@@ -14,13 +14,13 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from '@/components/ui/input-group';
-import { NativeSelect } from '@/components/ui/native-select';
+import { AccountPicker } from './account-picker';
 import { formatMoney } from '@/lib/finance/types';
+import { financeAmount, financeUnits } from '@/lib/finance/money';
 
 export interface TransferFundsDialogProps {
   readonly open: boolean;
-  readonly accounts: readonly FinancialAccountDto[];
-  readonly defaultSourceAccountId?: string | undefined;
+  readonly defaultSourceAccount?: FinancialAccountDto | undefined;
   readonly busy?: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onSuccess?: () => void;
@@ -29,20 +29,16 @@ export interface TransferFundsDialogProps {
 
 export function TransferFundsDialog({
   open,
-  accounts,
-  defaultSourceAccountId,
+  defaultSourceAccount,
   busy = false,
   onOpenChange,
   onSuccess,
   onCommand,
 }: TransferFundsDialogProps) {
-  const activeAccounts = useMemo(
-    () => accounts.filter((account) => account.status === 'ACTIVE'),
-    [accounts],
-  );
-
-  const [sourceAccountId, setSourceAccountId] = useState('');
-  const [destinationAccountId, setDestinationAccountId] = useState('');
+  const [sourceAccount, setSourceAccount] = useState<FinancialAccountDto | null>(null);
+  const [destinationAccount, setDestinationAccount] = useState<FinancialAccountDto | null>(null);
+  const sourceAccountId = sourceAccount?.id;
+  const destinationAccountId = destinationAccount?.id;
   const [amount, setAmount] = useState('');
   const [reference, setReference] = useState('');
   const [inDialogError, setInDialogError] = useState<string | null>(null);
@@ -56,101 +52,62 @@ export function TransferFundsDialog({
       setAmount('');
       setReference('');
 
-      const initialSource =
-        defaultSourceAccountId && activeAccounts.some((a) => a.id === defaultSourceAccountId)
-          ? defaultSourceAccountId
-          : (activeAccounts[0]?.id ?? '');
-
-      setSourceAccountId(initialSource);
-
-      const sourceAccount = activeAccounts.find((a) => a.id === initialSource);
-      if (sourceAccount) {
-        const firstMatchingDest = activeAccounts.find(
-          (a) => a.id !== initialSource && a.currency_code === sourceAccount.currency_code,
-        );
-        setDestinationAccountId(firstMatchingDest?.id ?? '');
-      } else {
-        setDestinationAccountId('');
-      }
+      setSourceAccount(defaultSourceAccount?.status === 'ACTIVE' ? defaultSourceAccount : null);
+      setDestinationAccount(null);
     }
-  }, [open, defaultSourceAccountId, activeAccounts]);
-
-  const sourceAccount = useMemo(
-    () => activeAccounts.find((a) => a.id === sourceAccountId) ?? null,
-    [activeAccounts, sourceAccountId],
-  );
+  }, [open, defaultSourceAccount]);
 
   const currencyCode = sourceAccount?.currency_code ?? 'BDT';
-  const sourceBalanceNum = useMemo(
-    () => (sourceAccount ? Number(sourceAccount.ledger_balance) : 0),
+  const sourceBalanceUnits = useMemo(
+    () => (sourceAccount ? financeUnits(sourceAccount.ledger_balance) : 0n),
     [sourceAccount],
   );
 
-  // Eligible destination accounts: must be active, same currency, and not source
-  const eligibleDestinations = useMemo(() => {
-    if (!sourceAccount) return [];
-    return activeAccounts.filter(
-      (a) => a.id !== sourceAccount.id && a.currency_code === sourceAccount.currency_code,
-    );
-  }, [activeAccounts, sourceAccount]);
+  function handleSourceChange(account: FinancialAccountDto | null) {
+    setSourceAccount(account);
+    if (
+      !account ||
+      destinationAccount?.id === account.id ||
+      destinationAccount?.currency_code !== account.currency_code
+    ) {
+      setDestinationAccount(null);
+    }
+  }
 
-  const destinationAccount = useMemo(
-    () => eligibleDestinations.find((a) => a.id === destinationAccountId) ?? null,
-    [eligibleDestinations, destinationAccountId],
-  );
-
-  const handleSourceChange = useCallback(
-    (newSourceId: string) => {
-      setSourceAccountId(newSourceId);
-      const newSource = activeAccounts.find((a) => a.id === newSourceId);
-      if (newSource) {
-        // If current destination does not match currency or is same account, pick first eligible
-        const stillValid = eligibleDestinations.some(
-          (a) => a.id === destinationAccountId && a.currency_code === newSource.currency_code,
-        );
-        if (!stillValid) {
-          const nextDest = activeAccounts.find(
-            (a) => a.id !== newSourceId && a.currency_code === newSource.currency_code,
-          );
-          setDestinationAccountId(nextDest?.id ?? '');
-        }
-      }
-    },
-    [activeAccounts, destinationAccountId, eligibleDestinations],
-  );
-
-  const handleSwapAccounts = useCallback(() => {
-    if (!sourceAccountId || !destinationAccountId) return;
-    const oldSource = sourceAccountId;
-    const oldDest = destinationAccountId;
-    setSourceAccountId(oldDest);
-    setDestinationAccountId(oldSource);
-  }, [sourceAccountId, destinationAccountId]);
+  function handleSwapAccounts() {
+    if (!sourceAccount || !destinationAccount) return;
+    setSourceAccount(destinationAccount);
+    setDestinationAccount(sourceAccount);
+  }
 
   const cleanAmount = useMemo(() => amount.replace(/,/g, '').trim(), [amount]);
   const parsedAmount = useMemo(() => {
-    if (!cleanAmount) return 0;
-    const num = Number(cleanAmount);
-    return Number.isFinite(num) ? num : NaN;
+    try {
+      return cleanAmount ? financeUnits(cleanAmount) : 0n;
+    } catch {
+      return null;
+    }
   }, [cleanAmount]);
 
   const isAmountInvalid = useMemo(() => {
     if (!cleanAmount) return false;
     return (
-      Number.isNaN(parsedAmount) || parsedAmount <= 0 || !/^\d+(\.\d{1,4})?$/.test(cleanAmount)
+      parsedAmount === null ||
+      parsedAmount <= 0n ||
+      !/^(?:0|[1-9]\d{0,15})(\.\d{1,4})?$/.test(cleanAmount)
     );
   }, [cleanAmount, parsedAmount]);
 
   const isInsufficientBalance = useMemo(() => {
-    if (!sourceAccount || Number.isNaN(parsedAmount) || parsedAmount <= 0) return false;
-    return parsedAmount > sourceBalanceNum;
-  }, [parsedAmount, sourceAccount, sourceBalanceNum]);
+    if (!sourceAccount || parsedAmount === null || parsedAmount <= 0n) return false;
+    return parsedAmount > sourceBalanceUnits;
+  }, [parsedAmount, sourceAccount, sourceBalanceUnits]);
 
   const fillMaxAmount = useCallback(() => {
-    if (sourceBalanceNum > 0) {
-      setAmount(sourceBalanceNum.toString());
+    if (sourceBalanceUnits > 0n) {
+      setAmount(financeAmount(sourceBalanceUnits));
     }
-  }, [sourceBalanceNum]);
+  }, [sourceBalanceUnits]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -166,7 +123,7 @@ export function TransferFundsDialog({
       return;
     }
 
-    if (isAmountInvalid || parsedAmount <= 0) {
+    if (isAmountInvalid || parsedAmount === null || parsedAmount <= 0n) {
       setInDialogError('Please enter a valid transfer amount greater than zero.');
       return;
     }
@@ -231,7 +188,9 @@ export function TransferFundsDialog({
         {/* From Account */}
         <Field>
           <div className="flex items-center justify-between">
-            <FieldLabel className="text-xs font-medium">From account</FieldLabel>
+            <FieldLabel htmlFor="transfer-source" className="text-xs font-medium">
+              From account
+            </FieldLabel>
             {sourceAccount ? (
               <span className="text-[11px] text-muted-foreground">
                 Available:{' '}
@@ -241,24 +200,15 @@ export function TransferFundsDialog({
               </span>
             ) : null}
           </div>
-          <NativeSelect
-            name="sourceAccountId"
-            value={sourceAccountId}
-            onChange={(e) => handleSourceChange(e.target.value)}
-            disabled={isFormBusy}
-            required
-            className="w-full"
-          >
-            <option value="" disabled>
-              Select source account
-            </option>
-            {activeAccounts.map((account) => (
-              <option key={account.id} value={account.id}>
-                {account.name} ({account.account_number}) ·{' '}
-                {formatMoney(account.ledger_balance, account.currency_code)}
-              </option>
-            ))}
-          </NativeSelect>
+          {open && (
+            <AccountPicker
+              id="transfer-source"
+              label="Source account"
+              selected={sourceAccount}
+              onSelect={handleSourceChange}
+              disabled={isFormBusy}
+            />
+          )}
         </Field>
 
         {/* Swap button divider */}
@@ -282,7 +232,9 @@ export function TransferFundsDialog({
         {/* To Account */}
         <Field>
           <div className="flex items-center justify-between">
-            <FieldLabel className="text-xs font-medium">To account</FieldLabel>
+            <FieldLabel htmlFor="transfer-destination" className="text-xs font-medium">
+              To account
+            </FieldLabel>
             {destinationAccount ? (
               <span className="text-[11px] text-muted-foreground">
                 Current:{' '}
@@ -292,42 +244,31 @@ export function TransferFundsDialog({
               </span>
             ) : null}
           </div>
-          <NativeSelect
-            name="destinationAccountId"
-            value={destinationAccountId}
-            onChange={(e) => setDestinationAccountId(e.target.value)}
-            disabled={isFormBusy || eligibleDestinations.length === 0}
-            required
-            className="w-full"
-          >
-            {eligibleDestinations.length === 0 ? (
-              <option value="" disabled>
-                No matching {currencyCode} accounts available
-              </option>
-            ) : (
-              <>
-                <option value="" disabled>
-                  Select destination account
-                </option>
-                {eligibleDestinations.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.name} ({account.account_number}) ·{' '}
-                    {formatMoney(account.ledger_balance, account.currency_code)}
-                  </option>
-                ))}
-              </>
-            )}
-          </NativeSelect>
+          {open && sourceAccount && (
+            <AccountPicker
+              id="transfer-destination"
+              label="Destination account"
+              key={sourceAccount.id}
+              selected={destinationAccount}
+              onSelect={setDestinationAccount}
+              currency={sourceAccount.currency_code}
+              excludeId={sourceAccount.id}
+              disabled={isFormBusy}
+            />
+          )}
         </Field>
 
         {/* Transfer Amount */}
         <Field>
-          <FieldLabel className="text-xs font-medium">Amount</FieldLabel>
+          <FieldLabel htmlFor="transfer-amount" className="text-xs font-medium">
+            Amount
+          </FieldLabel>
           <InputGroup>
             <InputGroupAddon align="inline-start">
               <span className="text-xs font-medium text-muted-foreground">{currencyCode}</span>
             </InputGroupAddon>
             <InputGroupInput
+              id="transfer-amount"
               name="amount"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
@@ -336,12 +277,12 @@ export function TransferFundsDialog({
               disabled={isFormBusy}
               required
             />
-            {sourceBalanceNum > 0 ? (
+            {sourceBalanceUnits > 0n ? (
               <InputGroupButton
                 size="xs"
                 onClick={fillMaxAmount}
                 disabled={isFormBusy}
-                title={`Fill max available (${currencyCode} ${formatMoney(sourceBalanceNum, currencyCode)})`}
+                title={`Fill max available (${formatMoney(financeAmount(sourceBalanceUnits), currencyCode)})`}
               >
                 Max
               </InputGroupButton>
@@ -351,28 +292,33 @@ export function TransferFundsDialog({
           {isInsufficientBalance ? (
             <FieldError className="text-[11px]">
               Amount exceeds available balance ({currencyCode}{' '}
-              {formatMoney(sourceBalanceNum, currencyCode)}).
+              {formatMoney(financeAmount(sourceBalanceUnits), currencyCode)}).
             </FieldError>
           ) : isAmountInvalid ? (
             <FieldError className="text-[11px]">
               Please enter a valid amount greater than zero.
             </FieldError>
-          ) : parsedAmount > 0 && destinationAccount && sourceAccount ? (
+          ) : parsedAmount !== null && parsedAmount > 0n && destinationAccount && sourceAccount ? (
             <FieldDescription className="text-[11px] text-muted-foreground">
               New balances: {sourceAccount.name} (
-              {formatMoney(sourceBalanceNum - parsedAmount, currencyCode)}) →{' '}
+              {formatMoney(financeAmount(sourceBalanceUnits - parsedAmount), currencyCode)}) →{' '}
               {destinationAccount.name} (
-              {formatMoney(Number(destinationAccount.ledger_balance) + parsedAmount, currencyCode)})
+              {formatMoney(
+                financeAmount(financeUnits(destinationAccount.ledger_balance) + parsedAmount),
+                currencyCode,
+              )}
+              )
             </FieldDescription>
           ) : null}
         </Field>
 
         {/* Reference */}
         <Field>
-          <FieldLabel className="text-xs font-medium">
+          <FieldLabel htmlFor="transfer-reference" className="text-xs font-medium">
             Reference <span className="font-normal text-muted-foreground">(optional)</span>
           </FieldLabel>
           <Input
+            id="transfer-reference"
             name="reference"
             value={reference}
             onChange={(e) => setReference(e.target.value)}

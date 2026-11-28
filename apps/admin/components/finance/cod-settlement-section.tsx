@@ -4,6 +4,7 @@ import Link from 'next/link';
 import type {
   FinanceCodSettlementDto,
   OutstandingCodSettlementPaymentDto,
+  OutstandingCodSettlementPageDto,
   PaginatedResultDto,
 } from '@maevelle/contracts';
 
@@ -13,43 +14,54 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Stats, StatsCard, StatsDescription, StatsTitle, StatsValue } from '@/components/ui/stats';
 import { formatFinanceDate, formatMoney } from '@/lib/finance/types';
+import { CollectionPagination } from '@/components/collection-pagination';
 
 export function CodSettlementSection({
   outstanding,
   settlements,
   onPageChange,
+  queue,
+  onQueuePageChange,
 }: {
   readonly outstanding: readonly OutstandingCodSettlementPaymentDto[];
   readonly settlements: PaginatedResultDto<FinanceCodSettlementDto>;
   readonly onPageChange: (page: number) => void;
+  readonly queue: OutstandingCodSettlementPageDto;
+  readonly onQueuePageChange: (page: number) => void;
 }) {
-  const totalOutstanding = outstanding.reduce(
-    (total, payment) => total + Number(payment.outstandingAmount),
-    0,
-  );
-  const ready = outstanding.filter((payment) => payment.canSettle);
-  const waitingForPosting = outstanding.length - ready.length;
-  const currency = outstanding[0]?.currency ?? settlements.items[0]?.currency ?? 'BDT';
   const pages = Math.max(1, settlements.pagination.totalPages);
 
   return (
     <div className="grid gap-6">
-      <Stats aria-label="Courier settlement summary">
+      <Stats
+        aria-label="Courier settlement summary"
+        className="grid-cols-1 sm:grid-cols-2 md:grid-cols-2 xl:grid-cols-3"
+      >
         <StatsCard>
           <StatsTitle>Courier-held COD</StatsTitle>
-          <StatsValue>{formatMoney(totalOutstanding, currency)}</StatsValue>
+          <StatsValue className="whitespace-normal break-all overflow-visible text-clip">
+            {queue.totals.length ? (
+              queue.totals.map((total) => (
+                <span key={total.currency} className="block">
+                  {formatMoney(total.amount, total.currency)}
+                </span>
+              ))
+            ) : (
+              <span className="font-sans text-base break-normal">No outstanding cash</span>
+            )}
+          </StatsValue>
           <StatsDescription>Collected from customers but not fully remitted</StatsDescription>
         </StatsCard>
         <StatsCard>
           <StatsTitle>Ready to settle</StatsTitle>
-          <StatsValue>{ready.length}</StatsValue>
+          <StatsValue>{queue.readyCount}</StatsValue>
           <StatsDescription>Posted to a courier holding account</StatsDescription>
         </StatsCard>
         <StatsCard>
-          <StatsTitle>Needs account posting</StatsTitle>
-          <StatsValue>{waitingForPosting}</StatsValue>
+          <StatsTitle>Needs review</StatsTitle>
+          <StatsValue>{queue.blockedCount}</StatsValue>
           <StatsDescription>
-            Collection exists but its holding account is not recorded
+            Missing posting, inactive holding account, or unidentified courier
           </StatsDescription>
         </StatsCard>
       </Stats>
@@ -64,6 +76,11 @@ export function CodSettlementSection({
             courier-to-Maevelle remittance.
           </p>
         </div>
+        <CollectionPagination
+          pagination={queue.pagination}
+          onPageChange={onQueuePageChange}
+          label="outstanding payments"
+        />
         {outstanding.length ? (
           <div className="grid gap-3 lg:grid-cols-2">
             {outstanding.map((payment) => (
@@ -110,7 +127,11 @@ export function CodSettlementSection({
           </div>
         ) : (
           <OperationalEmptyState
-            title="No courier-held COD is outstanding"
+            title={
+              queue.pagination.totalItems
+                ? 'No payments on this page'
+                : 'No courier-held COD is outstanding'
+            }
             description="Recorded COD collections will appear here until their full amount has been allocated to courier remittances."
           />
         )}

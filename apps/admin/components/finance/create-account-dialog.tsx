@@ -1,6 +1,6 @@
 'use client';
 
-import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FinancialAccountDto } from '@maevelle/contracts';
 import { AlertCircle, Loader2, Sparkles } from 'lucide-react';
 
@@ -15,14 +15,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
-import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
+import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-} from '@/components/ui/input-group';
 import { NativeSelect } from '@/components/ui/native-select';
 import { MoneyField } from '@/components/ui/money-field';
 import { useFormDialogLifecycle } from '@/hooks/use-form-dialog-lifecycle';
@@ -103,22 +97,21 @@ export function CreateFinancialAccountDialog({
   const [inDialogError, setInDialogError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Initialize or reset when dialog opens
+  const wasOpen = useRef(false);
   useEffect(() => {
-    if (open) {
+    if (open && !wasOpen.current) {
       setInDialogError(null);
       setIsSubmitting(false);
-      if (!name) {
-        setAccountType('MOBILE_WALLET');
-        setName('');
-        setAccountNumber(getNextAvailableCode('BKASH', existingAccounts));
-        setCurrencyCode('BDT');
-        setReferenceLabel('');
-        setOpeningBalance('');
-        setUserCustomizedCode(false);
-      }
+      setAccountType('MOBILE_WALLET');
+      setName('');
+      setAccountNumber(getNextAvailableCode('BKASH', existingAccounts));
+      setCurrencyCode('BDT');
+      setReferenceLabel('');
+      setOpeningBalance('');
+      setUserCustomizedCode(false);
     }
-  }, [open, existingAccounts, name]);
+    wasOpen.current = open;
+  }, [open, existingAccounts]);
 
   const handleTypeChange = useCallback(
     (newType: AccountType) => {
@@ -247,9 +240,9 @@ export function CreateFinancialAccountDialog({
 
   const isDirty = Boolean(
     name.trim() !== '' ||
-      openingBalance.trim() !== '' ||
-      referenceLabel.trim() !== '' ||
-      userCustomizedCode,
+    openingBalance.trim() !== '' ||
+    referenceLabel.trim() !== '' ||
+    userCustomizedCode,
   );
 
   const { handleOpenChange, discardConfirmDialog } = useFormDialogLifecycle({
@@ -264,10 +257,7 @@ export function CreateFinancialAccountDialog({
   return (
     <>
       <Sheet open={open} onOpenChange={handleOpenChange}>
-        <SheetContent
-          side="right"
-          className="flex w-full flex-col gap-0 p-0 sm:max-w-lg"
-        >
+        <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-lg">
           <SheetHeader className="shrink-0 border-b border-border/60 px-6 py-4 text-left">
             <SheetTitle>Create financial account</SheetTitle>
             <SheetDescription>
@@ -285,135 +275,151 @@ export function CreateFinancialAccountDialog({
               ) : null}
 
               <div className="grid gap-3.5 sm:grid-cols-2">
-            <Field className="sm:col-span-2">
-              <FieldLabel className="text-xs font-medium">Account name</FieldLabel>
-              <Input
-                name="name"
-                value={name}
-                onChange={(e) => handleNameChange(e.target.value)}
-                placeholder="e.g. Main bKash Wallet"
-                disabled={isFormBusy}
-                required
-              />
-            </Field>
+                <Field className="sm:col-span-2">
+                  <FieldLabel htmlFor="create-account-name" className="text-xs font-medium">
+                    Account name
+                  </FieldLabel>
+                  <Input
+                    id="create-account-name"
+                    name="name"
+                    value={name}
+                    onChange={(e) => handleNameChange(e.target.value)}
+                    placeholder="e.g. Main bKash Wallet"
+                    disabled={isFormBusy}
+                    required
+                  />
+                </Field>
 
-            <Field>
-              <FieldLabel className="text-xs font-medium">Account type</FieldLabel>
-              <NativeSelect
-                name="accountType"
-                value={accountType}
-                onChange={(e) => handleTypeChange(e.target.value as AccountType)}
-                disabled={isFormBusy}
-                className="w-full"
-              >
-                <option value="MOBILE_WALLET">Mobile wallet (bKash, Nagad…)</option>
-                <option value="BANK">Bank account</option>
-                <option value="CASH">Cash drawer / register</option>
-                <option value="OTHER">Courier holding / other</option>
-              </NativeSelect>
-            </Field>
+                <Field>
+                  <FieldLabel htmlFor="create-account-accountType" className="text-xs font-medium">
+                    Account type
+                  </FieldLabel>
+                  <NativeSelect
+                    id="create-account-accountType"
+                    name="accountType"
+                    value={accountType}
+                    onChange={(e) => handleTypeChange(e.target.value as AccountType)}
+                    disabled={isFormBusy}
+                    className="w-full"
+                  >
+                    <option value="MOBILE_WALLET">Mobile wallet (bKash, Nagad…)</option>
+                    <option value="BANK">Bank account</option>
+                    <option value="CASH">Cash drawer / register</option>
+                    <option value="OTHER">Courier holding / other</option>
+                  </NativeSelect>
+                </Field>
 
-            <Field>
-              <div className="flex items-center justify-between">
-                <FieldLabel className="text-xs font-medium">Account code</FieldLabel>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  onClick={handleAutoSuggestCode}
+                <Field>
+                  <div className="flex items-center justify-between">
+                    <FieldLabel
+                      htmlFor="create-account-accountNumber"
+                      className="text-xs font-medium"
+                    >
+                      Account code
+                    </FieldLabel>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      onClick={handleAutoSuggestCode}
+                      disabled={isFormBusy}
+                      className="h-4 px-1 text-[11px] text-muted-foreground hover:text-foreground"
+                    >
+                      <Sparkles className="mr-1 size-3" /> Suggest
+                    </Button>
+                  </div>
+                  <Input
+                    id="create-account-accountNumber"
+                    name="accountNumber"
+                    value={accountNumber}
+                    onChange={(e) => {
+                      setAccountNumber(e.target.value.toUpperCase());
+                      setUserCustomizedCode(true);
+                    }}
+                    placeholder="BKASH-01"
+                    disabled={isFormBusy}
+                    required
+                  />
+                  {conflictingAccount ? (
+                    <FieldError className="text-[11px]">
+                      Already used by &quot;{conflictingAccount.name}&quot;
+                    </FieldError>
+                  ) : null}
+                </Field>
+
+                <Field>
+                  <FieldLabel htmlFor="create-account-currencyCode" className="text-xs font-medium">
+                    Currency
+                  </FieldLabel>
+                  <NativeSelect
+                    id="create-account-currencyCode"
+                    name="currencyCode"
+                    value={currencyCode}
+                    onChange={(e) => setCurrencyCode(e.target.value)}
+                    disabled={isFormBusy}
+                    className="w-full"
+                  >
+                    <option value="BDT">BDT — Bangladeshi Taka (৳)</option>
+                    <option value="USD">USD — US Dollar ($)</option>
+                    <option value="EUR">EUR — Euro (€)</option>
+                    <option value="GBP">GBP — British Pound (£)</option>
+                  </NativeSelect>
+                </Field>
+
+                <Field>
+                  <FieldLabel htmlFor="create-account-reference" className="text-xs font-medium">
+                    Reference <span className="font-normal text-muted-foreground">(optional)</span>
+                  </FieldLabel>
+                  <Input
+                    id="create-account-reference"
+                    name="referenceLabel"
+                    value={referenceLabel}
+                    onChange={(e) => setReferenceLabel(e.target.value)}
+                    placeholder={currentReferencePlaceholder}
+                    disabled={isFormBusy}
+                    maxLength={200}
+                  />
+                </Field>
+
+                <MoneyField
+                  label="Opening balance"
+                  description="Immutable opening ledger entry. Leave empty for zero starting balance."
+                  error={
+                    isOpeningBalanceInvalid
+                      ? 'Please enter a valid numeric amount (e.g. 15000 or 15000.50).'
+                      : null
+                  }
+                  value={openingBalance}
+                  onChange={setOpeningBalance}
+                  placeholder="0.00"
+                  currencySymbol={currencyCode === 'BDT' ? '৳' : currencyCode}
                   disabled={isFormBusy}
-                  className="h-4 px-1 text-[11px] text-muted-foreground hover:text-foreground"
-                >
-                  <Sparkles className="mr-1 size-3" /> Suggest
-                </Button>
+                  containerClassName="sm:col-span-2"
+                />
               </div>
-              <Input
-                name="accountNumber"
-                value={accountNumber}
-                onChange={(e) => {
-                  setAccountNumber(e.target.value.toUpperCase());
-                  setUserCustomizedCode(true);
-                }}
-                placeholder="BKASH-01"
-                disabled={isFormBusy}
-                required
-              />
-              {conflictingAccount ? (
-                <FieldError className="text-[11px]">
-                  Already used by &quot;{conflictingAccount.name}&quot;
-                </FieldError>
-              ) : null}
-            </Field>
+            </SheetBody>
 
-            <Field>
-              <FieldLabel className="text-xs font-medium">Currency</FieldLabel>
-              <NativeSelect
-                name="currencyCode"
-                value={currencyCode}
-                onChange={(e) => setCurrencyCode(e.target.value)}
+            <SheetFooter className="shrink-0 flex-row items-center justify-end gap-2 border-t border-border/60 bg-card/50 px-6 py-3 pb-[max(1rem,env(safe-area-inset-bottom,0px))] sm:pb-3">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => handleOpenChange(false)}
                 disabled={isFormBusy}
-                className="w-full"
               >
-                <option value="BDT">BDT — Bangladeshi Taka (৳)</option>
-                <option value="USD">USD — US Dollar ($)</option>
-                <option value="EUR">EUR — Euro (€)</option>
-                <option value="GBP">GBP — British Pound (£)</option>
-              </NativeSelect>
-            </Field>
-
-            <Field>
-              <FieldLabel className="text-xs font-medium">
-                Reference <span className="font-normal text-muted-foreground">(optional)</span>
-              </FieldLabel>
-              <Input
-                name="referenceLabel"
-                value={referenceLabel}
-                onChange={(e) => setReferenceLabel(e.target.value)}
-                placeholder={currentReferencePlaceholder}
-                disabled={isFormBusy}
-                maxLength={200}
-              />
-            </Field>
-
-            <MoneyField
-              label="Opening balance"
-              description="Immutable opening ledger entry. Leave empty for zero starting balance."
-              error={
-                isOpeningBalanceInvalid
-                  ? 'Please enter a valid numeric amount (e.g. 15000 or 15000.50).'
-                  : null
-              }
-              value={openingBalance}
-              onChange={setOpeningBalance}
-              placeholder="0.00"
-              currencySymbol={currencyCode === 'BDT' ? '৳' : currencyCode}
-              disabled={isFormBusy}
-              containerClassName="sm:col-span-2"
-            />
-          </div>
-        </SheetBody>
-
-        <SheetFooter className="shrink-0 flex-row items-center justify-end gap-2 border-t border-border/60 bg-card/50 px-6 py-3 pb-[max(1rem,env(safe-area-inset-bottom,0px))] sm:pb-3">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => handleOpenChange(false)}
-            disabled={isFormBusy}
-          >
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            disabled={isFormBusy || Boolean(conflictingAccount) || isOpeningBalanceInvalid}
-          >
-            {isFormBusy ? <Loader2 className="mr-2 size-4 animate-spin" /> : null}
-            <span>{isFormBusy ? 'Creating…' : 'Create account'}</span>
-          </Button>
-        </SheetFooter>
-        </form>
-      </SheetContent>
-    </Sheet>
-    {discardConfirmDialog}
-  </>
-);
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={isFormBusy || Boolean(conflictingAccount) || isOpeningBalanceInvalid}
+              >
+                {isFormBusy ? <Loader2 className="mr-2 size-4 animate-spin" /> : null}
+                <span>{isFormBusy ? 'Creating…' : 'Create account'}</span>
+              </Button>
+            </SheetFooter>
+          </form>
+        </SheetContent>
+      </Sheet>
+      {discardConfirmDialog}
+    </>
+  );
 }
