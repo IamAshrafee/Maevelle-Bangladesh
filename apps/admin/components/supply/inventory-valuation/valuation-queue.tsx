@@ -1,6 +1,9 @@
 'use client';
 
 import Link from 'next/link';
+import { useState } from 'react';
+import { Checkbox } from '@/components/ui/checkbox';
+import { useAdminCapability } from '@/components/admin-capabilities';
 import { useRouter } from 'next/navigation';
 
 import type { InventoryValuationQueueDto } from '@maevelle/contracts';
@@ -24,10 +27,13 @@ const path = '/costing/needs-valuation';
 
 export function ValuationQueue({ query }: { query: string }) {
   const router = useRouter();
+  const canPost = useAdminCapability('costing.valuation.post');
+  const [selected, setSelected] = useState<readonly string[]>([]);
   const params = new URLSearchParams(query);
   const historical = params.get('historical') === 'true';
   const otherView = new URLSearchParams(query);
   otherView.delete('page');
+  otherView.delete('awaitingFinanceReview');
   if (historical) otherView.delete('historical');
   else otherView.set('historical', 'true');
   const { result, retry } = useValuationRead<InventoryValuationQueueDto>(
@@ -62,6 +68,18 @@ export function ValuationQueue({ query }: { query: string }) {
             >
               {historical ? 'Needs valuation' : 'History and Finance review'}
             </Button>
+            {canPost && selected.length > 0 && (
+              <Button
+                render={
+                  <Link
+                    href={`/costing/needs-valuation/batch?${new URLSearchParams({ positions: selected.join(',') })}`}
+                  />
+                }
+                nativeButton={false}
+              >
+                Review {selected.length} selected
+              </Button>
+            )}
             <ValuationHelp page="queue" />
           </>
         }
@@ -79,7 +97,7 @@ export function ValuationQueue({ query }: { query: string }) {
             const fields = new FormData(event.currentTarget);
             const next = new URLSearchParams(query);
             next.delete('page');
-            for (const name of ['search', 'condition']) {
+            for (const name of ['search', 'condition', 'awaitingFinanceReview']) {
               const value = String(fields.get(name) ?? '').trim();
               if (value) next.set(name, value);
               else next.delete(name);
@@ -96,6 +114,18 @@ export function ValuationQueue({ query }: { query: string }) {
               placeholder="SKU, product, or warehouse"
             />
           </label>
+          {historical && (
+            <label className="flex flex-col gap-1.5 text-sm">
+              Review status
+              <NativeSelect
+                name="awaitingFinanceReview"
+                defaultValue={params.get('awaitingFinanceReview') ?? ''}
+              >
+                <NativeSelectOption value="">All history</NativeSelectOption>
+                <NativeSelectOption value="true">Awaiting Finance review</NativeSelectOption>
+              </NativeSelect>
+            </label>
+          )}
           <label className="flex flex-col gap-1.5 text-sm">
             Condition
             <NativeSelect name="condition" defaultValue={params.get('condition') ?? ''}>
@@ -141,23 +171,43 @@ export function ValuationQueue({ query }: { query: string }) {
                 className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
                 key={position.positionId}
               >
-                <div className="min-w-0">
-                  <Link
-                    className="font-medium text-primary hover:underline"
-                    href={{
-                      pathname: `${path}/${position.positionId}`,
-                      query: query ? { queue: query } : {},
-                    }}
-                  >
-                    {position.productTitle}
-                    <span className="sr-only">
-                      , {position.sku}, {position.locationName}, {position.condition.toLowerCase()}
-                    </span>
-                  </Link>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-                    <span className="font-mono tabular-nums">{position.sku}</span>
-                    <span>{position.locationName}</span>
-                    <InventoryConditionBadge condition={position.condition} />
+                <div className="flex min-w-0 items-start gap-3">
+                  {canPost && Number(position.unvaluedQuantity) > 0 && (
+                    <Checkbox
+                      aria-label={`Select ${position.sku} at ${position.locationName}, ${position.condition.toLowerCase()}`}
+                      className="mt-1"
+                      checked={selected.includes(position.positionId)}
+                      disabled={selected.length >= 50 && !selected.includes(position.positionId)}
+                      onCheckedChange={(checked) =>
+                        setSelected((current) =>
+                          checked
+                            ? current.length < 50
+                              ? [...new Set([...current, position.positionId])]
+                              : current
+                            : current.filter((id) => id !== position.positionId),
+                        )
+                      }
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <Link
+                      className="font-medium text-primary hover:underline"
+                      href={{
+                        pathname: `${path}/${position.positionId}`,
+                        query: query ? { queue: query } : {},
+                      }}
+                    >
+                      {position.productTitle}
+                      <span className="sr-only">
+                        , {position.sku}, {position.locationName},{' '}
+                        {position.condition.toLowerCase()}
+                      </span>
+                    </Link>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+                      <span className="font-mono tabular-nums">{position.sku}</span>
+                      <span>{position.locationName}</span>
+                      <InventoryConditionBadge condition={position.condition} />
+                    </div>
                   </div>
                 </div>
                 <dl className="grid grid-cols-3 gap-3 text-sm sm:min-w-64 sm:text-right">

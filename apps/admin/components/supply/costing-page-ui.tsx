@@ -82,14 +82,19 @@ export function CostingSummary({
   cogs: readonly Cogs[];
   valuation: readonly Valuation[];
 }) {
-  const remainingUnits = layers.reduce(
-    (total, layer) => total + Number(layer.remaining_quantity),
+  const remainingUnits = valuation.reduce(
+    (total, position) => total + Number(position.quantity),
     0,
   );
   return (
     <SummaryCards
       cards={[
-        ['Cost layers', layers.length, 'Receipt-backed FIFO facts', Layers3],
+        [
+          'Cost layers',
+          new Set(layers.map((layer) => layer.id)).size,
+          'Acquisition cost provenance',
+          Layers3,
+        ],
         [
           'Units with cost',
           new Intl.NumberFormat('en-BD').format(remainingUnits),
@@ -172,9 +177,10 @@ export function CostingHelpDialog(props: { open: boolean; onOpenChange: (open: b
       {...props}
       title="How inventory costing works"
       steps={[
-        'Receiving creates cost layers tied to real receipt quantities.',
+        'Receiving creates receipt-backed cost layers. Use Needs valuation for documented costs of existing stock.',
         'Dispatch consumes the oldest eligible FIFO layers and records an outbound assignment.',
-        'Successful delivery recognizes COGS; valuation shows the cost still held in inventory.',
+        'Successful delivery recognizes cost of sales. Finance review handles late evidence and corrections, including transfers, returns, and losses.',
+        'Use Cost adjustments and losses to review posted effects by reporting month and retry a failed verification.',
       ]}
       example="Ten units arrive at BDT 800 each. Dispatching three uses BDT 2,400 of FIFO cost; delivery recognizes that amount as COGS while seven units remain valued in stock."
     />

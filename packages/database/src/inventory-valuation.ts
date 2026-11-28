@@ -6,6 +6,7 @@ import type {
 import { sql, type Kysely, type RawBuilder } from 'kysely';
 
 import type { DatabaseSchema } from './index.js';
+import { joinLatestValuationVerification } from './valuation-verification.js';
 import { historicalReviewFields, historicalSourceQuantities } from './historical-stock-cost.js';
 
 // Both the live worklist and Integrity compare the same cost-layer quantities with on-hand stock.
@@ -82,6 +83,7 @@ export async function listInventoryValuationQueue(
     condition?: string;
     search?: string;
     historical?: boolean;
+    awaitingFinanceReview?: boolean;
     page: number;
     pageSize: number;
   },
@@ -100,17 +102,26 @@ export async function listInventoryValuationQueue(
       or strpos(lower(location.name), lower(${search})) > 0)
   `,
   );
-  const result = await sql<{ items: InventoryValuationPositionDto[]; totalCount: number }>`
-    with outstanding as materialized (
-      select ${positionFields} from (${coverage}) position where ${input.historical === true}
-        and (exists (select 1 from costing.existing_stock_valuations valuation where valuation.organization_id=${organizationId} and valuation.stock_position_id=position."positionId")
+  const matches = input.awaitingFinanceReview
+    ? sql`exists (select 1 from costing.historical_stock_cost_reviews review
+      join costing.unvalued_inventory_additions origin on origin.organization_id=review.organization_id
+        and origin.id=coalesce(review.unvalued_addition_id,(select unvalued_addition_id from costing.existing_stock_valuations valuation
+          where valuation.organization_id=review.organization_id and valuation.id=review.existing_valuation_id),
+          (select unvalued_addition_id from costing.historical_cost_postings posted where posted.organization_id=review.organization_id and posted.id=review.historical_posting_id))
+      where review.organization_id=${organizationId} and review.stock_position_id=position."positionId" and review.status='OPEN'
+        and (${input.allowedLocationIds ?? null}::uuid[] is null or origin.location_id=any(${input.allowedLocationIds ?? null}::uuid[])))`
+    : input.historical
+      ? sql`(exists (select 1 from costing.existing_stock_valuations valuation where valuation.organization_id=${organizationId} and valuation.stock_position_id=position."positionId")
           or exists (select 1 from costing.historical_stock_cost_reviews review where review.organization_id=${organizationId} and review.stock_position_id=position."positionId")
           or exists (select 1 from costing.unvalued_inventory_additions addition
             ${historicalSourceQuantities(input.allowedLocationIds ?? null)}
             where addition.organization_id=${organizationId} and addition.inventory_item_id=position."inventoryItemId"
               and addition.location_id=position."locationId" and addition.condition_code=position.condition
-              and (consumed.sold>0 or consumed.written_off>0)))
-        or (${input.historical !== true} and on_hand > valued)
+              and consumed.unresolved>0))`
+      : sql`on_hand > valued`;
+  const result = await sql<{ items: InventoryValuationPositionDto[]; totalCount: number }>`
+    with outstanding as materialized (
+      select ${positionFields} from (${coverage}) position where ${matches}
     ), page_rows as (
       select * from outstanding
       order by sku, "locationName", condition, "positionId"
@@ -181,7 +192,7 @@ export async function getInventoryValuationDetail(
             order by item.created_at desc, item.id desc limit 20
           ) correction), '[]'::jsonb) as corrections
         from costing.existing_stock_valuations valuation
-        join platform.integrity_runs run on run.organization_id = valuation.organization_id and run.id = valuation.verification_run_id
+        ${joinLatestValuationVerification}
         join costing.unvalued_inventory_additions addition on addition.organization_id = valuation.organization_id and addition.id = valuation.unvalued_addition_id
         where valuation.organization_id = ${input.organizationId} and valuation.stock_position_id = position."positionId"
           and (${input.allowedLocationIds ?? null}::uuid[] is null or addition.location_id = any(${input.allowedLocationIds ?? null}::uuid[]))
@@ -189,12 +200,12 @@ export async function getInventoryValuationDetail(
       ) history), '[]'::jsonb) as postings,
       coalesce((select jsonb_agg(to_jsonb(history)) from (
         select addition.id as "sourceId", addition.inventory_transaction_id as "transactionId",
-          consumed.sold::text as "soldQuantity", consumed.written_off::text as "writtenOffQuantity"
+          consumed.sold::text as "soldQuantity", consumed.written_off::text as "writtenOffQuantity", consumed.unresolved::text as "pendingSourceQuantity"
         from costing.unvalued_inventory_additions addition
         ${historicalSourceQuantities(input.allowedLocationIds ?? null)}
         where addition.organization_id=${input.organizationId} and addition.inventory_item_id=position."inventoryItemId"
           and addition.location_id=position."locationId" and addition.condition_code=position.condition
-          and (consumed.sold>0 or consumed.written_off>0)
+          and consumed.unresolved>0
         order by addition.created_at desc, addition.id desc limit 20
       ) history), '[]'::jsonb) as "historicalSources",
       coalesce((select jsonb_agg(to_jsonb(history)) from (
@@ -203,7 +214,8 @@ export async function getInventoryValuationDetail(
           and (${input.allowedLocationIds ?? null}::uuid[] is null or exists (select 1 from costing.unvalued_inventory_additions addition
             where addition.organization_id=review.organization_id and addition.location_id=any(${input.allowedLocationIds ?? null}::uuid[])
             and addition.id=coalesce(review.unvalued_addition_id,(select unvalued_addition_id from costing.existing_stock_valuations valuation
-              where valuation.organization_id=review.organization_id and valuation.id=review.existing_valuation_id))))
+              where valuation.organization_id=review.organization_id and valuation.id=review.existing_valuation_id),
+              (select unvalued_addition_id from costing.historical_cost_postings posted where posted.organization_id=review.organization_id and posted.id=review.historical_posting_id))))
         order by (review.status='OPEN') desc, review.created_at desc, review.id desc limit 20
       ) history), '[]'::jsonb) as "historicalReviews"
     from position cross join totals
@@ -218,6 +230,7 @@ export function findPendingCostQuantityDiscrepancies(
   return sql<{ id: string }>`
     select addition.id from costing.unvalued_inventory_additions addition
     where addition.organization_id = ${organizationId}
+      and not exists(select 1 from costing.historical_cost_postings posted where posted.organization_id=addition.organization_id and posted.unvalued_addition_id=addition.id)
       and exists (select 1 from costing.pending_cost_positions position
         where position.organization_id = addition.organization_id and position.unvalued_addition_id = addition.id)
       and addition.quantity <>

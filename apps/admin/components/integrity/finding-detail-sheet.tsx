@@ -133,6 +133,8 @@ export function FindingDetailSheet({
   // Helper to determine business impact text
   const getBusinessImpact = (code: string, domain: string) => {
     switch (code) {
+      case 'HISTORICAL_COST_PENDING':
+        return 'Sold or written-off stock is missing a reviewed cost basis. Finance can review the source evidence and post the inventory, sales, and loss effects for the approved reporting period.';
       case 'UNCOSTED_INVENTORY':
         return 'On-hand stock is missing cost-layer coverage. Review the stock position and its source movements to establish an acquisition-cost basis.';
       case 'RATING_SUMMARY_DRIFT':
@@ -299,7 +301,7 @@ export function FindingDetailSheet({
                       {finding.entity_id ?? 'No single entity ID (aggregate discrepancy)'}
                     </p>
                   </div>
-                  {entityDest && (
+                  {entityDest?.href && (
                     <Button
                       variant="outline"
                       size="sm"
@@ -367,7 +369,7 @@ export function FindingDetailSheet({
                           immutable. System Integrity does not perform blind balance corrections or
                           artificial offsetting movements.
                         </p>
-                        {entityDest && (
+                        {entityDest?.href && (
                           <div className="pt-2">
                             <Button
                               variant="outline"

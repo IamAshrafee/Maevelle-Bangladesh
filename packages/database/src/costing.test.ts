@@ -1,6 +1,8 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { sql } from 'kysely';
 
+import { rebuildAnalyticsProjections, verifyAnalyticsIntegrity } from './analytics.js';
+import { postSyntheticOpeningStockCost } from './post-inventory-valuation.js';
 import { addGuestCartLine, createGuestCart } from './cart.js';
 import {
   addLandedCostComponent,
@@ -14,13 +16,20 @@ import {
   getInventoryValuationDetail,
   getLandedCostWorksheet,
   listCostLayers,
+  listCostingJournal,
+  retryHistoricalCostVerification,
+  listCogsRecognitions,
   listInventoryValuationQueue,
   listLandedCostWorksheets,
   listOutboundCostAssignments,
   postExistingStockValuation,
+  postHistoricalCost,
+  previewHistoricalCostPosting,
   postExistingStockCorrection,
   previewExistingStockCorrection,
   previewExistingStockValuation,
+  recoverStockValuationPosting,
+  retryStockValuationVerification,
   submitHistoricalStockCostReview,
   decideHistoricalStockCostReview,
   previewLandedCostWorksheet,
@@ -319,79 +328,269 @@ describe('landed-cost deterministic allocation', () => {
   it('values three and four traced units, resolves the finding, then carries posted cost through dispatch and return', async () => {
     const input = await receivedShipment({ skipReceiving: true });
     const email = `${input.actorId}@example.test`;
-    await sql`insert into iam.users (id, name, email, email_normalized) values (${input.actorId}, 'Test owner', ${email}, ${email})`.execute(database.db);
+    await sql`insert into iam.users (id, name, email, email_normalized) values (${input.actorId}, 'Test owner', ${email}, ${email})`.execute(
+      database.db,
+    );
     await createOwnerMembership(database.db, input.organizationId, input.actorId, 'Test owner');
-    await adjustInventory(database.db, { ...input, condition: 'SELLABLE', quantityDelta: '7', reasonCode: 'OPENING_BALANCE', idempotencyKey: crypto.randomUUID() });
-    const queue = await listInventoryValuationQueue(database.db, { ...input, page: 1, pageSize: 1 });
+    await adjustInventory(database.db, {
+      ...input,
+      condition: 'SELLABLE',
+      quantityDelta: '7',
+      reasonCode: 'OPENING_BALANCE',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const queue = await listInventoryValuationQueue(database.db, {
+      ...input,
+      page: 1,
+      pageSize: 1,
+    });
     const positionId = queue.items[0]!.positionId;
     const detail = (await getInventoryValuationDetail(database.db, { ...input, positionId }))!;
-    const initial = await requestIntegrityRun(database.db, { ...input, triggerType: 'MANUAL', checkIds: ['costing.core'] });
+    const initial = await requestIntegrityRun(database.db, {
+      ...input,
+      triggerType: 'MANUAL',
+      checkIds: ['costing.core'],
+    });
     expect((await executeIntegrityRun(database.db, initial.id))?.status).toBe('SUCCEEDED');
-    const valuation = { sourceId: detail.sources[0]!.id, quantity: '3', amount: '30', amountKind: 'UNIT' as const,
-      evidenceType: 'OPENING_STOCK_SCHEDULE' as const, evidenceReference: 'Synthetic opening schedule', evidenceDate: '2020-01-01' };
+    const valuation = {
+      sourceId: detail.sources[0]!.id,
+      quantity: '3',
+      amount: '30',
+      amountKind: 'UNIT' as const,
+      evidenceType: 'OPENING_STOCK_SCHEDULE' as const,
+      evidenceReference: 'Synthetic opening schedule',
+      evidenceDate: '2020-01-01',
+    };
     const request = { ...input, positionId, valuation };
-    await expect(previewExistingStockValuation(database.db, { ...request, actorId: crypto.randomUUID() })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(
+      previewExistingStockValuation(database.db, { ...request, actorId: crypto.randomUUID() }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     const preview = await previewExistingStockValuation(database.db, request);
-    expect(preview).toMatchObject({ totalCost: '90.00000000', onHandQuantity: '7.000000', remainingUnvaluedQuantity: '4.000000' });
+    expect(preview).toMatchObject({
+      totalCost: '90.00000000',
+      onHandQuantity: '7.000000',
+      remainingUnvaluedQuantity: '4.000000',
+    });
     const command = { ...request, revision: preview.revision, idempotencyKey: crypto.randomUUID() };
-    const [first, retry] = await Promise.all([postExistingStockValuation(database.db, command), postExistingStockValuation(database.db, command)]);
+    const stopped = { ...command, idempotencyKey: crypto.randomUUID() };
+    expect(await recoverStockValuationPosting(database.db, stopped)).toEqual({ status: 'UNKNOWN' });
+    expect(await recoverStockValuationPosting(database.db, stopped, true)).toEqual({
+      status: 'ABANDONED',
+    });
+    await expect(postExistingStockValuation(database.db, stopped)).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    const [first, retry] = await Promise.all([
+      postExistingStockValuation(database.db, command),
+      postExistingStockValuation(database.db, command),
+    ]);
     expect(retry.id).toBe(first.id);
-    await expect(postExistingStockValuation(database.db, { ...command, idempotencyKey: crypto.randomUUID() })).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(await recoverStockValuationPosting(database.db, command, true)).toMatchObject({
+      status: 'POSTED',
+      valuation: { id: first.id },
+    });
+    await expect(
+      postExistingStockValuation(database.db, { ...command, idempotencyKey: crypto.randomUUID() }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
     const verifyPost = async (id: string) => {
-      const { rows: [run] } = await sql<{ id: string }>`select verification_run_id as id from costing.existing_stock_valuations where id=${id}`.execute(database.db);
-      expect((await executeIntegrityRun(database.db, run!.id))?.status).toBe('SUCCEEDED');
-      const { rows: [issue] } = await sql<{ status: string }>`select status from platform.integrity_issues where organization_id=${input.organizationId} and entity_id=${positionId} and issue_type='UNCOSTED_INVENTORY'`.execute(database.db);
+      const run = await retryStockValuationVerification(database.db, { ...input, valuationId: id });
+      expect((await executeIntegrityRun(database.db, run.id))?.status).toBe('SUCCEEDED');
+      const {
+        rows: [issue],
+      } = await sql<{
+        status: string;
+      }>`select status from platform.integrity_issues where organization_id=${input.organizationId} and entity_id=${positionId} and issue_type='UNCOSTED_INVENTORY'`.execute(
+        database.db,
+      );
       return issue?.status;
     };
+    const check = { ...input, valuationId: first.id };
+    const failedRun = await retryStockValuationVerification(database.db, check);
+    await sql`update platform.integrity_runs set status='FAILED', completed_at=now() where id=${failedRun.id}`.execute(
+      database.db,
+    );
+    const [recheck, duplicate] = await Promise.all([
+      retryStockValuationVerification(database.db, check),
+      retryStockValuationVerification(database.db, check),
+    ]);
+    expect(recheck.id).not.toBe(failedRun.id);
+    expect(duplicate.id).toBe(recheck.id);
     expect(await verifyPost(first.id)).toBe('OPEN');
+    expect(await recoverStockValuationPosting(database.db, command)).toMatchObject({
+      status: 'POSTED',
+      valuation: { verificationStatus: 'SUCCEEDED' },
+    });
     const last = { ...request, valuation: { ...valuation, quantity: '4', amount: '40' } };
     const next = await previewExistingStockValuation(database.db, last);
-    const second = await postExistingStockValuation(database.db, { ...last, revision: next.revision, idempotencyKey: crypto.randomUUID() });
+    const second = await postExistingStockValuation(database.db, {
+      ...last,
+      revision: next.revision,
+      idempotencyKey: crypto.randomUUID(),
+    });
     expect(await verifyPost(second.id)).toBe('RESOLVED');
-    expect((await getInventoryValuationDetail(database.db, { ...input, positionId }))?.position).toMatchObject({ onHandQuantity: '7.000000', valuedQuantity: '7.000000', unvaluedQuantity: '0.000000' });
-    expect((await sql`select id from inventory.inventory_movement_lines where organization_id=${input.organizationId}`.execute(database.db)).rows).toHaveLength(1);
-    const correction = { ...input, valuationId: first.id, correction: { correctedTotal: '100', evidenceReference: 'Corrected schedule', reason: 'Updated supplier evidence' } };
+    expect(
+      (await getInventoryValuationDetail(database.db, { ...input, positionId }))?.position,
+    ).toMatchObject({
+      onHandQuantity: '7.000000',
+      valuedQuantity: '7.000000',
+      unvaluedQuantity: '0.000000',
+    });
+    expect(
+      (
+        await sql`select id from inventory.inventory_movement_lines where organization_id=${input.organizationId}`.execute(
+          database.db,
+        )
+      ).rows,
+    ).toHaveLength(1);
+    const correction = {
+      ...input,
+      valuationId: first.id,
+      correction: {
+        correctedTotal: '100',
+        evidenceReference: 'Corrected schedule',
+        reason: 'Updated supplier evidence',
+      },
+    };
     const correctionPreview = await previewExistingStockCorrection(database.db, correction);
-    expect(correctionPreview).toMatchObject({ previousTotal: '90.00000000', correctedTotal: '100.00000000' });
-    const correctionCommand = { ...correction, revision: correctionPreview.revision, idempotencyKey: crypto.randomUUID() };
+    expect(correctionPreview).toMatchObject({
+      previousTotal: '90.00000000',
+      correctedTotal: '100.00000000',
+    });
+    const correctionCommand = {
+      ...correction,
+      revision: correctionPreview.revision,
+      idempotencyKey: crypto.randomUUID(),
+    };
     const corrected = await postExistingStockCorrection(database.db, correctionCommand);
-    await expect(postExistingStockCorrection(database.db, correctionCommand)).resolves.toEqual(corrected);
-    const { items: history } = await listInventoryValuationQueue(database.db, { ...input, page: 1, pageSize: 10, historical: true });
+    await expect(postExistingStockCorrection(database.db, correctionCommand)).resolves.toEqual(
+      corrected,
+    );
+    const { items: history } = await listInventoryValuationQueue(database.db, {
+      ...input,
+      page: 1,
+      pageSize: 10,
+      historical: true,
+    });
     expect(history.map((item) => item.positionId)).toContain(positionId);
     const flow = await createDispatchedDelivery(input, '1');
     const rest = await createPackedFulfillment(input, '2');
-    await dispatchFulfillment(database.db, { ...input, fulfillmentId: rest.id, expectedVersion: rest.version, idempotencyKey: crypto.randomUUID() });
-    const { rows: [apportioned] } = await sql<{ total: string }>`select sum(line.total_cost)::text as total
+    await dispatchFulfillment(database.db, {
+      ...input,
+      fulfillmentId: rest.id,
+      expectedVersion: rest.version,
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const {
+      rows: [apportioned],
+    } = await sql<{ total: string }>`select sum(line.total_cost)::text as total
       from costing.outbound_cost_assignment_lines line join costing.cost_layers layer on layer.id=line.cost_layer_id
       where layer.existing_stock_valuation_id=${first.id}`.execute(database.db);
     expect(apportioned?.total).toBe('100.00000000');
-    await markDelivered(database.db, { ...input, deliveryId: flow.inTransit.id, expectedVersion: flow.inTransit.version, idempotencyKey: crypto.randomUUID() });
-    const { rows: [deliveryLine] } = await sql<{ id: string; orderLineId: string; orderId: string }>`
+    await markDelivered(database.db, {
+      ...input,
+      deliveryId: flow.inTransit.id,
+      expectedVersion: flow.inTransit.version,
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const {
+      rows: [deliveryLine],
+    } = await sql<{ id: string; orderLineId: string; orderId: string }>`
       select line.id, line.order_line_id as "orderLineId", delivery.order_id as "orderId" from delivery.delivery_lines line
-      join delivery.deliveries delivery on delivery.id=line.delivery_id where delivery.id=${flow.inTransit.id}`.execute(database.db);
-    const returned = await createReturnCase(database.db, { ...input, orderId: deliveryLine!.orderId, reasonCode: 'WRONG_SIZE', idempotencyKey: crypto.randomUUID(),
-      lines: [{ orderLineId: deliveryLine!.orderLineId, deliveryLineId: deliveryLine!.id, quantity: '1' }] });
-    await authorizeReturnCase(database.db, { ...input, returnCaseId: returned.id, expectedVersion: 1, idempotencyKey: crypto.randomUUID() });
-    const { rows: [line] } = await sql<{ id: string }>`select id from returns.return_lines where return_case_id=${returned.id}`.execute(database.db);
-    await postReturnReceipt(database.db, { ...input, returnCaseId: returned.id, idempotencyKey: crypto.randomUUID(),
-      lines: [{ returnLineId: line!.id, condition: 'INSPECTION', quantity: '1' }] });
-    const { rows: [priced] } = await sql<{ unit_cost: string; source: string }>`select returned.unit_cost::text, layer.existing_stock_valuation_id as source
+      join delivery.deliveries delivery on delivery.id=line.delivery_id where delivery.id=${flow.inTransit.id}`.execute(
+      database.db,
+    );
+    const returned = await createReturnCase(database.db, {
+      ...input,
+      orderId: deliveryLine!.orderId,
+      reasonCode: 'WRONG_SIZE',
+      idempotencyKey: crypto.randomUUID(),
+      lines: [
+        { orderLineId: deliveryLine!.orderLineId, deliveryLineId: deliveryLine!.id, quantity: '1' },
+      ],
+    });
+    await authorizeReturnCase(database.db, {
+      ...input,
+      returnCaseId: returned.id,
+      expectedVersion: 1,
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const {
+      rows: [line],
+    } = await sql<{
+      id: string;
+    }>`select id from returns.return_lines where return_case_id=${returned.id}`.execute(
+      database.db,
+    );
+    await postReturnReceipt(database.db, {
+      ...input,
+      returnCaseId: returned.id,
+      idempotencyKey: crypto.randomUUID(),
+      lines: [{ returnLineId: line!.id, condition: 'INSPECTION', quantity: '1' }],
+    });
+    const {
+      rows: [priced],
+    } = await sql<{
+      unit_cost: string;
+      source: string;
+    }>`select returned.unit_cost::text, layer.existing_stock_valuation_id as source
       from costing.return_cost_layers returned join costing.outbound_cost_assignment_lines outbound on outbound.id=returned.original_outbound_assignment_line_id
-      join costing.cost_layers layer on layer.id=outbound.cost_layer_id where returned.organization_id=${input.organizationId}`.execute(database.db);
+      join costing.cost_layers layer on layer.id=outbound.cost_layer_id where returned.organization_id=${input.organizationId}`.execute(
+      database.db,
+    );
     expect(priced).toEqual({ unit_cost: '33.33333333', source: first.id });
-    await expect(previewExistingStockCorrection(database.db, correction)).rejects.toMatchObject({ code: 'CONFLICT' });
-    const reviewRequest = { ...input, positionId, valuationId: first.id, proposedTotal: '95', evidenceReference: 'Finance review schedule',
-      reason: 'Units already dispatched', requestKey: crypto.randomUUID() };
+    await expect(previewExistingStockCorrection(database.db, correction)).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    const reviewRequest = {
+      ...input,
+      positionId,
+      valuationId: first.id,
+      proposedTotal: '95',
+      evidenceReference: 'Finance review schedule',
+      reason: 'Units already dispatched',
+      requestKey: crypto.randomUUID(),
+    };
     const review = await submitHistoricalStockCostReview(database.db, reviewRequest);
     expect(review.status).toBe('OPEN');
-    await expect(submitHistoricalStockCostReview(database.db, reviewRequest)).resolves.toEqual(review);
-    const decision = { ...input, reviewId: review.id, decision: 'ACCOUNTING_RECORDED' as const,
-      accountingReference: 'SYNTHETIC-JOURNAL-01', accountingPeriod: 'Synthetic reporting period', decisionNote: 'Recorded by the Finance reviewer.' };
-    await expect(decideHistoricalStockCostReview(database.db, { ...decision, accountingPeriod: '' })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
-    await expect(decideHistoricalStockCostReview(database.db, { ...decision, actorId: crypto.randomUUID() })).rejects.toMatchObject({ code: 'NOT_FOUND' });
-    expect((await decideHistoricalStockCostReview(database.db, decision)).status).toBe('ACCOUNTING_RECORDED');
-    expect((await getInventoryValuationDetail(database.db, { ...input, positionId }))?.historicalReviews).toMatchObject([{ id: review.id, accountingReference: 'SYNTHETIC-JOURNAL-01' }]);
-    const { rows: [facts] } = await sql<{ adjustments: number }>`select count(*)::int as adjustments from costing.cost_layer_adjustments where organization_id=${input.organizationId}`.execute(database.db);
+    const reviewQueue = {
+      ...input,
+      page: 1,
+      pageSize: 10,
+      historical: true,
+      awaitingFinanceReview: true,
+    };
+    expect((await listInventoryValuationQueue(database.db, reviewQueue)).totalCount).toBe(1);
+    await expect(submitHistoricalStockCostReview(database.db, reviewRequest)).resolves.toEqual(
+      review,
+    );
+    const decision = {
+      ...input,
+      reviewId: review.id,
+      decision: 'ACCOUNTING_RECORDED' as const,
+      accountingReference: 'SYNTHETIC-JOURNAL-01',
+      accountingPeriod: 'Synthetic reporting period',
+      decisionNote: 'Recorded by the Finance reviewer.',
+    };
+    await expect(
+      decideHistoricalStockCostReview(database.db, { ...decision, accountingPeriod: '' }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    await expect(
+      decideHistoricalStockCostReview(database.db, { ...decision, actorId: crypto.randomUUID() }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect((await decideHistoricalStockCostReview(database.db, decision)).status).toBe(
+      'ACCOUNTING_RECORDED',
+    );
+    expect((await listInventoryValuationQueue(database.db, reviewQueue)).totalCount).toBe(0);
+    expect(
+      (await getInventoryValuationDetail(database.db, { ...input, positionId }))?.historicalReviews,
+    ).toMatchObject([{ id: review.id, accountingReference: 'SYNTHETIC-JOURNAL-01' }]);
+    const {
+      rows: [facts],
+    } = await sql<{
+      adjustments: number;
+    }>`select count(*)::int as adjustments from costing.cost_layer_adjustments where organization_id=${input.organizationId}`.execute(
+      database.db,
+    );
     expect(facts?.adjustments).toBe(1);
     expect(await verifyCostingIntegrity(database.db, input.organizationId)).toEqual([]);
   });
@@ -399,20 +598,768 @@ describe('landed-cost deterministic allocation', () => {
   it('keeps an entirely written-off source discoverable for Finance review without creating a cost layer', async () => {
     const input = await receivedShipment({ skipReceiving: true });
     const email = `${input.actorId}@example.test`;
-    await sql`insert into iam.users (id, name, email, email_normalized) values (${input.actorId}, 'Test owner', ${email}, ${email})`.execute(database.db);
+    await sql`insert into iam.users (id, name, email, email_normalized) values (${input.actorId}, 'Test owner', ${email}, ${email})`.execute(
+      database.db,
+    );
     await createOwnerMembership(database.db, input.organizationId, input.actorId, 'Test owner');
-    await adjustInventory(database.db, { ...input, condition: 'SELLABLE', quantityDelta: '2', reasonCode: 'OPENING_BALANCE', idempotencyKey: crypto.randomUUID() });
-    await adjustInventory(database.db, { ...input, condition: 'SELLABLE', quantityDelta: '-2', reasonCode: 'DAMAGE', idempotencyKey: crypto.randomUUID() });
-    expect((await listInventoryValuationQueue(database.db, { ...input, page: 1, pageSize: 10 })).totalCount).toBe(0);
-    const { items: [position] } = await listInventoryValuationQueue(database.db, { ...input, page: 1, pageSize: 10, historical: true });
-    const detail = await getInventoryValuationDetail(database.db, { ...input, positionId: position!.positionId });
+    await adjustInventory(database.db, {
+      ...input,
+      condition: 'SELLABLE',
+      quantityDelta: '2',
+      reasonCode: 'OPENING_BALANCE',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    await adjustInventory(database.db, {
+      ...input,
+      condition: 'SELLABLE',
+      quantityDelta: '-2',
+      reasonCode: 'DAMAGE',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    expect(
+      (await listInventoryValuationQueue(database.db, { ...input, page: 1, pageSize: 10 }))
+        .totalCount,
+    ).toBe(0);
+    const {
+      items: [position],
+    } = await listInventoryValuationQueue(database.db, {
+      ...input,
+      page: 1,
+      pageSize: 10,
+      historical: true,
+    });
+    const detail = await getInventoryValuationDetail(database.db, {
+      ...input,
+      positionId: position!.positionId,
+    });
     const source = detail!.historicalSources[0]!;
     expect(source.writtenOffQuantity).toBe('2.000000');
-    const review = await submitHistoricalStockCostReview(database.db, { ...input, positionId: position!.positionId,
-      sourceId: source.sourceId, proposedTotal: '25', evidenceReference: 'Synthetic damage report', reason: 'Written-off stock cost evidence', requestKey: crypto.randomUUID() });
+    const review = await submitHistoricalStockCostReview(database.db, {
+      ...input,
+      positionId: position!.positionId,
+      sourceId: source.sourceId,
+      proposedTotal: '25',
+      evidenceReference: 'Synthetic damage report',
+      reason: 'Written-off stock cost evidence',
+      requestKey: crypto.randomUUID(),
+    });
     expect(review.status).toBe('OPEN');
-    expect((await sql`select id from costing.cost_layers where organization_id=${input.organizationId}`.execute(database.db)).rows).toEqual([]);
+    expect(
+      (
+        await sql`select id from costing.cost_layers where organization_id=${input.organizationId}`.execute(
+          database.db,
+        )
+      ).rows,
+    ).toEqual([]);
   });
+  it('posts historical source costs across sales, returned stock, pending dispatch and losses with replay protection', async () => {
+    const input = await receivedShipment({ skipReceiving: true });
+    const email = `${input.actorId}@example.test`;
+    await sql`insert into iam.users(id,name,email,email_normalized) values(${input.actorId},'Owner',${email},${email})`.execute(
+      database.db,
+    );
+    await createOwnerMembership(database.db, input.organizationId, input.actorId, 'Owner');
+    await adjustInventory(database.db, {
+      ...input,
+      condition: 'SELLABLE',
+      quantityDelta: '7',
+      reasonCode: 'OPENING_BALANCE',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const {
+      items: [position],
+    } = await listInventoryValuationQueue(database.db, { ...input, page: 1, pageSize: 20 });
+    const detail = (await getInventoryValuationDetail(database.db, {
+      ...input,
+      positionId: position!.positionId,
+    }))!;
+    const sourceId = detail.sources[0]!.id;
+    const flow = await createDispatchedDelivery(input, '2');
+    await markDelivered(database.db, {
+      ...input,
+      deliveryId: flow.inTransit.id,
+      expectedVersion: flow.inTransit.version,
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const {
+      rows: [dl],
+    } = await sql<{
+      id: string;
+      orderLineId: string;
+      orderId: string;
+    }>`select l.id,l.order_line_id as "orderLineId",d.order_id as "orderId" from delivery.delivery_lines l join delivery.deliveries d on d.id=l.delivery_id where d.id=${flow.inTransit.id}`.execute(
+      database.db,
+    );
+    const returned = await createReturnCase(database.db, {
+      ...input,
+      orderId: dl!.orderId,
+      reasonCode: 'WRONG_SIZE',
+      idempotencyKey: crypto.randomUUID(),
+      lines: [{ orderLineId: dl!.orderLineId, deliveryLineId: dl!.id, quantity: '1' }],
+    });
+    await authorizeReturnCase(database.db, {
+      ...input,
+      returnCaseId: returned.id,
+      expectedVersion: 1,
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const {
+      rows: [rl],
+    } = await sql<{
+      id: string;
+    }>`select id from returns.return_lines where return_case_id=${returned.id}`.execute(
+      database.db,
+    );
+    await postReturnReceipt(database.db, {
+      ...input,
+      returnCaseId: returned.id,
+      idempotencyKey: crypto.randomUUID(),
+      lines: [{ returnLineId: rl!.id, condition: 'INSPECTION', quantity: '1' }],
+    });
+    const pending = await createPackedFulfillment(input, '1');
+    await dispatchFulfillment(database.db, {
+      ...input,
+      fulfillmentId: pending.id,
+      expectedVersion: pending.version,
+      idempotencyKey: crypto.randomUUID(),
+    });
+    await adjustInventory(database.db, {
+      ...input,
+      condition: 'SELLABLE',
+      quantityDelta: '-1',
+      reasonCode: 'DAMAGE',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const review = await submitHistoricalStockCostReview(database.db, {
+      ...input,
+      positionId: position!.positionId,
+      sourceId,
+      proposedTotal: '70',
+      evidenceReference: 'Synthetic invoice',
+      reason: 'Late evidence for source',
+      requestKey: crypto.randomUUID(),
+    });
+    const posting = {
+      reportingPeriod: '2026-11',
+      treatment: 'CURRENT_PERIOD_EVIDENCE' as const,
+      decisionNote: 'Verified the source and reporting month.',
+    };
+    const request = { ...input, reviewId: review.id, posting };
+    const preview = await previewHistoricalCostPosting(database.db, request);
+    expect(preview.effects).toEqual(
+      expect.arrayContaining([
+        { category: 'ON_HAND', quantity: '4.000000', amount: '40.00000000' },
+        { category: 'DELIVERED', quantity: '1.000000', amount: '10.00000000' },
+        { category: 'DISPATCHED', quantity: '1.000000', amount: '10.00000000' },
+        { category: 'WRITTEN_OFF', quantity: '1.000000', amount: '10.00000000' },
+      ]),
+    );
+    const command = { ...request, revision: preview.revision };
+    await expect(
+      postHistoricalCost(database.db, { ...command, actorId: crypto.randomUUID() }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    const reviewerId = crypto.randomUUID();
+    const reviewerEmail = `${reviewerId}@example.test`;
+    await sql`insert into iam.users(id,name,email,email_normalized) values(${reviewerId},'Finance reviewer',${reviewerEmail},${reviewerEmail})`.execute(
+      database.db,
+    );
+    const {
+      rows: [membership],
+    } = await sql<{
+      id: string;
+    }>`insert into iam.organization_memberships(organization_id,user_id,membership_type,status)
+      values(${input.organizationId},${reviewerId},'STANDARD','ACTIVE') returning id`.execute(
+      database.db,
+    );
+    await sql`insert into iam.membership_capability_grants(membership_id,capability_code)
+      values(${membership!.id},'costing.view'),(${membership!.id},'costing.valuation.review')`.execute(
+      database.db,
+    );
+    await expect(
+      previewHistoricalCostPosting(database.db, { ...request, actorId: reviewerId }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await sql`insert into iam.membership_capability_grants(membership_id,capability_code) values(${membership!.id},'costing.valuation.review.post')`.execute(
+      database.db,
+    );
+    const other = await createLocation(database.db, {
+      ...input,
+      code: 'REVIEW-OUTSIDE',
+      name: 'Other review scope',
+      locationType: 'WAREHOUSE',
+      capabilities: ['STOCK_HOLDING'],
+    });
+    await sql`insert into iam.membership_scopes(organization_id,membership_id,capability_code,scope_type,scope_id)
+      values(${input.organizationId},${membership!.id},'costing.valuation.review','LOCATION',${input.locationId}),
+        (${input.organizationId},${membership!.id},'costing.valuation.review.post','LOCATION',${other.id})`.execute(
+      database.db,
+    );
+    await expect(
+      previewHistoricalCostPosting(database.db, { ...request, actorId: reviewerId }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await sql`update iam.membership_scopes set scope_id=${input.locationId} where membership_id=${membership!.id} and capability_code='costing.valuation.review.post'`.execute(
+      database.db,
+    );
+    expect(
+      (await previewHistoricalCostPosting(database.db, { ...request, actorId: reviewerId }))
+        .revision,
+    ).toBe(preview.revision);
+    await sql`delete from iam.membership_capability_grants where membership_id=${membership!.id} and capability_code='costing.valuation.review.post'`.execute(
+      database.db,
+    );
+    await expect(
+      postHistoricalCost(database.db, { ...command, actorId: reviewerId }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    const [first, replay] = await Promise.all([
+      postHistoricalCost(database.db, command),
+      postHistoricalCost(database.db, command),
+    ]);
+    expect(replay.id).toBe(first.id);
+    await sql`insert into iam.membership_capability_grants(membership_id,capability_code) values(${membership!.id},'costing.valuation.review.post')`.execute(
+      database.db,
+    );
+    // An unrelated empty position for the same SKU must not block recovering this posting.
+    await sql`insert into inventory.inventory_levels(organization_id,inventory_item_id,location_id)
+      select organization_id,inventory_item_id,${other.id} from costing.unvalued_inventory_additions where id=${sourceId}`.execute(
+      database.db,
+    );
+    expect((await postHistoricalCost(database.db, { ...command, actorId: reviewerId })).id).toBe(
+      first.id,
+    );
+
+    expect(
+      (
+        await listCostingJournal(database.db, {
+          organizationId: input.organizationId,
+          page: 1,
+          kind: 'POSTINGS',
+          reportingPeriod: '2026-11',
+        })
+      ).items[0],
+    ).toMatchObject({ id: first.id, amount: '70.00000000' });
+    expect(
+      (
+        await listCostingJournal(database.db, {
+          organizationId: input.organizationId,
+          page: 1,
+          kind: 'POSTINGS',
+          allowedLocationIds: [],
+        })
+      ).items,
+    ).toEqual([]);
+    await sql`update platform.integrity_runs set status='FAILED',completed_at=now() where id=${first.verificationRunId}`.execute(
+      database.db,
+    );
+    const verify = await retryHistoricalCostVerification(database.db, {
+      ...input,
+      postingId: first.id,
+    });
+    expect(verify.id).not.toBe(first.verificationRunId);
+    expect(
+      (await retryHistoricalCostVerification(database.db, { ...input, postingId: first.id })).id,
+    ).toBe(verify.id);
+    await expect(
+      postHistoricalCost(database.db, {
+        ...command,
+        posting: { ...posting, reportingPeriod: '2026-12' },
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(await verifyCostingIntegrity(database.db, input.organizationId)).toEqual([]);
+    const values = await getInventoryValuation(database.db, input);
+    expect(values.map((v) => Number(v.value)).sort((a, b) => a - b)).toEqual([10, 30]);
+    expect(
+      (await getInventoryValuationDetail(database.db, {
+        ...input,
+        positionId: position!.positionId,
+      }))!.historicalReviews[0]!.postingId,
+    ).toBe(first.id);
+    expect(
+      (
+        await sql`select * from costing.inventory_loss_cost_entries where organization_id=${input.organizationId}`.execute(
+          database.db,
+        )
+      ).rows,
+    ).toHaveLength(1);
+    const correction = await submitHistoricalStockCostReview(database.db, {
+      ...input,
+      positionId: position!.positionId,
+      historicalPostingId: first.id,
+      proposedTotal: '140',
+      evidenceReference: 'Corrected invoice',
+      reason: 'Revised source cost evidence',
+      requestKey: crypto.randomUUID(),
+    });
+    const correctionRequest = { ...input, reviewId: correction.id, posting };
+    const correctionPreview = await previewHistoricalCostPosting(database.db, correctionRequest);
+    expect(correctionPreview).toMatchObject({
+      kind: 'CORRECT_VALUATION',
+      previousTotal: '70.00000000',
+      change: '70.00000000',
+    });
+    await postHistoricalCost(database.db, {
+      ...correctionRequest,
+      revision: correctionPreview.revision,
+    });
+    expect(
+      (await getInventoryValuation(database.db, input))
+        .map((v) => Number(v.value))
+        .sort((a, b) => a - b),
+    ).toEqual([20, 60]);
+    expect((await listCogsRecognitions(database.db, input.organizationId))[0]!.total_cost).toBe(
+      '20.00000000',
+    );
+    const nextReturn = await createReturnCase(database.db, {
+      ...input,
+      orderId: dl!.orderId,
+      reasonCode: 'WRONG_SIZE',
+      idempotencyKey: crypto.randomUUID(),
+      lines: [{ orderLineId: dl!.orderLineId, deliveryLineId: dl!.id, quantity: '1' }],
+    });
+    await authorizeReturnCase(database.db, {
+      ...input,
+      returnCaseId: nextReturn.id,
+      expectedVersion: 1,
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const {
+      rows: [nextLine],
+    } = await sql<{
+      id: string;
+    }>`select id from returns.return_lines where return_case_id=${nextReturn.id}`.execute(
+      database.db,
+    );
+    await postReturnReceipt(database.db, {
+      ...input,
+      returnCaseId: nextReturn.id,
+      idempotencyKey: crypto.randomUUID(),
+      lines: [{ returnLineId: nextLine!.id, condition: 'INSPECTION', quantity: '1' }],
+    });
+    expect(
+      (
+        await sql<{
+          cost: string;
+        }>`select total_cost::text as cost from costing.cogs_recoveries where organization_id=${input.organizationId}`.execute(
+          database.db,
+        )
+      ).rows[0]!.cost,
+    ).toBe('20.00000000');
+    const restored = await getInventoryValuation(database.db, input);
+    expect(restored.find((row) => row.condition_code === 'INSPECTION')).toMatchObject({
+      quantity: '2.000000',
+    });
+    expect(restored.filter((row) => row.condition_code === 'INSPECTION')).toHaveLength(1);
+    expect(Number(restored.find((row) => row.condition_code === 'INSPECTION')!.value)).toBe(40);
+    expect(await verifyCostingIntegrity(database.db, input.organizationId)).toEqual([]);
+    await rebuildAnalyticsProjections(database.db, input.organizationId);
+    expect(await verifyAnalyticsIntegrity(database.db, input.organizationId)).toEqual([]);
+    const {
+      rows: [periods],
+    } = await sql<{
+      correct: boolean;
+    }>`select bool_and((fact.occurred_at at time zone 'UTC')::date=posting.reporting_period) as correct
+      from analytics.cost_facts fact join (
+        select id,historical_posting_id as posting_id from costing.cogs_recognitions where organization_id=${input.organizationId} and historical_posting_id is not null
+        union all select id,posting_id from costing.historical_cogs_entries where organization_id=${input.organizationId}
+      ) source on source.id=fact.source_id join costing.historical_cost_postings posting on posting.id=source.posting_id
+      where fact.organization_id=${input.organizationId}`.execute(database.db);
+    expect(periods!.correct).toBe(true);
+    const {
+      rows: [sales],
+    } = await sql<{
+      cost: string;
+    }>`select acquisition_cost_amount::text as cost from analytics.sales_facts where organization_id=${input.organizationId} and order_id=${dl!.orderId}`.execute(
+      database.db,
+    );
+    expect(Number(sales!.cost)).toBe(0);
+  });
+
+  it('preserves exact correction totals through a return and resale chain', async () => {
+    const input = await receivedShipment({ skipReceiving: true });
+    const email = `${input.actorId}@example.test`;
+    await sql`insert into iam.users(id,name,email,email_normalized) values(${input.actorId},'Owner',${email},${email})`.execute(
+      database.db,
+    );
+    await createOwnerMembership(database.db, input.organizationId, input.actorId, 'Owner');
+    await adjustInventory(database.db, {
+      ...input,
+      condition: 'SELLABLE',
+      quantityDelta: '3',
+      reasonCode: 'OPENING_BALANCE',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const {
+      items: [position],
+    } = await listInventoryValuationQueue(database.db, { ...input, page: 1, pageSize: 20 });
+    const detail = (await getInventoryValuationDetail(database.db, {
+      ...input,
+      positionId: position!.positionId,
+    }))!;
+    const valuation = {
+      sourceId: detail.sources[0]!.id,
+      quantity: '3',
+      amount: '100',
+      amountKind: 'TOTAL' as const,
+      evidenceType: 'OPENING_STOCK_SCHEDULE' as const,
+      evidenceReference: 'Synthetic fractional schedule',
+      evidenceDate: '2026-01-01',
+    };
+    const request = { ...input, positionId: position!.positionId, valuation };
+    const preview = await previewExistingStockValuation(database.db, request);
+    const original = await postExistingStockValuation(database.db, {
+      ...request,
+      revision: preview.revision,
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const flows = [];
+    for (let i = 0; i < 3; i++) {
+      const flow = await createDispatchedDelivery(input, '1');
+      flows.push(flow);
+      await markDelivered(database.db, {
+        ...input,
+        deliveryId: flow.inTransit.id,
+        expectedVersion: flow.inTransit.version,
+        idempotencyKey: crypto.randomUUID(),
+      });
+    }
+    const {
+      rows: [dl],
+    } = await sql<{
+      id: string;
+      orderId: string;
+      orderLineId: string;
+    }>`select l.id,d.order_id as "orderId",l.order_line_id as "orderLineId" from delivery.delivery_lines l join delivery.deliveries d on d.id=l.delivery_id where d.id=${flows[0]!.inTransit.id}`.execute(
+      database.db,
+    );
+    const returned = await createReturnCase(database.db, {
+      ...input,
+      orderId: dl!.orderId,
+      reasonCode: 'WRONG_SIZE',
+      idempotencyKey: crypto.randomUUID(),
+      lines: [{ orderLineId: dl!.orderLineId, deliveryLineId: dl!.id, quantity: '1' }],
+    });
+    await authorizeReturnCase(database.db, {
+      ...input,
+      returnCaseId: returned.id,
+      expectedVersion: 1,
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const {
+      rows: [line],
+    } = await sql<{
+      id: string;
+    }>`select id from returns.return_lines where return_case_id=${returned.id}`.execute(
+      database.db,
+    );
+    await postReturnReceipt(database.db, {
+      ...input,
+      returnCaseId: returned.id,
+      idempotencyKey: crypto.randomUUID(),
+      lines: [{ returnLineId: line!.id, condition: 'INSPECTION', quantity: '1' }],
+    });
+    await moveInventoryCondition(database.db, {
+      ...input,
+      fromCondition: 'INSPECTION',
+      toCondition: 'SELLABLE',
+      quantity: '1',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const resale = await createDispatchedDelivery(input, '1');
+    await markDelivered(database.db, {
+      ...input,
+      deliveryId: resale.inTransit.id,
+      expectedVersion: resale.inTransit.version,
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const review = await submitHistoricalStockCostReview(database.db, {
+      ...input,
+      positionId: position!.positionId,
+      valuationId: original.id,
+      proposedTotal: '95',
+      evidenceReference: 'Corrected synthetic schedule',
+      reason: 'Supplier document correction',
+      requestKey: crypto.randomUUID(),
+    });
+    const posting = {
+      reportingPeriod: '2026-11',
+      treatment: 'PRIOR_PERIOD_CORRECTION' as const,
+      decisionNote: 'Approved source and reporting month.',
+    };
+    const r = { ...input, reviewId: review.id, posting };
+    const impact = await previewHistoricalCostPosting(database.db, r);
+    expect(impact.effects).toEqual([
+      { category: 'DELIVERED', quantity: '3.000000', amount: '-5.00000000' },
+    ]);
+    await postHistoricalCost(database.db, { ...r, revision: impact.revision });
+    const {
+      rows: [cost],
+    } = await sql<{
+      cost: string;
+    }>`select (coalesce((select sum(total_cost) from costing.cogs_recognitions where organization_id=${input.organizationId}),0)
+      +coalesce((select sum(total_cost) from costing.historical_cogs_entries where organization_id=${input.organizationId}),0)
+      -coalesce((select sum(total_cost) from costing.cogs_recoveries where organization_id=${input.organizationId}),0))::text as cost`.execute(
+      database.db,
+    );
+    expect(Number(cost!.cost)).toBe(95);
+    await rebuildAnalyticsProjections(database.db, input.organizationId);
+    const {
+      rows: [sales],
+    } = await sql<{
+      cost: string;
+    }>`select sum(acquisition_cost_amount)::text as cost from analytics.sales_facts where organization_id=${input.organizationId}`.execute(
+      database.db,
+    );
+    expect(Number(sales!.cost)).toBe(95);
+    expect(await verifyCostingIntegrity(database.db, input.organizationId)).toEqual([]);
+    expect(await verifyAnalyticsIntegrity(database.db, input.organizationId)).toEqual([]);
+  });
+
+  it('values pending transfer stock and continues priced receipts and shortage losses', async () => {
+    const fixture = await receivedShipment({ skipReceiving: true });
+    const origin = await createLocation(database.db, {
+      ...fixture,
+      code: 'COST-ORIGIN',
+      name: 'Cost origin',
+      locationType: 'WAREHOUSE',
+      capabilities: ['STOCK_HOLDING', 'TRANSFER_SEND'],
+    });
+    const input = { ...fixture, locationId: origin.id };
+    const email = `${input.actorId}@example.test`;
+    await sql`insert into iam.users(id,name,email,email_normalized) values(${input.actorId},'Owner',${email},${email})`.execute(
+      database.db,
+    );
+    await createOwnerMembership(database.db, input.organizationId, input.actorId, 'Owner');
+    const destination = await createLocation(database.db, {
+      ...input,
+      code: 'COST-DEST',
+      name: 'Cost destination',
+      locationType: 'WAREHOUSE',
+      capabilities: ['STOCK_HOLDING', 'TRANSFER_RECEIVE'],
+    });
+    const addition = await adjustInventory(database.db, {
+      ...input,
+      condition: 'SELLABLE',
+      quantityDelta: '7',
+      reasonCode: 'OPENING_BALANCE',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const transfer = await createWarehouseTransfer(database.db, {
+      ...input,
+      sourceLocationId: input.locationId,
+      destinationLocationId: destination.id,
+      lines: [{ variantId: input.variantId, quantity: '5' }],
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const command = { ...input, transferId: transfer.transferId };
+    await approveWarehouseTransfer(database.db, { ...command, expectedVersion: transfer.version });
+    await dispatchWarehouseTransfer(database.db, {
+      ...command,
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const {
+      rows: [line],
+    } = await sql<{
+      id: string;
+    }>`select id from warehouse.transfer_lines where transfer_id=${transfer.transferId}`.execute(
+      database.db,
+    );
+    await receiveWarehouseTransfer(database.db, {
+      ...command,
+      lines: [{ transferLineId: line!.id, sellableQuantity: '2' }],
+      idempotencyKey: crypto.randomUUID(),
+    });
+    await adjustInventory(database.db, {
+      ...input,
+      condition: 'SELLABLE',
+      quantityDelta: '-1',
+      reasonCode: 'DAMAGE',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const {
+      rows: [position],
+    } = await sql<{
+      id: string;
+    }>`select id from inventory.inventory_level_conditions where organization_id=${input.organizationId} and inventory_item_id=${addition.inventoryItemId} and location_id=${input.locationId} and condition_code='SELLABLE'`.execute(
+      database.db,
+    );
+    const detail = (await getInventoryValuationDetail(database.db, {
+      ...input,
+      positionId: position!.id,
+    }))!;
+    const review = await submitHistoricalStockCostReview(database.db, {
+      ...input,
+      positionId: position!.id,
+      sourceId: detail.sources[0]!.id,
+      proposedTotal: '70',
+      evidenceReference: 'Synthetic transfer costs',
+      reason: 'Source cost evidence verified',
+      requestKey: crypto.randomUUID(),
+    });
+    const r = {
+      ...input,
+      reviewId: review.id,
+      posting: {
+        reportingPeriod: '2026-11',
+        treatment: 'CURRENT_PERIOD_EVIDENCE' as const,
+        decisionNote: 'Verified source including in-transit stock.',
+      },
+    };
+    const preview = await previewHistoricalCostPosting(database.db, r);
+    expect(preview.effects).toContainEqual({
+      category: 'IN_TRANSIT',
+      quantity: '3.000000',
+      amount: '30.00000000',
+    });
+    await postHistoricalCost(database.db, { ...r, revision: preview.revision });
+    await receiveWarehouseTransfer(database.db, {
+      ...command,
+      lines: [{ transferLineId: line!.id, sellableQuantity: '2' }],
+      idempotencyKey: crypto.randomUUID(),
+    });
+    await closeWarehouseTransferDiscrepancy(database.db, {
+      ...command,
+      lines: [
+        {
+          transferLineId: line!.id,
+          dispositionCode: 'MISSING',
+          quantity: '1',
+          reasonCode: 'CARRIER_SHORTAGE',
+        },
+      ],
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const {
+      rows: [loss],
+    } = await sql<{
+      value: string;
+    }>`select sum(amount)::text as value from costing.inventory_loss_cost_entries where organization_id=${input.organizationId}`.execute(
+      database.db,
+    );
+    expect(Number(loss!.value)).toBe(20);
+    expect(
+      (await getInventoryValuation(database.db, { organizationId: input.organizationId })).reduce(
+        (sum, row) => sum + Number(row.value),
+        0,
+      ),
+    ).toBe(50);
+    expect(await verifyCostingIntegrity(database.db, input.organizationId)).toEqual([]);
+  });
+
+  it('requires explicit Finance approval for documented zero value and detects stale review previews', async () => {
+    const input = await receivedShipment({ skipReceiving: true });
+    const email = `${input.actorId}@example.test`;
+    await sql`insert into iam.users(id,name,email,email_normalized) values(${input.actorId},'Owner',${email},${email})`.execute(
+      database.db,
+    );
+    await createOwnerMembership(database.db, input.organizationId, input.actorId, 'Owner');
+    await adjustInventory(database.db, {
+      ...input,
+      condition: 'SELLABLE',
+      quantityDelta: '2',
+      reasonCode: 'OPENING_BALANCE',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const {
+      items: [position],
+    } = await listInventoryValuationQueue(database.db, { ...input, page: 1, pageSize: 20 });
+    const source = (await getInventoryValuationDetail(database.db, {
+      ...input,
+      positionId: position!.positionId,
+    }))!.sources[0]!;
+    const review = await submitHistoricalStockCostReview(database.db, {
+      ...input,
+      positionId: position!.positionId,
+      sourceId: source.id,
+      proposedTotal: '0',
+      evidenceReference: 'Synthetic no-charge stock document',
+      reason: 'Documented zero acquisition cost',
+      requestKey: crypto.randomUUID(),
+    });
+    const r = {
+      ...input,
+      reviewId: review.id,
+      posting: {
+        reportingPeriod: '2026-11',
+        treatment: 'CURRENT_PERIOD_EVIDENCE' as const,
+        decisionNote: 'Finance verified the zero-value document.',
+      },
+    };
+    await expect(previewHistoricalCostPosting(database.db, r)).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+    });
+    const confirmed = { ...r, posting: { ...r.posting, confirmZeroValue: true } };
+    const preview = await previewHistoricalCostPosting(database.db, confirmed);
+    await moveInventoryCondition(database.db, {
+      ...input,
+      fromCondition: 'SELLABLE',
+      toCondition: 'QUARANTINE',
+      quantity: '1',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    await expect(
+      postHistoricalCost(database.db, { ...confirmed, revision: preview.revision }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    const fresh = await previewHistoricalCostPosting(database.db, confirmed);
+    await postHistoricalCost(database.db, { ...confirmed, revision: fresh.revision });
+    expect(await verifyCostingIntegrity(database.db, input.organizationId)).toEqual([]);
+    expect(
+      (await getInventoryValuation(database.db, input)).map((row) => Number(row.value)),
+    ).toEqual([0, 0]);
+    expect(
+      (
+        await listCostingJournal(database.db, {
+          organizationId: input.organizationId,
+          page: 1,
+          kind: 'POSTINGS',
+        })
+      ).items[0]!.amount,
+    ).toBe('0.00000000');
+  });
+
+  it('posts explicitly priced synthetic opening fixtures once and rejects real opening stock as fixture evidence', async () => {
+    const input = await receivedShipment({ skipReceiving: true });
+    const addition = await adjustInventory(database.db, {
+      ...input,
+      condition: 'SELLABLE',
+      quantityDelta: '7',
+      reasonCode: 'OPENING_BALANCE',
+      note: 'Seed inventory for synthetic test fixture',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const r = {
+      ...input,
+      transactionId: addition.transactionId,
+      unitCost: '10',
+      sku: 'SYNTHETIC-TEST',
+    };
+    const first = await postSyntheticOpeningStockCost(database.db, r);
+    expect((await postSyntheticOpeningStockCost(database.db, r)).id).toBe(first.id);
+    expect(await verifyCostingIntegrity(database.db, input.organizationId)).toEqual([]);
+    expect(
+      (
+        await sql`select id from inventory.inventory_movement_lines where organization_id=${input.organizationId}`.execute(
+          database.db,
+        )
+      ).rows,
+    ).toHaveLength(1);
+    expect(
+      (
+        await sql`select id from costing.cost_layers where organization_id=${input.organizationId}`.execute(
+          database.db,
+        )
+      ).rows,
+    ).toHaveLength(1);
+    const other = await adjustInventory(database.db, {
+      ...input,
+      condition: 'SELLABLE',
+      quantityDelta: '1',
+      reasonCode: 'OPENING_BALANCE',
+      note: 'Actual operator opening balance',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    await expect(
+      postSyntheticOpeningStockCost(database.db, { ...r, transactionId: other.transactionId }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
   const targets = [
     { id: 'a', shipmentAllocationId: 'shipment-a', basis: '1' },
     { id: 'b', shipmentAllocationId: 'shipment-b', basis: '1' },
@@ -1325,24 +2272,47 @@ describe('landed-cost deterministic allocation', () => {
       observed: '10.000000 covered · 7.000000 unvalued',
     });
     expect(await listInventoryValuationQueue(database.db, { ...query, page: 2 })).toMatchObject({
-      items: [], totalCount: 1,
+      items: [],
+      totalCount: 1,
     });
-    expect(await listInventoryValuationQueue(database.db, { ...query, search: 'absent' })).toMatchObject({
-      items: [], totalCount: 0,
+    expect(
+      await listInventoryValuationQueue(database.db, { ...query, search: 'absent' }),
+    ).toMatchObject({
+      items: [],
+      totalCount: 0,
     });
     const key = { organizationId: input.organizationId, positionId: position.positionId };
     expect(await getInventoryValuationDetail(database.db, key)).toMatchObject({
       position,
       sourceCount: 1,
-      sources: [{ transactionId: added.transactionId, reasonCode: 'OPENING_BALANCE', originalQuantity: '7.000000' }],
+      sources: [
+        {
+          transactionId: added.transactionId,
+          reasonCode: 'OPENING_BALANCE',
+          originalQuantity: '7.000000',
+        },
+      ],
     });
-    expect(await getInventoryValuationDetail(database.db, { ...key, organizationId: tenant.id })).toBeUndefined();
-    expect(await getInventoryValuationDetail(database.db, { ...key, allowedLocationIds: [crypto.randomUUID()] })).toBeUndefined();
-    expect(await listInventoryValuationQueue(database.db, { ...query, allowedLocationIds: [] })).toMatchObject({
-      items: [], totalCount: 0,
+    expect(
+      await getInventoryValuationDetail(database.db, { ...key, organizationId: tenant.id }),
+    ).toBeUndefined();
+    expect(
+      await getInventoryValuationDetail(database.db, {
+        ...key,
+        allowedLocationIds: [crypto.randomUUID()],
+      }),
+    ).toBeUndefined();
+    expect(
+      await listInventoryValuationQueue(database.db, { ...query, allowedLocationIds: [] }),
+    ).toMatchObject({
+      items: [],
+      totalCount: 0,
     });
-    expect(await listInventoryValuationQueue(database.db, { ...query, organizationId: tenant.id })).toMatchObject({
-      items: [], totalCount: 0,
+    expect(
+      await listInventoryValuationQueue(database.db, { ...query, organizationId: tenant.id }),
+    ).toMatchObject({
+      items: [],
+      totalCount: 0,
     });
   });
 
@@ -1364,64 +2334,142 @@ describe('landed-cost deterministic allocation', () => {
       capabilities: ['STOCK_HOLDING', 'TRANSFER_RECEIVE'],
     });
     const addition = await adjustInventory(database.db, {
-      ...actor, variantId: input.variantId, locationId: origin.id, condition: 'SELLABLE',
-      reasonCode: 'OPENING_BALANCE', quantityDelta: '7', idempotencyKey: crypto.randomUUID(),
+      ...actor,
+      variantId: input.variantId,
+      locationId: origin.id,
+      condition: 'SELLABLE',
+      reasonCode: 'OPENING_BALANCE',
+      quantityDelta: '7',
+      idempotencyKey: crypto.randomUUID(),
     });
     const transfer = await createWarehouseTransfer(database.db, {
-      ...actor, sourceLocationId: origin.id, destinationLocationId: destination.id,
-      lines: [{ variantId: input.variantId, quantity: '5' }], idempotencyKey: crypto.randomUUID(),
+      ...actor,
+      sourceLocationId: origin.id,
+      destinationLocationId: destination.id,
+      lines: [{ variantId: input.variantId, quantity: '5' }],
+      idempotencyKey: crypto.randomUUID(),
     });
     const transferInput = { ...actor, transferId: transfer.transferId };
-    await approveWarehouseTransfer(database.db, { ...transferInput, expectedVersion: transfer.version });
-    await dispatchWarehouseTransfer(database.db, { ...transferInput, idempotencyKey: crypto.randomUUID() });
-    const { rows: [line] } = await sql<{ id: string }>`select id from warehouse.transfer_lines where transfer_id = ${transfer.transferId}`.execute(database.db);
+    await approveWarehouseTransfer(database.db, {
+      ...transferInput,
+      expectedVersion: transfer.version,
+    });
+    await dispatchWarehouseTransfer(database.db, {
+      ...transferInput,
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const {
+      rows: [line],
+    } = await sql<{
+      id: string;
+    }>`select id from warehouse.transfer_lines where transfer_id = ${transfer.transferId}`.execute(
+      database.db,
+    );
     await receiveWarehouseTransfer(database.db, {
-      ...transferInput, lines: [{ transferLineId: line!.id, sellableQuantity: '4' }],
+      ...transferInput,
+      lines: [{ transferLineId: line!.id, sellableQuantity: '4' }],
       idempotencyKey: crypto.randomUUID(),
     });
     await closeWarehouseTransferDiscrepancy(database.db, {
-      ...transferInput, lines: [{ transferLineId: line!.id, dispositionCode: 'MISSING', quantity: '1', reasonCode: 'CARRIER_SHORTAGE' }],
+      ...transferInput,
+      lines: [
+        {
+          transferLineId: line!.id,
+          dispositionCode: 'MISSING',
+          quantity: '1',
+          reasonCode: 'CARRIER_SHORTAGE',
+        },
+      ],
       idempotencyKey: crypto.randomUUID(),
     });
     const atDestination = { ...actor, variantId: input.variantId, locationId: destination.id };
     await moveInventoryCondition(database.db, {
-      ...atDestination, fromCondition: 'SELLABLE', toCondition: 'DAMAGED', quantity: '2',
+      ...atDestination,
+      fromCondition: 'SELLABLE',
+      toCondition: 'DAMAGED',
+      quantity: '2',
       idempotencyKey: crypto.randomUUID(),
     });
     await adjustInventory(database.db, {
-      ...atDestination, condition: 'DAMAGED', quantityDelta: '-1', reasonCode: 'DAMAGE',
+      ...atDestination,
+      condition: 'DAMAGED',
+      quantityDelta: '-1',
+      reasonCode: 'DAMAGE',
       idempotencyKey: crypto.randomUUID(),
     });
-    const queue = await listInventoryValuationQueue(database.db, { ...actor, page: 1, pageSize: 10 });
-    expect(queue.items.map(({ locationName, condition, unvaluedQuantity }) => [locationName, condition, unvaluedQuantity])).toEqual([
+    const queue = await listInventoryValuationQueue(database.db, {
+      ...actor,
+      page: 1,
+      pageSize: 10,
+    });
+    expect(
+      queue.items.map(({ locationName, condition, unvaluedQuantity }) => [
+        locationName,
+        condition,
+        unvaluedQuantity,
+      ]),
+    ).toEqual([
       ['Pending destination', 'DAMAGED', '1.000000'],
       ['Pending destination', 'SELLABLE', '2.000000'],
       ['Pending origin', 'SELLABLE', '2.000000'],
     ]);
     const key = { organizationId: input.organizationId, positionId: queue.items[0]!.positionId };
     expect(await getInventoryValuationDetail(database.db, key)).toMatchObject({
-      tracedPendingQuantity: '1.000000', unattributedPendingQuantity: '0.000000',
-      sources: [{ transactionId: addition.transactionId, originalLocationName: 'Pending origin', originalQuantity: '7.000000', tracedOnHandQuantity: '1.000000' }],
+      tracedPendingQuantity: '1.000000',
+      unattributedPendingQuantity: '0.000000',
+      sources: [
+        {
+          transactionId: addition.transactionId,
+          originalLocationName: 'Pending origin',
+          originalQuantity: '7.000000',
+          tracedOnHandQuantity: '1.000000',
+        },
+      ],
     });
-    expect(await getInventoryValuationDetail(database.db, { ...key, allowedLocationIds: [destination.id] })).toMatchObject({
-      tracedPendingQuantity: '1.000000', sources: [], sourceCount: 0,
+    expect(
+      await getInventoryValuationDetail(database.db, {
+        ...key,
+        allowedLocationIds: [destination.id],
+      }),
+    ).toMatchObject({
+      tracedPendingQuantity: '1.000000',
+      sources: [],
+      sourceCount: 0,
     });
-    expect((await verifyCostingIntegrity(database.db, input.organizationId)).map((issue) => issue.code)).toEqual([
-      'UNCOSTED_INVENTORY', 'UNCOSTED_INVENTORY', 'UNCOSTED_INVENTORY',
+    expect(
+      (await verifyCostingIntegrity(database.db, input.organizationId)).map((issue) => issue.code),
+    ).toEqual([
+      'UNCOSTED_INVENTORY',
+      'UNCOSTED_INVENTORY',
+      'UNCOSTED_INVENTORY',
+      'HISTORICAL_COST_PENDING',
     ]);
   });
 
   it('keeps pending fulfillment quantity atomic and records no zero-cost assignment', async () => {
     const input = await receivedShipment({ skipReceiving: true });
     await adjustInventory(database.db, {
-      ...input, condition: 'SELLABLE', quantityDelta: '7', reasonCode: 'OPENING_BALANCE',
+      ...input,
+      condition: 'SELLABLE',
+      quantityDelta: '7',
+      reasonCode: 'OPENING_BALANCE',
       idempotencyKey: crypto.randomUUID(),
     });
     const packed = await createPackedFulfillment(input, '3');
-    const command = { ...input, fulfillmentId: packed.id, expectedVersion: packed.version, idempotencyKey: crypto.randomUUID() };
-    await expect(dispatchFulfillment(database.db, {
-      ...command, fault: () => { throw new Error('Simulated dispatch failure'); },
-    })).rejects.toThrow('Simulated dispatch failure');
+    const command = {
+      ...input,
+      fulfillmentId: packed.id,
+      expectedVersion: packed.version,
+      idempotencyKey: crypto.randomUUID(),
+    };
+    await expect(
+      dispatchFulfillment(database.db, {
+        ...command,
+        fault: () => {
+          throw new Error('Simulated dispatch failure');
+        },
+      }),
+    ).rejects.toThrow('Simulated dispatch failure');
     const dispatched = await dispatchFulfillment(database.db, command);
     await expect(dispatchFulfillment(database.db, command)).resolves.toEqual(dispatched);
     const { rows } = await sql<{ quantity: string }>`
@@ -1429,13 +2477,29 @@ describe('landed-cost deterministic allocation', () => {
     `.execute(database.db);
     expect(rows).toEqual([{ quantity: '3.000000' }]);
     expect(await listOutboundCostAssignments(database.db, input.organizationId)).toMatchObject([
-      { status: 'COST_PENDING', total_cost: null, currency_code: null, quantity: '3.000000', pending_quantity: '3.000000' },
+      {
+        status: 'COST_PENDING',
+        total_cost: null,
+        currency_code: null,
+        quantity: '3.000000',
+        pending_quantity: '3.000000',
+      },
     ]);
-    const { items: [position] } = await listInventoryValuationQueue(database.db, { ...input, page: 1, pageSize: 5 });
-    expect(await getInventoryValuationDetail(database.db, { ...input, positionId: position!.positionId })).toMatchObject({
-      tracedPendingQuantity: '4.000000', unattributedPendingQuantity: '0.000000',
+    const {
+      items: [position],
+    } = await listInventoryValuationQueue(database.db, { ...input, page: 1, pageSize: 5 });
+    expect(
+      await getInventoryValuationDetail(database.db, {
+        ...input,
+        positionId: position!.positionId,
+      }),
+    ).toMatchObject({
+      tracedPendingQuantity: '4.000000',
+      unattributedPendingQuantity: '0.000000',
     });
-    expect((await verifyCostingIntegrity(database.db, input.organizationId)).map((issue) => issue.code)).toEqual(['UNCOSTED_INVENTORY']);
+    expect(
+      (await verifyCostingIntegrity(database.db, input.organizationId)).map((issue) => issue.code),
+    ).toEqual(['UNCOSTED_INVENTORY']);
   });
 
   it('retrieves landed cost worksheet with shipment and warehouse location details', async () => {

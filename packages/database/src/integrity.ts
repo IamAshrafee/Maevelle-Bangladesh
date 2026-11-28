@@ -335,7 +335,7 @@ export const integrityCheckRegistry: readonly IntegrityCheckDefinition[] = [
   },
   {
     id: 'costing.core',
-    version: 5,
+    version: 6,
     name: 'Costing consistency',
     module: 'Costing',
     category: 'FINANCIAL',
@@ -357,6 +357,7 @@ export const integrityCheckRegistry: readonly IntegrityCheckDefinition[] = [
           code: row.code,
           summary: row.summary,
           entityType: 'costing.record',
+          ...(row.code === 'HISTORICAL_COST_PENDING' ? {severity: 'ERROR' as const} : {}),
           ...(row.entityId ? { entityId: row.entityId } : {}),
           ...(row.expected ? { expected: row.expected } : {}),
           ...(row.observed ? { observed: row.observed } : {}),

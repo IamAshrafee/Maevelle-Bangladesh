@@ -1,6 +1,7 @@
 import { sql } from 'kysely';
 
 import { createCatalogProduct } from '../../catalog.js';
+import { postSyntheticOpeningStockCost } from '../../post-inventory-valuation.js';
 import { adjustInventory } from '../../inventory.js';
 import { attachMediaToProduct, registerUrlMedia } from '../../media.js';
 import { productSeedData } from '../data/products.js';
@@ -170,7 +171,7 @@ export function createProductsSeedModule(
               `.execute(context.db);
 
               if (!existingLevel.rows[0]) {
-                await adjustInventory(context.db, {
+                const addition=await adjustInventory(context.db, {
                   organizationId: context.organizationId,
                   actorId: context.actorId,
                   variantId,
@@ -178,9 +179,11 @@ export function createProductsSeedModule(
                   condition: 'SELLABLE',
                   quantityDelta: stock.quantity,
                   reasonCode: 'OPENING_BALANCE',
-                  note: `Seed inventory for ${v.sku} at ${stock.warehouseCode}`,
+                  note: `Seed inventory for ${v.sku} at ${stock.warehouseCode}${stock.syntheticUnitCost?' (synthetic cost evidence)':' (intentionally unvalued fixture)'}`,
                   idempotencyKey: `seed-stock-${context.organizationId}-${variantId}-${locationId}`,
                 });
+                if(stock.syntheticUnitCost)await postSyntheticOpeningStockCost(context.db,{organizationId:context.organizationId,actorId:context.actorId,
+                  transactionId:addition.transactionId,unitCost:stock.syntheticUnitCost,sku:v.sku});
                 addedStock = true;
               }
             }
@@ -396,7 +399,7 @@ export function createProductsSeedModule(
             const locationId = warehousesByCode.get(stock.warehouseCode.toUpperCase());
             if (!locationId) continue;
 
-            await adjustInventory(context.db, {
+            const addition=await adjustInventory(context.db, {
               organizationId: context.organizationId,
               actorId: context.actorId,
               variantId,
@@ -404,9 +407,11 @@ export function createProductsSeedModule(
               condition: 'SELLABLE',
               quantityDelta: stock.quantity,
               reasonCode: 'OPENING_BALANCE',
-              note: `Seed inventory for ${v.sku} at ${stock.warehouseCode}`,
+              note: `Seed inventory for ${v.sku} at ${stock.warehouseCode}${stock.syntheticUnitCost?' (synthetic cost evidence)':' (intentionally unvalued fixture)'}`,
               idempotencyKey: `seed-stock-${context.organizationId}-${variantId}-${locationId}`,
             });
+            if(stock.syntheticUnitCost)await postSyntheticOpeningStockCost(context.db,{organizationId:context.organizationId,actorId:context.actorId,
+              transactionId:addition.transactionId,unitCost:stock.syntheticUnitCost,sku:v.sku});
           }
         }
 

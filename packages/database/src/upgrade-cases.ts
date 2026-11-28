@@ -1,6 +1,7 @@
 import { merchandisingUpgradeCase } from './merchandising/upgrade-case.js';
 import { sizingGuideUpgradeCase } from './sizing-guide-upgrade-case.js';
 import { pendingInventoryCostUpgradeCase } from './inventory-valuation-upgrade-case.js';
+import { historicalCostUpgradeCase,historicalCostAuthorizationUpgradeCase } from './historical-cost-upgrade-case.js';
 import { commerceMeasurementUpgradeCase } from './analytics/commerce/upgrade-case.js';
 import { retailMoneyUpgradeCase } from './commerce/retail-money-upgrade-case.js';
 import { privacyPreferencesUpgradeCase } from './analytics/commerce/privacy-upgrade-case.js';
@@ -34,6 +35,8 @@ let archivedObjectId = '';
 let repairAssetId = '';
 
 export const upgradeCases: Record<string, UpgradeCase> = {
+  '3239_reviewed_cost_posting_authorization':historicalCostAuthorizationUpgradeCase,
+  '3238_historical_cost_posting':historicalCostUpgradeCase,
   '3236_exact_return_cost': {
     async before(db) {
       const { rows: [row] } = await sql<{ present: boolean }>`select exists (select 1 from information_schema.columns

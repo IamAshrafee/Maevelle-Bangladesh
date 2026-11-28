@@ -19,6 +19,7 @@ import { supplyRequest } from '@/lib/supply/api';
 type ReviewAction =
   | { positionId: string; sourceId: string }
   | { positionId: string; valuationId: string }
+  | { positionId: string; historicalPostingId: string }
   | { reviewId: string };
 
 export function HistoricalReviewDialog({
@@ -34,7 +35,7 @@ export function HistoricalReviewDialog({
   const [recorded, setRecorded] = useState(true);
   const [requestKey, setRequestKey] = useState('');
   const deciding = 'reviewId' in action;
-  const title = deciding ? 'Record Finance decision' : 'Send to Finance review';
+  const title = deciding ? 'Record external entry or dismiss' : 'Send to Finance review';
 
   async function submit(form: FormData) {
     setWorking(true);
@@ -54,7 +55,9 @@ export function HistoricalReviewDialog({
               ...Object.fromEntries(form),
               ...('sourceId' in action
                 ? { sourceId: action.sourceId }
-                : { valuationId: action.valuationId }),
+                : 'valuationId' in action
+                  ? { valuationId: action.valuationId }
+                  : { historicalPostingId: action.historicalPostingId }),
               requestKey,
             }),
           },
@@ -88,8 +91,8 @@ export function HistoricalReviewDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             {deciding
-              ? 'Record the reporting period and journal reference from the accounting system, or dismiss the request with a reason.'
-              : 'Capture the proposed cost and supporting document. Finance will determine the reporting period and accounting treatment.'}
+              ? 'Record an entry made in another accounting system, or dismiss this review with a reason. Recording an external reference does not apply costs inside Maevelle.'
+              : 'For a pending source, enter the documented total for all its unresolved units, including remaining and consumed stock. For a correction, enter the replacement total for the original valuation. Finance will preview and approve the effects.'}
           </DialogDescription>
         </DialogHeader>
         <form

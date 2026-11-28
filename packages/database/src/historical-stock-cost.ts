@@ -21,15 +21,20 @@ export function historicalSourceQuantities(locations: readonly string[] | null) 
       coalesce((select sum(movement.quantity) from costing.inventory_cost_position_movements movement
         where movement.organization_id=addition.organization_id and movement.unvalued_addition_id=addition.id
         and movement.movement_kind='WRITE_OFF'
-        and (${locations}::uuid[] is null or movement.from_location_id=any(${locations}::uuid[]))),0) as written_off
+        and not exists(select 1 from costing.historical_cost_postings posted where posted.organization_id=addition.organization_id and posted.unvalued_addition_id=addition.id)
+        and (${locations}::uuid[] is null or movement.from_location_id=any(${locations}::uuid[]))),0) as written_off,
+      case when exists(select 1 from costing.historical_cost_postings posted where posted.organization_id=addition.organization_id and posted.unvalued_addition_id=addition.id)
+        then 0 else addition.quantity-coalesce((select sum(quantity) from costing.existing_stock_valuations valued
+          where valued.organization_id=addition.organization_id and valued.unvalued_addition_id=addition.id),0) end as unresolved
   ) consumed`;
 }
 
 export const historicalReviewFields = sql`
-  id, unvalued_addition_id as "sourceId", existing_valuation_id as "valuationId", status,
+  id, unvalued_addition_id as "sourceId", existing_valuation_id as "valuationId", historical_posting_id as "historicalPostingId", status,
   proposed_total::text as "proposedTotal", currency_code as currency, evidence_reference as "evidenceReference", reason,
   accounting_reference as "accountingReference", accounting_period as "accountingPeriod", decision_note as "decisionNote",
-  evidence_snapshot as "evidenceSnapshot"
+  evidence_snapshot as "evidenceSnapshot",
+  (select posted.id from costing.historical_cost_postings posted where posted.organization_id=review.organization_id and posted.review_id=review.id) as "postingId"
 `;
 
 type Scope = { organizationId: string; actorId: string };
@@ -37,6 +42,7 @@ type Submission = Scope & {
   positionId: string;
   sourceId?: string;
   valuationId?: string;
+  historicalPostingId?: string;
   proposedTotal: string;
   evidenceReference: string;
   reason: string;
@@ -50,9 +56,8 @@ export async function submitHistoricalStockCostReview(
   const evidenceReference = input.evidenceReference.trim();
   const reason = input.reason.trim();
   if (
-    Boolean(input.sourceId) === Boolean(input.valuationId) ||
+    [input.sourceId, input.valuationId, input.historicalPostingId].filter(Boolean).length !== 1 ||
     !/^\d{1,16}(\.\d{1,8})?$/.test(input.proposedTotal) ||
-    !/[1-9]/.test(input.proposedTotal) ||
     !evidenceReference ||
     evidenceReference.length > 160 ||
     reason.length < 8 ||
@@ -60,18 +65,20 @@ export async function submitHistoricalStockCostReview(
   )
     throw new CostingDomainError(
       'VALIDATION_FAILED',
-      'Select a source and provide a positive proposed amount, evidence reference, and review reason.',
+      'Select a source and provide a non-negative documented amount, evidence reference, and review reason.',
     );
   return db.transaction().execute(async (tx) => {
     const { locations, membershipId } = await valuationAccess(
       tx,
       input,
-      input.valuationId ? 'costing.valuation.correct' : 'costing.valuation.post',
+      input.valuationId || input.historicalPostingId
+        ? 'costing.valuation.correct'
+        : 'costing.valuation.post',
     );
     const {
       rows: [source],
     } = await sql<{ currency: string; evidence: object }>`
-      select org.default_currency as currency, jsonb_build_object('soldQuantity', consumed.sold::text, 'writtenOffQuantity', consumed.written_off::text) as evidence
+      select org.default_currency as currency, jsonb_build_object('soldQuantity', consumed.sold::text, 'writtenOffQuantity', consumed.written_off::text,'sourceQuantity',consumed.unresolved::text) as evidence
       from inventory.inventory_level_conditions level
       join costing.unvalued_inventory_additions addition on addition.organization_id=level.organization_id
         and addition.id=${input.sourceId ?? null}::uuid and addition.inventory_item_id=level.inventory_item_id
@@ -80,7 +87,7 @@ export async function submitHistoricalStockCostReview(
       ${historicalSourceQuantities(locations)}
       where level.organization_id=${input.organizationId} and level.id=${input.positionId}::uuid
         and (${locations}::uuid[] is null or level.location_id=any(${locations}::uuid[]))
-        and (consumed.sold > 0 or consumed.written_off > 0)
+        and consumed.unresolved > 0
       union all
       select valuation.currency_code, jsonb_build_object('originalQuantity', valuation.quantity::text, 'originalTotal', valuation.total_cost::text)
       from costing.existing_stock_valuations valuation
@@ -88,23 +95,33 @@ export async function submitHistoricalStockCostReview(
       join costing.unvalued_inventory_additions addition on addition.organization_id=valuation.organization_id and addition.id=valuation.unvalued_addition_id
       where valuation.organization_id=${input.organizationId} and valuation.id=${input.valuationId ?? null}::uuid and level.id=${input.positionId}::uuid
         and (${locations}::uuid[] is null or (level.location_id=any(${locations}::uuid[]) and addition.location_id=any(${locations}::uuid[])))
+      union all
+      select posted.currency_code,jsonb_build_object('originalQuantity',posted.quantity::text,'originalTotal',posted.total_cost::text)
+      from costing.historical_cost_postings posted join costing.historical_stock_cost_reviews original
+        on original.organization_id=posted.organization_id and original.id=posted.review_id
+      join costing.unvalued_inventory_additions addition on addition.organization_id=posted.organization_id and addition.id=posted.unvalued_addition_id
+      join inventory.inventory_level_conditions level on level.organization_id=original.organization_id and level.id=original.stock_position_id
+      where posted.organization_id=${input.organizationId} and posted.id=${input.historicalPostingId ?? null}::uuid and level.id=${input.positionId}::uuid
+        and (${locations}::uuid[] is null or (level.location_id=any(${locations}::uuid[]) and addition.location_id=any(${locations}::uuid[])))
     `.execute(tx);
     if (!source)
       throw new CostingDomainError('NOT_FOUND', 'Historical stock-cost evidence was not found.');
     const {
       rows: [review],
-    } = await sql<HistoricalStockCostReviewDto>`insert into costing.historical_stock_cost_reviews
-      (organization_id,stock_position_id,unvalued_addition_id,existing_valuation_id,proposed_total,currency_code,evidence_reference,reason,evidence_snapshot,request_key,requested_by)
-      values (${input.organizationId},${input.positionId},${input.sourceId ?? null},${input.valuationId ?? null},${input.proposedTotal}::numeric,${source.currency},${evidenceReference},${reason},${JSON.stringify(source.evidence)}::jsonb,${input.requestKey},${input.actorId})
+    } =
+      await sql<HistoricalStockCostReviewDto>`insert into costing.historical_stock_cost_reviews as review
+      (organization_id,stock_position_id,unvalued_addition_id,existing_valuation_id,historical_posting_id,proposed_total,currency_code,evidence_reference,reason,evidence_snapshot,request_key,requested_by)
+      values (${input.organizationId},${input.positionId},${input.sourceId ?? null},${input.valuationId ?? null},${input.historicalPostingId ?? null},${input.proposedTotal}::numeric,${source.currency},${evidenceReference},${reason},${JSON.stringify(source.evidence)}::jsonb,${input.requestKey},${input.actorId})
       on conflict do nothing returning ${historicalReviewFields}`.execute(tx);
     if (!review) {
       const {
         rows: [replay],
       } =
-        await sql<HistoricalStockCostReviewDto>`select ${historicalReviewFields} from costing.historical_stock_cost_reviews
+        await sql<HistoricalStockCostReviewDto>`select ${historicalReviewFields} from costing.historical_stock_cost_reviews review
         where organization_id=${input.organizationId} and requested_by=${input.actorId} and request_key=${input.requestKey}
           and stock_position_id=${input.positionId} and unvalued_addition_id is not distinct from ${input.sourceId ?? null}::uuid
-          and existing_valuation_id is not distinct from ${input.valuationId ?? null}::uuid and proposed_total=${input.proposedTotal}::numeric
+          and existing_valuation_id is not distinct from ${input.valuationId ?? null}::uuid
+          and historical_posting_id is not distinct from ${input.historicalPostingId ?? null}::uuid and proposed_total=${input.proposedTotal}::numeric
           and evidence_reference=${evidenceReference} and reason=${reason}`.execute(tx);
       if (replay) return replay;
       throw new CostingDomainError(
@@ -164,7 +181,8 @@ export async function decideHistoricalStockCostReview(
         and (${locations}::uuid[] is null or exists (select 1 from costing.unvalued_inventory_additions addition
           where addition.organization_id=review.organization_id and addition.location_id=any(${locations}::uuid[])
           and addition.id=coalesce(review.unvalued_addition_id,(select unvalued_addition_id from costing.existing_stock_valuations valuation
-            where valuation.organization_id=review.organization_id and valuation.id=review.existing_valuation_id))))
+            where valuation.organization_id=review.organization_id and valuation.id=review.existing_valuation_id),
+            (select unvalued_addition_id from costing.historical_cost_postings posted where posted.organization_id=review.organization_id and posted.id=review.historical_posting_id))))
       for update`.execute(tx);
     if (!current) throw new CostingDomainError('NOT_FOUND', 'The review was not found.');
     const accountingReference = input.decision === 'ACCOUNTING_RECORDED' ? reference : null;
@@ -181,11 +199,12 @@ export async function decideHistoricalStockCostReview(
     }
     const {
       rows: [review],
-    } = await sql<HistoricalStockCostReviewDto>`update costing.historical_stock_cost_reviews
+    } =
+      await sql<HistoricalStockCostReviewDto>`update costing.historical_stock_cost_reviews as review
       set status=${input.decision}, accounting_reference=${accountingReference}, accounting_period=${accountingPeriod}, decision_note=${note},
         reviewed_by=${input.actorId}, reviewed_at=now() where id=${current.id} returning ${historicalReviewFields}`.execute(
-      tx,
-    );
+        tx,
+      );
     await appendAuditEvent(tx, {
       organizationId: input.organizationId,
       actorType: 'USER',

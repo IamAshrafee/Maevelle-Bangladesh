@@ -81,7 +81,11 @@ export function CostingEvidence({
             </TableHeader>
             <TableBody>
               {layers.map((item) => (
-                <TableRow key={item.id}>
+                <TableRow
+                  key={
+                    item.position_id ?? `${item.id}:${item.location_name}:${item.condition_code}`
+                  }
+                >
                   <TableCell>
                     {item.product_title}
                     <br />
@@ -222,7 +226,7 @@ export function CostingEvidence({
             <TableBody>
               {valuation.map((item) => (
                 <TableRow
-                  key={`${item.inventory_item_id}-${item.location_id}-${item.condition_code}`}
+                  key={`${item.inventory_item_id}-${item.location_id}-${item.condition_code}-${item.currency_code}`}
                 >
                   <TableCell>
                     {item.product_title}

@@ -28,11 +28,11 @@ export async function readReturnCostSlices(
       select 0 as priority, line.id as source_id, line.created_at,
         line.quantity - returned.quantity as available,
         line.quantity as source_quantity, returned.quantity as returned_quantity,
-        case when original.existing_stock_valuation_id is not null or restored.exact_total_cost is not null then line.total_cost end as exact_total,
-        jsonb_build_object('kind', 'PRICED', 'sourceId', line.id, 'unitCost', line.unit_cost::text,
+        line.effective_total_cost as exact_total,
+        jsonb_build_object('kind', 'PRICED', 'sourceId', line.id, 'unitCost', round(line.effective_total_cost/line.quantity,8)::text,
           'currency', assignment.currency_code, 'assignmentId', assignment.id,
           'recognized', assignment.status = 'COGS_RECOGNIZED') as evidence
-      from costing.outbound_cost_assignment_lines line
+      from costing.effective_outbound_cost_lines line
       join costing.outbound_cost_assignments assignment
         on assignment.organization_id = line.organization_id and assignment.id = line.outbound_cost_assignment_id
       left join costing.cost_layers original on original.organization_id=line.organization_id and original.id=line.cost_layer_id

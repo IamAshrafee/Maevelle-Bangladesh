@@ -245,5 +245,6 @@ describe('System Integrity UI components', () => {
       canViewCosting: true,
     });
     expect(uncostedLink?.href).toBe('/costing/needs-valuation/pos-1234');
+    expect(resolveEntityLink('costing.record','pos-1234',{code:'HISTORICAL_COST_PENDING',canViewCosting:true})?.href).toBe('/costing/needs-valuation/pos-1234');
   });
 });

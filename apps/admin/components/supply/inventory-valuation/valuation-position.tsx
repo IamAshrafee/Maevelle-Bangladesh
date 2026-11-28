@@ -20,8 +20,14 @@ import { formatSupplyDate, formatSupplyNumber } from '@/lib/supply/api';
 import { useValuationRead } from './use-valuation-read';
 import { ValuationHelp } from './valuation-help';
 import { ValuationCorrectionForm } from './valuation-correction-form';
+import { HistoricalPostDialog } from './historical-post-dialog';
 import { HistoricalReviewDialog } from './historical-review-dialog';
 import { ValuationPostForm } from './valuation-post-form';
+import {
+  RetryValuationVerification,
+  useUnconfirmedValuationPost,
+  ValuationPostRecovery,
+} from './valuation-post-recovery';
 
 export function ValuationPosition({
   positionId,
@@ -34,7 +40,10 @@ export function ValuationPosition({
   const canPost = useAdminCapability('costing.valuation.post');
   const canCorrect = useAdminCapability('costing.valuation.correct');
   const canReviewHistory = useAdminCapability('costing.valuation.review');
+  const canPostReviewedCost = useAdminCapability('costing.valuation.review.post');
   const [posted, setPosted] = useState<PostedInventoryValuationDto>();
+  const [abandoned, setAbandoned] = useState(false);
+  const recovery = useUnconfirmedValuationPost(positionId);
   const { result, retry } = useValuationRead<InventoryValuationDetailDto>(
     `/admin/costing/valuation-queue/${encodeURIComponent(positionId)}`,
   );
@@ -42,6 +51,13 @@ export function ValuationPosition({
   const position = detail?.position;
   const eligibleSources =
     detail?.sources.filter((source) => Number(source.tracedOnHandQuantity) > 0) ?? [];
+
+  function confirmPosting(record: PostedInventoryValuationDto) {
+    recovery.remember(null);
+    setAbandoned(false);
+    setPosted(record);
+    retry();
+  }
 
   return (
     <AdminPage variant="standard">
@@ -64,8 +80,29 @@ export function ValuationPosition({
         <p role="status" className="rounded-lg border border-border bg-card p-4 text-sm">
           Valuation posted for{' '}
           <span className="font-mono tabular-nums">{formatSupplyNumber(posted.quantity)}</span>{' '}
-          units. Integrity verification was queued.
+          units.{' '}
+          {posted.verificationStatus === 'SUCCEEDED'
+            ? 'Integrity verification is complete.'
+            : 'See valuation history for the verification status.'}
         </p>
+      )}
+      {abandoned && (
+        <p role="status" className="rounded-lg border border-border bg-card p-4 text-sm">
+          The posting attempt is closed. You can start a new review.
+        </p>
+      )}
+      {canPost && recovery.idempotencyKey && (
+        <ValuationPostRecovery
+          positionId={positionId}
+          requestKey={recovery.idempotencyKey}
+          onPosted={confirmPosting}
+          onAbandoned={() => {
+            recovery.remember(null);
+            setPosted(undefined);
+            setAbandoned(true);
+            retry();
+          }}
+        />
       )}
       {!result && <LoadingState message="Loading valuation evidence…" />}
       {result?.error && (
@@ -114,10 +151,12 @@ export function ValuationPosition({
             <ValuationPostForm
               positionId={positionId}
               sources={eligibleSources}
-              onPosted={(record) => {
-                setPosted(record);
-                retry();
+              onPosted={confirmPosting}
+              onPosting={(key) => {
+                setAbandoned(false);
+                recovery.remember(key);
               }}
+              unconfirmed={recovery.idempotencyKey !== null}
             />
           )}
           {detail.postings.length > 0 && (
@@ -155,6 +194,12 @@ export function ValuationPosition({
                               : 'Verification needs attention'}
                         </p>
                       </div>
+                      {canPost &&
+                        ['FAILED', 'INTERRUPTED', 'PARTIAL'].includes(
+                          record.verificationStatus,
+                        ) && (
+                          <RetryValuationVerification valuationId={record.id} onQueued={retry} />
+                        )}
                       {canCorrect && record.correctionEligible && (
                         <div className="w-full">
                           <ValuationCorrectionForm record={record} onCorrected={retry} />
@@ -198,7 +243,7 @@ export function ValuationPosition({
           {(detail.historicalSources.length > 0 || detail.historicalReviews.length > 0) && (
             <PageSection
               title="Historical cost and Finance review"
-              description="Track cost evidence for units already sold or written off, and record the accounting decision against the original source."
+              description="Review costs across remaining stock, transfers, sales, and losses. Finance can post the reviewed effects against the original evidence."
             >
               <PagePanel>
                 <ul className="divide-y divide-border">
@@ -218,6 +263,9 @@ export function ValuationPosition({
                           </span>{' '}
                           written off
                         </p>
+                        <p className="font-mono text-xs tabular-nums">
+                          {source.pendingSourceQuantity} units in the unresolved source
+                        </p>
                         <p className="break-all font-mono text-xs text-muted-foreground tabular-nums">
                           {source.transactionId}
                         </p>
@@ -225,7 +273,8 @@ export function ValuationPosition({
                       {canPost &&
                         !detail.historicalReviews.some(
                           (review) =>
-                            review.sourceId === source.sourceId && review.status !== 'DISMISSED',
+                            review.sourceId === source.sourceId &&
+                            (review.status === 'OPEN' || !!review.postingId),
                         ) && (
                           <HistoricalReviewDialog
                             action={{ positionId, sourceId: source.sourceId }}
@@ -245,7 +294,9 @@ export function ValuationPosition({
                             ? 'Awaiting Finance review'
                             : review.status === 'DISMISSED'
                               ? 'Dismissed'
-                              : 'External accounting entry recorded'}
+                              : review.postingId
+                                ? 'Posted in Maevelle'
+                                : 'External accounting entry recorded'}
                         </p>
                         <p>
                           {review.evidenceReference} ·{' '}
@@ -256,11 +307,24 @@ export function ValuationPosition({
                         <p className="text-muted-foreground">{review.reason}</p>
                         {'soldQuantity' in review.evidenceSnapshot ? (
                           <p className="text-muted-foreground">
-                            At submission, <span className="font-mono tabular-nums">{formatSupplyNumber(review.evidenceSnapshot.soldQuantity)}</span> sold and{' '}
-                            <span className="font-mono tabular-nums">{formatSupplyNumber(review.evidenceSnapshot.writtenOffQuantity)}</span> written off.
+                            At submission,{' '}
+                            <span className="font-mono tabular-nums">
+                              {formatSupplyNumber(review.evidenceSnapshot.soldQuantity)}
+                            </span>{' '}
+                            sold and{' '}
+                            <span className="font-mono tabular-nums">
+                              {formatSupplyNumber(review.evidenceSnapshot.writtenOffQuantity)}
+                            </span>{' '}
+                            written off.
                           </p>
                         ) : (
-                          <p className="text-muted-foreground">Original valuation covered <span className="font-mono tabular-nums">{formatSupplyNumber(review.evidenceSnapshot.originalQuantity)}</span> units.</p>
+                          <p className="text-muted-foreground">
+                            Original valuation covered{' '}
+                            <span className="font-mono tabular-nums">
+                              {formatSupplyNumber(review.evidenceSnapshot.originalQuantity)}
+                            </span>{' '}
+                            units.
+                          </p>
                         )}
                         {review.accountingReference && (
                           <p className="text-muted-foreground">
@@ -271,8 +335,33 @@ export function ValuationPosition({
                           <p className="text-muted-foreground">{review.decisionNote}</p>
                         )}
                       </div>
+                      {canCorrect &&
+                        review.postingId &&
+                        review.sourceId &&
+                        !detail.historicalReviews.some(
+                          (other) =>
+                            other.historicalPostingId === review.postingId &&
+                            other.status === 'OPEN',
+                        ) && (
+                          <HistoricalReviewDialog
+                            action={{ positionId, historicalPostingId: review.postingId }}
+                            onSaved={retry}
+                          />
+                        )}
                       {canReviewHistory && review.status === 'OPEN' && (
-                        <HistoricalReviewDialog action={{ reviewId: review.id }} onSaved={retry} />
+                        <div className="flex flex-wrap gap-2">
+                          {canPostReviewedCost && (
+                            <HistoricalPostDialog
+                              reviewId={review.id}
+                              zeroValue={!/[1-9]/.test(review.proposedTotal)}
+                              onSaved={retry}
+                            />
+                          )}
+                          <HistoricalReviewDialog
+                            action={{ reviewId: review.id }}
+                            onSaved={retry}
+                          />
+                        </div>
                       )}
                     </li>
                   ))}

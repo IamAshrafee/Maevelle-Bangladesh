@@ -73,6 +73,7 @@ export interface Worksheet {
 }
 export interface Layer {
   id: string;
+  position_id?: string;
   remaining_quantity: string;
   original_quantity: string;
   effective_cost: string;

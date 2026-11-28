@@ -50,8 +50,8 @@ export async function rebuildSalesFacts(
       );
       const inserted = await sql<{ count: string }>`
         with cost_effects as (
-          select fulfillment_line.order_line_id,assignment_line.total_cost as amount
-          from costing.cogs_recognitions recognition join costing.outbound_cost_assignments assignment on assignment.id=recognition.outbound_cost_assignment_id join costing.outbound_cost_assignment_lines assignment_line on assignment_line.outbound_cost_assignment_id=assignment.id join fulfillment.fulfillment_lines fulfillment_line on fulfillment_line.id=assignment_line.fulfillment_line_id
+          select fulfillment_line.order_line_id,assignment_line.effective_total_cost as amount
+          from costing.cogs_recognitions recognition join costing.outbound_cost_assignments assignment on assignment.id=recognition.outbound_cost_assignment_id join costing.effective_outbound_cost_lines assignment_line on assignment_line.outbound_cost_assignment_id=assignment.id join fulfillment.fulfillment_lines fulfillment_line on fulfillment_line.id=assignment_line.fulfillment_line_id
           where recognition.organization_id=${organizationId} and recognition.recognition_kind='ORIGINAL'
           union all
           select fulfillment_line.order_line_id,adjustment.amount * assignment_line.quantity / nullif(layer_quantity.quantity, 0)
@@ -63,9 +63,12 @@ export async function rebuildSalesFacts(
           join lateral (select sum(quantity) as quantity from costing.outbound_cost_assignment_lines
             where outbound_cost_assignment_id=recognition.outbound_cost_assignment_id and cost_layer_id=layer_adjustment.cost_layer_id) layer_quantity on true
           where adjustment.organization_id=${organizationId}
+            and not exists(select 1 from costing.historical_line_cost_adjustments historical
+              where historical.organization_id=assignment_line.organization_id and historical.line_id=assignment_line.id
+                and historical.cost_layer_adjustment_id=layer_adjustment.id)
           union all
-          select fulfillment_line.order_line_id,-coalesce(layer.exact_total_cost,layer.quantity * layer.unit_cost)
-          from costing.cogs_recoveries recovery join costing.return_cost_layers layer on layer.return_receipt_line_id=recovery.return_receipt_line_id
+          select fulfillment_line.order_line_id,-layer.effective_total_cost
+          from costing.cogs_recoveries recovery join costing.effective_return_cost_layers layer on layer.return_receipt_line_id=recovery.return_receipt_line_id
           join costing.outbound_cost_assignment_lines assignment_line on assignment_line.id=layer.original_outbound_assignment_line_id
           join fulfillment.fulfillment_lines fulfillment_line on fulfillment_line.id=assignment_line.fulfillment_line_id
           where recovery.organization_id=${organizationId}
@@ -75,7 +78,7 @@ export async function rebuildSalesFacts(
           select distinct fulfillment_line.order_line_id
           from costing.pending_fulfillment_costs pending join fulfillment.fulfillment_lines fulfillment_line
             on fulfillment_line.organization_id=pending.organization_id and fulfillment_line.id=pending.fulfillment_line_id
-          where pending.organization_id=${organizationId}
+          where pending.organization_id=${organizationId} and pending.quantity>coalesce((select sum(r.quantity) from costing.pending_return_costs r where r.organization_id=pending.organization_id and r.fulfillment_line_id=pending.fulfillment_line_id and r.unvalued_addition_id=pending.unvalued_addition_id),0)
         )
         insert into analytics.sales_facts(
           organization_id,source_order_line_id,order_id,customer_id,product_id,variant_id,sku_snapshot,product_title_snapshot,variant_title_snapshot,order_date,committed_at,currency_code,quantity,gross_amount,discount_amount,net_amount,acquisition_cost_amount,gross_margin_amount
@@ -227,7 +230,7 @@ export async function rebuildAnalyticsProjections(
     );
     const costs = await sql<{
       id: string;
-    }>`insert into analytics.cost_facts(organization_id,fact_type,source_id,outbound_assignment_id,amount,currency_code,occurred_at) select organization_id,'COGS',id,outbound_cost_assignment_id,total_cost,currency_code,created_at from costing.cogs_recognitions where organization_id=${organizationId} union all select adjustment.organization_id,'COGS_ADJUSTMENT',adjustment.id,recognition.outbound_cost_assignment_id,adjustment.amount,recognition.currency_code,adjustment.created_at from costing.cogs_adjustments adjustment join costing.cogs_recognitions recognition on recognition.id=adjustment.cogs_recognition_id where adjustment.organization_id=${organizationId} union all select organization_id,'RETURN_RECOVERY',id,outbound_cost_assignment_id,-total_cost,currency_code,created_at from costing.cogs_recoveries where organization_id=${organizationId} returning source_id::text id`.execute(
+    }>`insert into analytics.cost_facts(organization_id,fact_type,source_id,outbound_assignment_id,amount,currency_code,occurred_at) select recognition.organization_id,'COGS',recognition.id,recognition.outbound_cost_assignment_id,recognition.total_cost,recognition.currency_code,coalesce(posting.reporting_period::timestamp at time zone org.timezone,recognition.created_at) from costing.cogs_recognitions recognition join platform.organizations org on org.id=recognition.organization_id left join costing.historical_cost_postings posting on posting.organization_id=recognition.organization_id and posting.id=recognition.historical_posting_id where recognition.organization_id=${organizationId} union all select adjustment.organization_id,'COGS_ADJUSTMENT',adjustment.id,recognition.outbound_cost_assignment_id,adjustment.amount,recognition.currency_code,adjustment.created_at from costing.cogs_adjustments adjustment join costing.cogs_recognitions recognition on recognition.id=adjustment.cogs_recognition_id where adjustment.organization_id=${organizationId} union all select organization_id,'RETURN_RECOVERY',id,outbound_cost_assignment_id,-total_cost,currency_code,created_at from costing.cogs_recoveries where organization_id=${organizationId} union all select entry.organization_id,'COGS_ADJUSTMENT',entry.id,entry.outbound_assignment_id,entry.total_cost,entry.currency_code,posting.reporting_period::timestamp at time zone org.timezone from costing.historical_cogs_entries entry join costing.historical_cost_postings posting on posting.organization_id=entry.organization_id and posting.id=entry.posting_id join platform.organizations org on org.id=entry.organization_id where entry.organization_id=${organizationId} returning source_id::text id`.execute(
       tx,
     );
     const cash = await sql<{
@@ -385,7 +388,7 @@ export async function verifyAnalyticsIntegrity(db: Kysely<DatabaseSchema>, organ
     select 'MISSING_ORDER_FACT' code,'An authoritative Order is absent from order_facts.' detail where exists(select 1 from orders.orders o where o.organization_id=${organizationId} and not exists(select 1 from analytics.order_facts f where f.organization_id=o.organization_id and f.source_order_id=o.id))
     union all select 'ORDER_FACT_SOURCE_MISMATCH','An Order projection no longer matches its immutable commercial snapshot.' where exists(select 1 from analytics.order_facts f join orders.orders o on o.id=f.source_order_id where f.organization_id=${organizationId} and (f.merchandise_gross_amount<>o.subtotal_amount or f.discount_amount<>o.discount_amount or f.delivery_charge_amount<>o.delivery_amount or f.order_total_amount<>o.total_amount or f.currency_code<>o.currency_code))
     union all select 'REFUND_DOUBLE_COUNT','Projected completed refunds differ from authoritative completed Refund totals.' where exists(select 1 from (select currency_code,sum(refund_amount) amount from analytics.order_facts where organization_id=${organizationId} group by currency_code) f full join (select currency_code,sum(amount) amount from payments.refunds where organization_id=${organizationId} and status='COMPLETED' group by currency_code) r using(currency_code) where coalesce(f.amount,0)<>coalesce(r.amount,0))
-    union all select 'COSTING_FACT_MISMATCH','Analytics COGS facts differ from authoritative Costing facts.' where (select count(*) from analytics.cost_facts where organization_id=${organizationId})<>(select count(*) from costing.cogs_recognitions where organization_id=${organizationId})+(select count(*) from costing.cogs_adjustments where organization_id=${organizationId})+(select count(*) from costing.cogs_recoveries where organization_id=${organizationId})
+    union all select 'COSTING_FACT_MISMATCH','Analytics COGS facts differ from authoritative Costing facts.' where (select count(*) from analytics.cost_facts where organization_id=${organizationId})<>(select count(*) from costing.cogs_recognitions where organization_id=${organizationId})+(select count(*) from costing.cogs_adjustments where organization_id=${organizationId})+(select count(*) from costing.cogs_recoveries where organization_id=${organizationId})+(select count(*) from costing.historical_cogs_entries where organization_id=${organizationId})
     union all select 'CUSTOMER_CANONICALIZATION_MISMATCH','A projected Order uses a noncanonical merged Customer identity.' where exists(select 1 from analytics.order_facts fact join customers.customer_aliases alias on alias.organization_id=fact.organization_id and alias.alias_customer_id=fact.canonical_customer_id where fact.organization_id=${organizationId})
   `.execute(db);
   findings.push(...checks.rows);

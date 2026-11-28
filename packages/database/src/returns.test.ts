@@ -395,7 +395,7 @@ describe('reverse logistics', () => {
     ]);
     const { rows } = await sql`select 1 from costing.cogs_recognitions where organization_id=${input.organizationId}`.execute(database.db);
     expect(rows).toEqual([]);
-    expect(await verifyCostingIntegrity(database.db, input.organizationId)).toEqual([]);
+    expect(await verifyCostingIntegrity(database.db, input.organizationId)).toEqual([expect.objectContaining({code:'HISTORICAL_COST_PENDING'})]);
   });
   it('keeps return intent commercial, then restores stock and recovers COGS only on the immutable receipt', async () => {
     const input = await returnFixture();

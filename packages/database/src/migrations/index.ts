@@ -168,6 +168,8 @@ export const migrations = {
   '3234_existing_stock_valuation_correction': existingStockValuationCorrection,
   '3235_historical_stock_cost_review': historicalStockCostReview,
   '3236_exact_return_cost': exactReturnCost,
+  '3238_historical_cost_posting': historicalCostPosting,
+  '3239_reviewed_cost_posting_authorization':reviewedCostPostingAuthorization,
 } satisfies Record<string, Migration>;
 
 export const migrationProvider: MigrationProvider = {
@@ -183,3 +185,5 @@ import * as existingStockValuation from './3233_existing_stock_valuation.js';
 import * as existingStockValuationCorrection from './3234_existing_stock_valuation_correction.js';
 import * as historicalStockCostReview from './3235_historical_stock_cost_review.js';
 import * as exactReturnCost from './3236_exact_return_cost.js';
+import * as historicalCostPosting from './3238_historical_cost_posting.js';
+import * as reviewedCostPostingAuthorization from './3239_reviewed_cost_posting_authorization.js';

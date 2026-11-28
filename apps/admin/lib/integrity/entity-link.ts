@@ -21,8 +21,8 @@ export function resolveEntityLink(
   const idSlice = entityId ? `${entityId.slice(0, 8)}…` : '';
 
   // Special case: UNCOSTED_INVENTORY points to stock valuation evidence
-  if (options?.code === 'UNCOSTED_INVENTORY' && entityId) {
-    if (options.canViewCosting !== false) {
+  if (['UNCOSTED_INVENTORY','HISTORICAL_COST_PENDING'].includes(options?.code ?? '') && entityId) {
+    if (options?.canViewCosting !== false) {
       return {
         href: `/costing/needs-valuation/${entityId}`,
         label: `Review Stock Valuation Evidence (${idSlice})`,

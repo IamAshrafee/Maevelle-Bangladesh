@@ -1275,6 +1275,16 @@ export const ROUTE_REGISTRY: readonly RouteEntry[] = [
     keywords: 'cogs landed cost unit margin',
   },
   {
+    pattern: '/costing/journal',
+    label: 'Cost adjustments and losses',
+    description: 'Reviewed cost postings, reporting periods, and inventory loss entries.',
+    pillar: 'finance-intel',
+    pageVariant: 'standard',
+    capability: 'costing.view',
+    breadcrumbParent: '/costing',
+    icon: 'landmark',
+  },
+  {
     pattern: '/costing/needs-valuation',
     href: '/costing/needs-valuation',
     label: 'Needs valuation',
@@ -1283,6 +1293,16 @@ export const ROUTE_REGISTRY: readonly RouteEntry[] = [
     pageVariant: 'wide',
     capability: 'costing.view',
     breadcrumbParent: '/costing',
+    icon: 'landmark',
+  },
+  {
+    pattern: '/costing/needs-valuation/batch',
+    label: 'Review selected stock',
+    description: 'Value selected stock positions with individual evidence and recoverable results.',
+    pillar: 'finance-intel',
+    pageVariant: 'standard',
+    capability: 'costing.valuation.post',
+    breadcrumbParent: '/costing/needs-valuation',
     icon: 'landmark',
   },
   {

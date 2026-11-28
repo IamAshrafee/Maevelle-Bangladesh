@@ -8,6 +8,7 @@ import { sql, type Kysely } from 'kysely';
 import { CostingDomainError } from './costing.js';
 import type { DatabaseSchema } from './index.js';
 import { appendAuditEvent, claimIdempotencyRecord, IdempotencyKeyReuseError } from './platform.js';
+import { requestIntegrityRun } from './integrity.js';
 import { valuationAccess, valuationDigest } from './post-inventory-valuation.js';
 
 type Request = {
@@ -175,6 +176,12 @@ export async function postExistingStockCorrection(
       beforeDiff: { totalCost: preview.previousTotal },
       afterDiff: { totalCost: preview.correctedTotal, correctionId: response.id },
       reason: correction.reason,
+    });
+    await requestIntegrityRun(tx, {
+      ...input,
+      triggerType: 'VERIFICATION',
+      checkIds: ['costing.core'],
+      executionKey: `existing-stock:${input.valuationId}`,
     });
     await sql`insert into platform.outbox_events (organization_id,event_type,event_version,aggregate_type,aggregate_id,aggregate_version,payload,occurred_at)
       values (${input.organizationId},'costing.existing_stock.corrected',1,'costing.existing_stock_valuation_correction',${response.id},1,

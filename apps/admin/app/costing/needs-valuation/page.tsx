@@ -7,12 +7,18 @@ export default async function NeedsValuationPage({
 }) {
   const query = await searchParams;
   const filters = Object.fromEntries(
-    ['search', 'condition', 'inventoryItemId', 'locationId', 'page', 'historical'].flatMap(
-      (key) => {
-        const value = query[key];
-        return typeof value === 'string' && value ? [[key, value]] : [];
-      },
-    ),
+    [
+      'search',
+      'condition',
+      'inventoryItemId',
+      'locationId',
+      'page',
+      'historical',
+      'awaitingFinanceReview',
+    ].flatMap((key) => {
+      const value = query[key];
+      return typeof value === 'string' && value ? [[key, value]] : [];
+    }),
   );
   return <ValuationQueue query={new URLSearchParams(filters).toString()} />;
 }

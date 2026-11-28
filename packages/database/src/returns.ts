@@ -363,7 +363,7 @@ export async function verifyReturnIntegrity(
     }>`select exists(select 1 from returns.return_receipt_lines line where line.organization_id=${organizationId}
       and line.quantity <> coalesce((select sum(quantity) from costing.return_cost_layers layer
         where layer.organization_id=line.organization_id and layer.return_receipt_line_id=line.id),0)
-        + coalesce((select sum(quantity) from costing.pending_return_costs pending
+        + coalesce((select sum(quantity) from costing.pending_return_cost_facts pending
           where pending.organization_id=line.organization_id and pending.return_receipt_line_id=line.id),0)) as bad`.execute(
       db,
     ),
@@ -372,8 +372,8 @@ export async function verifyReturnIntegrity(
     }>`select exists(select 1 from costing.cogs_recoveries recovery left join costing.cogs_recognitions recognition on recognition.outbound_cost_assignment_id=recovery.outbound_cost_assignment_id and recognition.recognition_kind='ORIGINAL' where recovery.organization_id=${organizationId} and recognition.id is null) as bad`.execute(
       db,
     ),
-    sql<{ bad: boolean }>`select exists(select 1 from costing.pending_fulfillment_costs source
-      where source.organization_id=${organizationId} and source.quantity < (select sum(quantity) from costing.pending_return_costs returned
+    sql<{ bad: boolean }>`select exists(select 1 from costing.pending_fulfillment_cost_facts source
+      where source.organization_id=${organizationId} and source.quantity < (select sum(quantity) from costing.pending_return_cost_facts returned
         where returned.organization_id=source.organization_id and returned.fulfillment_line_id=source.fulfillment_line_id
           and returned.unvalued_addition_id=source.unvalued_addition_id)) as bad`.execute(db),
   ]);

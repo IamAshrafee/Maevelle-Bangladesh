@@ -135,6 +135,8 @@ export interface ProductSeedOptionAxis {
 }
 
 export interface ProductSeedStock {
+  /** Explicit synthetic fixture evidence; omit only for intentionally unvalued stock. */
+  readonly syntheticUnitCost?: string;
   readonly warehouseCode: string;
   readonly quantity: string;
 }

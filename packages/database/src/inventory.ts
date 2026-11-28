@@ -1512,12 +1512,13 @@ export async function listInventoryPositions(
         end as cost_state
       from (
         select position.remaining_quantity as quantity,
-          ((layer.base_purchase_cost + coalesce((
+          coalesce((select balance.remaining_cost/nullif(balance.remaining_quantity,0) from costing.manual_layer_balances balance
+            where balance.organization_id=layer.organization_id and balance.id=layer.id),((layer.base_purchase_cost + coalesce((
             select sum(adjustment.delta_total_cost)
             from costing.cost_layer_adjustments adjustment
             where adjustment.organization_id=layer.organization_id
               and adjustment.cost_layer_id=layer.id
-          ), 0)) / layer.original_quantity) * position.remaining_quantity as value,
+          ), 0)) / layer.original_quantity)) * position.remaining_quantity as value,
           layer.currency_code, layer.cost_state <> 'PROVISIONAL' as is_finalized
         from costing.cost_layers layer
         join costing.cost_layer_positions position
@@ -1527,9 +1528,10 @@ export async function listInventoryPositions(
           and position.location_id=level.location_id and position.remaining_quantity > 0
         union all
         select position.remaining_quantity,
-          layer.unit_cost * position.remaining_quantity,
+          coalesce((select balance.remaining_cost/nullif(balance.remaining_quantity,0) from costing.return_layer_balances balance
+            where balance.organization_id=layer.organization_id and balance.id=layer.id),layer.effective_total_cost/layer.quantity) * position.remaining_quantity,
           layer.currency_code, true
-        from costing.return_cost_layers layer
+        from costing.effective_return_cost_layers layer
         join costing.return_cost_layer_positions position
           on position.organization_id=layer.organization_id
           and position.return_cost_layer_id=layer.id

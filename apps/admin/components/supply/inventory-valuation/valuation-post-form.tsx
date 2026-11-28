@@ -35,10 +35,14 @@ export function ValuationPostForm({
   positionId,
   sources,
   onPosted,
+  onPosting,
+  unconfirmed,
 }: {
   positionId: string;
   sources: readonly InventoryValuationSourceDto[];
   onPosted: (record: PostedInventoryValuationDto) => void;
+  onPosting: (key: string) => void;
+  unconfirmed: boolean;
 }) {
   const [sourceId, setSourceId] = useState(sources[0]?.id ?? '');
   const source = sources.find((item) => item.id === sourceId);
@@ -48,6 +52,7 @@ export function ValuationPostForm({
   const path = `/admin/costing/valuation-queue/${encodeURIComponent(positionId)}`;
 
   async function preview(fields: FormData) {
+    if (unconfirmed) return;
     const valuation = Object.fromEntries(fields) as unknown as InventoryValuationInputDto;
     setWorking(true);
     setError('');
@@ -73,6 +78,7 @@ export function ValuationPostForm({
     if (!review) return;
     setWorking(true);
     setError('');
+    onPosting(review.idempotencyKey);
     try {
       const response = await supplyRequest<ApiEnvelope<PostedInventoryValuationDto>>(
         `${path}/post`,
@@ -157,6 +163,9 @@ export function ValuationPostForm({
               required
               maxLength={20}
             />
+            <span className="text-xs text-muted-foreground">
+              Documented zero value needs Finance review. Keep unknown costs pending.
+            </span>
           </label>
           <label className="grid gap-1.5 text-sm">
             Evidence type
@@ -189,7 +198,7 @@ export function ValuationPostForm({
             </p>
           )}
           <div className="sm:col-span-2">
-            <Button type="submit" disabled={working}>
+            <Button type="submit" disabled={working || unconfirmed}>
               {working ? 'Preparing review…' : 'Review valuation'}
             </Button>
           </div>

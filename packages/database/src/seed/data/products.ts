@@ -1,7 +1,9 @@
 import type { ProductSeedItem } from '../types.js';
 
 /**
- * Rich, production-grade product seed data representing Maevelle's core apparel,
+ * Synthetic development catalog and stock. The explicit 100-unit acquisition
+ * costs are fixture evidence, never a basis for valuing existing or real stock.
+ * Product data represents Maevelle's core apparel,
  * accessories, jewelry, and lifestyle collections with multi-variant combinations,
  * canonical colors, alpha sizing, high-resolution imagery, and warehouse stock distributions.
  */
@@ -73,8 +75,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'olive-green',
         weightGrams: 380,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '15' },
-          { warehouseCode: 'WH-EAST-01', quantity: '8' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '15' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '8' },
         ],
       },
       {
@@ -90,8 +92,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'olive-green',
         weightGrams: 390,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '20' },
-          { warehouseCode: 'WH-EAST-01', quantity: '12' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '20' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '12' },
         ],
       },
       {
@@ -107,8 +109,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'olive-green',
         weightGrams: 410,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '10' },
-          { warehouseCode: 'WH-EAST-01', quantity: '6' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '10' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '6' },
         ],
       },
       {
@@ -124,8 +126,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'olive-green',
         weightGrams: 420,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '8' },
-          { warehouseCode: 'WH-EAST-01', quantity: '4' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '8' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '4' },
         ],
       },
       // Beige (S, M, L, XL)
@@ -142,8 +144,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'beige',
         weightGrams: 380,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '18' },
-          { warehouseCode: 'WH-EAST-01', quantity: '10' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '18' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '10' },
         ],
       },
       {
@@ -159,8 +161,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'beige',
         weightGrams: 390,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '25' },
-          { warehouseCode: 'WH-EAST-01', quantity: '15' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '25' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '15' },
         ],
       },
       {
@@ -176,8 +178,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'beige',
         weightGrams: 410,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '12' },
-          { warehouseCode: 'WH-EAST-01', quantity: '8' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '12' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '8' },
         ],
       },
       {
@@ -193,8 +195,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'beige',
         weightGrams: 420,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '6' },
-          { warehouseCode: 'WH-EAST-01', quantity: '5' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '6' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '5' },
         ],
       },
       // Terracotta (S, M, L, XL)
@@ -211,8 +213,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'terracotta',
         weightGrams: 380,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '14' },
-          { warehouseCode: 'WH-EAST-01', quantity: '9' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '14' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '9' },
         ],
       },
       {
@@ -228,8 +230,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'terracotta',
         weightGrams: 390,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '16' },
-          { warehouseCode: 'WH-EAST-01', quantity: '10' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '16' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '10' },
         ],
       },
       {
@@ -245,8 +247,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'terracotta',
         weightGrams: 410,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '10' },
-          { warehouseCode: 'WH-EAST-01', quantity: '5' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '10' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '5' },
         ],
       },
       {
@@ -262,8 +264,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'terracotta',
         weightGrams: 420,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '8' },
-          { warehouseCode: 'WH-EAST-01', quantity: '3' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '8' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '3' },
         ],
       },
     ],
@@ -337,8 +339,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'burgundy',
         weightGrams: 260,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '8' },
-          { warehouseCode: 'WH-EAST-01', quantity: '5' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '8' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '5' },
         ],
       },
       {
@@ -354,8 +356,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'burgundy',
         weightGrams: 270,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '14' },
-          { warehouseCode: 'WH-EAST-01', quantity: '10' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '14' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '10' },
         ],
       },
       {
@@ -371,8 +373,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'burgundy',
         weightGrams: 280,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '18' },
-          { warehouseCode: 'WH-EAST-01', quantity: '12' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '18' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '12' },
         ],
       },
       {
@@ -388,8 +390,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'burgundy',
         weightGrams: 295,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '10' },
-          { warehouseCode: 'WH-EAST-01', quantity: '8' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '10' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '8' },
         ],
       },
       {
@@ -405,8 +407,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'burgundy',
         weightGrams: 310,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '6' },
-          { warehouseCode: 'WH-EAST-01', quantity: '4' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '6' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '4' },
         ],
       },
       // Navy Blue
@@ -423,8 +425,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'navy-blue',
         weightGrams: 260,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '7' },
-          { warehouseCode: 'WH-EAST-01', quantity: '4' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '7' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '4' },
         ],
       },
       {
@@ -440,8 +442,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'navy-blue',
         weightGrams: 270,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '15' },
-          { warehouseCode: 'WH-EAST-01', quantity: '10' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '15' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '10' },
         ],
       },
       {
@@ -457,8 +459,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'navy-blue',
         weightGrams: 280,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '20' },
-          { warehouseCode: 'WH-EAST-01', quantity: '14' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '20' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '14' },
         ],
       },
       {
@@ -474,8 +476,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'navy-blue',
         weightGrams: 295,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '12' },
-          { warehouseCode: 'WH-EAST-01', quantity: '7' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '12' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '7' },
         ],
       },
       {
@@ -491,8 +493,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'navy-blue',
         weightGrams: 310,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '6' },
-          { warehouseCode: 'WH-EAST-01', quantity: '5' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '6' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '5' },
         ],
       },
       // Ivory
@@ -509,8 +511,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'ivory',
         weightGrams: 260,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '10' },
-          { warehouseCode: 'WH-EAST-01', quantity: '6' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '10' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '6' },
         ],
       },
       {
@@ -526,8 +528,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'ivory',
         weightGrams: 270,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '16' },
-          { warehouseCode: 'WH-EAST-01', quantity: '11' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '16' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '11' },
         ],
       },
       {
@@ -543,8 +545,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'ivory',
         weightGrams: 280,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '22' },
-          { warehouseCode: 'WH-EAST-01', quantity: '15' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '22' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '15' },
         ],
       },
       {
@@ -560,8 +562,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'ivory',
         weightGrams: 295,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '14' },
-          { warehouseCode: 'WH-EAST-01', quantity: '8' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '14' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '8' },
         ],
       },
       {
@@ -577,8 +579,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'ivory',
         weightGrams: 310,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '8' },
-          { warehouseCode: 'WH-EAST-01', quantity: '6' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '8' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '6' },
         ],
       },
     ],
@@ -630,8 +632,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'tan',
         weightGrams: 520,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '25' },
-          { warehouseCode: 'WH-EAST-01', quantity: '18' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '25' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '18' },
         ],
       },
       {
@@ -644,8 +646,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'chocolate-brown',
         weightGrams: 520,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '20' },
-          { warehouseCode: 'WH-EAST-01', quantity: '14' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '20' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '14' },
         ],
       },
     ],
@@ -700,8 +702,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'blush-pink',
         weightGrams: 45,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '50' },
-          { warehouseCode: 'WH-EAST-01', quantity: '35' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '50' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '35' },
         ],
       },
       {
@@ -714,8 +716,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'cream',
         weightGrams: 45,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '60' },
-          { warehouseCode: 'WH-EAST-01', quantity: '40' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '60' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '40' },
         ],
       },
       {
@@ -728,8 +730,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'lilac',
         weightGrams: 45,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '40' },
-          { warehouseCode: 'WH-EAST-01', quantity: '25' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '40' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '25' },
         ],
       },
       {
@@ -742,8 +744,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'sage-green',
         weightGrams: 45,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '35' },
-          { warehouseCode: 'WH-EAST-01', quantity: '20' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '35' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '20' },
         ],
       },
     ],
@@ -796,8 +798,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'gold',
         weightGrams: 28,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '30' },
-          { warehouseCode: 'WH-EAST-01', quantity: '20' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '30' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '20' },
         ],
       },
       {
@@ -810,8 +812,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'silver',
         weightGrams: 28,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '25' },
-          { warehouseCode: 'WH-EAST-01', quantity: '15' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '25' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '15' },
         ],
       },
       {
@@ -824,8 +826,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'rose-gold',
         weightGrams: 28,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '20' },
-          { warehouseCode: 'WH-EAST-01', quantity: '10' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '20' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '10' },
         ],
       },
     ],
@@ -891,8 +893,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'off-white',
         weightGrams: 480,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '10' },
-          { warehouseCode: 'WH-EAST-01', quantity: '6' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '10' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '6' },
         ],
       },
       {
@@ -908,8 +910,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'off-white',
         weightGrams: 500,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '15' },
-          { warehouseCode: 'WH-EAST-01', quantity: '10' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '15' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '10' },
         ],
       },
       {
@@ -925,8 +927,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'off-white',
         weightGrams: 520,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '8' },
-          { warehouseCode: 'WH-EAST-01', quantity: '5' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '8' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '5' },
         ],
       },
       // Terracotta
@@ -943,8 +945,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'terracotta',
         weightGrams: 480,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '8' },
-          { warehouseCode: 'WH-EAST-01', quantity: '5' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '8' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '5' },
         ],
       },
       {
@@ -960,8 +962,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'terracotta',
         weightGrams: 500,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '12' },
-          { warehouseCode: 'WH-EAST-01', quantity: '8' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '12' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '8' },
         ],
       },
       {
@@ -977,8 +979,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'terracotta',
         weightGrams: 520,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '7' },
-          { warehouseCode: 'WH-EAST-01', quantity: '4' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '7' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '4' },
         ],
       },
       // Black
@@ -995,8 +997,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'black',
         weightGrams: 480,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '12' },
-          { warehouseCode: 'WH-EAST-01', quantity: '7' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '12' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '7' },
         ],
       },
       {
@@ -1012,8 +1014,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'black',
         weightGrams: 500,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '18' },
-          { warehouseCode: 'WH-EAST-01', quantity: '12' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '18' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '12' },
         ],
       },
       {
@@ -1029,8 +1031,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'black',
         weightGrams: 520,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '10' },
-          { warehouseCode: 'WH-EAST-01', quantity: '6' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '10' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '6' },
         ],
       },
     ],
@@ -1078,8 +1080,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'wine',
         weightGrams: 30,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '45' },
-          { warehouseCode: 'WH-EAST-01', quantity: '30' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '45' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '30' },
         ],
       },
       {
@@ -1092,8 +1094,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'emerald-green',
         weightGrams: 30,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '40' },
-          { warehouseCode: 'WH-EAST-01', quantity: '25' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '40' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '25' },
         ],
       },
       {
@@ -1106,8 +1108,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'navy-blue',
         weightGrams: 30,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '35' },
-          { warehouseCode: 'WH-EAST-01', quantity: '25' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '35' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '25' },
         ],
       },
       {
@@ -1120,8 +1122,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'black',
         weightGrams: 30,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '50' },
-          { warehouseCode: 'WH-EAST-01', quantity: '35' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '50' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '35' },
         ],
       },
     ],
@@ -1167,8 +1169,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'tan',
         weightGrams: 220,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '20' },
-          { warehouseCode: 'WH-EAST-01', quantity: '15' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '20' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '15' },
         ],
       },
       {
@@ -1181,8 +1183,8 @@ export const productSeedData: readonly ProductSeedItem[] = [
         primaryColorCode: 'ivory',
         weightGrams: 220,
         stocks: [
-          { warehouseCode: 'WH-WEST-01', quantity: '18' },
-          { warehouseCode: 'WH-EAST-01', quantity: '12' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-WEST-01', quantity: '18' },
+          { syntheticUnitCost: '100.00', warehouseCode: 'WH-EAST-01', quantity: '12' },
         ],
       },
     ],

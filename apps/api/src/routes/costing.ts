@@ -16,14 +16,20 @@ import {
   getLandedCostWorksheet,
   listCogsRecognitions,
   listCostLayers,
+  listCostingJournal,
+  retryHistoricalCostVerification,
   listInventoryValuationQueue,
   listLandedCostWorksheets,
   listOutboundCostAssignments,
   postExistingStockValuation,
+  postHistoricalCost,
+  previewHistoricalCostPosting,
   postExistingStockCorrection,
   previewExistingStockCorrection,
   previewExistingStockValuation,
   previewLandedCostWorksheet,
+  recoverStockValuationPosting,
+  retryStockValuationVerification,
   submitHistoricalStockCostReview,
   type AllocationMethod,
 } from '@maevelle/database/costing';
@@ -49,10 +55,12 @@ const valuationQueueQuery = Type.Object({
   search: Type.Optional(Type.String({ maxLength: 100 })),
   page: Type.Optional(Type.Integer({ minimum: 1, maximum: 100_000 })),
   historical: Type.Optional(Type.Boolean()),
+  awaitingFinanceReview: Type.Optional(Type.Boolean()),
 });
 const historicalReviewInput = Type.Object({
   sourceId: Type.Optional(uuid),
   valuationId: Type.Optional(uuid),
+  historicalPostingId: Type.Optional(uuid),
   requestKey: uuid,
   proposedTotal: Type.String({ maxLength: 25 }),
   evidenceReference: Type.String({ minLength: 1, maxLength: 160 }),
@@ -63,6 +71,24 @@ const historicalDecisionInput = Type.Object({
   accountingReference: Type.Optional(Type.String({ maxLength: 160 })),
   accountingPeriod: Type.Optional(Type.String({ maxLength: 80 })),
   decisionNote: Type.String({ minLength: 8, maxLength: 500 }),
+});
+const historicalPostingInput = Type.Object({
+  confirmZeroValue: Type.Optional(Type.Boolean()),
+  reportingPeriod: Type.String({ pattern: '^[1-9]\\d{3}-(0[1-9]|1[0-2])$' }),
+  treatment: Type.Union([
+    Type.Literal('CURRENT_PERIOD_EVIDENCE'),
+    Type.Literal('PRIOR_PERIOD_CORRECTION'),
+  ]),
+  decisionNote: Type.String({ minLength: 8, maxLength: 500 }),
+});
+const historicalPostingCommand = Type.Object({
+  posting: historicalPostingInput,
+  revision: Type.String({ pattern: '^[0-9a-f]{64}$' }),
+});
+const costingJournalQuery = Type.Object({
+  kind: Type.Optional(Type.Union([Type.Literal('POSTINGS'), Type.Literal('LOSSES')])),
+  page: Type.Optional(Type.Integer({ minimum: 1, maximum: 100000 })),
+  reportingPeriod: Type.Optional(Type.String({ pattern: '^[1-9]\\d{3}-(0[1-9]|1[0-2])$' })),
 });
 const stockValuationInput = Type.Object({
   sourceId: uuid,
@@ -154,6 +180,58 @@ export function registerCostingRoutes(
   database: DatabaseClient,
   auth: Auth,
 ): void {
+  for (const abandon of [false, true]) {
+    app.route<{ Params: { positionId: string; requestKey: string } }>({
+      method: abandon ? 'POST' : 'GET',
+      url: `/admin/costing/valuation-queue/:positionId/posts/:requestKey${abandon ? '/abandon' : ''}`,
+      schema: { params: Type.Object({ positionId: uuid, requestKey: uuid }) },
+      handler: async (request, reply) => {
+        const active = await context(database, auth, request.headers, 'costing.valuation.post');
+        if (!active)
+          return reply.code(403).send({
+            error: { code: 'FORBIDDEN', message: 'Valuation posting access is required.' },
+          });
+        reply.header('cache-control', 'private, no-store');
+        try {
+          return {
+            data: await recoverStockValuationPosting(
+              database.db,
+              {
+                ...active,
+                positionId: request.params.positionId,
+                idempotencyKey: request.params.requestKey,
+              },
+              abandon,
+            ),
+          };
+        } catch (error) {
+          return sendError(reply, error);
+        }
+      },
+    });
+  }
+  app.post<{ Params: { valuationId: string } }>(
+    '/admin/costing/existing-valuations/:valuationId/retry-verification',
+    { schema: { params: Type.Object({ valuationId: uuid }) } },
+    async (request, reply) => {
+      const active = await context(database, auth, request.headers, 'costing.valuation.post');
+      if (!active)
+        return reply
+          .code(403)
+          .send({ error: { code: 'FORBIDDEN', message: 'Valuation posting access is required.' } });
+      reply.header('cache-control', 'private, no-store');
+      try {
+        return {
+          data: await retryStockValuationVerification(database.db, {
+            ...active,
+            valuationId: request.params.valuationId,
+          }),
+        };
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
   app.post<{ Params: { positionId: string }; Body: Static<typeof historicalReviewInput> }>(
     '/admin/costing/valuation-queue/:positionId/historical-reviews',
     { schema: { params: Type.Object({ positionId: uuid }), body: historicalReviewInput } },
@@ -162,7 +240,9 @@ export function registerCostingRoutes(
         database,
         auth,
         request.headers,
-        request.body.valuationId ? 'costing.valuation.correct' : 'costing.valuation.post',
+        request.body.valuationId || request.body.historicalPostingId
+          ? 'costing.valuation.correct'
+          : 'costing.valuation.post',
       );
       if (!active)
         return reply
@@ -173,6 +253,109 @@ export function registerCostingRoutes(
           data: await submitHistoricalStockCostReview(database.db, {
             ...active,
             positionId: request.params.positionId,
+            ...request.body,
+          }),
+        };
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+  app.get<{ Querystring: Static<typeof costingJournalQuery> }>(
+    '/admin/costing/journal',
+    { schema: { querystring: costingJournalQuery } },
+    async (request, reply) => {
+      const active = await context(database, auth, request.headers, 'costing.view');
+      if (!active)
+        return reply
+          .code(403)
+          .send({ error: { code: 'FORBIDDEN', message: 'Costing access is required.' } });
+      try {
+        return {
+          data: await listCostingJournal(database.db, {
+            organizationId: active.organizationId,
+            allowedLocationIds: locationScopeIds(active, 'costing.view'),
+            page: request.query.page ?? 1,
+            kind: request.query.kind ?? 'POSTINGS',
+            reportingPeriod: request.query.reportingPeriod,
+          }),
+        };
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+  app.post<{ Params: { postingId: string } }>(
+    '/admin/costing/historical-postings/:postingId/retry-verification',
+    { schema: { params: Type.Object({ postingId: uuid }) } },
+    async (request, reply) => {
+      const active = await context(database, auth, request.headers, 'costing.valuation.review');
+      if (!active)
+        return reply
+          .code(403)
+          .send({ error: { code: 'FORBIDDEN', message: 'Finance review access is required.' } });
+      try {
+        return {
+          data: await retryHistoricalCostVerification(database.db, {
+            ...active,
+            postingId: request.params.postingId,
+          }),
+        };
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+  app.post<{ Params: { reviewId: string }; Body: Static<typeof historicalPostingInput> }>(
+    '/admin/costing/historical-reviews/:reviewId/posting-preview',
+    { schema: { params: Type.Object({ reviewId: uuid }), body: historicalPostingInput } },
+    async (request, reply) => {
+      const active = await context(
+        database,
+        auth,
+        request.headers,
+        'costing.valuation.review.post',
+      );
+      if (!active)
+        return reply
+          .code(403)
+          .send({
+            error: { code: 'FORBIDDEN', message: 'Reviewed cost posting access is required.' },
+          });
+      try {
+        return {
+          data: await previewHistoricalCostPosting(database.db, {
+            ...active,
+            reviewId: request.params.reviewId,
+            posting: request.body,
+          }),
+        };
+      } catch (error) {
+        return sendError(reply, error);
+      }
+    },
+  );
+  app.post<{ Params: { reviewId: string }; Body: Static<typeof historicalPostingCommand> }>(
+    '/admin/costing/historical-reviews/:reviewId/post',
+    { schema: { params: Type.Object({ reviewId: uuid }), body: historicalPostingCommand } },
+    async (request, reply) => {
+      const active = await context(
+        database,
+        auth,
+        request.headers,
+        'costing.valuation.review.post',
+      );
+      if (!active)
+        return reply
+          .code(403)
+          .send({
+            error: { code: 'FORBIDDEN', message: 'Reviewed cost posting access is required.' },
+          });
+      try {
+        return {
+          data: await postHistoricalCost(database.db, {
+            ...active,
+            reviewId: request.params.reviewId,
             ...request.body,
           }),
         };
@@ -209,11 +392,9 @@ export function registerCostingRoutes(
     async (request, reply) => {
       const active = await context(database, auth, request.headers, 'costing.valuation.correct');
       if (!active)
-        return reply
-          .code(403)
-          .send({
-            error: { code: 'FORBIDDEN', message: 'Valuation correction access is required.' },
-          });
+        return reply.code(403).send({
+          error: { code: 'FORBIDDEN', message: 'Valuation correction access is required.' },
+        });
       try {
         return {
           data: await previewExistingStockCorrection(database.db, {
@@ -233,11 +414,9 @@ export function registerCostingRoutes(
     async (request, reply) => {
       const active = await context(database, auth, request.headers, 'costing.valuation.correct');
       if (!active)
-        return reply
-          .code(403)
-          .send({
-            error: { code: 'FORBIDDEN', message: 'Valuation correction access is required.' },
-          });
+        return reply.code(403).send({
+          error: { code: 'FORBIDDEN', message: 'Valuation correction access is required.' },
+        });
       try {
         return {
           data: await postExistingStockCorrection(database.db, {

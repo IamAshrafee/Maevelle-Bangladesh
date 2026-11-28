@@ -46,12 +46,14 @@ export interface HistoricalStockCostSourceDto {
   readonly transactionId: string;
   readonly soldQuantity: string;
   readonly writtenOffQuantity: string;
+  readonly pendingSourceQuantity?: string;
 }
 
 export interface HistoricalStockCostReviewDto {
   readonly id: string;
   readonly sourceId: string | null;
   readonly valuationId: string | null;
+  readonly historicalPostingId?: string | null;
   readonly status: 'OPEN' | 'ACCOUNTING_RECORDED' | 'DISMISSED';
   readonly proposedTotal: string;
   readonly currency: string;
@@ -60,9 +62,67 @@ export interface HistoricalStockCostReviewDto {
   readonly accountingReference: string | null;
   readonly accountingPeriod: string | null;
   readonly decisionNote: string | null;
+  readonly postingId?: string | null;
   readonly evidenceSnapshot:
-    | { readonly soldQuantity: string; readonly writtenOffQuantity: string }
+    | {
+        readonly soldQuantity: string;
+        readonly writtenOffQuantity: string;
+        readonly sourceQuantity?: string;
+      }
     | { readonly originalQuantity: string; readonly originalTotal: string };
+}
+
+export interface HistoricalCostPostingInputDto {
+  readonly reportingPeriod: string;
+  readonly treatment: 'CURRENT_PERIOD_EVIDENCE' | 'PRIOR_PERIOD_CORRECTION';
+  readonly decisionNote: string;
+  readonly confirmZeroValue?: boolean;
+}
+
+export interface HistoricalCostPostingPreviewDto {
+  readonly revision: string;
+  readonly kind: 'VALUE_SOURCE' | 'CORRECT_VALUATION';
+  readonly quantity: string;
+  readonly previousTotal: string;
+  readonly proposedTotal: string;
+  readonly change: string;
+  readonly currency: string;
+  readonly effects: readonly {
+    readonly category: 'ON_HAND' | 'IN_TRANSIT' | 'DISPATCHED' | 'DELIVERED' | 'WRITTEN_OFF';
+    readonly quantity: string;
+    readonly amount: string;
+  }[];
+}
+
+export interface HistoricalCostPostingDto extends HistoricalCostPostingPreviewDto {
+  readonly id: string;
+  readonly reportingPeriod: string;
+  readonly treatment: HistoricalCostPostingInputDto['treatment'];
+  readonly postedAt: string;
+  readonly verificationRunId: string;
+}
+
+export interface CostingJournalDto {
+  readonly items: readonly {
+    readonly id: string;
+    readonly positionId: string;
+    readonly sku: string;
+    readonly reference: string;
+    readonly period: string;
+    readonly occurredAt: string;
+    readonly currency: string;
+    readonly amount: string;
+    readonly description: string;
+    readonly verificationStatus: string | null;
+    readonly verificationTarget?: {
+      readonly kind: 'HISTORICAL' | 'VALUATION';
+      readonly id: string;
+    } | null;
+    readonly effects: HistoricalCostPostingPreviewDto['effects'];
+  }[];
+  readonly page: number;
+  readonly pageSize: number;
+  readonly totalCount: number;
 }
 
 export type InventoryValuationEvidenceType =
@@ -98,6 +158,10 @@ export interface PostedInventoryValuationDto {
   readonly corrections?: readonly InventoryValuationCorrectionDto[];
   readonly correctionEligible?: boolean;
 }
+
+export type InventoryValuationPostingOutcomeDto =
+  | { readonly status: 'POSTED'; readonly valuation: PostedInventoryValuationDto }
+  | { readonly status: 'ABANDONED' | 'UNKNOWN' };
 
 export interface InventoryValuationCorrectionInputDto {
   readonly correctedTotal: string;

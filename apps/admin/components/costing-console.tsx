@@ -61,12 +61,13 @@ export function CostingConsole() {
       <PageHeader
         eyebrow="Inventory / Cost & valuation"
         title="Costing"
-        description="Trace receipt-backed FIFO cost, inventory value, outbound assignments, and recognized COGS."
+        description="Trace acquisition costs, inventory value, outbound assignments, and recognized COGS."
         actions={
           <>
             <Button render={<Link href="/costing/needs-valuation" />} nativeButton={false}>
               Needs valuation
             </Button>
+            <Button variant="outline" render={<Link href="/costing/journal"/>} nativeButton={false}>Cost adjustments and losses</Button>
             <CostingHelpButton onClick={() => setHelpOpen(true)} />
             <Button variant="outline" onClick={() => void reload()} type="button">
               Refresh
