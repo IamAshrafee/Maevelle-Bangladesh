@@ -133,10 +133,10 @@ export function FindingDetailSheet({
   // Helper to determine business impact text
   const getBusinessImpact = (code: string, domain: string) => {
     switch (code) {
-      case 'HISTORICAL_COST_PENDING':
-        return 'Sold or written-off stock is missing a reviewed cost basis. Finance can review the source evidence and post the inventory, sales, and loss effects for the approved reporting period.';
       case 'UNCOSTED_INVENTORY':
         return 'On-hand stock is missing cost-layer coverage. Review the stock position and its source movements to establish an acquisition-cost basis.';
+      case 'HISTORICAL_COST_PENDING':
+        return 'Sold or written-off stock is missing a reviewed cost basis. Finance can review the source evidence and post the inventory, sales, and loss effects for the approved reporting period.';
       case 'RATING_SUMMARY_DRIFT':
         return 'Customer-facing product rating count or average score does not match the sum of approved visible reviews. This can mislead shoppers or degrade search relevance.';
       case 'ACTIVE_DUPLICATE_REVIEW':
