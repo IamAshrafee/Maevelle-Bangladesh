@@ -154,6 +154,31 @@ async function getProductVersion(productId: string): Promise<number> {
 }
 
 describe('revisioned sizing', () => {
+  it('replays the same guide and working revision after duplicate creation requests', async () => {
+    const context = await createTestOrganization('Sizing guide replay');
+    const domain = await createSizingDomain(database.db, {
+      ...context,
+      code: 'apparel',
+      name: 'Apparel',
+      subjectType: 'GARMENT',
+    });
+    const command = {
+      ...context,
+      sizingDomainId: domain.id,
+      name: 'Size guide',
+      idempotencyKey: crypto.randomUUID(),
+    };
+
+    const [original, replay] = await Promise.all([
+      createSizeGuide(database.db, command),
+      createSizeGuide(database.db, command),
+    ]);
+    expect(replay).toEqual(original);
+    await expect(
+      createSizeGuide(database.db, { ...command, name: 'Different guide' }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+
   it('publishes a system-bound guide, keeps published revisions immutable, clones the published revision, and protects live dependencies', async () => {
     const { organizationId, actorId } = await createTestOrganization('Sizing Core');
 

@@ -126,3 +126,19 @@
   remains unperformed because the prior local rebuild invalidated the safe
   authenticated session.
 - Next: `VERIFICATION_AND_OWNER_REVIEW`; do not begin unrelated Product work.
+
+## 2026-11-29 — Create options from the Product editor
+
+- New and existing Products can create and select categories, vocabulary, classifications,
+  attribute choices, colors, sizing standards, and opening-stock locations without leaving the
+  editor. Shared records save immediately. Product assignments and opening stock save with the
+  Product.
+- Size guides use the existing authoring and reviewed-publication workflow inside the editor.
+  A saved guide can be resumed during the Admin session. Only an active, published guide with
+  a compatible technical size system can be assigned.
+- The vocabulary list accepts a bounded comma-separated `ids` query for restoring selected items.
+  Guide creation accepts an optional `Idempotency-Key` header for retrying the same draft request.
+- Catalog searches with no matches can start a prefilled creation form. Category and vocabulary
+  forms suggest similar active records. Undo removes a new assignment from the Product draft
+  while keeping the shared record. Expanding a category branch suggests it as the parent, and
+  the form previews the full path before saving.

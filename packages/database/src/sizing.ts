@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
 
 import type { DatabaseSchema } from './index.js';
+import { claimIdempotencyRecord, IdempotencyKeyReuseError } from './platform.js';
 
 export type SizingDomainErrorCode =
   | 'NOT_FOUND'
@@ -831,9 +832,49 @@ export async function createSizeGuide(
     kind?: FitGuideKind;
     measurementBasis?: SubjectType;
     actorId: string;
+    idempotencyKey?: string;
   },
 ): Promise<{ id: string; revisionId: string }> {
   return withSizingTransaction(db, async (transaction) => {
+    let recordId: string | undefined;
+    if (input.idempotencyKey) {
+      const fingerprint = createHash('sha256')
+        .update(
+          JSON.stringify([
+            input.name,
+            input.sizingDomainId,
+            input.sizeSystemId ?? null,
+            input.description ?? null,
+            input.kind ?? null,
+            input.measurementBasis ?? null,
+          ]),
+        )
+        .digest('hex');
+      try {
+        const claim = await claimIdempotencyRecord(transaction, {
+          organizationId: input.organizationId,
+          principalType: 'USER',
+          principalId: input.actorId,
+          operationType: 'sizing.guide.create',
+          idempotencyKey: input.idempotencyKey,
+          requestFingerprint: fingerprint,
+        });
+        if (!claim.created) {
+          const replay = await sql<{ safe_response: { id: string; revisionId: string } }>`
+            select safe_response from platform.idempotency_records
+            where id = ${claim.id} and status = 'SUCCEEDED'
+          `.execute(transaction);
+          if (replay.rows[0]?.safe_response) return replay.rows[0].safe_response;
+          throw new SizingDomainError('CONFLICT', 'The same guide creation is still in progress.');
+        }
+        recordId = claim.id;
+      } catch (error) {
+        if (error instanceof IdempotencyKeyReuseError) {
+          throw new SizingDomainError('CONFLICT', error.message);
+        }
+        throw error;
+      }
+    }
     const domain = await sql<{ id: string; subject_type: SubjectType }>`
       select id::text, subject_type
       from sizing.sizing_domains
@@ -923,7 +964,16 @@ export async function createSizeGuide(
       },
     });
 
-    return { id, revisionId };
+    const response = { id, revisionId };
+    if (recordId) {
+      await sql`
+        update platform.idempotency_records
+        set status = 'SUCCEEDED', safe_response = ${JSON.stringify(response)}::jsonb,
+          result_entity_type = 'sizing.size_guide', result_entity_id = ${id}::uuid, completed_at = now()
+        where id = ${recordId}
+      `.execute(transaction);
+    }
+    return response;
   });
 }
 

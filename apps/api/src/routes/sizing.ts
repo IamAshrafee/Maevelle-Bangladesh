@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply, FastifySchema } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest, FastifySchema } from 'fastify';
 import { Type } from 'typebox';
 
 import type { DatabaseClient } from '@maevelle/database';
@@ -99,6 +99,7 @@ type SecuredHandler = (
   reply: FastifyReply,
   params: Record<string, string>,
   query: Record<string, unknown>,
+  headers: FastifyRequest['headers'],
 ) => Promise<unknown>;
 
 /* -------------------------------------------------------------------------- */
@@ -1005,6 +1006,7 @@ export function registerSizingRoutes(
             (request.params as Record<string, string>) ?? {},
 
             (request.query as Record<string, unknown>) ?? {},
+            request.headers,
           );
         } catch (error) {
           return sizingError(reply, error);
@@ -1684,6 +1686,7 @@ export function registerSizingRoutes(
     'post',
     '/admin/sizing/guides',
     {
+      headers: Type.Object({ 'idempotency-key': Type.Optional(uuid) }),
       body: Type.Object(
         {
           name,
@@ -1716,11 +1719,14 @@ export function registerSizingRoutes(
         },
       ),
     },
-    async (body, context, reply) => {
+    async (body, context, reply, _params, _query, headers) => {
       const result = await createSizeGuide(database.db, {
         organizationId: context.organizationId,
 
         actorId: context.actorId,
+        ...(typeof headers['idempotency-key'] === 'string'
+          ? { idempotencyKey: headers['idempotency-key'] }
+          : {}),
 
         name: body.name as string,
 

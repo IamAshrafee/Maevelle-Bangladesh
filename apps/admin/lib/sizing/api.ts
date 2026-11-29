@@ -347,9 +347,11 @@ export async function restoreMeasurementDefinition(measurementId: string): Promi
 
 export async function createSizeGuide(
   input: CreateSizeGuideDto,
+  idempotencyKey?: string,
 ): Promise<{ id: string; revisionId: string }> {
   return fetchApiData<{ id: string; revisionId: string }>('/admin/sizing/guides', {
     method: 'POST',
+    ...(idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {}),
     body: JSON.stringify(input),
   });
 }

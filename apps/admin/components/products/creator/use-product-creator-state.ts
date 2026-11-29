@@ -1,6 +1,6 @@
 'use client';
 
-import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 import type {
@@ -8,8 +8,8 @@ import type {
   CatalogColorDto,
   CatalogProductTypeDefinitionDto,
   CatalogProductWorkspaceDto,
-  CatalogVocabularyListDto,
   SaveCatalogProductWorkspaceDto,
+  SizeGuideDetailDto,
   SizeGuideSummaryDto,
   WarehouseLocationDto,
 } from '@maevelle/contracts';
@@ -54,6 +54,7 @@ export function useProductCreatorState({
 } = {}) {
   const router = useRouter();
   const isEditMode = Boolean(productId);
+  const hydratedProductId = useRef<string>(undefined);
 
   // General Lifecycle State: In create mode, independent sections render immediately (loading = false).
   // In edit mode, we wait only for the existing product workspace payload.
@@ -63,9 +64,6 @@ export function useProductCreatorState({
     types: true,
     categories: true,
     colors: true,
-    tags: true,
-    occasions: true,
-    collections: true,
     sizing: true,
     sizeGuides: true,
     locations: true,
@@ -564,69 +562,6 @@ export function useProductCreatorState({
     }
   };
 
-  const fetchTags = async (signal?: AbortSignal) => {
-    setReferenceLoading((prev) => ({ ...prev, tags: true }));
-    setReferenceErrors((prev) => ({ ...prev, tags: null }));
-    try {
-      const data = await catalogData<CatalogVocabularyListDto>(
-        '/admin/catalog/vocabulary/TAG?status=ACTIVE&page=1&pageSize=100',
-        signal ? { signal } : undefined,
-      );
-      if (signal?.aborted) return;
-      setReferences((prev) => ({ ...prev, tags: data.items }));
-      setReferenceLoading((prev) => ({ ...prev, tags: false }));
-    } catch (err) {
-      if (signal?.aborted) return;
-      setReferenceLoading((prev) => ({ ...prev, tags: false }));
-      setReferenceErrors((prev) => ({
-        ...prev,
-        tags: err instanceof Error ? err.message : 'Failed to load tags',
-      }));
-    }
-  };
-
-  const fetchOccasions = async (signal?: AbortSignal) => {
-    setReferenceLoading((prev) => ({ ...prev, occasions: true }));
-    setReferenceErrors((prev) => ({ ...prev, occasions: null }));
-    try {
-      const data = await catalogData<CatalogVocabularyListDto>(
-        '/admin/catalog/vocabulary/OCCASION?status=ACTIVE&page=1&pageSize=100',
-        signal ? { signal } : undefined,
-      );
-      if (signal?.aborted) return;
-      setReferences((prev) => ({ ...prev, occasions: data.items }));
-      setReferenceLoading((prev) => ({ ...prev, occasions: false }));
-    } catch (err) {
-      if (signal?.aborted) return;
-      setReferenceLoading((prev) => ({ ...prev, occasions: false }));
-      setReferenceErrors((prev) => ({
-        ...prev,
-        occasions: err instanceof Error ? err.message : 'Failed to load occasions',
-      }));
-    }
-  };
-
-  const fetchCollections = async (signal?: AbortSignal) => {
-    setReferenceLoading((prev) => ({ ...prev, collections: true }));
-    setReferenceErrors((prev) => ({ ...prev, collections: null }));
-    try {
-      const data = await catalogData<CatalogVocabularyListDto>(
-        '/admin/catalog/vocabulary/COLLECTION?status=ACTIVE&page=1&pageSize=100',
-        signal ? { signal } : undefined,
-      );
-      if (signal?.aborted) return;
-      setReferences((prev) => ({ ...prev, collections: data.items }));
-      setReferenceLoading((prev) => ({ ...prev, collections: false }));
-    } catch (err) {
-      if (signal?.aborted) return;
-      setReferenceLoading((prev) => ({ ...prev, collections: false }));
-      setReferenceErrors((prev) => ({
-        ...prev,
-        collections: err instanceof Error ? err.message : 'Failed to load collections',
-      }));
-    }
-  };
-
   const fetchSizing = async (signal?: AbortSignal) => {
     setReferenceLoading((prev) => ({ ...prev, sizing: true }));
     setReferenceErrors((prev) => ({ ...prev, sizing: null }));
@@ -650,7 +585,7 @@ export function useProductCreatorState({
     setReferenceErrors((prev) => ({ ...prev, sizeGuides: null }));
     try {
       const data = await catalogData<readonly SizeGuideSummaryDto[]>(
-        '/admin/sizing/guides',
+        '/admin/sizing/guides?status=ACTIVE&publication=PUBLISHED&pageSize=50',
         signal ? { signal } : undefined,
       );
       if (signal?.aborted) return;
@@ -691,6 +626,7 @@ export function useProductCreatorState({
         signal ? { signal } : undefined,
       );
       if (signal?.aborted) return;
+      hydratedProductId.current = id;
       applyWorkspaceData(workspace);
       setWorkspaceLoading(false);
       setReferenceLoading((prev) => ({ ...prev, workspace: false }));
@@ -714,13 +650,11 @@ export function useProductCreatorState({
     void fetchTypes(signal);
     void fetchCategories(signal);
     void fetchColors(signal);
-    void fetchTags(signal);
-    void fetchOccasions(signal);
-    void fetchCollections(signal);
     void fetchSizing(signal);
     void fetchSizeGuides(signal);
     void fetchLocations(signal);
-    if (isEditMode && productId) {
+    // A repeated effect can refresh references without replacing a mounted product draft.
+    if (isEditMode && productId && hydratedProductId.current !== productId) {
       void fetchWorkspace(productId, signal);
     }
 
@@ -729,12 +663,52 @@ export function useProductCreatorState({
     };
   }, [productId, isEditMode]);
 
+  const missingSizeGuideId =
+    sizeGuideId && !references.sizeGuides.some((guide) => guide.id === sizeGuideId)
+      ? sizeGuideId
+      : '';
+  useEffect(() => {
+    if (!missingSizeGuideId || referenceLoading.sizeGuides) return;
+    const controller = new AbortController();
+    void catalogData<SizeGuideDetailDto>(
+      '/admin/sizing/guides/' + encodeURIComponent(missingSizeGuideId),
+      { signal: controller.signal },
+    )
+      .then((guide) => {
+        if (controller.signal.aborted) return;
+        setReferences((previous) => {
+          if (previous.sizeGuides.some((item) => item.id === guide.id)) return previous;
+          return {
+            ...previous,
+            sizeGuides: [
+              ...previous.sizeGuides,
+              {
+                id: guide.id,
+                name: guide.name,
+                status: guide.status,
+                sizeSystemId: guide.sizeSystemId,
+                sizingDomainId: guide.sizingDomainId,
+                hasPublishedRevision: Boolean(guide.currentPublishedRevisionId),
+              },
+            ],
+          };
+        });
+      })
+      .catch(() => {
+        // The assigned ID is retained even when its guide is currently unavailable.
+      });
+    return () => controller.abort();
+  }, [missingSizeGuideId, referenceLoading.sizeGuides]);
+
   // --------------------------------------------------------------------------
   // Title & Handle Handlers
   // --------------------------------------------------------------------------
-  const handleProductTypeChange = (newTypeId: string) => {
+  const handleProductTypeChange = (
+    newTypeId: string,
+    createdType?: CatalogProductTypeDefinitionDto,
+  ) => {
     setProductTypeId(newTypeId);
-    const targetType = references.types.find((t) => t.id === newTypeId);
+    const targetType = createdType ?? references.types.find((t) => t.id === newTypeId);
     const targetAttrIds = new Set(targetType?.attributes?.map((a) => a.id) ?? []);
     setAttributeValues((prev) => {
       const retained: Record<string, string | boolean | null> = {};
@@ -1154,12 +1128,10 @@ export function useProductCreatorState({
     workspaceLoading,
     referenceLoading,
     referenceErrors,
+    setReferences,
     retryCategories: () => void fetchCategories(),
     retryTypes: () => void fetchTypes(),
     retryColors: () => void fetchColors(),
-    retryTags: () => void fetchTags(),
-    retryOccasions: () => void fetchOccasions(),
-    retryCollections: () => void fetchCollections(),
     retrySizing: () => void fetchSizing(),
     retrySizeGuides: () => void fetchSizeGuides(),
     retryLocations: () => void fetchLocations(),
@@ -1167,6 +1139,7 @@ export function useProductCreatorState({
     saving,
     savingStatusText,
     generalError,
+    setGeneralError,
     successMessage,
     references,
     draftTimestamp: draft.draftTimestamp,

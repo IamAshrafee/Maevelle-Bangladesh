@@ -2,7 +2,11 @@ import * as React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { TableSkeletonRows, CardSkeletonStack, StatsValueSkeleton } from '../components/ui/table-skeleton';
+import {
+  TableSkeletonRows,
+  CardSkeletonStack,
+  StatsValueSkeleton,
+} from '../components/ui/table-skeleton';
 import { BasicInfoCard } from '../components/products/creator/basic-info-card';
 import { HierarchicalCategoryPicker } from '../components/products/creator/hierarchical-category-picker';
 import { OrganizationSidebar } from '../components/products/creator/organization-sidebar';
@@ -13,7 +17,9 @@ import { AdminCapabilitiesProvider } from '../components/admin-capabilities';
 import type { PromotionItem } from '../components/promotions/types';
 
 vi.mock('../components/catalog-classification/classification-api', async () => {
-  const actual = await vi.importActual<any>('../components/catalog-classification/classification-api');
+  const actual = await vi.importActual<any>(
+    '../components/catalog-classification/classification-api',
+  );
   return {
     ...actual,
     classificationRequest: vi.fn(() => new Promise(() => {})),
@@ -181,7 +187,7 @@ describe('Progressive Rendering & Data Loading Architecture', () => {
     });
 
     describe('OrganizationSidebar', () => {
-      it('renders localized skeleton badges for tags, occasions, and collections during loading', () => {
+      it('renders searchable vocabulary groups with individual loading feedback', () => {
         const html = renderToStaticMarkup(
           <OrganizationSidebar
             tags={[]}
@@ -205,9 +211,7 @@ describe('Progressive Rendering & Data Loading Architecture', () => {
               progressPercent: 0,
               isReadyToPublish: false,
             }}
-            tagsLoading={true}
-            occasionsLoading={true}
-            collectionsLoading={true}
+            hasWorkingGuide={false}
             categoriesLoading={true}
             sizingLoading={true}
             onToggleCategory={vi.fn()}
@@ -227,13 +231,10 @@ describe('Progressive Rendering & Data Loading Architecture', () => {
         expect(html).toContain('Publication Readiness');
         expect(html).toContain('Taxonomy &amp; Badges');
 
-        // Does NOT falsely claim "No active tags configured" while loading
-        expect(html).not.toContain('No active tags configured');
-        expect(html).not.toContain('No active occasions configured');
-        expect(html).not.toContain('No active collections configured');
-
-        // Instead renders animate-pulse placeholders
-        expect(html).toContain('animate-pulse');
+        expect(html).toContain('Search marketing tags');
+        expect(html).toContain('Search occasions');
+        expect(html).toContain('Search collections');
+        expect(html.match(/Loading options/g)).toHaveLength(3);
       });
     });
   });
@@ -347,7 +348,9 @@ describe('Progressive Rendering & Data Loading Architecture', () => {
   describe('InventoryDashboard Progressive Architecture', () => {
     it('renders page header, replenishment link, and 6 KPI card skeletons without full-page spinner', () => {
       const html = renderToStaticMarkup(
-        <AdminCapabilitiesProvider capabilities={['inventory.view', 'inventory.transfer', 'inventory.stocktake']}>
+        <AdminCapabilitiesProvider
+          capabilities={['inventory.view', 'inventory.transfer', 'inventory.stocktake']}
+        >
           <InventoryDashboard />
         </AdminCapabilitiesProvider>,
       );

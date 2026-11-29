@@ -34,8 +34,10 @@ export function ReferenceOptionDialog(props: {
   editor: Extract<ProductTypeEditor, { kind: 'OPTION' }>;
   saving: boolean;
   error: string;
+  selectOnCreate?: boolean;
+  recoveryAction?: React.ReactNode;
   onClose: () => void;
-  onSaved: (operation: () => Promise<unknown>) => Promise<void>;
+  onSaved: (operation: () => Promise<unknown>, identity?: string) => Promise<void>;
 }) {
   const item = props.editor.item;
   const [label, setLabel] = useState(item?.label ?? '');
@@ -49,13 +51,15 @@ export function ReferenceOptionDialog(props: {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const base = `/admin/catalog/attributes/${props.editor.attribute.id}/reference-options`;
-    await props.onSaved(() =>
-      classificationRequest(`${base}${item ? `/${item.id}` : ''}`, {
-        method: item ? 'PATCH' : 'POST',
-        body: JSON.stringify(
-          item ? { version: item.version, label, status, position } : { code, label, position },
-        ),
-      }),
+    await props.onSaved(
+      () =>
+        classificationRequest(`${base}${item ? `/${item.id}` : ''}`, {
+          method: item ? 'PATCH' : 'POST',
+          body: JSON.stringify(
+            item ? { version: item.version, label, status, position } : { code, label, position },
+          ),
+        }),
+      code.trim(),
     );
   }
 
@@ -78,6 +82,7 @@ export function ReferenceOptionDialog(props: {
             onSubmit={(event) => void submit(event)}
           >
             <ErrorNotice message={props.error} />
+            {props.recoveryAction}
             <div className="grid gap-2">
               <Label htmlFor="reference-option-label">Label</Label>
               <Input
@@ -142,7 +147,13 @@ export function ReferenceOptionDialog(props: {
             Cancel
           </Button>
           <Button disabled={props.saving} form="reference-option-form" type="submit">
-            {props.saving ? 'Saving…' : item ? 'Save option' : 'Add option'}
+            {props.saving
+              ? 'Saving…'
+              : item
+                ? 'Save option'
+                : props.selectOnCreate
+                  ? 'Create and select'
+                  : 'Add option'}
           </Button>
         </SheetFooter>
       </SheetContent>

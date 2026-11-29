@@ -9,6 +9,8 @@ import { AdminPage } from '@/components/ui/page-shell';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
 
+import { ReferenceActions } from './creator/inline-references/actions';
+import { useReferenceActions } from './creator/inline-references/use-reference-actions';
 import { BasicInfoCard } from './creator/basic-info-card';
 import { CreatorHeader } from './creator/creator-header';
 import { CustomerDetailsCard } from './creator/customer-details-card';
@@ -56,6 +58,7 @@ function ProductCreatorSectionObserver({ loading }: { readonly loading: boolean 
 
 export function ProductCreator({ productId }: ProductCreatorProps = {}) {
   const state = useProductCreatorState({ productId });
+  const referenceActions = useReferenceActions(state);
   const { guardDialog } = useUnsavedChangesGuard({
     when: state.isDirty && !state.saving,
   });
@@ -138,12 +141,14 @@ export function ProductCreator({ productId }: ProductCreatorProps = {}) {
     );
   }
 
-  return (
+  const workspace = (
     <div className="relative min-h-screen bg-muted/10 pb-20">
       <Suspense fallback={null}>
         <ProductCreatorSectionObserver loading={false} />
       </Suspense>
       {guardDialog}
+      {referenceActions.editor}
+      {referenceActions.confirmation}
       {/* Unified Sticky Editor Dock: Action Bar + Section Jump Strip */}
       <div
         data-shell-chrome="true"
@@ -221,7 +226,7 @@ export function ProductCreator({ productId }: ProductCreatorProps = {}) {
                 onTitleChange={state.handleTitleChange}
                 onHandleChange={state.handleHandleChange}
                 onToggleHandleLock={state.handleToggleHandleLock}
-                onProductTypeChange={state.handleProductTypeChange}
+                onProductTypeChange={referenceActions.chooseType}
                 onAttributeChange={(attrId, val) => {
                   state.setAttributeValues((prev) => ({ ...prev, [attrId]: val }));
                   state.setIsDirty(true);
@@ -299,7 +304,11 @@ export function ProductCreator({ productId }: ProductCreatorProps = {}) {
                 optionAxes={state.optionAxes}
                 matrixRows={state.matrixRows}
                 colors={state.references.colors}
-                locations={state.references.locations}
+                locations={state.references.locations.filter(
+                  (location) =>
+                    location.status === 'ACTIVE' && location.capabilities.includes('STOCK_HOLDING'),
+                )}
+                preferredStockLocationId={referenceActions.stockLocationId}
                 sizeSystemId={state.sizeSystemId}
                 priceAmount={state.priceAmount}
                 compareAtAmount={state.compareAtAmount}
@@ -341,7 +350,6 @@ export function ProductCreator({ productId }: ProductCreatorProps = {}) {
                 onApplyPresetStructure={state.applyPresetStructure}
                 onImportSizesFromSystem={state.importSizesFromSystem}
                 onUpdateMatrixRow={state.handleUpdateMatrixRow}
-                onBulkUpdateMatrix={state.handleBulkUpdateMatrix}
                 onToggleAllVariants={state.handleToggleAllVariants}
                 onRegenerateAllSkus={state.handleRegenerateAllSkus}
               />
@@ -462,16 +470,14 @@ export function ProductCreator({ productId }: ProductCreatorProps = {}) {
                 primaryCategoryId={state.primaryCategoryId}
                 recommendedCategoryId={state.selectedProductType?.primaryCategoryId}
                 tags={state.references.tags}
-                tagsLoading={state.referenceLoading.tags}
                 selectedTagIds={state.selectedTagIds}
                 occasions={state.references.occasions}
-                occasionsLoading={state.referenceLoading.occasions}
                 selectedOccasionIds={state.selectedOccasionIds}
                 collections={state.references.collections}
-                collectionsLoading={state.referenceLoading.collections}
                 selectedCollectionIds={state.selectedCollectionIds}
                 sizingData={state.references.sizingData}
                 sizeGuides={state.references.sizeGuides}
+                hasWorkingGuide={Boolean(referenceActions.workingGuideId)}
                 sizingLoading={state.referenceLoading.sizing || state.referenceLoading.sizeGuides}
                 sizeSystemId={state.sizeSystemId}
                 sizeGuideId={state.sizeGuideId}
@@ -499,23 +505,10 @@ export function ProductCreator({ productId }: ProductCreatorProps = {}) {
                   );
                   state.setIsDirty(true);
                 }}
-                onSizeSystemChange={(sysId) => {
-                  state.setSizeSystemId(sysId);
-                  state.setSizeGuideId('');
-                  state.setSizingGuideSource('CATEGORY');
-                  state.setIsDirty(true);
-                }}
+                onSizeSystemChange={referenceActions.chooseSystem}
                 onSizeGuideChange={(guideId) => {
                   const guide = state.references.sizeGuides.find((item) => item.id === guideId);
-                  const compatibleSystem =
-                    guide?.sizeSystemId ??
-                    state.references.sizingData.systems.find(
-                      (system) => system.sizingDomainId === guide?.sizingDomainId,
-                    )?.id;
-                  if (compatibleSystem) state.setSizeSystemId(compatibleSystem);
-                  state.setSizeGuideId(guideId);
-                  state.setSizingGuideSource('DIRECT');
-                  state.setIsDirty(true);
+                  if (guide) referenceActions.chooseGuide(guide);
                 }}
                 onSizingGuideSourceChange={(source) => {
                   state.setSizingGuideSource(source);
@@ -537,6 +530,17 @@ export function ProductCreator({ productId }: ProductCreatorProps = {}) {
         </div>
       </AdminPage>
     </div>
+  );
+  return (
+    <ReferenceActions
+      open={referenceActions.open}
+      allowed={referenceActions.allowed}
+      recentSelection={referenceActions.recentSelection}
+      undoSelection={referenceActions.undoSelection}
+      forgetSelection={referenceActions.forgetSelection}
+    >
+      {workspace}
+    </ReferenceActions>
   );
 }
 

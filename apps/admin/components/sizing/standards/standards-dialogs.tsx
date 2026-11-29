@@ -143,181 +143,22 @@ export function StandardsDialogs({
         </SheetContent>
       </Sheet>
 
-      {/* SHEET 2: CREATE / EDIT SYSTEM */}
-      <Sheet open={systemModalOpen} onOpenChange={setSystemModalOpen}>
-        <SheetContent side="right" className="flex flex-col gap-0 p-0 sm:max-w-md">
-          <SheetHeader className="border-b border-border px-6 py-4">
-            <SheetTitle>{editingSystem ? 'Edit Size System' : 'Create Size System'}</SheetTitle>
-            <SheetDescription className="text-xs">
-              Size systems standardize sizes within a domain (e.g. International Alpha, EU Numeric).
-            </SheetDescription>
-          </SheetHeader>
-          <form
-            key={editingSystem?.id ?? `new-system-${systemParentDomainId}`}
-            onSubmit={onSaveSystem}
-            className="flex min-h-0 flex-1 flex-col"
-          >
-            <SheetBody className="space-y-4 px-6 py-4">
-              {!editingSystem ? (
-                <label className="block text-xs font-medium text-foreground">
-                  Parent Domain
-                  <NativeSelect
-                    name="sizingDomainId"
-                    defaultValue={systemParentDomainId}
-                    required
-                    className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base bg-card"
-                  >
-                    {activeDomains.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </NativeSelect>
-                </label>
-              ) : null}
-
-              <label className="block text-xs font-medium text-foreground">
-                System Name
-                <Input
-                  name="name"
-                  defaultValue={editingSystem?.name ?? ''}
-                  required
-                  placeholder="e.g. International Alpha (XS–3XL)"
-                  className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base"
-                />
-              </label>
-
-              {!editingSystem ? (
-                <label className="block text-xs font-medium text-foreground">
-                  Identifier Code
-                  <Input
-                    name="code"
-                    required
-                    pattern="[a-z0-9]+(-[a-z0-9]+)*"
-                    placeholder="e.g. intl-alpha, eu-numeric"
-                    className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base font-mono"
-                  />
-                </label>
-              ) : null}
-
-              <label className="block text-xs font-medium text-foreground">
-                Market / Region Code{' '}
-                <span className="text-muted-foreground font-normal">(optional)</span>
-                <Input
-                  name="regionCode"
-                  defaultValue={editingSystem?.regionCode ?? ''}
-                  placeholder="e.g. INTL, EU, UK, US"
-                  className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base"
-                />
-              </label>
-            </SheetBody>
-
-            <SheetFooter className="border-t border-border px-6 py-4 sm:flex-row sm:justify-end">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setSystemModalOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" size="sm">
-                {editingSystem ? 'Update System' : 'Create System'}
-              </Button>
-            </SheetFooter>
-          </form>
-        </SheetContent>
-      </Sheet>
-
-      {/* SHEET 3: CREATE / EDIT SIZE DEFINITION */}
-      <Sheet open={sizeModalOpen} onOpenChange={setSizeModalOpen}>
-        <SheetContent side="right" className="flex flex-col gap-0 p-0 sm:max-w-md">
-          <SheetHeader className="border-b border-border px-6 py-4">
-            <SheetTitle>{editingSize ? 'Edit Size Definition' : 'Add Size Definition'}</SheetTitle>
-            <SheetDescription className="text-xs">
-              A canonical size label within a system (e.g. S, M, L, XL, 38, 40).
-            </SheetDescription>
-          </SheetHeader>
-          <form
-            key={editingSize?.id ?? `new-size-${sizeParentSystemId}`}
-            onSubmit={onSaveSize}
-            className="flex min-h-0 flex-1 flex-col"
-          >
-            <SheetBody className="space-y-4 px-6 py-4">
-              {!editingSize ? (
-                <label className="block text-xs font-medium text-foreground">
-                  Size System
-                  <NativeSelect
-                    name="sizeSystemId"
-                    defaultValue={sizeParentSystemId}
-                    required
-                    className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base bg-card"
-                  >
-                    {activeSystems.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({s.code})
-                      </option>
-                    ))}
-                  </NativeSelect>
-                </label>
-              ) : null}
-
-              <label className="block text-xs font-medium text-foreground">
-                Display Label
-                <Input
-                  name="label"
-                  defaultValue={editingSize?.label ?? ''}
-                  required
-                  placeholder="e.g. Medium, M, EU 38, UK 10"
-                  className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base"
-                />
-              </label>
-
-              {!editingSize ? (
-                <label className="block text-xs font-medium text-foreground">
-                  Identifier Code
-                  <Input
-                    name="code"
-                    required
-                    pattern="[a-z0-9]+(-[a-z0-9]+)*"
-                    placeholder="e.g. m, eu-38, uk-10"
-                    className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base font-mono"
-                  />
-                </label>
-              ) : null}
-
-              <label className="block text-xs font-medium text-foreground">
-                Deterministic Sort Order
-                <Input
-                  name="sortOrder"
-                  type="number"
-                  min="0"
-                  defaultValue={editingSize?.sortOrder ?? 10}
-                  required
-                  className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base font-mono tabular-nums"
-                />
-                <span className="mt-1 block text-[11px] text-muted-foreground">
-                  Lower numbers display first (e.g. XS = 10, S = 20, M = 30, L = 40).
-                </span>
-              </label>
-            </SheetBody>
-
-            <SheetFooter className="border-t border-border px-6 py-4 sm:flex-row sm:justify-end">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setSizeModalOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" size="sm">
-                {editingSize ? 'Update Size' : 'Add Size'}
-              </Button>
-            </SheetFooter>
-          </form>
-        </SheetContent>
-      </Sheet>
+      <SystemStandardDialog
+        activeDomains={activeDomains}
+        systemModalOpen={systemModalOpen}
+        setSystemModalOpen={setSystemModalOpen}
+        editingSystem={editingSystem}
+        systemParentDomainId={systemParentDomainId}
+        onSaveSystem={onSaveSystem}
+      />
+      <SizeStandardDialog
+        activeSystems={activeSystems}
+        sizeModalOpen={sizeModalOpen}
+        setSizeModalOpen={setSizeModalOpen}
+        editingSize={editingSize}
+        sizeParentSystemId={sizeParentSystemId}
+        onSaveSize={onSaveSize}
+      />
 
       {/* SHEET 4: CREATE / EDIT MEASUREMENT DIMENSION */}
       <Sheet open={measurementModalOpen} onOpenChange={setMeasurementModalOpen}>
@@ -461,5 +302,259 @@ export function StandardsDialogs({
         </SheetContent>
       </Sheet>
     </>
+  );
+}
+
+export function SystemStandardDialog({
+  activeDomains,
+  systemModalOpen,
+  setSystemModalOpen,
+  editingSystem,
+  systemParentDomainId,
+  onSaveSystem,
+  error,
+  saving,
+  selectOnCreate,
+  recoveryAction,
+}: Pick<
+  StandardsDialogsProps,
+  | 'activeDomains'
+  | 'systemModalOpen'
+  | 'setSystemModalOpen'
+  | 'editingSystem'
+  | 'systemParentDomainId'
+  | 'onSaveSystem'
+> & {
+  error?: string;
+  saving?: boolean;
+  selectOnCreate?: boolean;
+  recoveryAction?: React.ReactNode;
+}) {
+  return (
+    <Sheet open={systemModalOpen} onOpenChange={setSystemModalOpen}>
+      <SheetContent side="right" className="flex flex-col gap-0 p-0 sm:max-w-md">
+        <SheetHeader className="border-b border-border px-6 py-4">
+          <SheetTitle>{editingSystem ? 'Edit Size System' : 'Create Size System'}</SheetTitle>
+          <SheetDescription className="text-xs">
+            Size systems standardize sizes within a domain (e.g. International Alpha, EU Numeric).
+          </SheetDescription>
+        </SheetHeader>
+        <form
+          key={editingSystem?.id ?? `new-system-${systemParentDomainId}`}
+          onSubmit={onSaveSystem}
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          <SheetBody className="space-y-4 px-6 py-4">
+            {error ? (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            ) : null}
+            {recoveryAction}
+            {!editingSystem ? (
+              <label className="block text-xs font-medium text-foreground">
+                Parent Domain
+                <NativeSelect
+                  name="sizingDomainId"
+                  defaultValue={systemParentDomainId}
+                  required
+                  className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base bg-card"
+                >
+                  {activeDomains.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </label>
+            ) : null}
+
+            <label className="block text-xs font-medium text-foreground">
+              System Name
+              <Input
+                name="name"
+                defaultValue={editingSystem?.name ?? ''}
+                required
+                placeholder="e.g. International Alpha (XS–3XL)"
+                className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base"
+              />
+            </label>
+
+            {!editingSystem ? (
+              <label className="block text-xs font-medium text-foreground">
+                Identifier Code
+                <Input
+                  name="code"
+                  required
+                  pattern="[a-z0-9]+(-[a-z0-9]+)*"
+                  placeholder="e.g. intl-alpha, eu-numeric"
+                  className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base font-mono"
+                />
+              </label>
+            ) : null}
+
+            <label className="block text-xs font-medium text-foreground">
+              Market / Region Code{' '}
+              <span className="text-muted-foreground font-normal">(optional)</span>
+              <Input
+                name="regionCode"
+                defaultValue={editingSystem?.regionCode ?? ''}
+                placeholder="e.g. INTL, EU, UK, US"
+                className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base"
+              />
+            </label>
+          </SheetBody>
+
+          <SheetFooter className="border-t border-border px-6 py-4 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setSystemModalOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={saving}>
+              {editingSystem
+                ? 'Update System'
+                : saving
+                  ? 'Saving…'
+                  : selectOnCreate
+                    ? 'Create and select'
+                    : 'Create System'}
+            </Button>
+          </SheetFooter>
+        </form>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+export function SizeStandardDialog({
+  activeSystems,
+  sizeModalOpen,
+  setSizeModalOpen,
+  editingSize,
+  sizeParentSystemId,
+  onSaveSize,
+  error,
+  saving,
+  selectOnCreate,
+  recoveryAction,
+}: Pick<
+  StandardsDialogsProps,
+  | 'activeSystems'
+  | 'sizeModalOpen'
+  | 'setSizeModalOpen'
+  | 'editingSize'
+  | 'sizeParentSystemId'
+  | 'onSaveSize'
+> & {
+  error?: string;
+  saving?: boolean;
+  selectOnCreate?: boolean;
+  recoveryAction?: React.ReactNode;
+}) {
+  return (
+    <Sheet open={sizeModalOpen} onOpenChange={setSizeModalOpen}>
+      <SheetContent side="right" className="flex flex-col gap-0 p-0 sm:max-w-md">
+        <SheetHeader className="border-b border-border px-6 py-4">
+          <SheetTitle>{editingSize ? 'Edit Size Definition' : 'Add Size Definition'}</SheetTitle>
+          <SheetDescription className="text-xs">
+            A canonical size label within a system (e.g. S, M, L, XL, 38, 40).
+          </SheetDescription>
+        </SheetHeader>
+        <form
+          key={editingSize?.id ?? `new-size-${sizeParentSystemId}`}
+          onSubmit={onSaveSize}
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          <SheetBody className="space-y-4 px-6 py-4">
+            {error ? (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            ) : null}
+            {recoveryAction}
+            {!editingSize ? (
+              <label className="block text-xs font-medium text-foreground">
+                Size System
+                <NativeSelect
+                  name="sizeSystemId"
+                  defaultValue={sizeParentSystemId}
+                  required
+                  className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base bg-card"
+                >
+                  {activeSystems.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.code})
+                    </option>
+                  ))}
+                </NativeSelect>
+              </label>
+            ) : null}
+
+            <label className="block text-xs font-medium text-foreground">
+              Display Label
+              <Input
+                name="label"
+                defaultValue={editingSize?.label ?? ''}
+                required
+                placeholder="e.g. Medium, M, EU 38, UK 10"
+                className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base"
+              />
+            </label>
+
+            {!editingSize ? (
+              <label className="block text-xs font-medium text-foreground">
+                Identifier Code
+                <Input
+                  name="code"
+                  required
+                  pattern="[a-z0-9]+(-[a-z0-9]+)*"
+                  placeholder="e.g. m, eu-38, uk-10"
+                  className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base font-mono"
+                />
+              </label>
+            ) : null}
+
+            <label className="block text-xs font-medium text-foreground">
+              Deterministic Sort Order
+              <Input
+                name="sortOrder"
+                type="number"
+                min="0"
+                defaultValue={editingSize?.sortOrder ?? 10}
+                required
+                className="mt-1 h-9 text-base md:text-xs pointer-coarse:text-base font-mono tabular-nums"
+              />
+              <span className="mt-1 block text-[11px] text-muted-foreground">
+                Lower numbers display first (e.g. XS = 10, S = 20, M = 30, L = 40).
+              </span>
+            </label>
+          </SheetBody>
+
+          <SheetFooter className="border-t border-border px-6 py-4 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setSizeModalOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={saving}>
+              {editingSize
+                ? 'Update Size'
+                : saving
+                  ? 'Saving…'
+                  : selectOnCreate
+                    ? 'Create and select'
+                    : 'Add Size'}
+            </Button>
+          </SheetFooter>
+        </form>
+      </SheetContent>
+    </Sheet>
   );
 }

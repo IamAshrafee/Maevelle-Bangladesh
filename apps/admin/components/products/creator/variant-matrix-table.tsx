@@ -1,5 +1,8 @@
 'use client';
 
+import { CreateReferenceButton } from './inline-references/actions';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+
 import { useMemo, useState } from 'react';
 import {
   Boxes,
@@ -20,7 +23,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import type { VariantMatrixRow, VariantStockEntry } from './types';
+import type { VariantMatrixRow } from './types';
 import { BarcodeScannerModal } from './barcode-scanner-modal';
 import { QuickPriceMapper } from './quick-price-mapper';
 import { grossMarginPercent, merchandisingCost } from './utils/pricing';
@@ -28,7 +31,6 @@ import { grossMarginPercent, merchandisingCost } from './utils/pricing';
 interface VariantMatrixTableProps {
   readonly matrix: readonly VariantMatrixRow[];
   readonly onUpdateRow: (id: string, updates: Partial<VariantMatrixRow>) => void;
-  readonly onBulkUpdate: (updates: Partial<VariantMatrixRow>, onlyEnabled?: boolean) => void;
   readonly onToggleAll: (enabled: boolean) => void;
   readonly basePrice: string;
   readonly baseCompareAt: string;
@@ -36,13 +38,13 @@ interface VariantMatrixTableProps {
   readonly baseEstimatedCost?: string;
   readonly colors: readonly CatalogColorDto[];
   readonly locations?: readonly WarehouseLocationDto[];
+  readonly preferredStockLocationId: string;
   readonly onRegenerateSkus: () => void;
 }
 
 export function VariantMatrixTable({
   matrix,
   onUpdateRow,
-  onBulkUpdate,
   onToggleAll,
   basePrice,
   baseCompareAt,
@@ -50,6 +52,7 @@ export function VariantMatrixTable({
   baseEstimatedCost,
   colors,
   locations = [],
+  preferredStockLocationId,
   onRegenerateSkus,
 }: VariantMatrixTableProps) {
   const enabledCount = useMemo(() => matrix.filter((r) => r.enabled).length, [matrix]);
@@ -57,6 +60,16 @@ export function VariantMatrixTable({
   const effectiveBaseCost = baseEstimatedCost || baseCost;
   const [bulkStockQuantity, setBulkStockQuantity] = useState('');
   const [showBulkStockPopover, setShowBulkStockPopover] = useState(false);
+  const [locationChoice, setLocationChoice] = useState({ preferred: '', id: '' });
+  const stockLocation =
+    locations.find(
+      (location) =>
+        location.id ===
+        (locationChoice.preferred === preferredStockLocationId
+          ? locationChoice.id
+          : preferredStockLocationId),
+    ) ?? locations[0];
+
   const [scanningRowId, setScanningRowId] = useState<string | null>(null);
 
   // Active color lookup
@@ -64,41 +77,52 @@ export function VariantMatrixTable({
     return new Map(colors.map((c) => [c.id, c]));
   }, [colors]);
 
-  const handleApplyBulkStock = (qtyString: string) => {
-    const qty = parseInt(qtyString, 10);
-    if (isNaN(qty) || qty < 0 || locations.length === 0) return;
-    const defaultLocation = locations[0]!;
-    onBulkUpdate(
-      {
-        initialStock: [
-          {
-            locationId: defaultLocation.id,
-            locationName: defaultLocation.name,
-            quantity: String(qty),
-          },
-        ],
-      },
-      true,
-    );
-    setShowBulkStockPopover(false);
-  };
+  function setStock(row: VariantMatrixRow, location: WarehouseLocationDto, quantity: string) {
+    const initialStock = row.initialStock.filter((entry) => entry.locationId !== location.id);
+    if (quantity)
+      initialStock.push({ locationId: location.id, locationName: location.name, quantity });
+    onUpdateRow(row.id, { initialStock });
+  }
 
-  const handleQuantityStep = (rowId: string, currentVal: string, delta: number) => {
-    const currentNum = parseInt(currentVal || '0', 10);
-    const safeCurrent = isNaN(currentNum) ? 0 : currentNum;
-    const nextVal = Math.max(0, safeCurrent + delta);
-    const locId = locations[0]?.id || 'default-location';
-    const locName = locations[0]?.name || 'Main Warehouse';
-    onUpdateRow(rowId, {
-      initialStock:
-        nextVal > 0
-          ? [{ locationId: locId, locationName: locName, quantity: String(nextVal) }]
-          : [],
+  function handleApplyBulkStock(qtyString: string) {
+    const amount = Number(qtyString);
+    if (!stockLocation || !Number.isSafeInteger(amount) || amount < 0 || !qtyString.trim()) return;
+    matrix.forEach((row) => {
+      if (row.enabled) setStock(row, stockLocation, String(amount));
     });
-  };
+    setShowBulkStockPopover(false);
+  }
+
+  function handleQuantityStep(row: VariantMatrixRow, currentVal: string, delta: number) {
+    if (!stockLocation) return;
+    const next = Math.max(0, (parseInt(currentVal || '0', 10) || 0) + delta);
+    setStock(row, stockLocation, String(next));
+  }
 
   return (
     <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Label htmlFor="matrix-stock-location">Opening stock location</Label>
+        {stockLocation ? (
+          <NativeSelect
+            id="matrix-stock-location"
+            value={stockLocation.id}
+            onChange={(event) =>
+              setLocationChoice({ preferred: preferredStockLocationId, id: event.target.value })
+            }
+            className="max-w-64"
+          >
+            {locations.map((location) => (
+              <NativeSelectOption key={location.id} value={location.id}>
+                {location.name}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        ) : (
+          <p className="text-xs text-muted-foreground">No active stock locations</p>
+        )}
+        <CreateReferenceButton target={{ kind: 'location' }} label="Create stock location" />
+      </div>
       {/* Top Bar with Bulk Actions */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 p-2.5">
         <div className="flex items-center gap-2">
@@ -162,7 +186,7 @@ export function VariantMatrixTable({
               <PopoverContent className="w-64 space-y-2 p-3 text-xs" align="end">
                 <p className="font-semibold text-foreground">Bulk Opening Stock</p>
                 <p className="text-[11px] text-muted-foreground">
-                  Apply units to {locations[0]?.name ?? 'primary warehouse'} for all enabled
+                  Apply units to {stockLocation?.name ?? 'the selected location'} for all enabled
                   variants.
                 </p>
                 <div className="flex items-center gap-2 pt-1">
@@ -306,6 +330,11 @@ export function VariantMatrixTable({
                           </option>
                         ))}
                       </select>
+                      <CreateReferenceButton
+                        target={{ kind: 'color', row: row.id }}
+                        label="Create swatch"
+                        disabled={!row.enabled}
+                      />
                     </div>
                   </td>
 
@@ -418,28 +447,23 @@ export function VariantMatrixTable({
 
                   {/* Opening Stock Column */}
                   <td className="py-2 px-3 align-middle">
-                    {locations.length <= 1 ? (
-                      <div className="relative w-20">
-                        <Input
-                          type="number"
-                          min="0"
-                          step="1"
-                          placeholder="0"
-                          disabled={!row.enabled}
-                          value={row.initialStock?.[0]?.quantity || ''}
-                          className="h-7 text-xs tabular-nums text-center"
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            const locId = locations[0]?.id || 'default-location';
-                            const locName = locations[0]?.name || 'Main Warehouse';
-                            onUpdateRow(row.id, {
-                              initialStock: val
-                                ? [{ locationId: locId, locationName: locName, quantity: val }]
-                                : [],
-                            });
-                          }}
-                        />
-                      </div>
+                    {!stockLocation ? (
+                      <span className="text-xs text-muted-foreground">No location</span>
+                    ) : locations.length === 1 ? (
+                      <Input
+                        type="number"
+                        min="0"
+                        step="1"
+                        placeholder="0"
+                        aria-label={'Opening stock for ' + row.title + ' at ' + stockLocation.name}
+                        disabled={!row.enabled}
+                        value={
+                          row.initialStock.find((entry) => entry.locationId === stockLocation.id)
+                            ?.quantity ?? ''
+                        }
+                        className="h-7 w-20 text-center font-mono text-xs tabular-nums"
+                        onChange={(event) => setStock(row, stockLocation, event.target.value)}
+                      />
                     ) : (
                       <Popover>
                         <PopoverTrigger
@@ -461,7 +485,7 @@ export function VariantMatrixTable({
                           <p className="text-[11px] text-muted-foreground">
                             Allocate opening inventory units per location.
                           </p>
-                          <div className="space-y-2 pt-1">
+                          <div className="max-h-56 space-y-2 overflow-y-auto pt-1">
                             {locations.map((loc) => {
                               const existingQty =
                                 (row.initialStock || []).find((s) => s.locationId === loc.id)
@@ -480,24 +504,8 @@ export function VariantMatrixTable({
                                     placeholder="0"
                                     value={existingQty}
                                     className="h-7 w-20 text-xs tabular-nums text-right"
-                                    onChange={(e) => {
-                                      const newQty = e.target.value;
-                                      const currentList = row.initialStock || [];
-                                      const withoutLoc = currentList.filter(
-                                        (s) => s.locationId !== loc.id,
-                                      );
-                                      const updatedList: VariantStockEntry[] = newQty
-                                        ? [
-                                            ...withoutLoc,
-                                            {
-                                              locationId: loc.id,
-                                              locationName: loc.name,
-                                              quantity: newQty,
-                                            },
-                                          ]
-                                        : withoutLoc;
-                                      onUpdateRow(row.id, { initialStock: updatedList });
-                                    }}
+                                    aria-label={'Opening stock at ' + loc.name}
+                                    onChange={(event) => setStock(row, loc, event.target.value)}
                                   />
                                 </div>
                               );
@@ -548,7 +556,9 @@ export function VariantMatrixTable({
           );
           const costAmount = effectiveCost.amount;
           const margin = grossMarginPercent(row.priceAmount, costAmount);
-          const currentStockQty = row.initialStock?.[0]?.quantity || '0';
+          const currentStockQty =
+            row.initialStock.find((entry) => entry.locationId === stockLocation?.id)?.quantity ??
+            '';
 
           return (
             <div
@@ -617,6 +627,11 @@ export function VariantMatrixTable({
                       </option>
                     ))}
                   </select>
+                  <CreateReferenceButton
+                    target={{ kind: 'color', row: row.id }}
+                    label="Create swatch"
+                    disabled={!row.enabled}
+                  />
                 </div>
               </div>
 
@@ -759,7 +774,7 @@ export function VariantMatrixTable({
                 <div className="space-y-0.5">
                   <Label className="text-xs font-medium">Opening Stock</Label>
                   <p className="text-[11px] text-muted-foreground">
-                    {locations[0]?.name || 'Main Warehouse'}
+                    {stockLocation?.name ?? 'No active stock location'}
                   </p>
                 </div>
 
@@ -768,9 +783,9 @@ export function VariantMatrixTable({
                     type="button"
                     variant="outline"
                     size="icon"
-                    disabled={!row.enabled || parseInt(currentStockQty, 10) <= 0}
+                    disabled={!stockLocation || !row.enabled || Number(currentStockQty) <= 0}
                     className="size-9 rounded-md shrink-0"
-                    onClick={() => handleQuantityStep(row.id, currentStockQty, -1)}
+                    onClick={() => handleQuantityStep(row, currentStockQty, -1)}
                   >
                     <Minus className="size-3.5" />
                   </Button>
@@ -778,16 +793,14 @@ export function VariantMatrixTable({
                     type="number"
                     min="0"
                     value={currentStockQty}
-                    disabled={!row.enabled}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      const locId = locations[0]?.id || 'default-location';
-                      const locName = locations[0]?.name || 'Main Warehouse';
-                      onUpdateRow(row.id, {
-                        initialStock: val
-                          ? [{ locationId: locId, locationName: locName, quantity: val }]
-                          : [],
-                      });
+                    aria-label={
+                      'Opening stock for ' +
+                      row.title +
+                      (stockLocation ? ' at ' + stockLocation.name : '')
+                    }
+                    disabled={!stockLocation || !row.enabled}
+                    onChange={(event) => {
+                      if (stockLocation) setStock(row, stockLocation, event.target.value);
                     }}
                     className="h-9 w-16 text-center text-xs font-mono tabular-nums"
                   />
@@ -795,9 +808,9 @@ export function VariantMatrixTable({
                     type="button"
                     variant="outline"
                     size="icon"
-                    disabled={!row.enabled}
+                    disabled={!stockLocation || !row.enabled}
                     className="size-9 rounded-md shrink-0"
-                    onClick={() => handleQuantityStep(row.id, currentStockQty, 1)}
+                    onClick={() => handleQuantityStep(row, currentStockQty, 1)}
                   >
                     <Plus className="size-3.5" />
                   </Button>

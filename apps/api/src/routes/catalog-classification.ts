@@ -31,11 +31,17 @@ const kind = Type.Union([
   Type.Literal('COLLECTION'),
 ]);
 const slug = Type.String({ pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$' });
-const listQuery = Type.Object({
+const listQueryFields = {
   page: Type.Optional(Type.Integer({ minimum: 1 })),
   pageSize: Type.Optional(Type.Integer({ minimum: 5, maximum: 100 })),
   q: Type.Optional(Type.String({ maxLength: 120 })),
   status: Type.Optional(Type.Union([status, Type.Literal('ALL')])),
+};
+const listQuery = Type.Object(listQueryFields);
+const idPattern = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+const vocabularyQuery = Type.Object({
+  ...listQueryFields,
+  ids: Type.Optional(Type.String({ pattern: '^' + idPattern + '(,' + idPattern + '){0,99}$' })),
 });
 
 export function registerCatalogClassificationRoutes(
@@ -83,7 +89,9 @@ export function registerCatalogClassificationRoutes(
           status: Type.Optional(status),
           position: Type.Optional(Type.Integer({ minimum: 0 })),
           // minLength:1 prevents AJV from coercing null → "" when value is null
-          defaultSizeGuideId: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])),
+          defaultSizeGuideId: Type.Optional(
+            Type.Union([Type.String({ minLength: 1 }), Type.Null()]),
+          ),
         }),
       },
     },
@@ -131,7 +139,9 @@ export function registerCatalogClassificationRoutes(
           // minLength:1 prevents AJV from coercing null → "" when value is null
           parentCategoryId: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])),
           position: Type.Optional(Type.Integer({ minimum: 0 })),
-          defaultSizeGuideId: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])),
+          defaultSizeGuideId: Type.Optional(
+            Type.Union([Type.String({ minLength: 1 }), Type.Null()]),
+          ),
         }),
       },
     },
@@ -172,7 +182,7 @@ export function registerCatalogClassificationRoutes(
 
   app.get(
     '/admin/catalog/vocabulary/:kind',
-    { schema: { params: Type.Object({ kind }), querystring: listQuery } },
+    { schema: { params: Type.Object({ kind }), querystring: vocabularyQuery } },
     async (request, reply) => {
       const context = await requireCatalogCapability(
         database,
@@ -187,10 +197,12 @@ export function registerCatalogClassificationRoutes(
         q?: string;
         status?: CatalogClassificationStatus | 'ALL';
       };
+      const ids = (request.query as { ids?: string }).ids?.split(',');
       return {
         data: await listCatalogVocabulary(database.db, {
           organizationId: context.organizationId,
           kind: (request.params as { kind: CatalogVocabularyKind }).kind,
+          ...(ids ? { ids } : {}),
           ...(query.page === undefined ? {} : { page: query.page }),
           ...(query.pageSize === undefined ? {} : { pageSize: query.pageSize }),
           ...(query.status === undefined ? {} : { status: query.status }),

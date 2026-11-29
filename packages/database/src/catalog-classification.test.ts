@@ -96,6 +96,46 @@ describe('catalog classification', () => {
     ).rejects.toMatchObject({ code: 'CATEGORY_CYCLE' satisfies CatalogDomainError['code'] });
   });
 
+  it('resolves selected vocabulary IDs within the organization and kind', async () => {
+    const context = await fixture();
+    const foreign = await fixture();
+    const [chosen, other, wrongKind, foreignTag] = await Promise.all([
+      createCatalogVocabularyItem(database.db, {
+        ...context,
+        kind: 'TAG',
+        name: 'Chosen',
+        handle: 'chosen',
+      }),
+      createCatalogVocabularyItem(database.db, {
+        ...context,
+        kind: 'TAG',
+        name: 'Other',
+        handle: 'other',
+      }),
+      createCatalogVocabularyItem(database.db, {
+        ...context,
+        kind: 'OCCASION',
+        name: 'Occasion',
+        handle: 'occasion',
+      }),
+      createCatalogVocabularyItem(database.db, {
+        ...foreign,
+        kind: 'TAG',
+        name: 'Foreign',
+        handle: 'foreign',
+      }),
+    ]);
+    const result = await listCatalogVocabulary(database.db, {
+      organizationId: context.organizationId,
+      kind: 'TAG',
+      ids: [chosen.id, wrongKind.id, foreignTag.id],
+    });
+
+    expect(result.items.map((item) => item.id)).toEqual([chosen.id]);
+    expect(result.items.map((item) => item.id)).not.toContain(other.id);
+    expect(result.pagination.totalItems).toBe(1);
+  });
+
   it('manages and assigns active tags, occasions, and collections atomically', async () => {
     const context = await fixture();
     const suffix = crypto.randomUUID().slice(0, 8);

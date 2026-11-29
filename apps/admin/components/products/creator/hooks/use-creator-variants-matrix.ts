@@ -100,10 +100,7 @@ export function useCreatorVariantsMatrix({
         );
 
         if (existing) {
-          return {
-            ...existing,
-            optionSelections: selections,
-          };
+          return { ...existing, optionSelections: selections };
         }
 
         const rowTitle = selections.map((s) => s.valueDisplay).join(' / ');
@@ -177,8 +174,27 @@ export function useCreatorVariantsMatrix({
     setOptionAxes((prev) =>
       prev.map((axis) => {
         if (axis.name.toLowerCase() === axisName.toLowerCase()) {
-          if (axis.values.some((v) => v.label.toLowerCase() === label.toLowerCase())) {
-            return axis;
+          const existing = axis.values.find(
+            (value) => value.label.toLowerCase() === label.toLowerCase(),
+          );
+          if (existing) {
+            if (typeof valInput === 'string') return axis;
+            return {
+              ...axis,
+              values: axis.values.map((value) =>
+                value.id === existing.id
+                  ? {
+                      ...value,
+                      ...(valInput.colorId
+                        ? { colorId: valInput.colorId, colorHex: valInput.colorHex ?? null }
+                        : {}),
+                      ...(valInput.sizeDefinitionId
+                        ? { sizeDefinitionId: valInput.sizeDefinitionId }
+                        : {}),
+                    }
+                  : value,
+              ),
+            };
           }
           const isFirstOnVisual = axis.isVisual && axis.values.length === 0;
           const valObj: OptionValueState = {
@@ -336,7 +352,10 @@ export function useCreatorVariantsMatrix({
       return prev.map((axis) => {
         if (axis.name.toLowerCase() === 'size') {
           const existingLabels = new Set(
-            axis.values.flatMap((v) => [v.label.toLowerCase(), (v.sizeDefinitionId ?? '').toLowerCase()]),
+            axis.values.flatMap((v) => [
+              v.label.toLowerCase(),
+              (v.sizeDefinitionId ?? '').toLowerCase(),
+            ]),
           );
           const newEntries: OptionValueState[] = sizeDefs
             .filter(
@@ -356,8 +375,12 @@ export function useCreatorVariantsMatrix({
           const combined = [...axis.values, ...newEntries];
           const sortOrderMap = new Map(sizeDefs.map((sd) => [sd.id, sd.sortOrder]));
           combined.sort((a, b) => {
-            const orderA = a.sizeDefinitionId ? (sortOrderMap.get(a.sizeDefinitionId) ?? 9999) : 9999;
-            const orderB = b.sizeDefinitionId ? (sortOrderMap.get(b.sizeDefinitionId) ?? 9999) : 9999;
+            const orderA = a.sizeDefinitionId
+              ? (sortOrderMap.get(a.sizeDefinitionId) ?? 9999)
+              : 9999;
+            const orderB = b.sizeDefinitionId
+              ? (sortOrderMap.get(b.sizeDefinitionId) ?? 9999)
+              : 9999;
             return orderA - orderB;
           });
 

@@ -1,5 +1,7 @@
 'use client';
 
+import { CreateReferenceButton } from './inline-references/actions';
+
 import { useState } from 'react';
 import {
   Camera,
@@ -40,6 +42,7 @@ export interface VariantsCardProps {
   readonly matrixRows: readonly VariantMatrixRow[];
   readonly colors: readonly CatalogColorDto[];
   readonly locations?: readonly WarehouseLocationDto[];
+  readonly preferredStockLocationId: string;
   readonly sizeSystemId: string;
   readonly priceAmount: string;
   readonly compareAtAmount: string;
@@ -60,7 +63,6 @@ export interface VariantsCardProps {
   readonly onApplyPresetStructure?: (preset: 'color-size' | 'size-only' | 'single') => void;
   readonly onImportSizesFromSystem: (systemId: string) => void;
   readonly onUpdateMatrixRow: (id: string, updates: Partial<VariantMatrixRow>) => void;
-  readonly onBulkUpdateMatrix: (updates: Partial<VariantMatrixRow>, onlyEnabled?: boolean) => void;
   readonly onToggleAllVariants: (enabled: boolean) => void;
   readonly onRegenerateAllSkus: () => void;
 }
@@ -73,6 +75,7 @@ export function VariantsCard({
   matrixRows,
   colors,
   locations = [],
+  preferredStockLocationId,
   sizeSystemId,
   priceAmount,
   compareAtAmount,
@@ -93,7 +96,6 @@ export function VariantsCard({
   onApplyPresetStructure,
   onImportSizesFromSystem,
   onUpdateMatrixRow,
-  onBulkUpdateMatrix,
   onToggleAllVariants,
   onRegenerateAllSkus,
 }: VariantsCardProps) {
@@ -249,54 +251,58 @@ export function VariantsCard({
 
             <div className="border-t pt-4">
               {/* Multi-Location Opening Stock */}
-              {locations.length > 0 && (
-                <div className="space-y-2">
-                  <div className="flex items-center gap-1.5">
-                    <Label className="font-medium text-xs sm:text-sm">
-                      Opening Inventory by Warehouse
-                    </Label>
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={<span tabIndex={0} className="inline-flex cursor-help" />}
-                      >
-                        <HelpCircle className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        Record initial opening stock during product creation. Movements are logged
-                        atomically with OPENING_BALANCE.
-                      </TooltipContent>
-                    </Tooltip>
-                  </div>
-
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {locations.slice(0, 4).map((loc) => {
-                      const entry = simpleInitialStock.find((s) => s.locationId === loc.id);
-                      return (
-                        <div
-                          key={loc.id}
-                          className="flex items-center gap-2 rounded-md border bg-muted/20 px-2.5 py-1.5"
-                        >
-                          <Package className="size-3.5 text-muted-foreground shrink-0" />
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-[11px] font-medium text-foreground">
-                              {loc.name}
-                            </p>
-                            <p className="text-[10px] text-muted-foreground">{loc.code}</p>
-                          </div>
-                          <Input
-                            type="number"
-                            min="0"
-                            placeholder="0"
-                            value={entry?.quantity ?? ''}
-                            onChange={(e) => onSimpleInitialStockChange?.(loc.id, e.target.value)}
-                            className="h-7 w-16 text-center font-mono text-xs"
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5">
+                  <Label className="font-medium text-xs sm:text-sm">
+                    Opening Inventory by Warehouse
+                  </Label>
+                  <CreateReferenceButton
+                    target={{ kind: 'location' }}
+                    label="Create stock location"
+                  />
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={<span tabIndex={0} className="inline-flex cursor-help" />}
+                    >
+                      <HelpCircle className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      Record initial opening stock during product creation. Movements are logged
+                      atomically with OPENING_BALANCE.
+                    </TooltipContent>
+                  </Tooltip>
                 </div>
-              )}
+
+                <div className="grid max-h-72 gap-2 overflow-y-auto sm:grid-cols-2">
+                  {locations.map((loc) => {
+                    const entry = simpleInitialStock.find((s) => s.locationId === loc.id);
+                    return (
+                      <div
+                        key={loc.id}
+                        className="flex items-center gap-2 rounded-md border bg-muted/20 px-2.5 py-1.5"
+                      >
+                        <Package className="size-3.5 text-muted-foreground shrink-0" />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[11px] font-medium text-foreground">
+                            {loc.name}
+                          </p>
+                          <p className="text-[10px] text-muted-foreground">{loc.code}</p>
+                        </div>
+                        <Input
+                          type="number"
+                          min="0"
+                          placeholder="0"
+                          id={'opening-stock-' + loc.id}
+                          aria-label={'Opening stock at ' + loc.name}
+                          value={entry?.quantity ?? ''}
+                          onChange={(e) => onSimpleInitialStockChange?.(loc.id, e.target.value)}
+                          className="h-7 w-16 text-center font-mono text-xs"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </div>
         ) : (
@@ -573,6 +579,18 @@ export function VariantsCard({
                         </div>
                       </div>
 
+                      {isColor ? (
+                        <CreateReferenceButton
+                          target={{ kind: 'color', axis: axis.name }}
+                          label="Create catalog color"
+                        />
+                      ) : null}
+                      {isSize ? (
+                        <CreateReferenceButton
+                          target={{ kind: 'size' }}
+                          label="Add standard size"
+                        />
+                      ) : null}
                       {/* Quick Swatch Presets for Color Axis */}
                       {isColor && colors.length > 0 && (
                         <div className="space-y-1 pt-1">
@@ -696,7 +714,6 @@ export function VariantsCard({
                 <VariantMatrixTable
                   matrix={matrixRows}
                   onUpdateRow={onUpdateMatrixRow}
-                  onBulkUpdate={onBulkUpdateMatrix}
                   onToggleAll={onToggleAllVariants}
                   basePrice={priceAmount}
                   baseCompareAt={compareAtAmount}
@@ -704,6 +721,7 @@ export function VariantsCard({
                   baseEstimatedCost={estimatedCostAmount}
                   colors={colors}
                   locations={locations}
+                  preferredStockLocationId={preferredStockLocationId}
                   onRegenerateSkus={onRegenerateAllSkus}
                 />
               </div>

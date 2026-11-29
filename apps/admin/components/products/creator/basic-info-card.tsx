@@ -1,5 +1,7 @@
 'use client';
 
+import { CreateReferenceButton } from './inline-references/actions';
+
 import { FileText, HelpCircle } from 'lucide-react';
 import type {
   CatalogAttributeDefinitionDto,
@@ -123,8 +125,13 @@ export function BasicInfoCard({
                 </TooltipContent>
               </Tooltip>
             </div>
+            <CreateReferenceButton
+              target={{ kind: 'type' }}
+              label="Create product type"
+              disabled={typesLoading}
+            />
             <p className="text-[11px] text-muted-foreground">
-              Choose the closest merchandise type. Nothing is selected automatically.
+              Choose the closest merchandise type.
             </p>
           </div>
 
@@ -183,12 +190,23 @@ export function BasicInfoCard({
                   const value = attributeValues[attribute.id] ?? null;
                   return (
                     <div key={attribute.id} className="space-y-1.5">
-                      <Label className="text-xs font-medium">
-                        {attribute.name}
-                        {attribute.required ? (
-                          <span className="ml-0.5 text-destructive">*</span>
+                      <div className="flex flex-wrap items-center justify-between gap-x-2">
+                        <Label
+                          htmlFor={`product-attribute-${attribute.id}`}
+                          className="text-xs font-medium"
+                        >
+                          {attribute.name}
+                          {attribute.required ? (
+                            <span className="ml-0.5 text-destructive">*</span>
+                          ) : null}
+                        </Label>
+                        {attribute.valueType === 'REFERENCE' ? (
+                          <CreateReferenceButton
+                            target={{ kind: 'attribute', attribute }}
+                            label="Add option"
+                          />
                         ) : null}
-                      </Label>
+                      </div>
                       {attribute.valueType === 'BOOLEAN' ? (
                         <TriStateToggle
                           ariaLabel={attribute.name}
@@ -197,6 +215,7 @@ export function BasicInfoCard({
                         />
                       ) : attribute.valueType === 'REFERENCE' ? (
                         <NativeSelect
+                          id={`product-attribute-${attribute.id}`}
                           value={typeof value === 'string' ? value : ''}
                           onChange={(event) =>
                             onAttributeChange(attribute.id, event.target.value || null)
@@ -212,6 +231,7 @@ export function BasicInfoCard({
                         </NativeSelect>
                       ) : (
                         <Input
+                          id={`product-attribute-${attribute.id}`}
                           type={
                             attribute.valueType === 'INTEGER' || attribute.valueType === 'DECIMAL'
                               ? 'number'

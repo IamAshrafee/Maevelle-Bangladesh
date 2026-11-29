@@ -1,12 +1,13 @@
 'use client';
 
+import type { ProductGuideOption } from './types';
+
+import { CreateReferenceButton } from './inline-references/actions';
+import { VocabularyPicker } from './inline-references/vocabulary-picker';
+
 import Link from 'next/link';
 import { Check, ExternalLink, HelpCircle, Ruler } from 'lucide-react';
-import type {
-  CatalogCategoryChoiceDto,
-  CatalogVocabularyItemDto,
-  SizeGuideSummaryDto,
-} from '@maevelle/contracts';
+import type { CatalogCategoryChoiceDto, CatalogVocabularyItemDto } from '@maevelle/contracts';
 
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -16,7 +17,6 @@ import { Textarea } from '@/components/ui/textarea';
 import { Separator } from '@/components/ui/separator';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { Skeleton } from '@/components/ui/skeleton';
 
 import { HierarchicalCategoryPicker } from './hierarchical-category-picker';
 import type { ReadinessChecklistItem, SizingReferenceData } from './types';
@@ -30,16 +30,14 @@ interface OrganizationSidebarProps {
   readonly primaryCategoryId: string;
   readonly recommendedCategoryId?: string | null | undefined;
   readonly tags: readonly CatalogVocabularyItemDto[];
-  readonly tagsLoading?: boolean | undefined;
   readonly selectedTagIds: readonly string[];
   readonly occasions: readonly CatalogVocabularyItemDto[];
-  readonly occasionsLoading?: boolean | undefined;
   readonly selectedOccasionIds: readonly string[];
   readonly collections: readonly CatalogVocabularyItemDto[];
-  readonly collectionsLoading?: boolean | undefined;
   readonly selectedCollectionIds: readonly string[];
   readonly sizingData: SizingReferenceData;
-  readonly sizeGuides: readonly SizeGuideSummaryDto[];
+  readonly sizeGuides: readonly ProductGuideOption[];
+  readonly hasWorkingGuide: boolean;
   readonly sizingLoading?: boolean | undefined;
   readonly sizeSystemId: string;
   readonly sizeGuideId: string;
@@ -72,17 +70,15 @@ export function OrganizationSidebar({
   primaryCategoryId,
   recommendedCategoryId,
   tags,
-  tagsLoading = false,
   selectedTagIds,
   occasions,
-  occasionsLoading = false,
   selectedOccasionIds,
   collections,
-  collectionsLoading = false,
   selectedCollectionIds,
   sizingData,
   sizeGuides,
   sizingLoading = false,
+  hasWorkingGuide,
   sizeSystemId,
   sizeGuideId,
   sizingGuideSource,
@@ -207,6 +203,12 @@ export function OrganizationSidebar({
                 Manage guides <ExternalLink className="size-2.5" />
               </Link>
             </div>
+            <CreateReferenceButton
+              target={{ kind: 'guide' }}
+              label={hasWorkingGuide ? 'Resume size guide' : 'Create size guide'}
+              resume={hasWorkingGuide}
+              disabled={sizingLoading}
+            />
             <NativeSelect
               id="size-guide-source-select"
               disabled={sizingLoading}
@@ -216,7 +218,6 @@ export function OrganizationSidebar({
                   onSizingGuideSourceChange(event.target.value);
                   return;
                 }
-                onSizingGuideSourceChange('DIRECT');
                 onSizeGuideChange(event.target.value);
               }}
               className="text-xs"
@@ -224,6 +225,19 @@ export function OrganizationSidebar({
               <NativeSelectOption value="CATEGORY">
                 {sizingLoading ? 'Loading sizing guides…' : 'Use primary Category guide'}
               </NativeSelectOption>
+              {sizingGuideSource === 'DIRECT' &&
+              sizeGuideId &&
+              !sizeGuides.some(
+                (guide) =>
+                  guide.id === sizeGuideId &&
+                  guide.status === 'ACTIVE' &&
+                  guide.hasPublishedRevision,
+              ) ? (
+                <NativeSelectOption value={sizeGuideId} disabled>
+                  {sizeGuides.find((guide) => guide.id === sizeGuideId)?.name ?? 'Saved guide'}{' '}
+                  (unavailable)
+                </NativeSelectOption>
+              ) : null}
               {sizeGuides
                 .filter((guide) => guide.status === 'ACTIVE' && guide.hasPublishedRevision)
                 .map((guide) => (
@@ -283,6 +297,11 @@ export function OrganizationSidebar({
               Advanced size standard
             </summary>
             <div className="space-y-3 border-t border-border p-3">
+              <CreateReferenceButton
+                target={{ kind: 'system' }}
+                label="Create size system"
+                disabled={sizingLoading}
+              />
               <NativeSelect
                 id="size-system-select"
                 aria-label="Technical size system"
@@ -291,11 +310,13 @@ export function OrganizationSidebar({
                 className="text-xs"
               >
                 <NativeSelectOption value="">Not a selectable-size Product</NativeSelectOption>
-                {sizingData.systems.map((system) => (
-                  <NativeSelectOption key={system.id} value={system.id}>
-                    {system.name}
-                  </NativeSelectOption>
-                ))}
+                {sizingData.systems
+                  .filter((system) => system.status === 'ACTIVE' || system.id === sizeSystemId)
+                  .map((system) => (
+                    <NativeSelectOption key={system.id} value={system.id}>
+                      {system.name}
+                    </NativeSelectOption>
+                  ))}
               </NativeSelect>
               {sizeSystemId ? (
                 <div className="flex flex-wrap gap-1.5">
@@ -327,116 +348,24 @@ export function OrganizationSidebar({
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {/* Marketing Tags */}
-          <div className="space-y-2">
-            <Label className="text-xs font-medium">Marketing Tags</Label>
-            <div className="flex flex-wrap gap-1">
-              {tagsLoading ? (
-                <>
-                  <Skeleton className="h-6 w-16 rounded-md" />
-                  <Skeleton className="h-6 w-20 rounded-md" />
-                  <Skeleton className="h-6 w-14 rounded-md" />
-                </>
-              ) : (
-                tags.map((tag) => {
-                  const isSelected = selectedTagIds.includes(tag.id);
-                  return (
-                    <button
-                      key={tag.id}
-                      type="button"
-                      className={`rounded-md border px-2 py-0.5 text-xs transition-colors duration-150 ${
-                        isSelected
-                          ? 'border-primary bg-primary-subtle text-primary-hover dark:text-primary font-medium'
-                          : 'border-input bg-background hover:bg-muted text-foreground'
-                      }`}
-                      onClick={() => onToggleTag(tag.id)}
-                    >
-                      {tag.name}
-                    </button>
-                  );
-                })
-              )}
-              {!tagsLoading && tags.length === 0 && (
-                <span className="text-[11px] text-muted-foreground italic">
-                  No active tags configured
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Occasions */}
-          <div className="space-y-2">
-            <Label className="text-xs font-medium">Occasions</Label>
-            <div className="flex flex-wrap gap-1">
-              {occasionsLoading ? (
-                <>
-                  <Skeleton className="h-6 w-16 rounded-md" />
-                  <Skeleton className="h-6 w-20 rounded-md" />
-                  <Skeleton className="h-6 w-14 rounded-md" />
-                </>
-              ) : (
-                occasions.map((occ) => {
-                  const isSelected = selectedOccasionIds.includes(occ.id);
-                  return (
-                    <button
-                      key={occ.id}
-                      type="button"
-                      className={`rounded-md border px-2 py-0.5 text-xs transition-colors duration-150 ${
-                        isSelected
-                          ? 'border-primary bg-primary-subtle text-primary-hover dark:text-primary font-medium'
-                          : 'border-input bg-background hover:bg-muted text-foreground'
-                      }`}
-                      onClick={() => onToggleOccasion(occ.id)}
-                    >
-                      {occ.name}
-                    </button>
-                  );
-                })
-              )}
-              {!occasionsLoading && occasions.length === 0 && (
-                <span className="text-[11px] text-muted-foreground italic">
-                  No active occasions configured
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Collections */}
-          <div className="space-y-2">
-            <Label className="text-xs font-medium">Collections</Label>
-            <div className="flex flex-wrap gap-1">
-              {collectionsLoading ? (
-                <>
-                  <Skeleton className="h-6 w-16 rounded-md" />
-                  <Skeleton className="h-6 w-20 rounded-md" />
-                  <Skeleton className="h-6 w-14 rounded-md" />
-                </>
-              ) : (
-                collections.map((coll) => {
-                  const isSelected = selectedCollectionIds.includes(coll.id);
-                  return (
-                    <button
-                      key={coll.id}
-                      type="button"
-                      className={`rounded-md border px-2 py-0.5 text-xs transition-colors duration-150 ${
-                        isSelected
-                          ? 'border-primary bg-primary-subtle text-primary-hover dark:text-primary font-medium'
-                          : 'border-input bg-background hover:bg-muted text-foreground'
-                      }`}
-                      onClick={() => onToggleCollection(coll.id)}
-                    >
-                      {coll.name}
-                    </button>
-                  );
-                })
-              )}
-              {!collectionsLoading && collections.length === 0 && (
-                <span className="text-[11px] text-muted-foreground italic">
-                  No active collections configured
-                </span>
-              )}
-            </div>
-          </div>
+          <VocabularyPicker
+            kind="TAG"
+            selectedIds={selectedTagIds}
+            recent={tags}
+            onToggle={onToggleTag}
+          />
+          <VocabularyPicker
+            kind="OCCASION"
+            selectedIds={selectedOccasionIds}
+            recent={occasions}
+            onToggle={onToggleOccasion}
+          />
+          <VocabularyPicker
+            kind="COLLECTION"
+            selectedIds={selectedCollectionIds}
+            recent={collections}
+            onToggle={onToggleCollection}
+          />
         </CardContent>
       </Card>
     </div>

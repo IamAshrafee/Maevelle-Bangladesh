@@ -1,5 +1,6 @@
 'use client';
 
+import { useAdminCapability } from '@/components/admin-capabilities';
 import {
   Archive,
   ArrowLeft,
@@ -72,10 +73,19 @@ import {
 import { GuideMeasurementMatrix } from './guide-measurement-matrix';
 import { GuideDetailDialogs } from './guide-detail-dialogs';
 
-export function SizeGuideStudioConsole() {
+export function SizeGuideStudioConsole({
+  embedded,
+}: {
+  embedded?: {
+    guideId: string;
+    onUse: (guide: SizeGuideDetailDto) => void;
+    onPendingChange: (saving: boolean, dirty: boolean) => void;
+  };
+} = {}) {
   const router = useRouter();
   const params = useParams();
-  const guideId = String(params?.guideId ?? '');
+  const guideId = embedded?.guideId ?? String(params?.guideId ?? '');
+  const canPublish = useAdminCapability('sizing.guides.publish');
 
   const [guide, setGuide] = useState<SizeGuideDetailDto | null>(null);
   const [availableMeasurements, setAvailableMeasurements] = useState<
@@ -124,6 +134,20 @@ export function SizeGuideStudioConsole() {
   const [metaFitNotes, setMetaFitNotes] = useState('');
   const [metaDirty, setMetaDirty] = useState(false);
   const [metaSaving, setMetaSaving] = useState(false);
+
+  const saving =
+    busy ||
+    metaSaving ||
+    Boolean(inlineSavingKey) ||
+    cellSaving ||
+    rowSaving ||
+    guideSaving ||
+    importBusy;
+  const onPendingChange = embedded?.onPendingChange;
+  useEffect(() => {
+    onPendingChange?.(saving, metaDirty);
+  }, [onPendingChange, saving, metaDirty]);
+  const pending = saving || metaDirty;
 
   const load = useCallback(async () => {
     if (!guideId) return;
@@ -317,7 +341,7 @@ export function SizeGuideStudioConsole() {
   }
 
   async function reviewPublication() {
-    if (!activeRevision || !guide || activeRevision.status !== 'DRAFT') return;
+    if (!canPublish || !activeRevision || !guide || activeRevision.status !== 'DRAFT') return;
     if (metaDirty || metaSaving || inlineSavingKey) {
       setFeedback({
         message: 'Wait for working changes to finish saving before reviewing publication.',
@@ -341,7 +365,7 @@ export function SizeGuideStudioConsole() {
   }
 
   async function publishRevision() {
-    if (!publishPreview) return;
+    if (!canPublish || !publishPreview) return;
     await mutate(
       () =>
         publishReviewedSizeGuideRevision(
@@ -946,13 +970,15 @@ export function SizeGuideStudioConsole() {
     return (
       <AdminPage>
         <div>
-          <Link
-            href="/sizing/guides"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground mb-3 transition-colors"
-          >
-            <ArrowLeft className="size-3.5" />
-            <span>Back to Size Guides</span>
-          </Link>
+          {!embedded ? (
+            <Link
+              href="/sizing/guides"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground mb-3 transition-colors"
+            >
+              <ArrowLeft className="size-3.5" />
+              <span>Back to Size Guides</span>
+            </Link>
+          ) : null}
 
           <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4 border-b border-border pb-5">
             <div className="min-w-0 space-y-2">
@@ -999,13 +1025,15 @@ export function SizeGuideStudioConsole() {
     <AdminPage>
       {/* Guide header */}
       <div>
-        <Link
-          href="/sizing/guides"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground mb-3 transition-colors"
-        >
-          <ArrowLeft className="size-3.5" />
-          <span>Back to Size Guides</span>
-        </Link>
+        {!embedded ? (
+          <Link
+            href="/sizing/guides"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground mb-3 transition-colors"
+          >
+            <ArrowLeft className="size-3.5" />
+            <span>Back to Size Guides</span>
+          </Link>
+        ) : null}
 
         <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4 border-b border-border pb-5">
           <div className="min-w-0 space-y-1.5">
@@ -1038,17 +1066,19 @@ export function SizeGuideStudioConsole() {
               <span>·</span>
               <span className="font-mono">{guide.sizeSystemName ?? 'Unbound Custom Chart'}</span>
               <span>·</span>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setShowLinkedDrawer(true)}
-                className="h-6 px-1.5 text-xs text-primary hover:bg-primary/10"
-              >
-                <span>
-                  {guide.products.length} products · {guide.categories.length} categories
-                </span>
-                <ExternalLink className="size-3 ml-1" />
-              </Button>
+              {!embedded ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowLinkedDrawer(true)}
+                  className="h-6 px-1.5 text-xs text-primary hover:bg-primary/10"
+                >
+                  <span>
+                    {guide.products.length} products · {guide.categories.length} categories
+                  </span>
+                  <ExternalLink className="size-3 ml-1" />
+                </Button>
+              ) : null}
             </div>
 
             {guide.description ? (
@@ -1068,7 +1098,7 @@ export function SizeGuideStudioConsole() {
               <Eye className="size-3.5" />
               <span>Customer preview</span>
             </Button>
-            {activeRevision?.status === 'DRAFT' && guide.status === 'ACTIVE' ? (
+            {canPublish && activeRevision?.status === 'DRAFT' && guide.status === 'ACTIVE' ? (
               <Button
                 size="sm"
                 disabled={busy || activeRevision.rows.length === 0}
@@ -1110,37 +1140,54 @@ export function SizeGuideStudioConsole() {
               </Button>
             ) : null}
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setDuplicateName(`${guide.name} (Copy)`);
-                setShowDuplicateModal(true);
-              }}
-              className="min-h-10 sm:min-h-9 touch-manipulation text-xs gap-1"
-            >
-              <Copy className="size-3.5" />
-              <span>Duplicate</span>
-            </Button>
+            {embedded ? (
+              <Button
+                type="button"
+                disabled={
+                  pending ||
+                  loading ||
+                  guide.status !== 'ACTIVE' ||
+                  !guide.currentPublishedRevisionId
+                }
+                onClick={() => embedded.onUse(guide)}
+              >
+                Use this guide
+              </Button>
+            ) : (
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setDuplicateName(`${guide.name} (Copy)`);
+                    setShowDuplicateModal(true);
+                  }}
+                  className="min-h-10 sm:min-h-9 touch-manipulation text-xs gap-1"
+                >
+                  <Copy className="size-3.5" />
+                  <span>Duplicate</span>
+                </Button>
 
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={busy}
-              onClick={() => void toggleGuideLifecycle()}
-              className={`min-h-10 sm:min-h-9 touch-manipulation text-xs gap-1 ${
-                guide.status === 'ACTIVE'
-                  ? 'text-destructive hover:bg-destructive/10'
-                  : 'text-success hover:bg-success/10'
-              }`}
-            >
-              {guide.status === 'ACTIVE' ? (
-                <Archive className="size-3.5" />
-              ) : (
-                <RotateCcw className="size-3.5" />
-              )}
-              <span>{guide.status === 'ACTIVE' ? 'Archive' : 'Restore'}</span>
-            </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void toggleGuideLifecycle()}
+                  className={`min-h-10 sm:min-h-9 touch-manipulation text-xs gap-1 ${
+                    guide.status === 'ACTIVE'
+                      ? 'text-destructive hover:bg-destructive/10'
+                      : 'text-success hover:bg-success/10'
+                  }`}
+                >
+                  {guide.status === 'ACTIVE' ? (
+                    <Archive className="size-3.5" />
+                  ) : (
+                    <RotateCcw className="size-3.5" />
+                  )}
+                  <span>{guide.status === 'ACTIVE' ? 'Archive' : 'Restore'}</span>
+                </Button>
+              </>
+            )}
           </div>
         </div>
       </div>

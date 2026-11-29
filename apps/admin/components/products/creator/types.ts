@@ -141,6 +141,11 @@ export interface ReadinessChecklistItem {
   readonly isComplete: boolean;
 }
 
+export type ProductGuideOption = Pick<
+  SizeGuideSummaryDto,
+  'id' | 'name' | 'status' | 'sizingDomainId' | 'sizeSystemId' | 'hasPublishedRevision'
+>;
+
 export interface ProductCreatorReferences {
   readonly types: readonly CatalogProductTypeDefinitionDto[];
   readonly categories: readonly CatalogCategoryChoiceDto[];
@@ -149,7 +154,7 @@ export interface ProductCreatorReferences {
   readonly occasions: readonly CatalogVocabularyItemDto[];
   readonly collections: readonly CatalogVocabularyItemDto[];
   readonly sizingData: SizingReferenceData;
-  readonly sizeGuides: readonly SizeGuideSummaryDto[];
+  readonly sizeGuides: readonly ProductGuideOption[];
   readonly locations: readonly WarehouseLocationDto[];
 }
 
@@ -157,9 +162,6 @@ export interface ReferenceLoadingStates {
   readonly types: boolean;
   readonly categories: boolean;
   readonly colors: boolean;
-  readonly tags: boolean;
-  readonly occasions: boolean;
-  readonly collections: boolean;
   readonly sizing: boolean;
   readonly sizeGuides: boolean;
   readonly locations: boolean;
@@ -170,9 +172,6 @@ export interface ReferenceErrors {
   readonly types?: string | null;
   readonly categories?: string | null;
   readonly colors?: string | null;
-  readonly tags?: string | null;
-  readonly occasions?: string | null;
-  readonly collections?: string | null;
   readonly sizing?: string | null;
   readonly sizeGuides?: string | null;
   readonly locations?: string | null;

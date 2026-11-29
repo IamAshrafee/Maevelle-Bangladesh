@@ -4,7 +4,10 @@ import { CatalogDomainError } from './catalog.js';
 import type { DatabaseSchema } from './index.js';
 import { appendAuditEvent } from './platform.js';
 import { assignProductCollections } from './merchandising/collection-membership.js';
-import { createMerchandisingCollection, saveCollectionMetadata } from './merchandising/collections.js';
+import {
+  createMerchandisingCollection,
+  saveCollectionMetadata,
+} from './merchandising/collections.js';
 
 export type CatalogClassificationStatus = 'ACTIVE' | 'INACTIVE' | 'ARCHIVED';
 export type CatalogVocabularyKind = 'TAG' | 'OCCASION' | 'COLLECTION';
@@ -279,7 +282,9 @@ export async function updateManagedCategory(
   },
 ): Promise<void> {
   await withClassificationTransaction(db, async (transaction) => {
-    await sql`select pg_advisory_xact_lock(hashtextextended(${input.organizationId}::text, 3228))`.execute(transaction);
+    await sql`select pg_advisory_xact_lock(hashtextextended(${input.organizationId}::text, 3228))`.execute(
+      transaction,
+    );
     const existing = await sql<{ name: string; handle: string; version: string }>`
       select name,handle,version::text from catalog.categories
       where organization_id=${input.organizationId} and id=${input.categoryId} for update
@@ -342,7 +347,7 @@ export async function updateManagedCategory(
 
 export async function listCatalogVocabulary(
   db: Kysely<DatabaseSchema>,
-  input: ListInput & { kind: CatalogVocabularyKind },
+  input: ListInput & { kind: CatalogVocabularyKind; ids?: readonly string[] },
 ): Promise<{
   items: readonly CatalogVocabularyView[];
   pagination: { page: number; pageSize: number; totalItems: number; totalPages: number };
@@ -376,6 +381,7 @@ export async function listCatalogVocabulary(
         collection.version,collection.updated_at,(select count(*)::integer from catalog.product_collections item where item.organization_id=${input.organizationId} and item.collection_id=collection.id)
       from catalog.collections collection where collection.organization_id=${input.organizationId}
     ), filtered as (select * from vocabulary where kind=${input.kind}
+      ${input.ids?.length ? sql`and id::text in (${sql.join(input.ids.map((id) => id.toLowerCase()))})` : sql``}
       and (${status}::text is null or status=${status})
       and (${query}::text is null or name ilike ('%' || ${query} || '%') or handle ilike ('%' || ${query} || '%')))
     select *,count(*) over()::text total_count from filtered
@@ -434,7 +440,10 @@ export async function createCatalogVocabularyItem(
 ): Promise<{ id: string }> {
   if (input.kind === 'COLLECTION') {
     const { status, ...metadata } = input;
-    const collection = await createMerchandisingCollection(db, { ...metadata, legacyStatus: status ?? 'ACTIVE' });
+    const collection = await createMerchandisingCollection(db, {
+      ...metadata,
+      legacyStatus: status ?? 'ACTIVE',
+    });
     return { id: collection.id };
   }
   const identity = validateIdentity(input.name, input.handle);
@@ -484,7 +493,10 @@ export async function updateCatalogVocabularyItem(
   if (input.kind === 'COLLECTION') {
     const { status, ...metadata } = input;
     await saveCollectionMetadata(db, {
-      ...metadata, collectionId: input.itemId, version: input.expectedVersion, legacyStatus: status,
+      ...metadata,
+      collectionId: input.itemId,
+      version: input.expectedVersion,
+      legacyStatus: status,
     });
     return;
   }
@@ -534,10 +546,7 @@ export async function setCatalogProductVocabulary(
       ['occasions', [...new Set(input.occasionIds)]],
     ] as const) {
       if (ids.length === 0) continue;
-      const source =
-        table === 'tags'
-          ? sql`catalog.tags`
-          : sql`catalog.occasions`;
+      const source = table === 'tags' ? sql`catalog.tags` : sql`catalog.occasions`;
       const valid = await sql<{ id: string }>`select id from ${source}
         where organization_id=${input.organizationId} and status='ACTIVE' and id=any(${ids}::uuid[])`.execute(
         transaction,
