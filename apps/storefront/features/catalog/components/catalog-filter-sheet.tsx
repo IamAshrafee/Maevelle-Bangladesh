@@ -16,6 +16,11 @@ import {
   parseCatalogSearchParams,
   type CatalogQuery,
 } from '../search-params';
+import {
+  CatalogFacetOptions,
+  catalogChoiceClass,
+  catalogControlClass,
+} from './catalog-facet-options';
 
 type FilterSheetProps = {
   readonly open: boolean;
@@ -30,10 +35,20 @@ const priceFields = [
   { name: 'minimumPrice', label: 'Minimum (৳)' },
   { name: 'maximumPrice', label: 'Maximum (৳)' },
 ] as const;
-const choiceClass =
-  'flex min-h-12 cursor-pointer items-center gap-3 rounded-lg px-2 py-2 text-body-md hover:bg-surface-container-low';
-const controlClass =
-  'size-5 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus';
+const facetPriority = ['option:size', 'color', 'option:color'];
+const pricePattern = new RegExp(`^${catalogMoneyPattern}$`, 'u');
+type PriceField = (typeof priceFields)[number]['name'];
+
+function facetOrder(key: string) {
+  const position = facetPriority.indexOf(key);
+  return position < 0 ? facetPriority.length : position;
+}
+
+function priceInput(value: FormDataEntryValue | null) {
+  return String(value ?? '')
+    .trim()
+    .replace(/[০-৯]/gu, (digit) => String(digit.charCodeAt(0) - '০'.charCodeAt(0)));
+}
 
 export function CatalogFilterSheet({
   open,
@@ -46,6 +61,7 @@ export function CatalogFilterSheet({
   const id = useId();
   const [resetCount, setResetCount] = useState(0);
   const [error, setError] = useState('');
+  const [priceError, setPriceError] = useState<{ field: PriceField; message: string } | null>(null);
   const draft = resetCount ? {} : query;
   const selected = new Set(draft.facet);
   const known = new Set(
@@ -53,15 +69,32 @@ export function CatalogFilterSheet({
   );
   const unavailableSelections = [...selected].filter((value) => !known.has(value));
   const choices = Object.entries(availabilityLabels) as [keyof typeof availabilityLabels, string][];
+  const orderedFacets = [...facets].sort(
+    (left, right) => facetOrder(left.key) - facetOrder(right.key),
+  );
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const minimumPrice = String(form.get('minimumPrice') ?? '').trim();
-    const maximumPrice = String(form.get('maximumPrice') ?? '').trim();
+    const element = event.currentTarget;
+    const form = new FormData(element);
+    const minimumPrice = priceInput(form.get('minimumPrice'));
+    const maximumPrice = priceInput(form.get('maximumPrice'));
+    setError('');
+    setPriceError(null);
+    function rejectPrice(field: PriceField, message: string) {
+      setPriceError({ field, message });
+      element.querySelector<HTMLInputElement>(`[name="${field}"]`)?.focus();
+    }
+    if (minimumPrice && !pricePattern.test(minimumPrice)) {
+      rejectPrice('minimumPrice', 'Enter a price such as 1500 or 1500.50.');
+      return;
+    }
+    if (maximumPrice && !pricePattern.test(maximumPrice)) {
+      rejectPrice('maximumPrice', 'Enter a price such as 1500 or 1500.50.');
+      return;
+    }
     if (minimumPrice && maximumPrice && compareMoneyAmounts(minimumPrice, maximumPrice) > 0) {
-      setError('Enter a maximum price that is at least the minimum price.');
-      event.currentTarget.querySelector<HTMLInputElement>('[name="maximumPrice"]')?.focus();
+      rejectPrice('maximumPrice', 'Enter a maximum price that is at least the minimum price.');
       return;
     }
     const facet = form.getAll('facet').map(String);
@@ -95,6 +128,7 @@ export function CatalogFilterSheet({
             onClick={() => {
               setResetCount((n) => n + 1);
               setError('');
+              setPriceError(null);
             }}
           >
             Clear all
@@ -124,18 +158,20 @@ export function CatalogFilterSheet({
                   autoComplete="off"
                   className="max-md:text-base pointer-coarse:text-base"
                   defaultValue={draft[name]}
+                  hasError={priceError?.field === name}
+                  aria-describedby={priceError?.field === name ? `${id}-price-error` : undefined}
                   inputMode="decimal"
                   maxLength={21}
                   name={name}
-                  pattern={catalogMoneyPattern}
+                  onChange={() => setPriceError(null)}
                   sizeVariant="lg"
                 />
               </label>
             ))}
           </div>
-          {error && (
-            <p role="alert" className="mt-2 text-body-sm text-error">
-              {error}
+          {priceError && (
+            <p id={`${id}-price-error`} role="alert" className="mt-2 text-body-sm text-error">
+              {priceError.message}
             </p>
           )}
         </fieldset>
@@ -145,9 +181,9 @@ export function CatalogFilterSheet({
             <p aria-hidden="true" className="text-headline-sm font-semibold">
               Availability
             </p>
-            <label className={choiceClass}>
+            <label className={catalogChoiceClass}>
               <input
-                className={controlClass}
+                className={catalogControlClass}
                 name="availability"
                 value=""
                 type="radio"
@@ -158,9 +194,9 @@ export function CatalogFilterSheet({
             {choices
               .filter(([value]) => availability[value] > 0 || draft.availability === value)
               .map(([value, label]) => (
-                <label className={choiceClass} key={value}>
+                <label className={catalogChoiceClass} key={value}>
                   <input
-                    className={controlClass}
+                    className={catalogControlClass}
                     name="availability"
                     value={value}
                     type="radio"
@@ -174,29 +210,8 @@ export function CatalogFilterSheet({
               ))}
           </fieldset>
         )}
-        {facets.map((facet) => (
-          <fieldset key={facet.key} className="min-w-0 py-4">
-            <legend className="sr-only">{facet.label}</legend>
-            <p aria-hidden="true" className="text-headline-sm font-semibold wrap-anywhere">
-              {facet.label}
-            </p>
-            {facet.options.map((option) => {
-              const value = `${facet.key}=${option.value}`;
-              return (
-                <label className={choiceClass} key={value}>
-                  <input
-                    className={controlClass}
-                    name="facet"
-                    value={value}
-                    type="checkbox"
-                    defaultChecked={selected.has(value)}
-                  />
-                  <span className="flex-1 wrap-anywhere">{option.label}</span>
-                  <span className="tabular-nums text-on-surface-variant">{option.count}</span>
-                </label>
-              );
-            })}
-          </fieldset>
+        {orderedFacets.map((facet) => (
+          <CatalogFacetOptions key={facet.key} facet={facet} selected={selected} />
         ))}
         {unavailableSelections.length > 0 && (
           <fieldset className="min-w-0 py-4">
@@ -205,9 +220,9 @@ export function CatalogFilterSheet({
               Unavailable selections
             </p>
             {unavailableSelections.map((value) => (
-              <label key={value} className={choiceClass}>
+              <label key={value} className={catalogChoiceClass}>
                 <input
-                  className={controlClass}
+                  className={catalogControlClass}
                   defaultChecked
                   name="facet"
                   type="checkbox"
@@ -217,6 +232,11 @@ export function CatalogFilterSheet({
               </label>
             ))}
           </fieldset>
+        )}
+        {error && (
+          <p role="alert" className="py-3 text-body-sm text-error">
+            {error}
+          </p>
         )}
       </form>
     </BottomSheet>
