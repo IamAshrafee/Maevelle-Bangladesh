@@ -32,6 +32,10 @@ function positiveInteger(value: string | undefined, maximum: number) {
   if (numeric >= 1 && numeric <= maximum) return numeric;
 }
 
+export function parseCatalogPage(value: string | undefined) {
+  return positiveInteger(value, limits.page);
+}
+
 function parseFacets(input: StorefrontSearchParams['facet']) {
   const groups = new Set<string>();
   const selected = new Set<string>();
@@ -74,7 +78,7 @@ export function parseCatalogSearchParams(parameters: StorefrontSearchParams): Ca
     minimumPrice && maximumPrice && compareMoneyAmounts(minimumPrice, maximumPrice) > 0;
   const sort = firstParameter(parameters.sort) as StorefrontDiscoverySortDto | undefined;
   const availability = firstParameter(parameters.availability);
-  const page = positiveInteger(firstParameter(parameters.page), limits.page);
+  const page = parseCatalogPage(firstParameter(parameters.page));
   const pageSize = positiveInteger(firstParameter(parameters.pageSize), limits.pageSize);
   const facet = parseFacets(parameters.facet);
   return {

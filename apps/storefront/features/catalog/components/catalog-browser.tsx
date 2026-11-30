@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import Link from 'next/link';
+import type { CollectionDiscoveryDto, StorefrontDiscoveryResultDto } from '@maevelle/contracts';
 import { SearchTracker } from '@/components/analytics/search-tracker';
 import { Money } from '@/components/commerce/price';
 import { CloseIcon } from '@/components/ui/icons';
@@ -17,23 +18,23 @@ import { CatalogToolbar } from './catalog-toolbar';
 import { catalogLinkStyle } from './listing-layout';
 import { ProductGrid } from './product-grid';
 
-export async function CatalogBrowser({
-  pathname,
-  query,
-  categoryPath,
-  collectionHandle,
-  automaticSource,
-  emptyHeading,
-  emptyMessage,
-}: {
+type CatalogResultsProps = {
   readonly pathname: string;
   readonly query: CatalogQuery;
-  readonly categoryPath?: string;
-  readonly collectionHandle?: string;
   readonly automaticSource?: 'new-arrivals' | 'sale';
   readonly emptyHeading?: string;
   readonly emptyMessage?: string;
+};
+
+export async function CatalogBrowser({
+  categoryPath,
+  collectionHandle,
+  ...props
+}: CatalogResultsProps & {
+  readonly categoryPath?: string;
+  readonly collectionHandle?: string;
 }) {
+  const { query, automaticSource } = props;
   const result = await (
     collectionHandle
       ? searchPublicCollection(collectionHandle, query)
@@ -43,6 +44,19 @@ export async function CatalogBrowser({
   ).catch(() => null);
   if (!result) return <CatalogRetry />;
 
+  return <CatalogResults {...props} result={result} />;
+}
+
+export function CatalogResults({
+  pathname,
+  query,
+  automaticSource,
+  emptyHeading,
+  emptyMessage,
+  result,
+}: CatalogResultsProps & {
+  readonly result: StorefrontDiscoveryResultDto | CollectionDiscoveryDto;
+}) {
   const { pagination, applied } = result;
   const collection = 'collection' in result ? result.collection.collection : undefined;
   const category = result.category?.category;

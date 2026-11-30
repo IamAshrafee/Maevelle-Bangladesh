@@ -5,7 +5,7 @@ The executable baseline is `apps/storefront/lib/seo/route-policy.ts`. Semantic s
 | Route | Index | Canonical | Sitemap | Structured data / notes |
 | --- | --- | --- | --- | --- |
 | `/` | redirect | — | no | Temporarily redirects to `/shop` with status 307 and preserves query parameters |
-| `/shop` | yes | self | yes | Storefront entry point until the homepage is ready |
+| `/shop` | yes for valid, unfiltered pages | self, retaining the page number after page one | first page | Invalid pages return 404. A failed catalog read returns a server error with a browser retry. |
 | `/categories` | yes | self | yes | Breadcrumb expected in Task 2/catalog work |
 | `/categories/[...path]` | yes when category exists | clean category path | yes | Breadcrumb expected; filters remain canonicalized to the category |
 | `/products/[handle]` | yes when published | current parent Product handle | pending product sitemap endpoint | Product, Offer, AggregateRating/Review when visible and legitimate, FAQ, Breadcrumb |

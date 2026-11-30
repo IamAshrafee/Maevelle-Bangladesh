@@ -1,3 +1,13 @@
+## Shop All
+
+Browse availability now classifies each product within its matching variant
+scope. Shop renders its initial grid before streaming, uses the published
+Recommended order by default, returns 404 for invalid pages, and provides
+browser recovery with a server error during catalog outages. Local qualification
+used an isolated populated catalog. Continue with customer discovery controls
+and a live Shop readiness and preview workflow in Admin. Verify the actual
+published assortment and checkout on the intended environment before release.
+
 ## Storefront Announcement Bar
 
 Phase 1 adds migration `3248_storefront_announcements`, the Announcements Admin
