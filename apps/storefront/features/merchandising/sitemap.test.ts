@@ -63,6 +63,7 @@ describe('Storefront sitemap generation', () => {
     listCollections.mockImplementation(async (page = 1) => publicPage(page));
     const paths = (await sitemap()).map(({ url }) => new URL(url).pathname);
 
+    expect(paths).not.toContain('/');
     expect(listCollections.mock.calls).toEqual([
       [1, pageSize],
       [2, pageSize],

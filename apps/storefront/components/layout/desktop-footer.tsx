@@ -54,9 +54,9 @@ export function DesktopFooter({
           {/* Brand Intro */}
           <div className="max-w-md space-y-2.5">
             <Link
-              aria-label={`${storeName} Home`}
+              aria-label={`Shop ${storeName}`}
               className="inline-flex flex-col group select-none cursor-pointer"
-              href="/"
+              href="/shop"
             >
               <span className="font-serif text-2xl font-semibold leading-none tracking-tight text-primary transition-colors duration-150 group-hover:text-primary-hover">
                 {storeName}

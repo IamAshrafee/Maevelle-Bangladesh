@@ -100,7 +100,7 @@ function ReviewSubmitContent() {
             Please verify the link sent in your delivery notification email or SMS.
           </p>
           <div className="state-card-actions">
-            <Link href="/" className="state-action-btn primary">
+            <Link href="/shop" className="state-action-btn primary">
               Return to Storefront
             </Link>
           </div>
@@ -151,7 +151,7 @@ function ReviewSubmitContent() {
               >
                 Edit Your Review
               </button>
-              <Link href="/" className="state-action-btn secondary">
+              <Link href="/shop" className="state-action-btn secondary">
                 Continue Shopping
               </Link>
             </div>
@@ -243,7 +243,7 @@ function ReviewSubmitContent() {
           <h1>{info.title}</h1>
           <p>{info.description}</p>
           <div className="state-card-actions">
-            <Link href="/" className="state-action-btn primary">
+            <Link href="/shop" className="state-action-btn primary">
               Browse Maevelle
             </Link>
           </div>

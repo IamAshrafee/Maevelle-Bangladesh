@@ -153,9 +153,9 @@ export function MobileNavbar({
         <div className="flex min-h-16 flex-wrap items-center justify-between gap-y-2 px-4 py-2 sm:px-6">
           {/* Brand Logo (Left) */}
           <Link
-            aria-label={`${storeName} Home`}
+            aria-label={`Shop ${storeName}`}
             className="flex flex-col group select-none cursor-pointer"
-            href="/"
+            href="/shop"
           >
             <span className="font-serif text-[24px] sm:text-[26px] font-semibold leading-none tracking-tight text-primary transition-colors group-hover:text-primary-hover">
               {storeName}

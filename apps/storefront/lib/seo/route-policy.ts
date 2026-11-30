@@ -27,10 +27,10 @@ export interface StorefrontSeoPolicy {
 
 export const storefrontSeoPolicy: Readonly<Record<StorefrontRouteKind, StorefrontSeoPolicy>> = {
   HOME: {
-    index: true,
+    index: false,
     follow: true,
-    includeInSitemap: true,
-    canonical: 'SELF',
+    includeInSitemap: false,
+    canonical: 'NONE',
     structuredData: [],
   },
   SHOP: {

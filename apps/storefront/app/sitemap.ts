@@ -61,7 +61,6 @@ async function loadCanonicalHandles(
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticEntries: MetadataRoute.Sitemap = [
-    '',
     '/shop',
     '/categories',
     '/collections',
@@ -72,9 +71,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     '/policies/privacy',
     '/policies/terms',
   ].map((path) => ({
-    url: absoluteStorefrontUrl(path || '/'),
+    url: absoluteStorefrontUrl(path),
     changeFrequency: 'weekly',
-    priority: path ? 0.4 : 1,
+    priority: path === '/shop' ? 1 : 0.4,
   }));
 
   const [categories, collectionHandles, productHandles] = await Promise.all([

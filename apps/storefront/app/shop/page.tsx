@@ -37,7 +37,7 @@ async function ShopCategories() {
 export default async function ShopPage({ searchParams }: ShopRoute) {
   const query = parseCatalogSearchParams(await searchParams);
   return (
-    <ListingPageFrame title="Shop All" breadcrumbs={[]}>
+    <ListingPageFrame title="Shop All">
       <Suspense fallback={<CategoryShortcuts categories={[]} showDirectory />}>
         <ShopCategories />
       </Suspense>

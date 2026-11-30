@@ -54,6 +54,9 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
+  async redirects() {
+    return [{ source: '/', destination: '/shop', permanent: false }];
+  },
   async rewrites() {
     const api =
       process.env.NODE_ENV === 'development'

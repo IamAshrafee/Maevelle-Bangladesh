@@ -60,9 +60,9 @@ export function MobileFooter({
           {/* Brand Wordmark */}
           <div className="flex flex-col items-center">
             <Link
-              aria-label={`${storeName} Home`}
+              aria-label={`Shop ${storeName}`}
               className="font-serif text-2xl font-semibold tracking-tight text-primary transition-colors duration-150 hover:text-primary-hover active:scale-98 cursor-pointer"
-              href="/"
+              href="/shop"
             >
               {storeName}
             </Link>
@@ -165,9 +165,9 @@ export function MobileFooter({
           {/* Column 1: Brand Essence & Contact */}
           <div className="space-y-2">
             <Link
-              aria-label={`${storeName} Home`}
+              aria-label={`Shop ${storeName}`}
               className="inline-flex flex-col group cursor-pointer"
-              href="/"
+              href="/shop"
             >
               <span className="font-serif text-xl font-semibold leading-none text-primary transition-colors duration-150 group-hover:text-primary-hover">
                 {storeName}

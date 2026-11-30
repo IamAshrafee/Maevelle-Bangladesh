@@ -393,9 +393,9 @@ export function DesktopNavbar({
           <div className="mx-auto flex h-[76px] max-w-7xl items-center justify-between gap-8 px-6 lg:px-8">
             {/* Brand Logo (Left) */}
             <Link
-              aria-label={`${storeName} Home`}
+              aria-label={`Shop ${storeName}`}
               className="group flex flex-col select-none shrink-0 cursor-pointer"
-              href="/"
+              href="/shop"
             >
               <span className="font-serif text-[30px] font-semibold leading-none tracking-[-0.02em] text-primary transition-colors group-hover:text-primary-hover">
                 {storeName}

@@ -16,14 +16,18 @@ export function ListingPageFrame({
   children,
 }: {
   readonly title: string;
-  readonly breadcrumbs: readonly BreadcrumbItemDef[];
+  readonly breadcrumbs?: readonly BreadcrumbItemDef[];
   readonly children: ReactNode;
 }) {
   return (
     <main>
       <Container className="space-y-6 pt-5 pb-12 md:space-y-8 md:pt-8">
         <header className="space-y-3">
-          <Breadcrumb items={[{ label: 'Home', href: '/' }, ...breadcrumbs, { label: title }]} />
+          {breadcrumbs && (
+            <Breadcrumb
+              items={[{ label: 'Shop All', href: '/shop' }, ...breadcrumbs, { label: title }]}
+            />
+          )}
           <h1 className="text-headline-lg font-semibold tracking-tight text-on-surface wrap-anywhere md:text-display-md">
             {title}
           </h1>
