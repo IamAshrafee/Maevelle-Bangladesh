@@ -10,7 +10,9 @@ live and saved draft first pages, including automatically placed products and
 first-page price, stock, and media issues. Continue with catalog-wide readiness,
 category shortcut publication, crawl and sitemap behavior, and measurement.
 Verify the actual published assortment and checkout on the intended environment
-before release. Populated local checks used an isolated catalog.
+before release. Run the read-only staging smoke with
+`STAGING_REQUIRE_SHOP_PRODUCTS=true` for the populated catalog check.
+Populated local checks used an isolated catalog.
 
 ## Storefront Announcement Bar
 
