@@ -33,9 +33,17 @@ export function registerPublicCatalogRoutes(
   storefrontOrganizationCode: string,
 ): void {
   const db = database.db;
-  async function contextFor(reply: FastifyReply, requestedOrganization?: string, includeAnnouncements = false) {
+  async function contextFor(
+    reply: FastifyReply,
+    requestedOrganization?: string,
+    includeAnnouncements = false,
+  ) {
     reply.header('cache-control', 'no-store');
-    const context = await resolveStorefrontContext(db, storefrontOrganizationCode, includeAnnouncements);
+    const context = await resolveStorefrontContext(
+      db,
+      storefrontOrganizationCode,
+      includeAnnouncements,
+    );
     if (!context) {
       void reply.code(503).send({
         error: { code: 'STOREFRONT_UNAVAILABLE', message: 'The Storefront is not configured.' },
@@ -61,10 +69,7 @@ export function registerPublicCatalogRoutes(
       schema: { querystring: Type.Object({ organizationId }) },
     },
     async (request, reply) => {
-      const context = await contextFor(
-        reply,
-        (request.query as OrganizationQuery).organizationId,
-      );
+      const context = await contextFor(reply, (request.query as OrganizationQuery).organizationId);
       if (!context) return reply;
       return { data: await listPublicCategories(db, context.organizationId) };
     },
@@ -86,7 +91,13 @@ export function registerPublicCatalogRoutes(
     },
   );
 
-  registerProductDiscoveryRoute(app, '/storefront/v1/search', contextFor, (input) => searchStorefront(db, input), { legacySort: true });
+  registerProductDiscoveryRoute(
+    app,
+    '/storefront/v1/search',
+    contextFor,
+    (input) => searchStorefront(db, input),
+    { legacySort: true },
+  );
   registerStorefrontMerchandisingRoutes(app, db, contextFor);
   app.get(
     '/storefront/v1/products',
@@ -176,10 +187,7 @@ export function registerPublicCatalogRoutes(
       schema: { querystring: Type.Object({ organizationId }) },
     },
     async (request, reply) => {
-      const context = await contextFor(
-        reply,
-        (request.query as OrganizationQuery).organizationId,
-      );
+      const context = await contextFor(reply, (request.query as OrganizationQuery).organizationId);
       if (!context) return reply;
       const product = await getStorefrontCatalogProduct(
         db,

@@ -5,10 +5,8 @@ import {
   Check,
   Clock3,
   Edit2,
-  ExternalLink,
   MessageCircle,
   Plus,
-  Search,
   UserRound,
   X,
 } from 'lucide-react';
@@ -157,7 +155,10 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
         {/* Filter bar */}
         <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3 sm:flex-row sm:items-center sm:justify-between shadow-2xs">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center rounded-lg border border-border bg-muted/30 p-0.5" aria-label="Status filter">
+            <div
+              className="flex items-center rounded-lg border border-border bg-muted/30 p-0.5"
+              aria-label="Status filter"
+            >
               {(['PENDING', 'COMPLETED', 'CANCELLED'] as const).map((status) => (
                 <Button
                   key={status}
@@ -168,7 +169,10 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
                 >
                   {status.toLowerCase()}
                   {status === 'PENDING' && messaging.counts?.overdueFollowUps ? (
-                    <Badge variant="destructive" className="ml-1 px-1 py-0 text-[10px] tabular-nums font-mono">
+                    <Badge
+                      variant="destructive"
+                      className="ml-1 px-1 py-0 text-[10px] tabular-nums font-mono"
+                    >
                       {messaging.counts.overdueFollowUps}
                     </Badge>
                   ) : null}
@@ -176,7 +180,10 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
               ))}
             </div>
 
-            <div className="flex items-center rounded-lg border border-border bg-muted/30 p-0.5" aria-label="Scope filter">
+            <div
+              className="flex items-center rounded-lg border border-border bg-muted/30 p-0.5"
+              aria-label="Scope filter"
+            >
               <Button
                 variant={mineOnly ? 'secondary' : 'ghost'}
                 size="sm"
@@ -261,7 +268,11 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
         {/* Desktop & Tablet Table View */}
         {filteredItems.length ? (
           <div className="hidden md:block">
-            <Table density="comfortable" stickyHeader containerClassName="border border-border shadow-2xs">
+            <Table
+              density="comfortable"
+              stickyHeader
+              containerClassName="border border-border shadow-2xs"
+            >
               <TableHeader sticky>
                 <TableRow>
                   <TableHead className="w-52">Due Date & Time</TableHead>
@@ -289,7 +300,12 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
                       <TableCell className="align-top whitespace-nowrap">
                         <div className="space-y-0.5">
                           <div className="flex items-center gap-1.5 font-mono text-xs font-semibold tabular-nums">
-                            <Clock3 className={cn('size-3.5', isOverdue ? 'text-destructive' : 'text-muted-foreground')} />
+                            <Clock3
+                              className={cn(
+                                'size-3.5',
+                                isOverdue ? 'text-destructive' : 'text-muted-foreground',
+                              )}
+                            />
                             <span className={cn(isOverdue && 'text-destructive font-bold')}>
                               {formatDateTime(item.dueAt)}
                             </span>
@@ -323,7 +339,9 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
                       {/* Reminder Note */}
                       <TableCell className="align-top">
                         <p className="text-xs text-foreground leading-relaxed whitespace-pre-wrap max-w-md line-clamp-3">
-                          {item.note || <span className="text-muted-foreground italic">No note attached</span>}
+                          {item.note || (
+                            <span className="text-muted-foreground italic">No note attached</span>
+                          )}
                         </p>
                       </TableCell>
 
@@ -442,7 +460,12 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
                   <div className="flex items-start justify-between gap-2">
                     <div className="space-y-0.5">
                       <div className="flex items-center gap-1.5 font-mono text-xs font-semibold tabular-nums">
-                        <Clock3 className={cn('size-3.5', isOverdue ? 'text-destructive' : 'text-muted-foreground')} />
+                        <Clock3
+                          className={cn(
+                            'size-3.5',
+                            isOverdue ? 'text-destructive' : 'text-muted-foreground',
+                          )}
+                        />
                         <span className={cn(isOverdue && 'text-destructive font-bold')}>
                           {formatDateTime(item.dueAt)}
                         </span>
@@ -660,7 +683,9 @@ function ScheduleFollowUpDialog({
 
           {/* Quick presets */}
           <div className="space-y-1.5">
-            <span className="text-xs font-medium text-muted-foreground">Due timestamp presets:</span>
+            <span className="text-xs font-medium text-muted-foreground">
+              Due timestamp presets:
+            </span>
             <div className="flex flex-wrap gap-1.5">
               {presets.map((preset) => (
                 <Button
@@ -704,7 +729,10 @@ function ScheduleFollowUpDialog({
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button disabled={!conversationId || !responsibleId || !dueAt || busy} onClick={() => void submit()}>
+          <Button
+            disabled={!conversationId || !responsibleId || !dueAt || busy}
+            onClick={() => void submit()}
+          >
             <CalendarClock className="size-4" />
             Schedule
           </Button>

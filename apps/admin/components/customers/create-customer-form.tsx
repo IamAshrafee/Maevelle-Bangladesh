@@ -1,7 +1,17 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { CircleAlert, ExternalLink, Loader2, MapPin, Search, User, Phone as PhoneIcon, Mail, Building } from 'lucide-react';
+import {
+  CircleAlert,
+  ExternalLink,
+  Loader2,
+  MapPin,
+  Search,
+  User,
+  Phone as PhoneIcon,
+  Mail,
+  Building,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
@@ -19,7 +29,11 @@ export interface CreateCustomerFormProps {
   readonly isDialog?: boolean;
 }
 
-export function CreateCustomerForm({ onSuccess, onCancel, isDialog = false }: CreateCustomerFormProps = {}) {
+export function CreateCustomerForm({
+  onSuccess,
+  onCancel,
+  isDialog = false,
+}: CreateCustomerFormProps = {}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -172,7 +186,9 @@ export function CreateCustomerForm({ onSuccess, onCancel, isDialog = false }: Cr
                 Phone Number
               </Label>
               {phone && (
-                <span className={`text-[10px] font-mono ${isBdMobile ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-muted-foreground'}`}>
+                <span
+                  className={`text-[10px] font-mono ${isBdMobile ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-muted-foreground'}`}
+                >
                   {isBdMobile ? '✓ BD Mobile' : '01X-XXXXXXXX'}
                 </span>
               )}
@@ -226,7 +242,9 @@ export function CreateCustomerForm({ onSuccess, onCancel, isDialog = false }: Cr
                 {duplicateMatches.map((match) => (
                   <div key={match.id} className="flex flex-wrap items-center gap-2 pt-0.5">
                     <span className="font-medium text-foreground">{match.displayName}</span>
-                    <span className="font-mono text-[11px] text-muted-foreground">{match.customerNumber}</span>
+                    <span className="font-mono text-[11px] text-muted-foreground">
+                      {match.customerNumber}
+                    </span>
                     <span className="text-muted-foreground">
                       ({match.primaryPhone ?? match.primaryEmail ?? 'No contact'} ·{' '}
                       {match.orderCount ?? 0} orders)
@@ -244,7 +262,8 @@ export function CreateCustomerForm({ onSuccess, onCancel, isDialog = false }: Cr
                   </div>
                 ))}
                 <p className="text-[11px] text-muted-foreground pt-1">
-                  You can proceed to register a separate profile if this is a distinct customer, or open the existing record.
+                  You can proceed to register a separate profile if this is a distinct customer, or
+                  open the existing record.
                 </p>
               </div>
             </div>
@@ -257,13 +276,10 @@ export function CreateCustomerForm({ onSuccess, onCancel, isDialog = false }: Cr
             <Building className="size-3.5 text-muted-foreground" />
             Acquisition Source
           </Label>
-          <NativeSelect
-            id="source"
-            name="source"
-            defaultValue="ADMIN_CREATED"
-            disabled={busy}
-          >
-            <NativeSelectOption value="ADMIN_CREATED">Admin Created (Manual Entry)</NativeSelectOption>
+          <NativeSelect id="source" name="source" defaultValue="ADMIN_CREATED" disabled={busy}>
+            <NativeSelectOption value="ADMIN_CREATED">
+              Admin Created (Manual Entry)
+            </NativeSelectOption>
             <NativeSelectOption value="PHONE">Phone Call / Hotline Order</NativeSelectOption>
             <NativeSelectOption value="WHATSAPP">WhatsApp Order / Chat</NativeSelectOption>
             <NativeSelectOption value="FACEBOOK">Facebook Campaign / Inbox</NativeSelectOption>
@@ -332,13 +348,25 @@ export function CreateCustomerForm({ onSuccess, onCancel, isDialog = false }: Cr
                     <Label htmlFor="area" className="text-xs">
                       Area / Thana
                     </Label>
-                    <Input id="area" name="area" placeholder="e.g. Banani" disabled={busy} className="h-8 text-xs" />
+                    <Input
+                      id="area"
+                      name="area"
+                      placeholder="e.g. Banani"
+                      disabled={busy}
+                      className="h-8 text-xs"
+                    />
                   </div>
                   <div className="space-y-1">
                     <Label htmlFor="city" className="text-xs">
                       City
                     </Label>
-                    <Input id="city" name="city" placeholder="e.g. Dhaka" disabled={busy} className="h-8 text-xs" />
+                    <Input
+                      id="city"
+                      name="city"
+                      placeholder="e.g. Dhaka"
+                      disabled={busy}
+                      className="h-8 text-xs"
+                    />
                   </div>
                 </div>
                 <div className="grid gap-2.5 sm:grid-cols-2">
@@ -346,7 +374,13 @@ export function CreateCustomerForm({ onSuccess, onCancel, isDialog = false }: Cr
                     <Label htmlFor="district" className="text-xs">
                       District
                     </Label>
-                    <Input id="district" name="district" placeholder="e.g. Dhaka" disabled={busy} className="h-8 text-xs" />
+                    <Input
+                      id="district"
+                      name="district"
+                      placeholder="e.g. Dhaka"
+                      disabled={busy}
+                      className="h-8 text-xs"
+                    />
                   </div>
                   <div className="space-y-1">
                     <Label htmlFor="postalCode" className="text-xs">

@@ -103,7 +103,9 @@ export function ResolveExceptionDialog({
                 <NativeSelect
                   id="resolutionSelect"
                   value={resolution}
-                  onChange={(e) => setResolution(e.target.value as 'RESOLVED' | 'IGNORED_WITH_REASON')}
+                  onChange={(e) =>
+                    setResolution(e.target.value as 'RESOLVED' | 'IGNORED_WITH_REASON')
+                  }
                   className="h-8 text-xs"
                 >
                   <NativeSelectOption value="RESOLVED">

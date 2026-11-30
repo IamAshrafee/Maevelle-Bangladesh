@@ -168,7 +168,7 @@ export function CouriersConsole() {
 
       const sfList = Array.isArray(steadfastRes)
         ? steadfastRes
-        : (steadfastRes as { data?: readonly SteadfastAccount[] })?.data ?? [];
+        : ((steadfastRes as { data?: readonly SteadfastAccount[] })?.data ?? []);
       setSteadfastAccounts(sfList);
 
       const stockWhs = (whRes ?? []).filter((w) => w.capabilities.includes('STOCK_HOLDING'));
@@ -323,13 +323,15 @@ export function CouriersConsole() {
     Boolean(formPassword) ||
     Boolean(formWebhookSecret);
 
-  const { handleOpenChange: handleConfigOpenChange, discardConfirmDialog } = useFormDialogLifecycle({
-    open: configDialogOpen,
-    onOpenChange: setConfigDialogOpen,
-    isDirty: isConfigDirty,
-    isSubmitting: busy,
-    title: 'Discard Pathao configuration?',
-  });
+  const { handleOpenChange: handleConfigOpenChange, discardConfirmDialog } = useFormDialogLifecycle(
+    {
+      open: configDialogOpen,
+      onOpenChange: setConfigDialogOpen,
+      isDirty: isConfigDirty,
+      isSubmitting: busy,
+      title: 'Discard Pathao configuration?',
+    },
+  );
 
   const activeSteadfastAccount = steadfastAccounts[0] ?? null;
 
@@ -420,8 +422,7 @@ export function CouriersConsole() {
     }
   };
 
-  const isSteadfastConfigDirty =
-    Boolean(steadfastFormApiKey) || Boolean(steadfastFormSecretKey);
+  const isSteadfastConfigDirty = Boolean(steadfastFormApiKey) || Boolean(steadfastFormSecretKey);
 
   const {
     handleOpenChange: handleSteadfastOpenChange,
@@ -516,7 +517,10 @@ export function CouriersConsole() {
                               {activeAccount.status}
                             </Badge>
                           ) : (
-                            <Badge variant="outline" className="bg-warning/10 text-warning border-warning/30">
+                            <Badge
+                              variant="outline"
+                              className="bg-warning/10 text-warning border-warning/30"
+                            >
                               NOT CONFIGURED
                             </Badge>
                           )}
@@ -652,9 +656,7 @@ export function CouriersConsole() {
                           <span className="text-muted-foreground block text-[11px]">
                             Credentials Encryption
                           </span>
-                          <span className="font-semibold text-success">
-                            AES-256-GCM Secure
-                          </span>
+                          <span className="font-semibold text-success">AES-256-GCM Secure</span>
                         </div>
                       </div>
                     )}
@@ -969,18 +971,14 @@ export function CouriersConsole() {
                         <span className="text-muted-foreground block text-[11px]">
                           Automated Consignment Creation
                         </span>
-                        <span className="font-semibold text-foreground">
-                          Single-click Dispatch
-                        </span>
+                        <span className="font-semibold text-foreground">Single-click Dispatch</span>
                       </div>
 
                       <div className="p-2.5 bg-card border rounded-md">
                         <span className="text-muted-foreground block text-[11px]">
                           Credentials Encryption
                         </span>
-                        <span className="font-semibold text-success">
-                          AES-256-GCM Secure
-                        </span>
+                        <span className="font-semibold text-success">AES-256-GCM Secure</span>
                       </div>
                     </div>
                   </CardContent>
@@ -1001,7 +999,9 @@ export function CouriersConsole() {
                   </CardHeader>
                   <CardContent className="p-4 space-y-3 text-xs text-muted-foreground">
                     <div className="p-2.5 bg-muted/40 rounded-md border space-y-1">
-                      <p className="font-semibold text-foreground text-[11px]">Delivery Timelines</p>
+                      <p className="font-semibold text-foreground text-[11px]">
+                        Delivery Timelines
+                      </p>
                       <ul className="list-disc list-inside space-y-0.5 text-[11px]">
                         <li>Inside Dhaka: 24 to 48 hours</li>
                         <li>Dhaka Suburbs: 48 to 72 hours</li>
@@ -1010,18 +1010,24 @@ export function CouriersConsole() {
                     </div>
 
                     <div className="p-2.5 bg-muted/40 rounded-md border space-y-1">
-                      <p className="font-semibold text-foreground text-[11px]">COD &amp; Remittance</p>
+                      <p className="font-semibold text-foreground text-[11px]">
+                        COD &amp; Remittance
+                      </p>
                       <p className="text-[11px]">
-                        Cash on Delivery collected by Steadfast riders is deposited into your registered
-                        merchant bank account or bKash / Nagad wallet according to your settlement cycle.
+                        Cash on Delivery collected by Steadfast riders is deposited into your
+                        registered merchant bank account or bKash / Nagad wallet according to your
+                        settlement cycle.
                       </p>
                     </div>
 
                     <div className="p-2.5 bg-muted/40 rounded-md border space-y-1">
-                      <p className="font-semibold text-foreground text-[11px]">Per-Shipment Selection</p>
+                      <p className="font-semibold text-foreground text-[11px]">
+                        Per-Shipment Selection
+                      </p>
                       <p className="text-[11px]">
-                        When booking a delivery from the Shipments Register (<strong className="text-foreground">/deliveries</strong>),
-                        you can freely choose between Pathao, Steadfast, or In-House Fleet.
+                        When booking a delivery from the Shipments Register (
+                        <strong className="text-foreground">/deliveries</strong>), you can freely
+                        choose between Pathao, Steadfast, or In-House Fleet.
                       </p>
                     </div>
                   </CardContent>
@@ -1097,7 +1103,9 @@ export function CouriersConsole() {
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label htmlFor="cfg-name" className="text-xs font-medium">Account Name</Label>
+                  <Label htmlFor="cfg-name" className="text-xs font-medium">
+                    Account Name
+                  </Label>
                   <Input
                     id="cfg-name"
                     value={formName}
@@ -1159,7 +1167,9 @@ export function CouriersConsole() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="cfg-client-id" className="text-xs font-medium">Client ID</Label>
+                <Label htmlFor="cfg-client-id" className="text-xs font-medium">
+                  Client ID
+                </Label>
                 <Input
                   id="cfg-client-id"
                   placeholder="Pathao OAuth Client ID"
@@ -1171,7 +1181,9 @@ export function CouriersConsole() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="cfg-client-secret" className="text-xs font-medium">Client Secret</Label>
+                <Label htmlFor="cfg-client-secret" className="text-xs font-medium">
+                  Client Secret
+                </Label>
                 <Input
                   id="cfg-client-secret"
                   type="password"
@@ -1189,7 +1201,9 @@ export function CouriersConsole() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label htmlFor="cfg-username" className="text-xs font-medium">Merchant Email / Username</Label>
+                  <Label htmlFor="cfg-username" className="text-xs font-medium">
+                    Merchant Email / Username
+                  </Label>
                   <Input
                     id="cfg-username"
                     placeholder="Registered email"
@@ -1201,7 +1215,9 @@ export function CouriersConsole() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="cfg-password" className="text-xs font-medium">Merchant Password</Label>
+                  <Label htmlFor="cfg-password" className="text-xs font-medium">
+                    Merchant Password
+                  </Label>
                   <Input
                     id="cfg-password"
                     type="password"
@@ -1217,7 +1233,9 @@ export function CouriersConsole() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="cfg-webhook" className="text-xs font-medium">Webhook Secret Token (Optional)</Label>
+                <Label htmlFor="cfg-webhook" className="text-xs font-medium">
+                  Webhook Secret Token (Optional)
+                </Label>
                 <Input
                   id="cfg-webhook"
                   placeholder="Pathao Webhook verification token"
@@ -1260,11 +1278,13 @@ export function CouriersConsole() {
         <SheetContent side="right" className="gap-0 p-0 sm:max-w-lg flex flex-col h-full">
           <SheetHeader className="shrink-0 border-b border-border px-5 py-4 pr-11 text-left">
             <SheetTitle className="text-base font-semibold">
-              {activeSteadfastAccount ? 'Edit Steadfast Credentials' : 'Configure Steadfast Courier'}
+              {activeSteadfastAccount
+                ? 'Edit Steadfast Credentials'
+                : 'Configure Steadfast Courier'}
             </SheetTitle>
             <SheetDescription className="text-xs text-muted-foreground mt-0.5">
-              Enter API credentials from your Steadfast Merchant Dashboard (steadfast.com.bd).
-              Keys are stored securely with AES-256-GCM encryption.
+              Enter API credentials from your Steadfast Merchant Dashboard (steadfast.com.bd). Keys
+              are stored securely with AES-256-GCM encryption.
             </SheetDescription>
           </SheetHeader>
 
@@ -1272,7 +1292,9 @@ export function CouriersConsole() {
             <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label htmlFor="sf-name" className="text-xs font-medium">Integration Name</Label>
+                  <Label htmlFor="sf-name" className="text-xs font-medium">
+                    Integration Name
+                  </Label>
                   <Input
                     id="sf-name"
                     value={steadfastFormName}
@@ -1302,7 +1324,9 @@ export function CouriersConsole() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="sf-api-key" className="text-xs font-medium">API Key</Label>
+                <Label htmlFor="sf-api-key" className="text-xs font-medium">
+                  API Key
+                </Label>
                 <Input
                   id="sf-api-key"
                   type="password"
@@ -1319,7 +1343,9 @@ export function CouriersConsole() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="sf-secret-key" className="text-xs font-medium">Secret Key</Label>
+                <Label htmlFor="sf-secret-key" className="text-xs font-medium">
+                  Secret Key
+                </Label>
                 <Input
                   id="sf-secret-key"
                   type="password"

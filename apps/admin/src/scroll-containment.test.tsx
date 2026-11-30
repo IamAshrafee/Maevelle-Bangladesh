@@ -87,7 +87,9 @@ describe('iOS Scroll Containment Architecture Contract', () => {
   it('contains route-level ModuleNav navigation pills at scroll boundaries', () => {
     mockPathname = '/settings/general';
     const markup = renderToStaticMarkup(
-      <AdminCapabilitiesProvider context={{ membershipType: 'OWNER', actorId: '1', capabilities: [] }}>
+      <AdminCapabilitiesProvider
+        context={{ membershipType: 'OWNER', actorId: '1', capabilities: [] }}
+      >
         <ModuleNav moduleId="settings" ariaLabel="Settings navigation" />
       </AdminCapabilitiesProvider>,
     );

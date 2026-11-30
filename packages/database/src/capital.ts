@@ -303,7 +303,8 @@ export async function updateCapitalContributor(
         'Capital contributor changed before this update completed.',
       );
     const contactNote = input.contactNote?.trim() || null;
-    const linkedUserId = input.linkedUserId !== undefined ? input.linkedUserId : before.linked_user_id;
+    const linkedUserId =
+      input.linkedUserId !== undefined ? input.linkedUserId : before.linked_user_id;
     const updated = await sql<{ version: string }>`update finance.capital_contributors
       set display_name=${displayName},linked_user_id=${linkedUserId},contact_note=${contactNote},status=${input.status},
         version=version+1,updated_at=now()
@@ -545,7 +546,9 @@ export async function recordCapitalAccountMovement(
       (organization_id,transaction_number,transaction_type,occurred_at,description,source_domain,source_id,created_by)
       values (${input.organizationId},${number},${transactionType},${input.occurredAt}::timestamptz,
         ${input.type === 'CONTRIBUTION' ? `Capital contribution from ${owner.display_name}` : `Capital withdrawal by ${owner.display_name}`},
-        'finance.capital_event',${capitalEventId}::uuid,${input.actorId}::uuid) returning id`.execute(tx);
+        'finance.capital_event',${capitalEventId}::uuid,${input.actorId}::uuid) returning id`.execute(
+      tx,
+    );
     const financeTransactionId = transaction.rows[0]?.id;
     if (!financeTransactionId) throw new Error('Finance transaction was not created.');
     await sql`insert into finance.financial_account_entries

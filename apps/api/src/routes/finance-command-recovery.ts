@@ -2,6 +2,8 @@ import { Type } from 'typebox';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { DatabaseClient } from '@maevelle/database';
 import * as finance from '@maevelle/database/finance';
+import type { MaevelleAuth } from '../auth/auth.js';
+import { authorizeFinanceAdmin } from './finance-admin-access.js';
 
 const exactRoutes = new Map([
   ['/admin/finance/accounts', 'finance.accounts.manage'],
@@ -27,10 +29,11 @@ type Actor = { organizationId: string; actorId: string };
 
 export function registerFinanceCommandRecovery(
   app: FastifyInstance,
-  { db }: DatabaseClient,
-  authorize: (request: FastifyRequest, capability?: string) => Promise<Actor | undefined>,
+  database: DatabaseClient,
+  auth: MaevelleAuth,
   failure: (reply: FastifyReply, error: unknown) => unknown,
 ) {
+  const { db } = database;
   const tracked = new WeakMap<FastifyRequest, { actor: Actor; path: string; key: string }>();
   app.addHook('preHandler', async (req, reply) => {
     if (req.method !== 'POST') return;
@@ -40,7 +43,7 @@ export function registerFinanceCommandRecovery(
     const body = req.body as Record<string, unknown>;
     const key = body.idempotencyKey;
     if (typeof key !== 'string' || key.length < 8 || key.length > 160) return;
-    const actor = await authorize(req, capability);
+    const actor = await authorizeFinanceAdmin(database, auth, req.headers, capability);
     if (!actor) return;
     try {
       await finance.recordPendingAdminFinanceCommand(db, actor, path, key, body);
@@ -80,7 +83,12 @@ export function registerFinanceCommandRecovery(
       },
     },
     async (req, reply) => {
-      const actor = await authorize(req, 'finance.recovery.review');
+      const actor = await authorizeFinanceAdmin(
+        database,
+        auth,
+        req.headers,
+        'finance.recovery.review',
+      );
       if (!actor)
         return reply.code(403).send({
           error: { code: 'FORBIDDEN', message: 'Finance recovery review permission is required.' },
@@ -100,7 +108,7 @@ export function registerFinanceCommandRecovery(
   );
 
   app.get('/admin/finance/pending-command', async (req, reply) => {
-    const actor = await authorize(req);
+    const actor = await authorizeFinanceAdmin(database, auth, req.headers);
     if (!actor)
       return reply
         .code(403)
@@ -108,7 +116,9 @@ export function registerFinanceCommandRecovery(
     const pending = await finance.getPendingAdminFinanceCommand(db, actor);
     if (!pending) return { data: { pending: null } };
     const capability = capabilityFor(pending.route);
-    if (!capability || !(await authorize(req, capability))) {
+    const authorizedActor =
+      capability && (await authorizeFinanceAdmin(database, auth, req.headers, capability));
+    if (!authorizedActor) {
       return reply.code(403).send({
         error: {
           code: 'FORBIDDEN',

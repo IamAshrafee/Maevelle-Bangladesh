@@ -13,7 +13,6 @@ import {
   Info,
   Loader2,
   MapPin,
-  Package,
   PackageCheck,
   Phone,
   Printer,
@@ -48,7 +47,6 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { fetchApiData } from '@/lib/api';
 import { formatMoney, formatQuantity } from '@/lib/format/numbers';
-import { cn } from '@/lib/utils';
 
 import { FulfillmentStatusBadge } from '../delivery/delivery-status-badges';
 import { FulfillmentUnitPickDialog } from './fulfillment-unit-pick-dialog';
@@ -79,7 +77,8 @@ function getRecommendedAction(status: FulfillmentDto['status']): RecommendedActi
       return {
         label: 'Mark Packed',
         action: 'pack',
-        description: 'Verify all physical items are packed into parcel containers and ready for courier.',
+        description:
+          'Verify all physical items are packed into parcel containers and ready for courier.',
       };
     default:
       return null;
@@ -166,7 +165,9 @@ export function FulfillmentDetailPanel({
       );
       await onFulfillmentUpdated();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Could not prepare delivery consignment.');
+      setActionError(
+        err instanceof Error ? err.message : 'Could not prepare delivery consignment.',
+      );
     } finally {
       setBusy(false);
     }
@@ -182,7 +183,9 @@ export function FulfillmentDetailPanel({
         headers: { 'idempotency-key': crypto.randomUUID() },
         body: JSON.stringify({ version: fulfillment.version }),
       });
-      setActionSuccess(`Fulfillment dispatched! Reserved inventory consumed and FIFO cost recognized.`);
+      setActionSuccess(
+        `Fulfillment dispatched! Reserved inventory consumed and FIFO cost recognized.`,
+      );
       await onFulfillmentUpdated();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Physical dispatch failed.');
@@ -373,7 +376,9 @@ export function FulfillmentDetailPanel({
                 {/* Commercial value & payment */}
                 {fulfillment.totalAmount ? (
                   <div className="space-y-1 sm:col-span-2 pt-2 border-t border-border/40 flex items-center justify-between">
-                    <span className="text-[11px] text-muted-foreground">Order Value & Payment:</span>
+                    <span className="text-[11px] text-muted-foreground">
+                      Order Value & Payment:
+                    </span>
                     <span className="font-mono font-semibold text-foreground text-xs">
                       {formatMoney(fulfillment.totalAmount)}{' '}
                       {fulfillment.paymentMethod ? (
@@ -409,7 +414,9 @@ export function FulfillmentDetailPanel({
                 <div className="space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-muted/20 p-3 rounded-lg border border-border/60">
                     <div>
-                      <span className="text-[11px] text-muted-foreground block">Delivery Number</span>
+                      <span className="text-[11px] text-muted-foreground block">
+                        Delivery Number
+                      </span>
                       <Link
                         href={`/deliveries?search=${encodeURIComponent(
                           fulfillment.delivery.deliveryNumber,
@@ -422,7 +429,9 @@ export function FulfillmentDetailPanel({
                     </div>
 
                     <div>
-                      <span className="text-[11px] text-muted-foreground block">Delivery Status</span>
+                      <span className="text-[11px] text-muted-foreground block">
+                        Delivery Status
+                      </span>
                       <p className="font-semibold text-foreground mt-0.5">
                         {fulfillment.delivery.operationalStatus}
                       </p>
@@ -430,7 +439,9 @@ export function FulfillmentDetailPanel({
 
                     {fulfillment.delivery.courierName ? (
                       <div>
-                        <span className="text-[11px] text-muted-foreground block">Courier Provider</span>
+                        <span className="text-[11px] text-muted-foreground block">
+                          Courier Provider
+                        </span>
                         <p className="font-medium text-foreground mt-0.5">
                           {fulfillment.delivery.courierName}
                         </p>
@@ -439,7 +450,9 @@ export function FulfillmentDetailPanel({
 
                     {fulfillment.delivery.trackingReference ? (
                       <div>
-                        <span className="text-[11px] text-muted-foreground block">Tracking Reference</span>
+                        <span className="text-[11px] text-muted-foreground block">
+                          Tracking Reference
+                        </span>
                         <div className="flex items-center gap-1.5 mt-0.5">
                           <span className="font-mono font-semibold text-foreground">
                             {fulfillment.delivery.trackingReference}
@@ -464,7 +477,9 @@ export function FulfillmentDetailPanel({
 
                     {fulfillment.delivery.codRequired ? (
                       <div className="sm:col-span-2 pt-2 border-t border-border/40 flex items-center justify-between">
-                        <span className="text-[11px] text-muted-foreground">COD Collection Due:</span>
+                        <span className="text-[11px] text-muted-foreground">
+                          COD Collection Due:
+                        </span>
                         <span className="font-mono font-bold text-foreground">
                           {formatMoney(fulfillment.delivery.codExpectedAmount || '0')}
                         </span>
@@ -490,8 +505,8 @@ export function FulfillmentDetailPanel({
               ) : (
                 <div className="space-y-3">
                   <p className="text-muted-foreground text-xs leading-relaxed">
-                    No shipping consignment created yet. Once items are packed in parcel bags, prepare a
-                    delivery to book Pathao, Steadfast, or dispatch via in-house riders.
+                    No shipping consignment created yet. Once items are packed in parcel bags,
+                    prepare a delivery to book Pathao, Steadfast, or dispatch via in-house riders.
                   </p>
 
                   {['PACKED', 'DISPATCHED'].includes(fulfillment.status) ? (
@@ -659,12 +674,7 @@ export function FulfillmentDetailPanel({
             <span className="text-[11px] text-muted-foreground">
               Status: <strong className="text-foreground">{fulfillment.status}</strong>
             </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => onOpenChange(false)}
-            >
+            <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
               Close
             </Button>
           </SheetFooter>

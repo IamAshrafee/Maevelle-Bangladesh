@@ -3,7 +3,7 @@ import { sql } from 'kysely';
 import { Migrator } from 'kysely/migration';
 import { migrationProvider } from '../migrations/index.js';
 import { runMigrations } from '../migrate.js';
-import { isolatedCartDatabase, cartFixture } from '../testing/cart-fixture.js';
+import { isolatedCartDatabase, cartFixture, legacyCartFixture } from '../testing/cart-fixture.js';
 import { checkoutUpgradeCases } from './upgrade-cases.js';
 import { createCheckoutGuestSession } from './authority.js';
 import { createCheckoutDraft, getCheckoutDraft } from './commands.js';
@@ -17,13 +17,13 @@ describe('Checkout additive migration and database invariants', () => {
     const migrator = new Migrator({ db: isolation.database.db, provider: migrationProvider });
     const previous = await migrator.migrateTo('3218_cart_observations');
     if (previous.error) throw previous.error;
-    f = await cartFixture(isolation.database);
+    f = await legacyCartFixture(isolation.database);
     await checkoutUpgradeCases['3219_checkout_foundation']!.before(
       isolation.database.db,
       f.organizationId,
     );
     const result = await runMigrations(isolation.database.db);
-    expect(result.executed).toEqual([
+    const expectedMigrations = [
       '3219_checkout_foundation',
       '3220_checkout_delivery',
       '3221_checkout_quotes',
@@ -33,7 +33,8 @@ describe('Checkout additive migration and database invariants', () => {
       '3225_privacy_preferences',
       '3226_retail_money_settlement',
       '3227_checkout_delivery_areas',
-    ]);
+    ];
+    expect(result.executed.slice(0, expectedMigrations.length)).toEqual(expectedMigrations);
     await checkoutUpgradeCases['3219_checkout_foundation']!.after(
       isolation.database.db,
       f.organizationId,

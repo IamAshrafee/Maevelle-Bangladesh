@@ -163,7 +163,9 @@ export function DuplicateReviewConsole() {
                             Profile A
                           </span>
                           <div>
-                            <p className="font-semibold text-foreground text-sm">{item.customerA.displayName}</p>
+                            <p className="font-semibold text-foreground text-sm">
+                              {item.customerA.displayName}
+                            </p>
                             <p className="font-mono text-xs text-muted-foreground">
                               {item.customerA.customerNumber}
                             </p>
@@ -172,7 +174,9 @@ export function DuplicateReviewConsole() {
                             className="h-7 px-2.5 text-xs"
                             size="sm"
                             variant="outline"
-                            render={<Link href={`/customers/${item.customerA.id}`} target="_blank" />}
+                            render={
+                              <Link href={`/customers/${item.customerA.id}`} target="_blank" />
+                            }
                             nativeButton={false}
                           >
                             Open profile <ExternalLink className="ml-1 size-3 opacity-60" />
@@ -195,7 +199,9 @@ export function DuplicateReviewConsole() {
                             Profile B
                           </span>
                           <div>
-                            <p className="font-semibold text-foreground text-sm">{item.customerB.displayName}</p>
+                            <p className="font-semibold text-foreground text-sm">
+                              {item.customerB.displayName}
+                            </p>
                             <p className="font-mono text-xs text-muted-foreground">
                               {item.customerB.customerNumber}
                             </p>
@@ -204,7 +210,9 @@ export function DuplicateReviewConsole() {
                             className="h-7 px-2.5 text-xs"
                             size="sm"
                             variant="outline"
-                            render={<Link href={`/customers/${item.customerB.id}`} target="_blank" />}
+                            render={
+                              <Link href={`/customers/${item.customerB.id}`} target="_blank" />
+                            }
                             nativeButton={false}
                           >
                             Open profile <ExternalLink className="ml-1 size-3 opacity-60" />
@@ -219,7 +227,10 @@ export function DuplicateReviewConsole() {
                             Signals: {item.signals.join(', ') || 'Contact point match detected'}
                           </p>
                           <p className="text-[11px] text-muted-foreground font-mono">
-                            Detected {new Date(item.createdAt).toLocaleDateString('en-BD', { dateStyle: 'medium' })}
+                            Detected{' '}
+                            {new Date(item.createdAt).toLocaleDateString('en-BD', {
+                              dateStyle: 'medium',
+                            })}
                           </p>
                         </div>
                         <Button
@@ -272,21 +283,31 @@ export function DuplicateReviewConsole() {
                       <TableRow key={item.id} className="hover:bg-muted/40 transition-colors">
                         <TableCell>
                           <div>
-                            <span className="font-medium text-foreground block">{item.sourceCustomer.displayName}</span>
-                            <span className="font-mono text-xs text-muted-foreground">{item.sourceCustomer.customerNumber}</span>
+                            <span className="font-medium text-foreground block">
+                              {item.sourceCustomer.displayName}
+                            </span>
+                            <span className="font-mono text-xs text-muted-foreground">
+                              {item.sourceCustomer.customerNumber}
+                            </span>
                           </div>
                         </TableCell>
                         <TableCell>
                           <div>
-                            <span className="font-semibold text-primary block">{item.targetCustomer.displayName}</span>
-                            <span className="font-mono text-xs text-muted-foreground">{item.targetCustomer.customerNumber}</span>
+                            <span className="font-semibold text-primary block">
+                              {item.targetCustomer.displayName}
+                            </span>
+                            <span className="font-mono text-xs text-muted-foreground">
+                              {item.targetCustomer.customerNumber}
+                            </span>
                           </div>
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground max-w-xs truncate">
                           {item.reason || 'Operator verified duplicate profile'}
                         </TableCell>
                         <TableCell className="font-mono text-xs text-muted-foreground tabular-nums whitespace-nowrap">
-                          {new Date(item.createdAt).toLocaleDateString('en-BD', { dateStyle: 'medium' })}
+                          {new Date(item.createdAt).toLocaleDateString('en-BD', {
+                            dateStyle: 'medium',
+                          })}
                         </TableCell>
                         <TableCell className="text-right">
                           <Button
@@ -321,9 +342,12 @@ export function DuplicateReviewConsole() {
       >
         <DialogContent className="sm:max-w-md p-5 sm:p-6">
           <DialogHeader className="border-b pb-3 mb-2">
-            <DialogTitle className="text-base font-semibold">Dismiss duplicate candidate</DialogTitle>
+            <DialogTitle className="text-base font-semibold">
+              Dismiss duplicate candidate
+            </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
-              Record why these profiles represent distinct customers. The dismissal remains auditable.
+              Record why these profiles represent distinct customers. The dismissal remains
+              auditable.
             </DialogDescription>
           </DialogHeader>
           <Textarea

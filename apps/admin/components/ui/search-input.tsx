@@ -5,8 +5,10 @@ import * as React from 'react';
 
 import { cn } from '@/lib/utils';
 
-export interface SearchInputProps
-  extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'onChange'> {
+export interface SearchInputProps extends Omit<
+  React.InputHTMLAttributes<HTMLInputElement>,
+  'type' | 'onChange'
+> {
   /** Shows a spinner instead of the search icon */
   isLoading?: boolean;
   /** Called when the clear button is clicked or Escape is pressed */
@@ -40,7 +42,7 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
       onKeyDown,
       ...props
     },
-    ref
+    ref,
   ) => {
     const inputRef = React.useRef<HTMLInputElement>(null);
 
@@ -81,7 +83,7 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
         // Refocus input
         inputRef.current?.focus();
       },
-      [isControlled, onChange, onClear]
+      [isControlled, onChange, onClear],
     );
 
     // Keyboard shortcut to focus input
@@ -89,7 +91,10 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
       if (!shortcut) return;
 
       // Parse shortcut into modifier and key
-      const parts = shortcut.toLowerCase().split('+').map((part) => part.trim());
+      const parts = shortcut
+        .toLowerCase()
+        .split('+')
+        .map((part) => part.trim());
       const isSingleChar = parts.length === 1 && parts[0]?.length === 1;
       const mainKey = parts[parts.length - 1]; // last part is the actual key
       const modifiers = parts.slice(0, -1); // everything before is modifier
@@ -105,7 +110,14 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
         }
 
         // Single character shortcut (no modifiers)
-        if (isSingleChar && e.key.toLowerCase() === mainKey && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+        if (
+          isSingleChar &&
+          e.key.toLowerCase() === mainKey &&
+          !e.metaKey &&
+          !e.ctrlKey &&
+          !e.altKey &&
+          !e.shiftKey
+        ) {
           e.preventDefault();
           inputRef.current?.focus();
           return;
@@ -155,11 +167,14 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
       <div
         className={cn(
           'group flex h-9 w-full items-center gap-2 rounded-lg border bg-card px-3 text-base md:text-sm pointer-coarse:text-base ring-offset-background transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/20',
-          className
+          className,
         )}
       >
         {isLoading ? (
-          <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" aria-hidden="true" />
+          <Loader2
+            className="size-4 shrink-0 animate-spin text-muted-foreground"
+            aria-hidden="true"
+          />
         ) : (
           <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         )}
@@ -202,6 +217,6 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
         ) : null}
       </div>
     );
-  }
+  },
 );
 SearchInput.displayName = 'SearchInput';

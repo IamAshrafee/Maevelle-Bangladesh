@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, CheckCircle2, Clock, ShieldAlert, XCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Clock, XCircle } from 'lucide-react';
 import type {
   PaymentPageDto,
   PaymentClaimRowDto,
@@ -20,7 +20,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { PagePanel, EmptyState } from '@/components/ui/page-shell';
+import { EmptyState } from '@/components/ui/page-shell';
 import { StatusBadge } from '@/components/status-badge';
 import { formatFinanceDate } from '@/lib/finance/types';
 import { usePaymentQuery, usePaymentPermission } from './use-payment-query';
@@ -128,7 +128,8 @@ export function ClaimReviewQueue() {
                     <div className="flex items-center justify-between text-[11px] text-muted-foreground font-mono tabular-nums">
                       <span>Submitted:</span>
                       <time dateTime={c.submittedAt}>
-                        {formatFinanceDate(c.submittedAt, true)} ({Math.floor(Number(c.ageSeconds) / 60)}m ago)
+                        {formatFinanceDate(c.submittedAt, true)} (
+                        {Math.floor(Number(c.ageSeconds) / 60)}m ago)
                       </time>
                     </div>
 
@@ -212,7 +213,13 @@ export function ClaimReviewQueue() {
                         </TableCell>
                         <TableCell className="text-xs font-mono tabular-nums">
                           {c.reviewExpiresAt ? (
-                            <span className={c.overdue ? 'text-destructive font-semibold' : 'text-muted-foreground'}>
+                            <span
+                              className={
+                                c.overdue
+                                  ? 'text-destructive font-semibold'
+                                  : 'text-muted-foreground'
+                              }
+                            >
                               {formatFinanceDate(c.reviewExpiresAt, true)}
                             </span>
                           ) : (
@@ -329,7 +336,9 @@ function ClaimWorkspace({ id, onBack }: { id: string; onBack: () => void }) {
                     <PaymentMoney value={c.expectedAmount} currency={c.currency} size="lg" />
                   </div>
                   <div className="rounded-lg border border-border/60 bg-muted/30 p-3">
-                    <span className="text-xs text-muted-foreground">Already Verified & Allocated</span>
+                    <span className="text-xs text-muted-foreground">
+                      Already Verified & Allocated
+                    </span>
                     <PaymentMoney value={c.collected} currency={c.currency} size="lg" />
                   </div>
                   <div className="rounded-lg border border-border/60 bg-muted/30 p-3">
@@ -348,7 +357,10 @@ function ClaimWorkspace({ id, onBack }: { id: string; onBack: () => void }) {
                     <h3 className="text-sm font-semibold text-foreground">
                       Customer Testimony (Unverified)
                     </h3>
-                    <Badge variant="outline" className="text-[11px] text-amber-600 dark:text-amber-400">
+                    <Badge
+                      variant="outline"
+                      className="text-[11px] text-amber-600 dark:text-amber-400"
+                    >
                       Unverified
                     </Badge>
                   </div>
@@ -363,7 +375,8 @@ function ClaimWorkspace({ id, onBack }: { id: string; onBack: () => void }) {
                   </div>
                   <p className="text-xs text-muted-foreground leading-relaxed">
                     Customer selected <strong>{c.methodName}</strong>. A customer-provided reference
-                    does not establish funds received until checked independently against provider records.
+                    does not establish funds received until checked independently against provider
+                    records.
                   </p>
                 </CardContent>
               </Card>
@@ -463,17 +476,15 @@ function ClaimWorkspace({ id, onBack }: { id: string; onBack: () => void }) {
 
                 {accounts.data && !receivingAccounts.length && (
                   <PaymentNotice tone="warning" className="mt-3">
-                    The receiving wallet is unavailable in Finance. Ask Finance to check the
-                    account before verifying this payment.
+                    The receiving wallet is unavailable in Finance. Ask Finance to check the account
+                    before verifying this payment.
                   </PaymentNotice>
                 )}
               </div>
             )}
 
             {/* Receipt Result */}
-            {(result || c.paymentId) && (
-              <ReceiptWorkspace paymentId={result ?? c.paymentId!} />
-            )}
+            {(result || c.paymentId) && <ReceiptWorkspace paymentId={result ?? c.paymentId!} />}
 
             {/* Modal Dialog for Action */}
             {action && (

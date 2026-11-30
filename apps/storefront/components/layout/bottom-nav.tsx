@@ -14,9 +14,21 @@ import { useWishlist } from '@/features/wishlist/use-wishlist';
 
 const tabs = [
   { id: 'shop', label: 'Shop', href: '/shop', Icon: StorefrontIcon, offset: 'translate-x-0' },
-  { id: 'categories', label: 'Categories', href: '/categories', Icon: GridIcon, offset: 'translate-x-full' },
+  {
+    id: 'categories',
+    label: 'Categories',
+    href: '/categories',
+    Icon: GridIcon,
+    offset: 'translate-x-full',
+  },
   { id: 'wishlist', label: 'Wishlist', Icon: HeartIcon, offset: 'translate-x-[200%]' },
-  { id: 'account', label: 'Account', href: '/account', Icon: PersonIcon, offset: 'translate-x-[300%]' },
+  {
+    id: 'account',
+    label: 'Account',
+    href: '/account',
+    Icon: PersonIcon,
+    offset: 'translate-x-[300%]',
+  },
 ] as const;
 
 type TabId = (typeof tabs)[number]['id'];
@@ -48,11 +60,15 @@ export function BottomNav({
   const { count: wishlistCount, mode: wishlistMode } = useWishlist();
   const [wishlistOpen, setWishlistOpen] = useState(false);
 
-  useEffect(() => { setWishlistOpen(false); }, [pathname]);
+  useEffect(() => {
+    setWishlistOpen(false);
+  }, [pathname]);
   useEffect(() => {
     if (!responsive) return;
     const desktop = window.matchMedia('(min-width: 1024px)');
-    const closeOnDesktop = () => { if (desktop.matches) setWishlistOpen(false); };
+    const closeOnDesktop = () => {
+      if (desktop.matches) setWishlistOpen(false);
+    };
     desktop.addEventListener('change', closeOnDesktop);
     return () => desktop.removeEventListener('change', closeOnDesktop);
   }, [responsive]);
@@ -64,12 +80,12 @@ export function BottomNav({
   const currentTab = activeTab ?? getCurrentTab(pathname ?? '');
   const selectedTab = wishlistOpen ? 'wishlist' : currentTab;
   const selection = tabs.find(({ id }) => id === selectedTab);
-  const availableCount = wishlistMode === 'resolving' || wishlistMode === 'expired'
-    ? undefined
-    : wishlistCount;
-  const wishlistLabel = availableCount === undefined
-    ? 'Wishlist, count unavailable'
-    : `Wishlist, ${availableCount} saved ${availableCount === 1 ? 'product' : 'products'}`;
+  const availableCount =
+    wishlistMode === 'resolving' || wishlistMode === 'expired' ? undefined : wishlistCount;
+  const wishlistLabel =
+    availableCount === undefined
+      ? 'Wishlist, count unavailable'
+      : `Wishlist, ${availableCount} saved ${availableCount === 1 ? 'product' : 'products'}`;
 
   return (
     <>
@@ -88,7 +104,9 @@ export function BottomNav({
               const selected = tab.id === selectedTab;
               const tabClass = cx(
                 'relative flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-full py-1.5 text-label-sm tracking-tight [-webkit-tap-highlight-color:transparent] active:bg-primary/10 focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus motion-safe:transition-[color,scale] motion-safe:duration-150 motion-safe:active:scale-95',
-                selected ? 'font-bold text-primary' : 'font-semibold text-on-surface hover:text-primary',
+                selected
+                  ? 'font-bold text-primary'
+                  : 'font-semibold text-on-surface hover:text-primary',
               );
 
               if (tab.id === 'wishlist') {
@@ -122,7 +140,13 @@ export function BottomNav({
               return (
                 <Link
                   key={tab.id}
-                  aria-current={currentTab === tab.id ? (pathname === tab.href ? 'page' : 'location') : undefined}
+                  aria-current={
+                    currentTab === tab.id
+                      ? pathname === tab.href
+                        ? 'page'
+                        : 'location'
+                      : undefined
+                  }
                   className={tabClass}
                   aria-label={tab.label}
                   href={tab.href}
@@ -141,19 +165,15 @@ export function BottomNav({
   );
 }
 
-function BottomNavLinkIcon({
-  Icon,
-  label,
-}: {
-  Icon: typeof StorefrontIcon;
-  label: string;
-}) {
+function BottomNavLinkIcon({ Icon, label }: { Icon: typeof StorefrontIcon; label: string }) {
   const { pending } = useLinkStatus();
 
   return (
     <span className="grid size-[21px] place-items-center">
       {pending ? <Spinner aria-hidden="true" size="sm" /> : <Icon size={21} />}
-      <span className="sr-only" role="status">{pending ? `Opening ${label}…` : ''}</span>
+      <span className="sr-only" role="status">
+        {pending ? `Opening ${label}…` : ''}
+      </span>
     </span>
   );
 }

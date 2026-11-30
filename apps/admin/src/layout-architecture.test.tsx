@@ -622,11 +622,17 @@ describe('Refactored workspace layout, print, token hygiene & route decompositio
   });
 
   it('enforces Mobile Overlay Geometry standard: bounded flex containers and safe-area footers', () => {
-    const sheetSource = fs.readFileSync(path.join(adminRoot, 'components', 'ui', 'sheet.tsx'), 'utf8');
+    const sheetSource = fs.readFileSync(
+      path.join(adminRoot, 'components', 'ui', 'sheet.tsx'),
+      'utf8',
+    );
     expect(sheetSource).toContain('max-h-[92dvh]');
     expect(sheetSource).toContain('env(safe-area-inset-bottom');
 
-    const dialogSource = fs.readFileSync(path.join(adminRoot, 'components', 'ui', 'dialog.tsx'), 'utf8');
+    const dialogSource = fs.readFileSync(
+      path.join(adminRoot, 'components', 'ui', 'dialog.tsx'),
+      'utf8',
+    );
     expect(dialogSource).toContain('max-h-[calc(100dvh-2rem)]');
     expect(dialogSource).toContain('env(safe-area-inset-bottom');
 
@@ -636,7 +642,10 @@ describe('Refactored workspace layout, print, token hygiene & route decompositio
     );
     expect(alertDialogSource).toContain('env(safe-area-inset-bottom');
 
-    const drawerSource = fs.readFileSync(path.join(adminRoot, 'components', 'ui', 'drawer.tsx'), 'utf8');
+    const drawerSource = fs.readFileSync(
+      path.join(adminRoot, 'components', 'ui', 'drawer.tsx'),
+      'utf8',
+    );
     expect(drawerSource).toContain('env(safe-area-inset-bottom');
 
     // Create Account Dialog has zero hardcoded autoFocus
@@ -648,19 +657,34 @@ describe('Refactored workspace layout, print, token hygiene & route decompositio
   });
 
   it('enforces Mobile Overlay Stacking Context hierarchy: Sheet/Dialog z-50 < Popover/Select z-[60] < AlertDialog z-[70]', () => {
-    const sheetSource = fs.readFileSync(path.join(adminRoot, 'components', 'ui', 'sheet.tsx'), 'utf8');
+    const sheetSource = fs.readFileSync(
+      path.join(adminRoot, 'components', 'ui', 'sheet.tsx'),
+      'utf8',
+    );
     expect(sheetSource).toContain('z-50');
 
-    const dialogSource = fs.readFileSync(path.join(adminRoot, 'components', 'ui', 'dialog.tsx'), 'utf8');
+    const dialogSource = fs.readFileSync(
+      path.join(adminRoot, 'components', 'ui', 'dialog.tsx'),
+      'utf8',
+    );
     expect(dialogSource).toContain('z-50');
 
-    const selectSource = fs.readFileSync(path.join(adminRoot, 'components', 'ui', 'select.tsx'), 'utf8');
+    const selectSource = fs.readFileSync(
+      path.join(adminRoot, 'components', 'ui', 'select.tsx'),
+      'utf8',
+    );
     expect(selectSource).toContain('z-[60]');
 
-    const popoverSource = fs.readFileSync(path.join(adminRoot, 'components', 'ui', 'popover.tsx'), 'utf8');
+    const popoverSource = fs.readFileSync(
+      path.join(adminRoot, 'components', 'ui', 'popover.tsx'),
+      'utf8',
+    );
     expect(popoverSource).toContain('z-[60]');
 
-    const dropdownSource = fs.readFileSync(path.join(adminRoot, 'components', 'ui', 'dropdown-menu.tsx'), 'utf8');
+    const dropdownSource = fs.readFileSync(
+      path.join(adminRoot, 'components', 'ui', 'dropdown-menu.tsx'),
+      'utf8',
+    );
     expect(dropdownSource).toContain('z-[60]');
 
     const alertDialogSource = fs.readFileSync(

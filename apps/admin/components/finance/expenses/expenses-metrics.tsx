@@ -3,13 +3,7 @@
 import * as React from 'react';
 import { AlertCircle, CheckCircle2, CreditCard, TrendingUp, Wallet } from 'lucide-react';
 import type { FinanceExpensesSummaryDto } from '@maevelle/contracts';
-import {
-  Stats,
-  StatsCard,
-  StatsDescription,
-  StatsTitle,
-  StatsValue,
-} from '@/components/ui/stats';
+import { Stats, StatsCard, StatsDescription, StatsTitle, StatsValue } from '@/components/ui/stats';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { formatMoney } from '@/lib/finance/types';
 import { cn } from '@/lib/utils';
@@ -104,7 +98,9 @@ export function ExpensesMetrics({
             <TooltipTrigger render={<span className="block text-left" />}>
               <StatsValue>{formatMoney(mtdPaid, currency)}</StatsValue>
             </TooltipTrigger>
-            <TooltipContent>Total expense payments settled since the 1st of this month.</TooltipContent>
+            <TooltipContent>
+              Total expense payments settled since the 1st of this month.
+            </TooltipContent>
           </Tooltip>
           <StatsDescription className="text-xs text-muted-foreground">
             Month-to-date operating cash outflow

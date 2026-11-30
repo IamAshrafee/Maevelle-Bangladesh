@@ -146,224 +146,224 @@ export function EditAddressDialog({ customerId, address, onUpdated }: EditAddres
   return (
     <>
       <Sheet open={open} onOpenChange={handleOpenChange}>
-      <SheetTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 text-xs px-2 gap-1 text-muted-foreground hover:text-foreground"
-          />
-        }
-      >
-        <Pencil className="size-3" aria-hidden="true" /> Edit
-      </SheetTrigger>
-      <SheetContent side="right" className="gap-0 p-0 sm:max-w-lg">
-        <SheetHeader className="shrink-0 border-b border-border px-5 py-4 pr-11 text-left">
-          <SheetTitle>Edit Delivery Address</SheetTitle>
-          <SheetDescription>
-            Update address details, set as default, or remove from address book.
-          </SheetDescription>
-        </SheetHeader>
+        <SheetTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 text-xs px-2 gap-1 text-muted-foreground hover:text-foreground"
+            />
+          }
+        >
+          <Pencil className="size-3" aria-hidden="true" /> Edit
+        </SheetTrigger>
+        <SheetContent side="right" className="gap-0 p-0 sm:max-w-lg">
+          <SheetHeader className="shrink-0 border-b border-border px-5 py-4 pr-11 text-left">
+            <SheetTitle>Edit Delivery Address</SheetTitle>
+            <SheetDescription>
+              Update address details, set as default, or remove from address book.
+            </SheetDescription>
+          </SheetHeader>
 
-        <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-            {message && (
-              <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                <CircleAlert className="mt-0.5 size-4 shrink-0" />
-                <p className="leading-tight">{message}</p>
+          <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+              {message && (
+                <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                  <CircleAlert className="mt-0.5 size-4 shrink-0" />
+                  <p className="leading-tight">{message}</p>
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="edit-addr-label" className="text-xs">
+                    Address Label
+                  </Label>
+                  <Input
+                    id="edit-addr-label"
+                    value={label}
+                    onChange={(e) => setLabel(e.target.value)}
+                    placeholder="Home, Office"
+                    className="h-9"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="edit-addr-recipient" className="text-xs">
+                    Recipient Name *
+                  </Label>
+                  <Input
+                    id="edit-addr-recipient"
+                    value={recipientName}
+                    onChange={(e) => setRecipientName(e.target.value)}
+                    required
+                    className="h-9"
+                  />
+                </div>
               </div>
-            )}
-            <div className="grid grid-cols-2 gap-3">
+
               <div className="space-y-1.5">
-                <Label htmlFor="edit-addr-label" className="text-xs">
-                  Address Label
+                <Label htmlFor="edit-addr-phone" className="text-xs">
+                  Recipient Phone
                 </Label>
                 <Input
-                  id="edit-addr-label"
-                  value={label}
-                  onChange={(e) => setLabel(e.target.value)}
-                  placeholder="Home, Office"
+                  id="edit-addr-phone"
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="01712345678"
                   className="h-9"
                 />
               </div>
+
               <div className="space-y-1.5">
-                <Label htmlFor="edit-addr-recipient" className="text-xs">
-                  Recipient Name *
+                <Label htmlFor="edit-addr-line1" className="text-xs">
+                  Address Line 1 *
                 </Label>
                 <Input
-                  id="edit-addr-recipient"
-                  value={recipientName}
-                  onChange={(e) => setRecipientName(e.target.value)}
+                  id="edit-addr-line1"
+                  value={addressLine1}
+                  onChange={(e) => setAddressLine1(e.target.value)}
                   required
                   className="h-9"
                 />
               </div>
-            </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-addr-phone" className="text-xs">
-                Recipient Phone
-              </Label>
-              <Input
-                id="edit-addr-phone"
-                type="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="01712345678"
-                className="h-9"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-addr-line1" className="text-xs">
-                Address Line 1 *
-              </Label>
-              <Input
-                id="edit-addr-line1"
-                value={addressLine1}
-                onChange={(e) => setAddressLine1(e.target.value)}
-                required
-                className="h-9"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="edit-addr-line2" className="text-xs">
-                Address Line 2 (Optional)
-              </Label>
-              <Input
-                id="edit-addr-line2"
-                value={addressLine2}
-                onChange={(e) => setAddressLine2(e.target.value)}
-                placeholder="Apartment 4A, Landmark"
-                className="h-9"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label htmlFor="edit-addr-city" className="text-xs">
-                  City / Division *
+                <Label htmlFor="edit-addr-line2" className="text-xs">
+                  Address Line 2 (Optional)
                 </Label>
                 <Input
-                  id="edit-addr-city"
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  required
+                  id="edit-addr-line2"
+                  value={addressLine2}
+                  onChange={(e) => setAddressLine2(e.target.value)}
+                  placeholder="Apartment 4A, Landmark"
                   className="h-9"
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-addr-area" className="text-xs">
-                  Area / Thana
-                </Label>
-                <Input
-                  id="edit-addr-area"
-                  value={area}
-                  onChange={(e) => setArea(e.target.value)}
-                  placeholder="Dhanmondi, Gulshan"
-                  className="h-9"
-                />
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="edit-addr-city" className="text-xs">
+                    City / Division *
+                  </Label>
+                  <Input
+                    id="edit-addr-city"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    required
+                    className="h-9"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="edit-addr-area" className="text-xs">
+                    Area / Thana
+                  </Label>
+                  <Input
+                    id="edit-addr-area"
+                    value={area}
+                    onChange={(e) => setArea(e.target.value)}
+                    placeholder="Dhanmondi, Gulshan"
+                    className="h-9"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="edit-addr-district" className="text-xs">
+                    District
+                  </Label>
+                  <Input
+                    id="edit-addr-district"
+                    value={district}
+                    onChange={(e) => setDistrict(e.target.value)}
+                    className="h-9"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="edit-addr-postal" className="text-xs">
+                    Postal Code
+                  </Label>
+                  <Input
+                    id="edit-addr-postal"
+                    value={postalCode}
+                    onChange={(e) => setPostalCode(e.target.value)}
+                    placeholder="1209"
+                    className="h-9"
+                  />
+                </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-addr-district" className="text-xs">
-                  District
-                </Label>
-                <Input
-                  id="edit-addr-district"
-                  value={district}
-                  onChange={(e) => setDistrict(e.target.value)}
-                  className="h-9"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-addr-postal" className="text-xs">
-                  Postal Code
-                </Label>
-                <Input
-                  id="edit-addr-postal"
-                  value={postalCode}
-                  onChange={(e) => setPostalCode(e.target.value)}
-                  placeholder="1209"
-                  className="h-9"
-                />
-              </div>
-            </div>
-          </div>
-
-          <SheetFooter className="shrink-0 flex flex-col-reverse items-center justify-between gap-2 border-t border-border bg-card/50 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] sm:flex-row">
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              {confirmDelete ? (
-                <div className="flex items-center gap-1.5">
+            <SheetFooter className="shrink-0 flex flex-col-reverse items-center justify-between gap-2 border-t border-border bg-card/50 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] sm:flex-row">
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                {confirmDelete ? (
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      onClick={deactivate}
+                      disabled={busy}
+                    >
+                      Confirm Remove
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setConfirmDelete(false)}
+                      disabled={busy}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                ) : (
                   <Button
                     type="button"
                     variant="destructive"
                     size="sm"
-                    onClick={deactivate}
+                    onClick={() => setConfirmDelete(true)}
                     disabled={busy}
                   >
-                    Confirm Remove
+                    Remove
                   </Button>
+                )}
+                {!address.isDefault && (
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="outline"
                     size="sm"
-                    onClick={() => setConfirmDelete(false)}
+                    onClick={makeDefault}
                     disabled={busy}
                   >
-                    Cancel
+                    Set Default
                   </Button>
-                </div>
-              ) : (
-                <Button
-                  type="button"
-                  variant="destructive"
-                  size="sm"
-                  onClick={() => setConfirmDelete(true)}
-                  disabled={busy}
-                >
-                  Remove
-                </Button>
-              )}
-              {!address.isDefault && (
+                )}
+              </div>
+              <div className="flex gap-2 w-full sm:w-auto justify-end">
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={makeDefault}
+                  onClick={() => handleOpenChange(false)}
                   disabled={busy}
                 >
-                  Set Default
+                  Cancel
                 </Button>
-              )}
-            </div>
-            <div className="flex gap-2 w-full sm:w-auto justify-end">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => handleOpenChange(false)}
-                disabled={busy}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                size="sm"
-                disabled={busy || !recipientName.trim() || !addressLine1.trim()}
-              >
-                {busy && <Loader2 className="mr-2 size-4 animate-spin" />}
-                Save Changes
-              </Button>
-            </div>
-          </SheetFooter>
-        </form>
-      </SheetContent>
-    </Sheet>
-    {discardConfirmDialog}
-  </>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={busy || !recipientName.trim() || !addressLine1.trim()}
+                >
+                  {busy && <Loader2 className="mr-2 size-4 animate-spin" />}
+                  Save Changes
+                </Button>
+              </div>
+            </SheetFooter>
+          </form>
+        </SheetContent>
+      </Sheet>
+      {discardConfirmDialog}
+    </>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { CheckCircle2, Copy, Plus, RefreshCw, ShieldAlert, X } from 'lucide-react';
+import { CheckCircle2, Plus, RefreshCw } from 'lucide-react';
 import type {
   ReceivingDestinationDto,
   ReceivingDestinationInputDto,
@@ -31,12 +31,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { StatusBadge } from '@/components/status-badge';
 
 const walletTemplates = {
@@ -102,11 +97,21 @@ export function DestinationPanel() {
           </Button>
           {edit && (
             <>
-              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setCreate('BKASH')}>
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                onClick={() => setCreate('BKASH')}
+              >
                 <Plus className="size-3.5" />
                 Set up bKash
               </Button>
-              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setCreate('NAGAD')}>
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                onClick={() => setCreate('NAGAD')}
+              >
                 <Plus className="size-3.5" />
                 Set up Nagad
               </Button>
@@ -191,9 +196,7 @@ export function DestinationPanel() {
                             {d.provider === 'BKASH' ? 'bKash' : 'Nagad'}
                           </Badge>
                         </TableCell>
-                        <TableCell className="text-xs">
-                          {paymentLabel(d.accountType)}
-                        </TableCell>
+                        <TableCell className="text-xs">{paymentLabel(d.accountType)}</TableCell>
                         <TableCell>
                           <div className="flex items-center gap-1 font-mono text-xs font-semibold">
                             <span>••••••{d.receivingNumber.slice(-4)}</span>
@@ -291,7 +294,9 @@ export function DestinationPanel() {
               <div className="rounded-md bg-muted/40 p-2.5 text-xs text-muted-foreground space-y-1">
                 <div>
                   Created by:{' '}
-                  <strong>{selected.createdBy === context.actorId ? 'You' : 'Another operator'}</strong>
+                  <strong>
+                    {selected.createdBy === context.actorId ? 'You' : 'Another operator'}
+                  </strong>
                 </div>
                 <div>
                   Status:{' '}
@@ -309,7 +314,8 @@ export function DestinationPanel() {
 
               {selected.createdBy === context.actorId && selected.state === 'DRAFT' && (
                 <PaymentNotice tone="warning">
-                  Maker-checker policy: A different authorized operator must review and approve your draft.
+                  Maker-checker policy: A different authorized operator must review and approve your
+                  draft.
                 </PaymentNotice>
               )}
 

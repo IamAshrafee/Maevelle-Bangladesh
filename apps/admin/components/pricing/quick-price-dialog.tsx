@@ -12,7 +12,6 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { MoneyField } from '@/components/ui/money-field';
 import { useFormDialogLifecycle } from '@/hooks/use-form-dialog-lifecycle';
@@ -43,8 +42,7 @@ export function QuickPriceDialog({ item, open, onOpenChange, onSuccess }: QuickP
   }, [item, open]);
 
   const isDirty = Boolean(
-    item &&
-      (amount !== item.amount || compareAtAmount !== (item.compareAtAmount ?? '')),
+    item && (amount !== item.amount || compareAtAmount !== (item.compareAtAmount ?? '')),
   );
 
   const { handleOpenChange, discardConfirmDialog } = useFormDialogLifecycle({
@@ -138,7 +136,9 @@ export function QuickPriceDialog({ item, open, onOpenChange, onSuccess }: QuickP
               {/* Selected Variant Summary Card */}
               <div className="rounded-lg border border-border/70 bg-muted/40 p-3 text-xs space-y-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-foreground truncate">{item.productTitle}</span>
+                  <span className="font-semibold text-foreground truncate">
+                    {item.productTitle}
+                  </span>
                   <Badge variant="outline" className="font-mono text-[10px] shrink-0">
                     {item.currency}
                   </Badge>

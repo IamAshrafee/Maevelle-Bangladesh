@@ -113,9 +113,7 @@ export function CreateCustomFieldDialog({ onFieldCreated, trigger }: CreateCusto
               <Input
                 id="custom-field-key"
                 value={key}
-                onChange={(e) =>
-                  setKey(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))
-                }
+                onChange={(e) => setKey(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
                 placeholder="preferred_fabric"
                 required
                 className="h-9 text-xs font-mono"
@@ -147,13 +145,11 @@ export function CreateCustomFieldDialog({ onFieldCreated, trigger }: CreateCusto
               onChange={(e) => setType(e.target.value as typeof type)}
               className="h-9 text-xs"
             >
-              {['TEXT', 'NUMBER', 'BOOLEAN', 'DATE', 'SINGLE_CHOICE', 'MULTI_CHOICE'].map(
-                (val) => (
-                  <NativeSelectOption key={val} value={val}>
-                    {val.replaceAll('_', ' ')}
-                  </NativeSelectOption>
-                ),
-              )}
+              {['TEXT', 'NUMBER', 'BOOLEAN', 'DATE', 'SINGLE_CHOICE', 'MULTI_CHOICE'].map((val) => (
+                <NativeSelectOption key={val} value={val}>
+                  {val.replaceAll('_', ' ')}
+                </NativeSelectOption>
+              ))}
             </NativeSelect>
           </div>
 
@@ -169,7 +165,9 @@ export function CreateCustomFieldDialog({ onFieldCreated, trigger }: CreateCusto
                 placeholder="Cotton, Silk, Linen, Denim"
                 className="h-9 text-xs"
               />
-              <p className="text-[11px] text-muted-foreground">Separate each choice with a comma.</p>
+              <p className="text-[11px] text-muted-foreground">
+                Separate each choice with a comma.
+              </p>
             </div>
           )}
 

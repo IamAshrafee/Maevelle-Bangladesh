@@ -1,7 +1,16 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Banknote, CheckCircle, Fingerprint, Repeat, ShoppingCart, UserCheck, Users, UserX } from 'lucide-react';
+import {
+  Banknote,
+  CheckCircle,
+  Fingerprint,
+  Repeat,
+  ShoppingCart,
+  UserCheck,
+  Users,
+  UserX,
+} from 'lucide-react';
 import type { CrmAnalyticsDto } from '@maevelle/contracts';
 
 import { fetchApiData } from '@/lib/api';
@@ -85,7 +94,9 @@ export function CrmAnalyticsConsole() {
         }}
       >
         <div className="space-y-1">
-          <Label htmlFor="analytics-from" className="text-xs">Customer created from</Label>
+          <Label htmlFor="analytics-from" className="text-xs">
+            Customer created from
+          </Label>
           <Input
             id="analytics-from"
             type="date"
@@ -95,7 +106,9 @@ export function CrmAnalyticsConsole() {
           />
         </div>
         <div className="space-y-1">
-          <Label htmlFor="analytics-to" className="text-xs">Customer created through</Label>
+          <Label htmlFor="analytics-to" className="text-xs">
+            Customer created through
+          </Label>
           <Input
             id="analytics-to"
             type="date"
@@ -105,7 +118,9 @@ export function CrmAnalyticsConsole() {
           />
         </div>
         <div className="space-y-1">
-          <Label htmlFor="analytics-lifecycle" className="text-xs">Lifecycle</Label>
+          <Label htmlFor="analytics-lifecycle" className="text-xs">
+            Lifecycle
+          </Label>
           <NativeSelect
             id="analytics-lifecycle"
             value={lifecycle}
@@ -130,7 +145,9 @@ export function CrmAnalyticsConsole() {
           </NativeSelect>
         </div>
         <div className="space-y-1">
-          <Label htmlFor="analytics-source" className="text-xs">Source</Label>
+          <Label htmlFor="analytics-source" className="text-xs">
+            Source
+          </Label>
           <NativeSelect
             id="analytics-source"
             value={source}
@@ -155,7 +172,9 @@ export function CrmAnalyticsConsole() {
             ))}
           </NativeSelect>
         </div>
-        <Button type="submit" size="sm" className="h-8 text-xs">Apply</Button>
+        <Button type="submit" size="sm" className="h-8 text-xs">
+          Apply
+        </Button>
       </form>
 
       {error ? (
@@ -246,9 +265,7 @@ export function CrmAnalyticsConsole() {
                   <span>Net Completed Revenue</span>
                   <Banknote className="size-3.5 opacity-70 text-emerald-600" />
                 </StatsTitle>
-                <StatsValue>
-                  {formatBdt(data.commerce.netCompletedRevenueBdt)}
-                </StatsValue>
+                <StatsValue>{formatBdt(data.commerce.netCompletedRevenueBdt)}</StatsValue>
                 <StatsDescription>
                   Gross: {formatBdt(data.commerce.completedRevenueBdt)}
                 </StatsDescription>
@@ -259,9 +276,7 @@ export function CrmAnalyticsConsole() {
                   <span>Average Order Value</span>
                   <ShoppingCart className="size-3.5 opacity-70 text-blue-600" />
                 </StatsTitle>
-                <StatsValue>
-                  {formatBdt(data.commerce.averageOrderValueBdt)}
-                </StatsValue>
+                <StatsValue>{formatBdt(data.commerce.averageOrderValueBdt)}</StatsValue>
                 <StatsDescription>Per completed order</StatsDescription>
               </StatsCard>
 
@@ -270,9 +285,7 @@ export function CrmAnalyticsConsole() {
                   <span>Completed Orders / Buyer</span>
                   <CheckCircle className="size-3.5 opacity-70 text-emerald-600" />
                 </StatsTitle>
-                <StatsValue>
-                  {data.commerce.averageCompletedOrdersPerBuyer}
-                </StatsValue>
+                <StatsValue>{data.commerce.averageCompletedOrdersPerBuyer}</StatsValue>
                 <StatsDescription>
                   {data.commerce.completedOrderCount} total completed orders
                 </StatsDescription>
@@ -282,21 +295,31 @@ export function CrmAnalyticsConsole() {
 
           {/* Lifecycle & Data Quality */}
           <div className="grid gap-6 lg:grid-cols-2">
-            <PageSection title="Lifecycle distribution" description="Distribution of customers across sales engagement stages.">
+            <PageSection
+              title="Lifecycle distribution"
+              description="Distribution of customers across sales engagement stages."
+            >
               <PagePanel className="space-y-2.5 p-4">
                 {data.lifecycleDistribution.map((item) => (
                   <div
                     key={item.stage}
                     className="flex items-center justify-between gap-3 border-b border-border/60 pb-2 text-xs last:border-0 last:pb-0"
                   >
-                    <span className="font-medium text-foreground">{item.stage.replaceAll('_', ' ')}</span>
-                    <span className="font-mono tabular-nums font-semibold text-foreground">{item.count.toLocaleString()}</span>
+                    <span className="font-medium text-foreground">
+                      {item.stage.replaceAll('_', ' ')}
+                    </span>
+                    <span className="font-mono tabular-nums font-semibold text-foreground">
+                      {item.count.toLocaleString()}
+                    </span>
                   </div>
                 ))}
               </PagePanel>
             </PageSection>
 
-            <PageSection title="Data quality & review tasks" description="Profile integrity indicators and pending relationship tasks.">
+            <PageSection
+              title="Data quality & review tasks"
+              description="Profile integrity indicators and pending relationship tasks."
+            >
               <PagePanel className="space-y-2.5 p-4">
                 {[
                   ['Missing phone and email', data.dataQuality.missingContactCount],
@@ -310,7 +333,9 @@ export function CrmAnalyticsConsole() {
                     className="flex items-center justify-between gap-3 border-b border-border/60 pb-2 text-xs last:border-0 last:pb-0"
                   >
                     <span className="text-muted-foreground">{String(label)}</span>
-                    <span className="font-mono tabular-nums font-semibold text-foreground">{String(value)}</span>
+                    <span className="font-mono tabular-nums font-semibold text-foreground">
+                      {String(value)}
+                    </span>
                   </div>
                 ))}
               </PagePanel>
@@ -336,7 +361,9 @@ export function CrmAnalyticsConsole() {
                 <TableBody>
                   {data.acquisitionCohorts.map((cohort) => {
                     const conversionRate = cohort.newCustomers
-                      ? Math.round((cohort.customersWithCompletedOrders / cohort.newCustomers) * 100)
+                      ? Math.round(
+                          (cohort.customersWithCompletedOrders / cohort.newCustomers) * 100,
+                        )
                       : 0;
 
                     return (

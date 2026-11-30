@@ -5,7 +5,6 @@ import Link from 'next/link';
 import {
   Boxes,
   Check,
-  ChevronRight,
   CircleAlert,
   Loader2,
   Package,
@@ -105,7 +104,9 @@ export function DeliveryCreateDialog({
       }
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Unable to load fulfillments for shipment preparation.',
+        err instanceof Error
+          ? err.message
+          : 'Unable to load fulfillments for shipment preparation.',
       );
       setFulfillments([]);
     } finally {
@@ -179,9 +180,7 @@ export function DeliveryCreateDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={handleOpenChange}>
-        {trigger ? (
-          <DialogTrigger render={trigger as React.ReactElement} />
-        ) : null}
+        {trigger ? <DialogTrigger render={trigger as React.ReactElement} /> : null}
 
         <DialogContent className="sm:max-w-xl max-h-[90vh] flex flex-col p-0 gap-0 overflow-hidden">
           {/* Header */}

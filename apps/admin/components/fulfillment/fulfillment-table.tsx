@@ -141,14 +141,20 @@ export function FulfillmentTable({
           <Table density="compact" stickyHeader className="min-w-[760px] lg:min-w-full">
             <TableHeader>
               <TableRow className="bg-muted/40 hover:bg-muted/40 border-b border-border/80">
-                <TableHead className="w-44 font-semibold text-foreground py-3">Fulfillment</TableHead>
+                <TableHead className="w-44 font-semibold text-foreground py-3">
+                  Fulfillment
+                </TableHead>
                 <TableHead className="font-semibold text-foreground py-3">Order & Amount</TableHead>
                 <TableHead className="font-semibold text-foreground py-3">Destination</TableHead>
                 <TableHead className="font-semibold text-foreground py-3">Warehouse</TableHead>
-                <TableHead className="text-center font-semibold text-foreground py-3">Qty / Lines</TableHead>
+                <TableHead className="text-center font-semibold text-foreground py-3">
+                  Qty / Lines
+                </TableHead>
                 <TableHead className="font-semibold text-foreground py-3">Status</TableHead>
                 <TableHead className="font-semibold text-foreground py-3">Consignment</TableHead>
-                <TableHead className="text-right font-semibold text-foreground w-28 py-3">Actions</TableHead>
+                <TableHead className="text-right font-semibold text-foreground w-28 py-3">
+                  Actions
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

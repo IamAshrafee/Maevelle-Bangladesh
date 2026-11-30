@@ -256,7 +256,10 @@ export function ActionDialog({
           <SheetContent side="right" className={cn('gap-0 p-0', sheetSizeClasses[size], className)}>
             {headerNode}
             {onSubmit ? (
-              <form onSubmit={onSubmit} className={cn('flex min-h-0 flex-1 flex-col', formClassName)}>
+              <form
+                onSubmit={onSubmit}
+                className={cn('flex min-h-0 flex-1 flex-col', formClassName)}
+              >
                 {sheetBody}
               </form>
             ) : (

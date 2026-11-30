@@ -99,9 +99,10 @@ export function publishCommerceEvent(
     const input = event.data as unknown as Record<string, unknown>;
     // Generic first-party observations allow UUIDs only. The recommendation
     // request UUID groups its observation without exporting a placement label.
-    const data = minimalBrowserData(event.name, input.recommendationRequestId
-      ? { ...input, listId: input.recommendationRequestId }
-      : input);
+    const data = minimalBrowserData(
+      event.name,
+      input.recommendationRequestId ? { ...input, listId: input.recommendationRequestId } : input,
+    );
     if (!data) return;
     const minimal = {
       schemaVersion: 1,

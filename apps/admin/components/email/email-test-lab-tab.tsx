@@ -1,16 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import {
-  Zap,
-  Send,
-  Eye,
-  Mail,
-  ShieldCheck,
-  CheckCircle2,
-  Clock,
-  RotateCcw,
-} from 'lucide-react';
+import { Zap, Send, Eye, Mail, ShieldCheck, CheckCircle2, Clock } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { RefreshButton } from '@/components/ui/refresh-button';
@@ -217,7 +208,8 @@ export function EmailTestLabTab({
             <div>
               <CardTitle className="text-base">Interactive Template Testbench</CardTitle>
               <CardDescription className="text-xs">
-                Select a template and data fixture to inspect desktop, mobile, and plain text rendering
+                Select a template and data fixture to inspect desktop, mobile, and plain text
+                rendering
               </CardDescription>
             </div>
             <Button
@@ -236,7 +228,10 @@ export function EmailTestLabTab({
           <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-12 pt-2 border-t">
             {/* Template Selector */}
             <div className="sm:col-span-1 lg:col-span-5 space-y-1">
-              <label htmlFor="test-template-picker" className="text-xs font-medium text-muted-foreground">
+              <label
+                htmlFor="test-template-picker"
+                className="text-xs font-medium text-muted-foreground"
+              >
                 Email Template
               </label>
               <NativeSelect
@@ -250,7 +245,8 @@ export function EmailTestLabTab({
               >
                 {templates.map((tpl) => (
                   <NativeSelectOption key={tpl.key} value={tpl.key}>
-                    {eventDisplayLabels[templateKeyToEventMap[tpl.key] ?? ''] || tpl.key} ({tpl.key})
+                    {eventDisplayLabels[templateKeyToEventMap[tpl.key] ?? ''] || tpl.key} ({tpl.key}
+                    )
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
@@ -258,9 +254,7 @@ export function EmailTestLabTab({
 
             {/* Data Source Mode */}
             <div className="sm:col-span-1 lg:col-span-3 space-y-1">
-              <span className="text-xs font-medium text-muted-foreground block">
-                Data Source
-              </span>
+              <span className="text-xs font-medium text-muted-foreground block">Data Source</span>
               <div className="flex rounded-lg border bg-background p-0.5 text-xs shadow-2xs h-9 items-center">
                 <button
                   type="button"
@@ -297,7 +291,10 @@ export function EmailTestLabTab({
             <div className="sm:col-span-2 lg:col-span-4 space-y-1">
               {dataSource === 'fixture' ? (
                 <>
-                  <label htmlFor="test-fixture-picker" className="text-xs font-medium text-muted-foreground">
+                  <label
+                    htmlFor="test-fixture-picker"
+                    className="text-xs font-medium text-muted-foreground"
+                  >
                     Sample Data Scenario
                   </label>
                   <NativeSelect
@@ -331,7 +328,10 @@ export function EmailTestLabTab({
                 </>
               ) : (
                 <>
-                  <label htmlFor="test-order-input" className="text-xs font-medium text-muted-foreground">
+                  <label
+                    htmlFor="test-order-input"
+                    className="text-xs font-medium text-muted-foreground"
+                  >
                     Order Number or UUID
                   </label>
                   <Input
@@ -363,8 +363,8 @@ export function EmailTestLabTab({
               <Mail className="size-8 opacity-25 mb-2" aria-hidden="true" />
               <p className="font-semibold text-sm text-foreground">No Live Preview Loaded</p>
               <p className="mt-1 text-xs max-w-sm">
-                Click <strong>&quot;Load / Refresh Preview&quot;</strong> to render the template with
-                deterministic sample data or real order records before sending.
+                Click <strong>&quot;Load / Refresh Preview&quot;</strong> to render the template
+                with deterministic sample data or real order records before sending.
               </p>
               <Button
                 size="sm"
@@ -385,7 +385,9 @@ export function EmailTestLabTab({
         <CardHeader className="pb-3 border-b bg-muted/20">
           <div className="flex items-center justify-between">
             <div>
-              <CardTitle className="text-base">Recent Test Sends Log ({recentTestEmails.length})</CardTitle>
+              <CardTitle className="text-base">
+                Recent Test Sends Log ({recentTestEmails.length})
+              </CardTitle>
               <CardDescription className="text-xs">
                 History of safe test copies dispatched to allow-listed recipients
               </CardDescription>
@@ -432,7 +434,9 @@ export function EmailTestLabTab({
                   </TableCell>
                   <TableCell className="hidden sm:table-cell font-mono text-xs text-muted-foreground">
                     {row.provider_message_id ? (
-                      <span className="truncate max-w-[140px] block">{row.provider_message_id}</span>
+                      <span className="truncate max-w-[140px] block">
+                        {row.provider_message_id}
+                      </span>
                     ) : (
                       '—'
                     )}
@@ -458,7 +462,10 @@ export function EmailTestLabTab({
           {recentTestEmails.length === 0 ? (
             <div className="p-8 text-center text-xs text-muted-foreground">
               <Clock className="size-6 opacity-30 mx-auto mb-2" aria-hidden="true" />
-              No safe test emails sent yet. Click <strong>&quot;Send Safe Test Copy&quot;</strong> above to verify delivery.
+              No safe test emails sent yet. Click <strong>
+                &quot;Send Safe Test Copy&quot;
+              </strong>{' '}
+              above to verify delivery.
             </div>
           ) : null}
         </CardContent>
@@ -503,9 +510,7 @@ export function EmailTestLabTab({
 
             {/* Recipient Input & Quick-Pick Pills */}
             <div className="space-y-2">
-              <Label htmlFor="test-recipient-field">
-                Target Allow-Listed Recipient Email
-              </Label>
+              <Label htmlFor="test-recipient-field">Target Allow-Listed Recipient Email</Label>
               <Input
                 id="test-recipient-field"
                 type="email"

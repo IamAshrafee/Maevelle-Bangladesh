@@ -317,11 +317,9 @@ export function registerCostingRoutes(
         'costing.valuation.review.post',
       );
       if (!active)
-        return reply
-          .code(403)
-          .send({
-            error: { code: 'FORBIDDEN', message: 'Reviewed cost posting access is required.' },
-          });
+        return reply.code(403).send({
+          error: { code: 'FORBIDDEN', message: 'Reviewed cost posting access is required.' },
+        });
       try {
         return {
           data: await previewHistoricalCostPosting(database.db, {
@@ -346,11 +344,9 @@ export function registerCostingRoutes(
         'costing.valuation.review.post',
       );
       if (!active)
-        return reply
-          .code(403)
-          .send({
-            error: { code: 'FORBIDDEN', message: 'Reviewed cost posting access is required.' },
-          });
+        return reply.code(403).send({
+          error: { code: 'FORBIDDEN', message: 'Reviewed cost posting access is required.' },
+        });
       try {
         return {
           data: await postHistoricalCost(database.db, {

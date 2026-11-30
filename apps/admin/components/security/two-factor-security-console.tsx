@@ -238,13 +238,15 @@ export function TwoFactorSecurityConsole() {
                         : 'bg-primary/10 text-primary border border-primary/20'
                     }`}
                   >
-                    {isEnabled ? <ShieldCheck className="size-6" /> : <Smartphone className="size-6" />}
+                    {isEnabled ? (
+                      <ShieldCheck className="size-6" />
+                    ) : (
+                      <Smartphone className="size-6" />
+                    )}
                   </div>
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <h2 className="text-base font-semibold text-foreground">
-                        Authenticator App
-                      </h2>
+                      <h2 className="text-base font-semibold text-foreground">Authenticator App</h2>
                       <span className="text-xs text-muted-foreground">
                         (Google Authenticator, Microsoft Authenticator, 1Password)
                       </span>
@@ -355,11 +357,10 @@ export function TwoFactorSecurityConsole() {
                 <div className="space-y-4 pt-4 border-t border-border/60">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="space-y-0.5">
-                      <h4 className="text-xs font-semibold text-foreground">
-                        Recovery Codes
-                      </h4>
+                      <h4 className="text-xs font-semibold text-foreground">Recovery Codes</h4>
                       <p className="text-[11px] text-muted-foreground">
-                        If you ever misplace your phone, you can use a one-time recovery code to access your account.
+                        If you ever misplace your phone, you can use a one-time recovery code to
+                        access your account.
                       </p>
                     </div>
 
@@ -424,28 +425,38 @@ export function TwoFactorSecurityConsole() {
             <div className="space-y-1">
               <strong className="text-foreground block">1. What is an Authenticator App?</strong>
               <p>
-                An authenticator app is a secure application on your smartphone (such as Google Authenticator, Microsoft Authenticator, or 1Password) that produces a temporary 6-digit code.
+                An authenticator app is a secure application on your smartphone (such as Google
+                Authenticator, Microsoft Authenticator, or 1Password) that produces a temporary
+                6-digit code.
               </p>
             </div>
 
             <div className="space-y-1">
-              <strong className="text-foreground block">2. Do I need cellular service or internet?</strong>
+              <strong className="text-foreground block">
+                2. Do I need cellular service or internet?
+              </strong>
               <p>
-                No. Authenticator codes are computed mathematically on your device using precise time synchronization. They work even in airplane mode with no Wi-Fi or cellular connection.
+                No. Authenticator codes are computed mathematically on your device using precise
+                time synchronization. They work even in airplane mode with no Wi-Fi or cellular
+                connection.
               </p>
             </div>
 
             <div className="space-y-1">
               <strong className="text-foreground block">3. What if I lose my phone?</strong>
               <p>
-                When you set up two-factor authentication, Maevelle generates one-time recovery codes. If you ever lose your phone, you can sign in with any unused recovery code.
+                When you set up two-factor authentication, Maevelle generates one-time recovery
+                codes. If you ever lose your phone, you can sign in with any unused recovery code.
               </p>
             </div>
 
             <div className="space-y-1">
-              <strong className="text-foreground block">4. What if I lose my recovery codes too?</strong>
+              <strong className="text-foreground block">
+                4. What if I lose my recovery codes too?
+              </strong>
               <p>
-                An authorized Maevelle organization administrator with security privileges can verify your identity and safely reset your two-factor authentication.
+                An authorized Maevelle organization administrator with security privileges can
+                verify your identity and safely reset your two-factor authentication.
               </p>
             </div>
           </div>

@@ -93,6 +93,8 @@ describe('clean PostgreSQL migration path', () => {
       `.execute(database.db);
       expect(financeSchema.rows.map((row) => row.schema_name)).toEqual(['finance']);
       await expectSchemaTables(database.db, 'finance', [
+        'bank_statement_lines',
+        'bank_statements',
         'capital_contributors',
         'capital_events',
         'cod_settlement_allocations',
@@ -107,6 +109,7 @@ describe('clean PostgreSQL migration path', () => {
         'financial_account_entries',
         'financial_accounts',
         'internal_transfers',
+        'pending_admin_commands',
         'reconciliation_issues',
         'reconciliation_sessions',
       ]);

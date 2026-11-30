@@ -50,8 +50,7 @@ const views = {
   },
   refunds: {
     label: 'Refunds',
-    description:
-      'Track money owed back to customers and complete verified disbursement payouts.',
+    description: 'Track money owed back to customers and complete verified disbursement payouts.',
     icon: 'refresh-cw' as const,
     steps: [
       'Start a refund directly from the original payment record in All Payments.',
@@ -82,9 +81,7 @@ const views = {
       'New receiving wallets require approval by a second authorized operator before going live.',
       'Ensure at least one payment method is active in checkout for each supported delivery area.',
     ],
-    relatedLinks: [
-      { label: 'Store Settings', href: '/settings' },
-    ],
+    relatedLinks: [{ label: 'Store Settings', href: '/settings' }],
   },
 } as const;
 
@@ -146,10 +143,9 @@ export function PaymentsConsole() {
 
   const availableViews = (Object.keys(views) as View[]).filter((v) => canAccess[v]);
 
-  const selected: View =
-    canAccess[normalizedTab]
-      ? normalizedTab
-      : (availableViews[0] ?? 'payments');
+  const selected: View = canAccess[normalizedTab]
+    ? normalizedTab
+    : (availableViews[0] ?? 'payments');
 
   const currentSubtab = requestedSubtab ?? defaultSubtab;
 

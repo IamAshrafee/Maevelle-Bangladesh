@@ -93,7 +93,15 @@ export function ApplyRestrictionDialog({ customerId, onApplied }: ApplyRestricti
 
   return (
     <Dialog open={open} onOpenChange={lifecycle.handleOpenChange}>
-      <DialogTrigger render={<Button variant="outline" size="sm" className="h-9 gap-1.5 border-rose-300 text-rose-700 hover:bg-rose-50 dark:border-rose-900/60 dark:text-rose-400" />}>
+      <DialogTrigger
+        render={
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-9 gap-1.5 border-rose-300 text-rose-700 hover:bg-rose-50 dark:border-rose-900/60 dark:text-rose-400"
+          />
+        }
+      >
         <ShieldAlert className="size-3.5" aria-hidden="true" /> Apply Restriction
       </DialogTrigger>
       <DialogContent className="sm:max-w-lg">
@@ -122,9 +130,15 @@ export function ApplyRestrictionDialog({ customerId, onApplied }: ApplyRestricti
               value={restrictionType}
               onChange={(e) => setRestrictionType(e.target.value as CustomerRestrictionTypeDto)}
             >
-              <NativeSelectOption value="COD_RESTRICTED">COD Restricted (Deny Cash on Delivery)</NativeSelectOption>
-              <NativeSelectOption value="ORDER_REVIEW_REQUIRED">Order Review Required (Hold for Verification)</NativeSelectOption>
-              <NativeSelectOption value="ORDERING_BLOCKED">Ordering Blocked (Complete Commerce Block)</NativeSelectOption>
+              <NativeSelectOption value="COD_RESTRICTED">
+                COD Restricted (Deny Cash on Delivery)
+              </NativeSelectOption>
+              <NativeSelectOption value="ORDER_REVIEW_REQUIRED">
+                Order Review Required (Hold for Verification)
+              </NativeSelectOption>
+              <NativeSelectOption value="ORDERING_BLOCKED">
+                Ordering Blocked (Complete Commerce Block)
+              </NativeSelectOption>
             </NativeSelect>
           </div>
 
@@ -177,11 +191,7 @@ export function ApplyRestrictionDialog({ customerId, onApplied }: ApplyRestricti
             >
               Cancel
             </Button>
-            <Button
-              type="submit"
-              variant="destructive"
-              disabled={busy || !reason.trim()}
-            >
+            <Button type="submit" variant="destructive" disabled={busy || !reason.trim()}>
               {busy && <Loader2 className="mr-2 size-4 animate-spin" />}
               Enforce Restriction
             </Button>

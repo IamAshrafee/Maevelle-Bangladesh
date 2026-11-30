@@ -38,16 +38,14 @@ export function registerAdminAccessGuard(
       const selected = request.headers['x-organization-id'];
       const expectedActor = request.headers['x-expected-actor-id'];
       if (typeof expectedActor === 'string' && expectedActor !== session.user.id) {
-        return reply
-          .code(409)
-          .send({
-            error: {
-              code: 'FINANCIAL_OWNER_CHANGED',
-              message:
-                'Your signed-in account changed. Reload the authorized workspace and review the original financial request before another action.',
-              requestId: request.id,
-            },
-          });
+        return reply.code(409).send({
+          error: {
+            code: 'FINANCIAL_OWNER_CHANGED',
+            message:
+              'Your signed-in account changed. Reload the authorized workspace and review the original financial request before another action.',
+            requestId: request.id,
+          },
+        });
       }
       const active = await findActiveAdminContext(database.db, session.user.id, {
         ...(typeof selected === 'string' ? { organizationId: selected } : {}),
@@ -97,16 +95,14 @@ export function registerAdminAccessGuard(
             { requestId: request.id, code: 'FINANCIAL_PROTECTION_UNAVAILABLE' },
             'Financial writes blocked: database guards could not be verified.',
           );
-          return reply
-            .code(503)
-            .send({
-              error: {
-                code: 'FINANCIAL_PROTECTION_UNAVAILABLE',
-                message:
-                  'Financial writes are temporarily blocked because database protections could not be verified. Contact the operator; this request was not executed.',
-                requestId: request.id,
-              },
-            });
+          return reply.code(503).send({
+            error: {
+              code: 'FINANCIAL_PROTECTION_UNAVAILABLE',
+              message:
+                'Financial writes are temporarily blocked because database protections could not be verified. Contact the operator; this request was not executed.',
+              requestId: request.id,
+            },
+          });
         }
       }
     } catch {

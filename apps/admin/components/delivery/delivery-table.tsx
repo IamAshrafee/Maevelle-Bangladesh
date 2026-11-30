@@ -30,7 +30,7 @@ import { TableSkeletonRows } from '@/components/ui/table-skeleton';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { DeliveryOutcomeBadge, DeliveryStatusBadge } from './delivery-status-badges';
-import { formatDate, formatDeliveryMoney } from './delivery-formatters';
+import { formatDeliveryMoney } from './delivery-formatters';
 
 interface DeliveryTableProps {
   readonly items: readonly DeliveryDto[];
@@ -277,7 +277,9 @@ export function DeliveryTable({
                         {/* Recipient */}
                         <TableCell>
                           <div className="space-y-0.5 max-w-44">
-                            <p className="font-medium text-foreground truncate">{item.recipient.name}</p>
+                            <p className="font-medium text-foreground truncate">
+                              {item.recipient.name}
+                            </p>
                             <a
                               href={`tel:${item.recipient.phone}`}
                               onClick={(e) => e.stopPropagation()}
@@ -357,8 +359,10 @@ export function DeliveryTable({
             <div className="flex flex-col sm:flex-row items-center justify-between border-t border-border px-4 py-3 text-xs text-muted-foreground bg-card gap-2">
               <span className="text-[11px]">
                 Showing{' '}
-                <strong className="font-mono text-foreground">{totalCount === 0 ? 0 : startRecord}</strong>–
-                <strong className="font-mono text-foreground">{endRecord}</strong> of{' '}
+                <strong className="font-mono text-foreground">
+                  {totalCount === 0 ? 0 : startRecord}
+                </strong>
+                –<strong className="font-mono text-foreground">{endRecord}</strong> of{' '}
                 <strong className="font-mono text-foreground">{totalCount}</strong> shipments
               </span>
 

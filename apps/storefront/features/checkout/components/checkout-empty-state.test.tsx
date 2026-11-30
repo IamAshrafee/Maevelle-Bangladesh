@@ -7,7 +7,7 @@ describe('CheckoutEmptyState', () => {
     const html = renderToStaticMarkup(<CheckoutEmptyState />);
 
     expect(html).toContain('Your checkout is empty');
-    expect(html).toContain("You don&#x27;t have an active checkout session right now");
+    expect(html).toContain('You don&#x27;t have an active checkout session right now');
   });
 
   it('provides direct navigation to categories, bag, and account', () => {

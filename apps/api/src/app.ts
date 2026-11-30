@@ -114,13 +114,21 @@ export function buildApi(options: BuildApiOptions) {
     const path = request.url.split('?', 1)[0] ?? '';
     const merchandisingPath = path
       .replace(/^\/storefront\/v1\/collections\/[^/]+/u, '/storefront/v1/collections/:handle')
-      .replace(/^\/storefront\/v1\/merchandising\/sources\/[^/]+$/u, '/storefront/v1/merchandising/sources/:source')
-      .replace(/^\/storefront\/v1\/merchandising\/homepage\/sections\/[^/]+\/products$/u,
-        '/storefront/v1/merchandising/homepage/sections/:id/products');
-    const publicMerchandising = /^\/storefront\/v1\/(?:collections(?:\/:handle(?:\/products)?)?|merchandising\/(?:featured|sources\/:source|homepage(?:\/sections\/:id\/products)?))$/u.test(merchandisingPath);
-    const publicDiscovery = publicMerchandising || /^\/storefront\/v1\/(?:search|products|categories(?:\/resolve)?)$/.test(
-      path,
-    );
+      .replace(
+        /^\/storefront\/v1\/merchandising\/sources\/[^/]+$/u,
+        '/storefront/v1/merchandising/sources/:source',
+      )
+      .replace(
+        /^\/storefront\/v1\/merchandising\/homepage\/sections\/[^/]+\/products$/u,
+        '/storefront/v1/merchandising/homepage/sections/:id/products',
+      );
+    const publicMerchandising =
+      /^\/storefront\/v1\/(?:collections(?:\/:handle(?:\/products)?)?|merchandising\/(?:featured|sources\/:source|homepage(?:\/sections\/:id\/products)?))$/u.test(
+        merchandisingPath,
+      );
+    const publicDiscovery =
+      publicMerchandising ||
+      /^\/storefront\/v1\/(?:search|products|categories(?:\/resolve)?)$/.test(path);
     if (publicDiscovery) reply.header('cache-control', 'no-store');
     if (options.config && path === '/storefront/v1/analytics/events') {
       reply.header('cache-control', 'private, no-store');
@@ -188,7 +196,9 @@ export function buildApi(options: BuildApiOptions) {
       // A bearer in the reset URL must not create a separate rate bucket.
       const ratePath = path.startsWith('/shopper-auth/reset-password/')
         ? '/shopper-auth/reset-password/:token'
-        : publicMerchandising ? merchandisingPath : path.replace(/\/[0-9a-f-]{36}$/i, '/:id');
+        : publicMerchandising
+          ? merchandisingPath
+          : path.replace(/\/[0-9a-f-]{36}$/i, '/:id');
       const clientIp = rateLimitClientIp(request, options.config.apiTrustedGatewayIp);
       if (!clientIp)
         return reply.code(503).send({
@@ -283,12 +293,22 @@ export function buildApi(options: BuildApiOptions) {
 
   app.setErrorHandler((error, request, reply) => {
     if (isFinanceWriteGuardError(error)) {
-      request.log.error({ requestId: request.id, route: request.routeOptions.url, code: 'FINANCIAL_SAFETY_BLOCKED' }, 'Financial database guard rejected a write.');
-      return reply.status(409).send({ error: {
-        code: 'FINANCIAL_SAFETY_BLOCKED',
-        message: 'A financial safety check blocked this operation. Refresh the record and review System Integrity before trying another change.',
-        requestId: request.id,
-      } });
+      request.log.error(
+        {
+          requestId: request.id,
+          route: request.routeOptions.url,
+          code: 'FINANCIAL_SAFETY_BLOCKED',
+        },
+        'Financial database guard rejected a write.',
+      );
+      return reply.status(409).send({
+        error: {
+          code: 'FINANCIAL_SAFETY_BLOCKED',
+          message:
+            'A financial safety check blocked this operation. Refresh the record and review System Integrity before trying another change.',
+          requestId: request.id,
+        },
+      });
     }
     if (
       typeof error === 'object' &&

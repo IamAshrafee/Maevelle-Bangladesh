@@ -22,13 +22,7 @@ export interface PaymentGuideProps {
   readonly relatedLinks?: readonly { label: string; href: string }[];
 }
 
-export function PaymentGuide({
-  title,
-  description,
-  steps,
-  tips,
-  relatedLinks,
-}: PaymentGuideProps) {
+export function PaymentGuide({ title, description, steps, tips, relatedLinks }: PaymentGuideProps) {
   return (
     <Dialog>
       <DialogTrigger render={<Button variant="outline" size="sm" />}>
@@ -110,9 +104,7 @@ export function PaymentGuide({
         </div>
 
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" size="sm" />}>
-            Close guide
-          </DialogClose>
+          <DialogClose render={<Button variant="outline" size="sm" />}>Close guide</DialogClose>
         </DialogFooter>
       </DialogContent>
     </Dialog>

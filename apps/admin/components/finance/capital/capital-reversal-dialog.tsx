@@ -79,7 +79,8 @@ export function CapitalReversalDialog({
                 <DialogTitle>Reverse capital transaction</DialogTitle>
               </div>
               <DialogDescription className="leading-relaxed">
-                Financial entries are never deleted or rewritten. A reversal creates an equal and opposite compensating transaction while preserving immutable history.
+                Financial entries are never deleted or rewritten. A reversal creates an equal and
+                opposite compensating transaction while preserving immutable history.
               </DialogDescription>
             </DialogHeader>
 
@@ -107,7 +108,12 @@ export function CapitalReversalDialog({
             </label>
 
             <DialogFooter className="mt-2">
-              <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={busy}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => handleOpenChange(false)}
+                disabled={busy}
+              >
                 Keep transaction
               </Button>
               <Button

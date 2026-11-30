@@ -50,9 +50,7 @@ export function TeamInvitationsList({
     const q = search.trim().toLowerCase();
     return invitations.filter((item) => {
       const matchesSearch =
-        !q ||
-        item.email.toLowerCase().includes(q) ||
-        item.display_name.toLowerCase().includes(q);
+        !q || item.email.toLowerCase().includes(q) || item.display_name.toLowerCase().includes(q);
       const matchesStatus =
         statusFilter === 'ALL' || item.status.toUpperCase() === statusFilter.toUpperCase();
       return matchesSearch && matchesStatus;
@@ -104,7 +102,10 @@ export function TeamInvitationsList({
   return (
     <div className="space-y-4">
       {actionError ? (
-        <div className="rounded-md bg-destructive/15 border border-destructive/30 p-3 text-sm text-destructive" role="alert">
+        <div
+          className="rounded-md bg-destructive/15 border border-destructive/30 p-3 text-sm text-destructive"
+          role="alert"
+        >
           {actionError}
         </div>
       ) : null}
@@ -112,7 +113,10 @@ export function TeamInvitationsList({
       {/* Filter and Search Bar */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" aria-hidden="true" />
+          <Search
+            className="absolute left-3 top-2.5 size-4 text-muted-foreground"
+            aria-hidden="true"
+          />
           <Input
             placeholder="Search email or name…"
             value={search}
@@ -173,7 +177,8 @@ export function TeamInvitationsList({
                   const isExpired =
                     inv.status === 'EXPIRED' ||
                     (inv.status === 'PENDING' && new Date(inv.expires_at).getTime() <= Date.now());
-                  const effectiveStatus = isExpired && inv.status === 'PENDING' ? 'EXPIRED' : inv.status;
+                  const effectiveStatus =
+                    isExpired && inv.status === 'PENDING' ? 'EXPIRED' : inv.status;
                   const roleName = getRoleSummary(inv.capability_codes, presets, 'STANDARD');
 
                   return (
@@ -186,7 +191,9 @@ export function TeamInvitationsList({
                         <span className="text-xs font-medium text-foreground">{roleName}</span>
                         <div className="text-[11px] text-muted-foreground">
                           {inv.capability_codes.length} capabilities
-                          {inv.scopes && inv.scopes.length > 0 ? ` · ${inv.scopes.length} scopes` : ''}
+                          {inv.scopes && inv.scopes.length > 0
+                            ? ` · ${inv.scopes.length} scopes`
+                            : ''}
                         </div>
                       </td>
                       <td className="py-3 px-4">
@@ -199,7 +206,8 @@ export function TeamInvitationsList({
                           </span>
                         ) : (
                           <span className="text-muted-foreground">
-                            Queued · {inv.delivery_attempt_count} attempt{inv.delivery_attempt_count === 1 ? '' : 's'}
+                            Queued · {inv.delivery_attempt_count} attempt
+                            {inv.delivery_attempt_count === 1 ? '' : 's'}
                           </span>
                         )}
                       </td>
@@ -388,9 +396,7 @@ export function TeamInvitationsList({
                 </div>
                 <div>
                   <span className="text-muted-foreground block">Delivery attempts</span>
-                  <strong className="text-foreground">
-                    {detailTarget.delivery_attempt_count}
-                  </strong>
+                  <strong className="text-foreground">{detailTarget.delivery_attempt_count}</strong>
                 </div>
               </div>
 

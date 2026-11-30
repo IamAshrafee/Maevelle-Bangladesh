@@ -105,7 +105,8 @@ export function BatchSettlementDialog({
               <Layers className="size-5 text-primary" /> Grouped Batch Settlement
             </DialogTitle>
             <DialogDescription>
-              Disburse a single combined payment to settle {expenses.length} selected expenses together.
+              Disburse a single combined payment to settle {expenses.length} selected expenses
+              together.
             </DialogDescription>
           </DialogHeader>
 
@@ -133,7 +134,8 @@ export function BatchSettlementDialog({
               {hasInsufficientBalance ? (
                 <p className="flex items-center gap-1.5 text-xs text-destructive">
                   <AlertCircle className="size-3.5 shrink-0" />
-                  Account balance ({formatMoney(accountBalance, currency)}) is less than total settlement amount.
+                  Account balance ({formatMoney(accountBalance, currency)}) is less than total
+                  settlement amount.
                 </p>
               ) : null}
             </div>

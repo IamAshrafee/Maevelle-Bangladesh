@@ -1,19 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import {
-  Smartphone,
-  Laptop,
-  ShieldAlert,
-  DollarSign,
-  Layers,
-  CheckCircle2,
-  AlertTriangle,
-  ZoomIn,
-  MousePointer,
-  RotateCcw,
-  Sparkles,
-} from 'lucide-react';
+import { Smartphone, Laptop, ShieldAlert, Layers, ZoomIn, MousePointer } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -50,7 +38,6 @@ import { useFormDialogLifecycle } from '@/hooks/use-form-dialog-lifecycle';
 export function MobileFormsLab() {
   // Device & Pointer Diagnostics State
   const [isCoarse, setIsCoarse] = React.useState<boolean | null>(null);
-  const [canHover, setCanHover] = React.useState<boolean | null>(null);
   const [viewportDims, setViewportDims] = React.useState<{ width: number; height: number }>({
     width: 0,
     height: 0,
@@ -60,17 +47,14 @@ export function MobileFormsLab() {
     if (typeof window === 'undefined') return;
 
     const coarseQuery = window.matchMedia('(pointer: coarse)');
-    const hoverQuery = window.matchMedia('(hover: hover)');
 
     setIsCoarse(coarseQuery.matches);
-    setCanHover(hoverQuery.matches);
     setViewportDims({
       width: window.innerWidth,
       height: window.innerHeight,
     });
 
     const handleCoarseChange = (e: MediaQueryListEvent) => setIsCoarse(e.matches);
-    const handleHoverChange = (e: MediaQueryListEvent) => setCanHover(e.matches);
     const handleResize = () => {
       setViewportDims({
         width: window.innerWidth,
@@ -79,12 +63,10 @@ export function MobileFormsLab() {
     };
 
     coarseQuery.addEventListener('change', handleCoarseChange);
-    hoverQuery.addEventListener('change', handleHoverChange);
     window.addEventListener('resize', handleResize);
 
     return () => {
       coarseQuery.removeEventListener('change', handleCoarseChange);
-      hoverQuery.removeEventListener('change', handleHoverChange);
       window.removeEventListener('resize', handleResize);
     };
   }, []);
@@ -216,7 +198,8 @@ export function MobileFormsLab() {
               </Badge>
             </div>
             <p className="text-[11px] text-muted-foreground">
-              Form inputs enforce &ge; 16px on coarse pointers to prevent iOS Safari auto-zooming, while preserving user pinch-to-zoom.
+              Form inputs enforce &ge; 16px on coarse pointers to prevent iOS Safari auto-zooming,
+              while preserving user pinch-to-zoom.
             </p>
           </PagePanel>
 
@@ -249,7 +232,8 @@ export function MobileFormsLab() {
               </Badge>
             </div>
             <p className="text-[11px] text-muted-foreground">
-              Prevents unprompted mobile keyboard opening and layout displacement when opening dialogs.
+              Prevents unprompted mobile keyboard opening and layout displacement when opening
+              dialogs.
             </p>
           </PagePanel>
         </div>
@@ -390,7 +374,8 @@ export function MobileFormsLab() {
                 Centered Modal with Discard Guard
               </h3>
               <p className="text-xs text-muted-foreground">
-                Designed for quick, focused operations (1–4 fields). Intercepts outside clicks and Escape key when form data is dirty.
+                Designed for quick, focused operations (1–4 fields). Intercepts outside clicks and
+                Escape key when form data is dirty.
               </p>
             </div>
 
@@ -400,7 +385,8 @@ export function MobileFormsLab() {
                 <span>Lifecycle Protection Invariant:</span>
               </div>
               <p className="text-muted-foreground">
-                Open the dialog, type any character into the fields, and attempt to click the backdrop or Escape. Base UI event is cleanly intercepted.
+                Open the dialog, type any character into the fields, and attempt to click the
+                backdrop or Escape. Base UI event is cleanly intercepted.
               </p>
             </div>
 
@@ -429,7 +415,8 @@ export function MobileFormsLab() {
                 Bounded Flex Sheet with Sticky Chrome
               </h3>
               <p className="text-xs text-muted-foreground">
-                Designed for multi-section operational workflows (5–12 fields). Sticky header, scrollable body, and safe-area pinned footer.
+                Designed for multi-section operational workflows (5–12 fields). Sticky header,
+                scrollable body, and safe-area pinned footer.
               </p>
             </div>
 
@@ -439,7 +426,8 @@ export function MobileFormsLab() {
                 <span>Bounded Scrolling Invariant:</span>
               </div>
               <p className="text-muted-foreground">
-                The action buttons remain permanently visible above the iOS home indicator bar via safe-area padding.
+                The action buttons remain permanently visible above the iOS home indicator bar via
+                safe-area padding.
               </p>
             </div>
 
@@ -497,7 +485,8 @@ export function MobileFormsLab() {
             </div>
             <div className="text-base font-mono font-bold text-foreground">z-60 – z-70</div>
             <p className="text-xs text-muted-foreground">
-              Unsaved changes alert dialogs, system confirmations, dropdown menus, and tooltips. Always on top!
+              Unsaved changes alert dialogs, system confirmations, dropdown menus, and tooltips.
+              Always on top!
             </p>
           </div>
         </div>
@@ -548,9 +537,7 @@ export function MobileFormsLab() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-foreground block">
-                Expense Category
-              </label>
+              <label className="text-xs font-medium text-foreground block">Expense Category</label>
               <NativeSelect
                 value={dialogForm.category}
                 onChange={(e) => setDialogForm({ ...dialogForm, category: e.target.value })}
@@ -563,9 +550,7 @@ export function MobileFormsLab() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-foreground block">
-                Auditor Notes
-              </label>
+              <label className="text-xs font-medium text-foreground block">Auditor Notes</label>
               <Textarea
                 rows={2}
                 placeholder="Attach receipt reference or cashier notes…"
@@ -622,7 +607,8 @@ export function MobileFormsLab() {
               )}
             </div>
             <SheetDescription>
-              Onboard a domestic manufacturing or fabric milling supplier to Maevelle catalog supply.
+              Onboard a domestic manufacturing or fabric milling supplier to Maevelle catalog
+              supply.
             </SheetDescription>
           </SheetHeader>
 

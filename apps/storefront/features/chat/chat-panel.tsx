@@ -160,7 +160,8 @@ export function ChatPanel({
       {context.productTitle && chat.items.length > 0 ? (
         <div className="flex items-center justify-between gap-2 border-b border-border-subtle bg-surface-container-low px-4 py-2 text-label-sm text-on-surface-variant">
           <span className="truncate">
-            Product: <strong className="font-semibold text-on-surface">{context.productTitle}</strong>
+            Product:{' '}
+            <strong className="font-semibold text-on-surface">{context.productTitle}</strong>
           </span>
         </div>
       ) : null}

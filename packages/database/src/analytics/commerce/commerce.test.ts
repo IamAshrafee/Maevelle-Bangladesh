@@ -2,7 +2,7 @@ import { reviseOpenPaymentIntentForOrder } from '../../payments.js';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { sql } from 'kysely';
 import { Migrator } from 'kysely/migration';
-import { migrationProvider } from '../../migrations/index.js';
+import { migrationProvider, migrations } from '../../migrations/index.js';
 import { runMigrations } from '../../migrate.js';
 import { isolatedCartDatabase } from '../../testing/cart-fixture.js';
 import { manualPaymentFixture } from '../../testing/manual-payment-fixture.js';
@@ -59,12 +59,15 @@ beforeAll(async () => {
   if (prior.error) throw prior.error;
   fixture = await manualPaymentFixture(db());
   await fixture.order(); // populated prior-schema Order, intent, claim and outbox history.
-  expect((await runMigrations(db())).executed).toEqual([
+  const expectedMigrations = [
     '3224_commerce_measurement',
     '3225_privacy_preferences',
     '3226_retail_money_settlement',
     '3227_checkout_delivery_areas',
-  ]);
+  ];
+  expect((await runMigrations(db())).executed.slice(0, expectedMigrations.length)).toEqual(
+    expectedMigrations,
+  );
   expect((await runMigrations(db())).executed).toEqual([]);
   expect((await sql`select * from analytics.commerce_events`.execute(db())).rows).toEqual([]);
   await sql`insert into analytics.commerce_reporting_scopes values(${fixture.organizationId},'SYNTHETIC')`.execute(
@@ -118,7 +121,7 @@ it('migrates fresh PostgreSQL 18 and preserves populated upgrade history without
   const fresh = await isolatedCartDatabase();
   try {
     const result = await runMigrations(fresh.database.db);
-    expect(result.executed.at(-1)).toBe('3227_checkout_delivery_areas');
+    expect(result.executed).toEqual(Object.keys(migrations).sort());
     expect(
       (await sql<{ v: string }>`select version() v`.execute(fresh.database.db)).rows[0]!.v,
     ).toContain('PostgreSQL 18');

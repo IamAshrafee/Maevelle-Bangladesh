@@ -45,10 +45,9 @@ export async function searchPublicCatalog(
 ): Promise<StorefrontDiscoveryResultDto> {
   const parameters = catalogParameters(query);
   if (scope) parameters.set('categoryPath', scope.categoryPath);
-  return requestStorefrontApi<StorefrontDiscoveryResultDto>(
-    `/storefront/v1/search?${parameters}`,
-    { cache: 'no-store' },
-  );
+  return requestStorefrontApi<StorefrontDiscoveryResultDto>(`/storefront/v1/search?${parameters}`, {
+    cache: 'no-store',
+  });
 }
 
 export const loadPublicProduct = cache(

@@ -90,7 +90,12 @@ export function DeliveryActionBanner({
               </p>
             </div>
           </div>
-          <Button size="sm" variant="secondary" onClick={onOpenReconcile} className="gap-1.5 w-fit text-xs">
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={onOpenReconcile}
+            className="gap-1.5 w-fit text-xs"
+          >
             Reconcile Booking Outcome
           </Button>
         </div>
@@ -231,9 +236,7 @@ export function DeliveryActionBanner({
       ) : null}
 
       {/* 6. RTO In Progress */}
-      {['RTO_INITIATED', 'RETURNING', 'RETURNED_TO_ORIGIN'].includes(
-        delivery.operationalStatus,
-      ) ? (
+      {['RTO_INITIATED', 'RETURNING', 'RETURNED_TO_ORIGIN'].includes(delivery.operationalStatus) ? (
         <div className="rounded-lg border border-primary/20 bg-primary/10 p-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
             <RotateCcw className="size-4 text-primary shrink-0" />

@@ -26,15 +26,12 @@ export function TeamAuditTimeline({
   const [totalItems, setTotalItems] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
 
-
   useEffect(() => {
     if (initialSearch) {
       setSearch(initialSearch);
       setPage(1);
     }
   }, [initialSearch]);
-
-
 
   const loadEvents = useCallback(async () => {
     setLoading(true);
@@ -86,7 +83,10 @@ export function TeamAuditTimeline({
       {/* Search and Action Filter */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" aria-hidden="true" />
+          <Search
+            className="absolute left-3 top-2.5 size-4 text-muted-foreground"
+            aria-hidden="true"
+          />
           <Input
             placeholder="Search by actor, target, or email…"
             value={search}
@@ -144,20 +144,32 @@ export function TeamAuditTimeline({
             {events.map((event) => {
               const meta = formatAuditAction(event.action);
 
-
               // Parse diff details
-              const before = (event.beforeDiff ?? event.before_diff ?? {}) as Record<string, unknown>;
+              const before = (event.beforeDiff ?? event.before_diff ?? {}) as Record<
+                string,
+                unknown
+              >;
               const after = (event.afterDiff ?? event.after_diff ?? {}) as Record<string, unknown>;
 
               // Calculate capability diffs if present
-              const beforeCaps: string[] = Array.isArray(before.capabilities) ? before.capabilities.filter((value): value is string => typeof value === 'string') : [];
-              const afterCaps: string[] = Array.isArray(after.capabilities) ? after.capabilities.filter((value): value is string => typeof value === 'string') : [];
+              const beforeCaps: string[] = Array.isArray(before.capabilities)
+                ? before.capabilities.filter((value): value is string => typeof value === 'string')
+                : [];
+              const afterCaps: string[] = Array.isArray(after.capabilities)
+                ? after.capabilities.filter((value): value is string => typeof value === 'string')
+                : [];
               const addedCaps = afterCaps.filter((c) => !beforeCaps.includes(c));
               const removedCaps = beforeCaps.filter((c) => !afterCaps.includes(c));
               const hasCapDiff = addedCaps.length > 0 || removedCaps.length > 0;
 
-              const actorDisplay = event.actorName ?? event.actor_name ?? event.actorEmail ?? event.actor_email ?? 'System';
-              const targetDisplay = event.targetName ?? event.target_name ?? event.targetEmail ?? event.target_email;
+              const actorDisplay =
+                event.actorName ??
+                event.actor_name ??
+                event.actorEmail ??
+                event.actor_email ??
+                'System';
+              const targetDisplay =
+                event.targetName ?? event.target_name ?? event.targetEmail ?? event.target_email;
               const targetEmail = event.targetEmail ?? event.target_email;
               const timestamp = event.occurredAt ?? event.created_at ?? '';
 
@@ -277,7 +289,8 @@ export function TeamAuditTimeline({
         {totalPages > 1 ? (
           <div className="flex items-center justify-between px-4 py-3 border-t border-border bg-muted/20 text-xs text-muted-foreground">
             <div>
-              Showing page <strong>{page}</strong> of <strong>{totalPages}</strong> ({totalItems} total events)
+              Showing page <strong>{page}</strong> of <strong>{totalPages}</strong> ({totalItems}{' '}
+              total events)
             </div>
             <div className="flex items-center gap-1">
               <Button

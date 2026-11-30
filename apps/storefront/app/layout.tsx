@@ -46,7 +46,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html className="scroll-pb-[var(--storefront-bottom-clearance,0px)]" lang="en" suppressHydrationWarning>
+    <html
+      className="scroll-pb-[var(--storefront-bottom-clearance,0px)]"
+      lang="en"
+      suppressHydrationWarning
+    >
       <body
         className={`${uiFont.variable} ${editorialFont.variable} ${bengaliFont.variable} pb-[var(--storefront-bottom-clearance,0px)]`}
         suppressHydrationWarning

@@ -4,7 +4,6 @@ import {
   Archive,
   ArrowDown,
   ArrowUp,
-  Calendar,
   Check,
   Clock3,
   Edit2,
@@ -13,7 +12,6 @@ import {
   MessageSquare,
   Plus,
   Save,
-  Search,
   Settings2,
   Tag,
   Trash2,
@@ -43,7 +41,6 @@ import {
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { SearchInput } from '@/components/ui/search-input';
-import { StatusBadge } from '@/components/status-badge';
 import {
   Table,
   TableBody,
@@ -413,7 +410,8 @@ function BusinessHours({
             <div>
               <CardTitle className="text-base font-semibold">Weekly Operating Schedule</CardTitle>
               <CardDescription className="text-xs">
-                Active customer support hours during the week. When closed, offline behavior is enforced.
+                Active customer support hours during the week. When closed, offline behavior is
+                enforced.
               </CardDescription>
             </div>
             <div className="flex items-center gap-2">
@@ -450,9 +448,15 @@ function BusinessHours({
                         <label className="flex items-center gap-2 text-xs cursor-pointer">
                           <Checkbox
                             checked={isOpen}
-                            onCheckedChange={(checked) => updateDay(day, 'enabled', Boolean(checked))}
+                            onCheckedChange={(checked) =>
+                              updateDay(day, 'enabled', Boolean(checked))
+                            }
                           />
-                          <span className={cn(isOpen ? 'text-foreground font-medium' : 'text-muted-foreground')}>
+                          <span
+                            className={cn(
+                              isOpen ? 'text-foreground font-medium' : 'text-muted-foreground',
+                            )}
+                          >
                             {isOpen ? 'Open' : 'Closed'}
                           </span>
                         </label>
@@ -507,7 +511,8 @@ function BusinessHours({
         <CardHeader>
           <CardTitle className="text-base font-semibold">Temporary Manual Closure</CardTitle>
           <CardDescription className="text-xs">
-            Immediately override the regular weekly schedule and mark chat as closed until a specific date and time.
+            Immediately override the regular weekly schedule and mark chat as closed until a
+            specific date and time.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -546,9 +551,12 @@ function BusinessHours({
       <Card className="shadow-2xs border-border">
         <CardHeader className="flex flex-row items-center justify-between pb-3">
           <div>
-            <CardTitle className="text-base font-semibold">Holiday & Special Date Exceptions</CardTitle>
+            <CardTitle className="text-base font-semibold">
+              Holiday & Special Date Exceptions
+            </CardTitle>
             <CardDescription className="text-xs">
-              Configured special days (e.g. Eid holidays, system maintenance) with custom operating hours.
+              Configured special days (e.g. Eid holidays, system maintenance) with custom operating
+              hours.
             </CardDescription>
           </div>
           <Button
@@ -577,7 +585,9 @@ function BusinessHours({
                     {exc.localDate}
                   </TableCell>
                   <TableCell className="text-xs font-medium">
-                    {exc.label || <span className="text-muted-foreground italic">Special schedule</span>}
+                    {exc.label || (
+                      <span className="text-muted-foreground italic">Special schedule</span>
+                    )}
                   </TableCell>
                   <TableCell className="text-xs">
                     {exc.isClosed ? (
@@ -799,15 +809,12 @@ function Routing({
           <div>
             <CardTitle className="text-base font-semibold">Automated Assignment Rules</CardTitle>
             <CardDescription className="text-xs">
-              Ordered rules evaluated sequentially to route incoming customer conversations to team members.
+              Ordered rules evaluated sequentially to route incoming customer conversations to team
+              members.
             </CardDescription>
           </div>
           {canManageRules ? (
-            <Button
-              size="sm"
-              onClick={() => setAddRuleOpen(true)}
-              className="gap-1.5 h-8 text-xs"
-            >
+            <Button size="sm" onClick={() => setAddRuleOpen(true)} className="gap-1.5 h-8 text-xs">
               <Plus className="size-4" /> Add Rule
             </Button>
           ) : null}
@@ -881,7 +888,9 @@ function Routing({
                           <span
                             className={cn(
                               'size-2 rounded-full',
-                              agent.effectiveStatus === 'ONLINE' ? 'bg-success' : 'bg-muted-foreground',
+                              agent.effectiveStatus === 'ONLINE'
+                                ? 'bg-success'
+                                : 'bg-muted-foreground',
                             )}
                           />
                           <span className="truncate max-w-36">{agent.displayName}</span>
@@ -1228,7 +1237,10 @@ function ContentLibrary({
                 ))}
                 {!filteredReplies.length ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="py-8 text-center text-xs text-muted-foreground">
+                    <TableCell
+                      colSpan={5}
+                      className="py-8 text-center text-xs text-muted-foreground"
+                    >
                       {replySearch
                         ? `No saved replies matching "${replySearch}".`
                         : 'No saved replies created yet.'}
@@ -1243,7 +1255,9 @@ function ContentLibrary({
         <Card className="shadow-2xs border-border">
           <CardHeader className="flex flex-row items-center justify-between pb-3">
             <div>
-              <CardTitle className="text-base font-semibold">Conversation Organization Tags</CardTitle>
+              <CardTitle className="text-base font-semibold">
+                Conversation Organization Tags
+              </CardTitle>
               <CardDescription className="text-xs">
                 Organization-wide taxonomy applied to categorize customer threads.
               </CardDescription>
@@ -1313,7 +1327,10 @@ function ContentLibrary({
                 ))}
                 {!tags.length ? (
                   <TableRow>
-                    <TableCell colSpan={4} className="py-8 text-center text-xs text-muted-foreground">
+                    <TableCell
+                      colSpan={4}
+                      className="py-8 text-center text-xs text-muted-foreground"
+                    >
                       No tags created yet.
                     </TableCell>
                   </TableRow>
@@ -1333,11 +1350,7 @@ function ContentLibrary({
       />
 
       {/* Tag Modal Dialog */}
-      <TagDialog
-        open={tagDialogOpen}
-        onOpenChange={setTagDialogOpen}
-        onCreated={onReload}
-      />
+      <TagDialog open={tagDialogOpen} onOpenChange={setTagDialogOpen} onCreated={onReload} />
     </div>
   );
 }

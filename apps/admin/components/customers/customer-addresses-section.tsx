@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { Check, Copy, MapPin, Star } from 'lucide-react';
 import type { CustomerAddressDto } from '@maevelle/contracts';
 
-
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useAdminCapability } from '@/components/admin-capabilities';
@@ -121,7 +120,10 @@ export function CustomerAddressesSection({
                           {address.recipientName}
                         </span>
                         {address.label && (
-                          <Badge variant="secondary" className="text-[10px] py-0 px-1.5 font-normal">
+                          <Badge
+                            variant="secondary"
+                            className="text-[10px] py-0 px-1.5 font-normal"
+                          >
                             {address.label}
                           </Badge>
                         )}

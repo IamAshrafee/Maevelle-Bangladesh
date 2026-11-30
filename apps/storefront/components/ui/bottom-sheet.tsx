@@ -257,7 +257,10 @@ export function BottomSheet({
     ariaLabel ?? (typeof title === 'string' ? title : 'Bottom sheet dialog');
 
   return createPortal(
-    <div ref={viewportRef} className="fixed inset-0 z-50 flex flex-col justify-end pointer-events-none">
+    <div
+      ref={viewportRef}
+      className="fixed inset-0 z-50 flex flex-col justify-end pointer-events-none"
+    >
       {/* Decoupled Scrim Backdrop: fades opacity without movement */}
       <div
         aria-hidden="true"

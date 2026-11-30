@@ -16,7 +16,6 @@ import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { EmptyState } from '@/components/ui/page-shell';
 import { TableSkeletonRows } from '@/components/ui/table-skeleton';
-import { cn } from '@/lib/utils';
 import { formatMoney } from '@/lib/format/numbers';
 import {
   calculateDiscountPercent,

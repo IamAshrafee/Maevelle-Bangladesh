@@ -13,11 +13,7 @@ interface DeliveryFinanceTabProps {
   readonly loading: boolean;
 }
 
-export function DeliveryFinanceTab({
-  delivery,
-  observations,
-  loading,
-}: DeliveryFinanceTabProps) {
+export function DeliveryFinanceTab({ delivery, observations, loading }: DeliveryFinanceTabProps) {
   if (loading) {
     return (
       <div className="flex items-center justify-center p-8 text-xs text-muted-foreground gap-2">

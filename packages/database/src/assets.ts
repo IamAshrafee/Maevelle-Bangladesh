@@ -293,31 +293,39 @@ export async function updateAssetCategory(
 }
 
 export async function getAssetOptions(db: Kysely<DatabaseSchema>, organizationId: string) {
-  const [categories, locations, custodians, expenses, purchases, purchaseLines, accounts, organization] =
-    await Promise.all([
-      listAssetCategories(db, organizationId),
-      sql<{
-        id: string;
-        name: string;
-        code: string;
-      }>`select id,name,code from warehouse.locations where organization_id=${organizationId} and status='ACTIVE' order by name`.execute(
-        db,
-      ),
-      sql<{
-        id: string;
-        name: string;
-      }>`select membership.id,coalesce(membership.display_name,user_account.name,user_account.email) as name from iam.organization_memberships membership join iam.users user_account on user_account.id=membership.user_id where membership.organization_id=${organizationId} and membership.status='ACTIVE' order by name`.execute(
-        db,
-      ),
-      sql<{
-        id: string;
-        number: string;
-        description: string;
-        amount: string;
-        currency: string;
-        payment_source: 'BUSINESS_ACCOUNT' | 'OWNER_CAPITAL' | null;
-        contributor_name: string | null;
-      }>`select e.id,e.expense_number as number,e.description,e.amount::text,e.currency_code as currency,
+  const [
+    categories,
+    locations,
+    custodians,
+    expenses,
+    purchases,
+    purchaseLines,
+    accounts,
+    organization,
+  ] = await Promise.all([
+    listAssetCategories(db, organizationId),
+    sql<{
+      id: string;
+      name: string;
+      code: string;
+    }>`select id,name,code from warehouse.locations where organization_id=${organizationId} and status='ACTIVE' order by name`.execute(
+      db,
+    ),
+    sql<{
+      id: string;
+      name: string;
+    }>`select membership.id,coalesce(membership.display_name,user_account.name,user_account.email) as name from iam.organization_memberships membership join iam.users user_account on user_account.id=membership.user_id where membership.organization_id=${organizationId} and membership.status='ACTIVE' order by name`.execute(
+      db,
+    ),
+    sql<{
+      id: string;
+      number: string;
+      description: string;
+      amount: string;
+      currency: string;
+      payment_source: 'BUSINESS_ACCOUNT' | 'OWNER_CAPITAL' | null;
+      contributor_name: string | null;
+    }>`select e.id,e.expense_number as number,e.description,e.amount::text,e.currency_code as currency,
         p.payment_source,c.display_name as contributor_name
         from finance.expenses e
         left join lateral (
@@ -328,50 +336,44 @@ export async function getAssetOptions(db: Kysely<DatabaseSchema>, organizationId
         ) p on true
         left join finance.capital_contributors c on c.organization_id=e.organization_id and c.id=p.capital_contributor_id
         where e.organization_id=${organizationId} and e.status='RECORDED'
-        order by e.expense_date desc,e.id desc limit 200`.execute(
-        db,
-      ),
-      sql<{
-        id: string;
-        number: string;
-        supplier: string;
-        currency: string;
-        total_amount: string;
-      }>`select purchase.id,purchase.purchase_number as number,supplier.name as supplier,purchase.currency_code as currency,
+        order by e.expense_date desc,e.id desc limit 200`.execute(db),
+    sql<{
+      id: string;
+      number: string;
+      supplier: string;
+      currency: string;
+      total_amount: string;
+    }>`select purchase.id,purchase.purchase_number as number,supplier.name as supplier,purchase.currency_code as currency,
         coalesce((select sum(quantity*unit_price)::numeric(20,4)::text from procurement.purchase_lines where organization_id=purchase.organization_id and purchase_id=purchase.id),'0') as total_amount
         from procurement.purchases purchase
         join procurement.suppliers supplier on supplier.id=purchase.supplier_id
         where purchase.organization_id=${organizationId} and purchase.status in ('PLACED','CLOSED')
-        order by purchase.created_at desc limit 200`.execute(
-        db,
-      ),
-      sql<{
-        id: string;
-        purchase_id: string;
-        title: string;
-        sku: string;
-        cost: string;
-      }>`select line.id,line.purchase_id,line.product_title_snapshot as title,line.sku_snapshot as sku,
+        order by purchase.created_at desc limit 200`.execute(db),
+    sql<{
+      id: string;
+      purchase_id: string;
+      title: string;
+      sku: string;
+      cost: string;
+    }>`select line.id,line.purchase_id,line.product_title_snapshot as title,line.sku_snapshot as sku,
         (line.quantity*line.unit_price)::numeric(20,4)::text as cost
         from procurement.purchase_lines line
         join procurement.purchases purchase on purchase.organization_id=line.organization_id and purchase.id=line.purchase_id
         where line.organization_id=${organizationId} and purchase.status in ('PLACED','CLOSED')
-        order by line.id`.execute(
-        db,
-      ),
-      sql<{
-        id: string;
-        name: string;
-        currency: string;
-      }>`select id,name,currency_code as currency from finance.financial_accounts where organization_id=${organizationId} and status='ACTIVE' order by name`.execute(
-        db,
-      ),
-      sql<{
-        currency: string;
-      }>`select default_currency as currency from platform.organizations where id=${organizationId}`.execute(
-        db,
-      ),
-    ]);
+        order by line.id`.execute(db),
+    sql<{
+      id: string;
+      name: string;
+      currency: string;
+    }>`select id,name,currency_code as currency from finance.financial_accounts where organization_id=${organizationId} and status='ACTIVE' order by name`.execute(
+      db,
+    ),
+    sql<{
+      currency: string;
+    }>`select default_currency as currency from platform.organizations where id=${organizationId}`.execute(
+      db,
+    ),
+  ]);
   return {
     categories,
     locations: locations.rows,

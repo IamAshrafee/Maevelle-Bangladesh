@@ -17,7 +17,9 @@ export function BottomNavSelection({ offset }: { offset: string | undefined }) {
       aria-hidden="true"
       className={cx(
         'pointer-events-none absolute inset-y-0 left-0 w-1/4 rounded-full border border-primary/15 bg-linear-to-b from-surface-raised/85 to-primary-subtle/70 shadow-xs motion-safe:duration-200 motion-safe:ease-out forced-colors:border-[Highlight]',
-        lens.slide ? 'motion-safe:transition-[translate,opacity]' : 'motion-safe:transition-opacity',
+        lens.slide
+          ? 'motion-safe:transition-[translate,opacity]'
+          : 'motion-safe:transition-opacity',
         lens.offset,
         !lens.visible && 'opacity-0',
       )}

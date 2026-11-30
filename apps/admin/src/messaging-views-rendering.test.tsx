@@ -1,9 +1,5 @@
-import React from 'react';
 import { describe, expect, it } from 'vitest';
 import {
-  formatDateSeparator,
-  formatDateTime,
-  formatFileSize,
   formatLocalDateTime,
   formatMoney,
   getFollowUpPresets,

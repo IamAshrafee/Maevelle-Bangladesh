@@ -287,7 +287,9 @@ export function CatalogClassificationConsole() {
         ).map(([label, value]) => (
           <StatsCard key={label}>
             <StatsTitle>{label}</StatsTitle>
-            <StatsValue className={loading && hasLoadedOnce ? 'opacity-60 transition-opacity' : undefined}>
+            <StatsValue
+              className={loading && hasLoadedOnce ? 'opacity-60 transition-opacity' : undefined}
+            >
               {!hasLoadedOnce ? <Skeleton className="h-7 w-12" /> : value}
             </StatsValue>
           </StatsCard>
@@ -372,7 +374,9 @@ export function CatalogClassificationConsole() {
                 </TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody className={loading && hasLoadedOnce ? 'opacity-60 transition-opacity' : undefined}>
+            <TableBody
+              className={loading && hasLoadedOnce ? 'opacity-60 transition-opacity' : undefined}
+            >
               {!hasLoadedOnce ? (
                 Array.from({ length: 5 }).map((_, index) => (
                   <TableRow key={`skeleton-${index}`}>

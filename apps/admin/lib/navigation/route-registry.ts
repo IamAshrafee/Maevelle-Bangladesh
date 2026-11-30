@@ -544,29 +544,59 @@ export const ROUTE_REGISTRY: readonly RouteEntry[] = [
     keywords: 'categories tags occasions taxonomy',
   },
   {
-    pattern: '/collections', href: '/collections', label: 'Collections',
+    pattern: '/collections',
+    href: '/collections',
+    label: 'Collections',
     description: 'Manage curated product collections and their public releases.',
-    pillar: 'catalog', pageVariant: 'wide', moduleId: 'products', capability: 'catalog.view', icon: 'boxes',
+    pillar: 'catalog',
+    pageVariant: 'wide',
+    moduleId: 'products',
+    capability: 'catalog.view',
+    icon: 'boxes',
   },
   {
-    pattern: '/collections/[collectionId]', label: 'Collection Draft',
+    pattern: '/collections/[collectionId]',
+    label: 'Collection Draft',
     description: 'Edit collection details and product order.',
-    pillar: 'catalog', pageVariant: 'wide', moduleId: 'products', capability: 'catalog.view', breadcrumbParent: '/collections', icon: 'boxes',
+    pillar: 'catalog',
+    pageVariant: 'wide',
+    moduleId: 'products',
+    capability: 'catalog.view',
+    breadcrumbParent: '/collections',
+    icon: 'boxes',
   },
   {
-    pattern: '/merchandising', href: '/merchandising', label: 'Merchandising',
+    pattern: '/merchandising',
+    href: '/merchandising',
+    label: 'Merchandising',
     description: 'Set Shop and category product order and configure the homepage.',
-    pillar: 'catalog', pageVariant: 'wide', moduleId: 'products', capability: 'catalog.view', icon: 'sparkles',
+    pillar: 'catalog',
+    pageVariant: 'wide',
+    moduleId: 'products',
+    capability: 'catalog.view',
+    icon: 'sparkles',
   },
   {
-    pattern: '/merchandising/categories', label: 'Category Featured Order',
+    pattern: '/merchandising/categories',
+    label: 'Category Featured Order',
     description: 'Set the Recommended order for a category.',
-    pillar: 'catalog', pageVariant: 'wide', moduleId: 'products', capability: 'catalog.view', breadcrumbParent: '/merchandising', icon: 'folder-tree',
+    pillar: 'catalog',
+    pageVariant: 'wide',
+    moduleId: 'products',
+    capability: 'catalog.view',
+    breadcrumbParent: '/merchandising',
+    icon: 'folder-tree',
   },
   {
-    pattern: '/merchandising/homepage', label: 'Homepage Sections',
+    pattern: '/merchandising/homepage',
+    label: 'Homepage Sections',
     description: 'Arrange and publish homepage product sections.',
-    pillar: 'catalog', pageVariant: 'wide', moduleId: 'products', capability: 'catalog.view', breadcrumbParent: '/merchandising', icon: 'layout-dashboard',
+    pillar: 'catalog',
+    pageVariant: 'wide',
+    moduleId: 'products',
+    capability: 'catalog.view',
+    breadcrumbParent: '/merchandising',
+    icon: 'layout-dashboard',
   },
   {
     pattern: '/recommendations',
@@ -1764,8 +1794,20 @@ export const SIDEBAR_PILLARS: readonly SidebarPillarGroup[] = [
         icon: 'folder-tree',
         capability: 'catalog.manage',
       },
-      { id: 'collections', label: 'Collections', href: '/collections', icon: 'boxes', capability: 'catalog.view' },
-      { id: 'merchandising', label: 'Merchandising', href: '/merchandising', icon: 'sparkles', capability: 'catalog.view' },
+      {
+        id: 'collections',
+        label: 'Collections',
+        href: '/collections',
+        icon: 'boxes',
+        capability: 'catalog.view',
+      },
+      {
+        id: 'merchandising',
+        label: 'Merchandising',
+        href: '/merchandising',
+        icon: 'sparkles',
+        capability: 'catalog.view',
+      },
       {
         id: 'sizing',
         label: 'Sizing & Fit',
@@ -2148,7 +2190,12 @@ export const MODULE_NAV_CONFIGS: Record<ModuleNavId, readonly ModuleNavItem[]> =
       exact: true,
     },
     { label: 'Collections', href: '/collections', icon: 'boxes', capability: 'catalog.view' },
-    { label: 'Merchandising', href: '/merchandising', icon: 'sparkles', capability: 'catalog.view' },
+    {
+      label: 'Merchandising',
+      href: '/merchandising',
+      icon: 'sparkles',
+      capability: 'catalog.view',
+    },
     {
       label: 'Price Review',
       href: '/products/price-review',
@@ -2601,8 +2648,17 @@ export function getSidebarPillars(
     ...group,
     items: group.items.flatMap((item) => {
       if (hasRoutePermission(context, item)) return [item];
-      if (item.id === 'promotions' && hasRoutePermission(context, { capability: 'promotions.announcements.view' })) {
-        return [{ ...item, href: '/promotions/announcements', capability: 'promotions.announcements.view' }];
+      if (
+        item.id === 'promotions' &&
+        hasRoutePermission(context, { capability: 'promotions.announcements.view' })
+      ) {
+        return [
+          {
+            ...item,
+            href: '/promotions/announcements',
+            capability: 'promotions.announcements.view',
+          },
+        ];
       }
       return [];
     }),

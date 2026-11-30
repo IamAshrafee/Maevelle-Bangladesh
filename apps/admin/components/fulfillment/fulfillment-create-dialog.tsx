@@ -248,8 +248,8 @@ export function FulfillmentCreateDialog({
             <span>Create Warehouse Fulfillment</span>
           </SheetTitle>
           <SheetDescription className="text-xs text-muted-foreground mt-0.5">
-            Allocate reserved stock from an eligible warehouse for floor picking, packing, and courier
-            handover.
+            Allocate reserved stock from an eligible warehouse for floor picking, packing, and
+            courier handover.
           </SheetDescription>
         </SheetHeader>
 
@@ -374,7 +374,8 @@ export function FulfillmentCreateDialog({
                     Step 3: Allocate Items ({orderDetail.orderNumber})
                   </h4>
                   <p className="text-[11px] text-muted-foreground mt-0.5">
-                    Total allocating: <strong className="text-primary font-mono">{totalAllocated}</strong> units
+                    Total allocating:{' '}
+                    <strong className="text-primary font-mono">{totalAllocated}</strong> units
                   </p>
                 </div>
                 <div className="flex gap-2 text-xs">
@@ -474,18 +475,17 @@ export function FulfillmentCreateDialog({
 
           {/* Sticky Sheet Footer */}
           <SheetFooter className="p-4 border-t border-border/80 bg-card shrink-0 flex-row items-center justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setOpen(false)}
-              disabled={busy}
-            >
+            <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={busy}>
               Cancel
             </Button>
             <Button
               type="submit"
               disabled={
-                busy || !orderDetail || !selectedLocationId || locations.length === 0 || totalAllocated === 0
+                busy ||
+                !orderDetail ||
+                !selectedLocationId ||
+                locations.length === 0 ||
+                totalAllocated === 0
               }
               className="gap-1.5 shadow-2xs"
             >

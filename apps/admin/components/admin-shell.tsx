@@ -2,15 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import {
-  ChevronRight,
-  Command,
-  Menu,
-  PanelLeftClose,
-  Search,
-  ShieldAlert,
-  X,
-} from 'lucide-react';
+import { ChevronRight, Command, Menu, PanelLeftClose, Search, ShieldAlert, X } from 'lucide-react';
 import * as React from 'react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { AdminContextDto, ApiEnvelope } from '@maevelle/contracts';
@@ -528,105 +520,98 @@ export function AdminShell({
 
       {/* Main Workspace Column */}
       <div
-        className={cn(
-          'flex-1 flex flex-col min-w-0',
-          viewportLocked && 'min-h-0 overflow-hidden',
-        )}
+        className={cn('flex-1 flex flex-col min-w-0', viewportLocked && 'min-h-0 overflow-hidden')}
       >
-          {/* Sticky Chrome Topbar */}
-          <header
-            data-shell-chrome="true"
-            className="sticky top-0 z-30 h-14 shrink-0 flex items-center justify-between gap-3 px-4 md:px-6 border-b border-border/80 bg-background/85 backdrop-blur-md transition-colors print:hidden"
-          >
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <button
-                type="button"
-                className="md:hidden min-h-11 min-w-11 flex items-center justify-center text-muted-foreground hover:text-foreground rounded-lg hover:bg-muted"
-                aria-label="Open navigation"
-                onClick={() => setMobileOpen(true)}
-              >
-                <Menu className="size-5" />
-              </button>
-
-              {/* Global Search Trigger */}
-              <button
-                type="button"
-                onClick={() => setPaletteOpen(true)}
-                className="flex min-w-0 items-center gap-2 min-h-11 md:min-h-9 md:h-9 pointer-coarse:min-h-11 w-48 sm:w-72 lg:w-96 rounded-full border border-border/80 bg-card/60 hover:bg-card px-3.5 text-xs text-muted-foreground hover:text-foreground hover:border-primary/40 shadow-2xs transition-colors cursor-pointer"
-              >
-                <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span className="flex-1 text-left truncate">Search orders, customers, stock…</span>
-                <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground bg-muted border border-border/70 rounded">
-                  ⌘K
-                </kbd>
-              </button>
-            </div>
-
-            {/* Topbar Right Actions */}
-            <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-              <NotificationBell />
-
-              <div className="hidden sm:flex flex-col items-end leading-none border-l border-border pl-3">
-                <span className="text-[10px] uppercase font-semibold text-muted-foreground">
-                  Workspace
-                </span>
-                <strong className="text-xs font-semibold text-foreground">Maevelle BD</strong>
-              </div>
-
-              {/* User Profile Menu */}
-              <UserMenu context={context} onLogout={signOut} />
-            </div>
-          </header>
-
-          {/* 2FA Grace Period Notice */}
-          {context?.twoFactor.enrollmentRequired &&
-          !context.twoFactor.accessRestricted &&
-          pathname !== '/account/security' ? (
-            <div
-              data-shell-chrome="true"
-              className="bg-warning/10 border-b border-warning/30 px-4 py-2.5 text-xs text-foreground flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 print:hidden"
+        {/* Sticky Chrome Topbar */}
+        <header
+          data-shell-chrome="true"
+          className="sticky top-0 z-30 h-14 shrink-0 flex items-center justify-between gap-3 px-4 md:px-6 border-b border-border/80 bg-background/85 backdrop-blur-md transition-colors print:hidden"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <button
+              type="button"
+              className="md:hidden min-h-11 min-w-11 flex items-center justify-center text-muted-foreground hover:text-foreground rounded-lg hover:bg-muted"
+              aria-label="Open navigation"
+              onClick={() => setMobileOpen(true)}
             >
-              <div className="flex items-center gap-2">
-                <ShieldAlert className="size-4 text-warning shrink-0" />
-                <span>
-                  <strong>Authenticator setup required:</strong> Your account must configure
-                  two-factor authentication before{' '}
-                  {context.twoFactor.enrollmentDeadline
-                    ? new Date(context.twoFactor.enrollmentDeadline).toLocaleDateString(undefined, {
-                        dateStyle: 'medium',
-                      })
-                    : 'the upcoming deadline'}{' '}
-                  to retain administrative access.
-                </span>
-              </div>
-              <Link
-                href="/account/security"
-                className="font-semibold text-warning hover:underline underline-offset-2 shrink-0 inline-flex items-center gap-1"
-              >
-                Set up now →
-              </Link>
-            </div>
-          ) : null}
+              <Menu className="size-5" />
+            </button>
 
-          {/* Inner Content Area */}
-          <div
-            className={cn(
-              'flex-1 min-w-0',
-              viewportLocked && 'flex flex-col min-h-0 overflow-hidden',
-            )}
-          >
-            <AdminCapabilitiesProvider capabilities={context?.capabilities ?? []} context={context}>
-              {children}
-            </AdminCapabilitiesProvider>
+            {/* Global Search Trigger */}
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="flex min-w-0 items-center gap-2 min-h-11 md:min-h-9 md:h-9 pointer-coarse:min-h-11 w-48 sm:w-72 lg:w-96 rounded-full border border-border/80 bg-card/60 hover:bg-card px-3.5 text-xs text-muted-foreground hover:text-foreground hover:border-primary/40 shadow-2xs transition-colors cursor-pointer"
+            >
+              <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="flex-1 text-left truncate">Search orders, customers, stock…</span>
+              <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground bg-muted border border-border/70 rounded">
+                ⌘K
+              </kbd>
+            </button>
           </div>
-        </div>
 
-        {/* Command Palette Modal */}
-        <CommandPalette
-          open={paletteOpen}
-          onClose={() => setPaletteOpen(false)}
-          context={context}
-        />
+          {/* Topbar Right Actions */}
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <NotificationBell />
+
+            <div className="hidden sm:flex flex-col items-end leading-none border-l border-border pl-3">
+              <span className="text-[10px] uppercase font-semibold text-muted-foreground">
+                Workspace
+              </span>
+              <strong className="text-xs font-semibold text-foreground">Maevelle BD</strong>
+            </div>
+
+            {/* User Profile Menu */}
+            <UserMenu context={context} onLogout={signOut} />
+          </div>
+        </header>
+
+        {/* 2FA Grace Period Notice */}
+        {context?.twoFactor.enrollmentRequired &&
+        !context.twoFactor.accessRestricted &&
+        pathname !== '/account/security' ? (
+          <div
+            data-shell-chrome="true"
+            className="bg-warning/10 border-b border-warning/30 px-4 py-2.5 text-xs text-foreground flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 print:hidden"
+          >
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="size-4 text-warning shrink-0" />
+              <span>
+                <strong>Authenticator setup required:</strong> Your account must configure
+                two-factor authentication before{' '}
+                {context.twoFactor.enrollmentDeadline
+                  ? new Date(context.twoFactor.enrollmentDeadline).toLocaleDateString(undefined, {
+                      dateStyle: 'medium',
+                    })
+                  : 'the upcoming deadline'}{' '}
+                to retain administrative access.
+              </span>
+            </div>
+            <Link
+              href="/account/security"
+              className="font-semibold text-warning hover:underline underline-offset-2 shrink-0 inline-flex items-center gap-1"
+            >
+              Set up now →
+            </Link>
+          </div>
+        ) : null}
+
+        {/* Inner Content Area */}
+        <div
+          className={cn(
+            'flex-1 min-w-0',
+            viewportLocked && 'flex flex-col min-h-0 overflow-hidden',
+          )}
+        >
+          <AdminCapabilitiesProvider capabilities={context?.capabilities ?? []} context={context}>
+            {children}
+          </AdminCapabilitiesProvider>
+        </div>
       </div>
-    );
+
+      {/* Command Palette Modal */}
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} context={context} />
+    </div>
+  );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { FilterX, Printer, RotateCcw, Search, Truck, X } from 'lucide-react';
+import { FilterX, Printer, Search, X } from 'lucide-react';
 import type { CourierAccountDto } from '@maevelle/contracts';
 
 import { Button } from '@/components/ui/button';
@@ -40,7 +40,6 @@ export function DeliveryToolbar({
   onStatusFilterChange,
   carrierFilter = 'ALL',
   onCarrierFilterChange,
-  courierAccounts = [],
   totalItemsCount,
   selectedCount,
   onClearSelection,
@@ -87,8 +86,8 @@ export function DeliveryToolbar({
 
   const hasActiveFilters = Boolean(
     localQuery.trim() ||
-      (statusFilter && statusFilter !== 'ALL') ||
-      (carrierFilter && carrierFilter !== 'ALL'),
+    (statusFilter && statusFilter !== 'ALL') ||
+    (carrierFilter && carrierFilter !== 'ALL'),
   );
 
   return (

@@ -135,7 +135,8 @@ export function PayExpenseDialog({
             {hasInsufficientBalance ? (
               <p className="flex items-center gap-1.5 text-xs text-destructive">
                 <AlertCircle className="size-3.5 shrink-0" />
-                Insufficient funds. Account balance is {formatMoney(accountBalance, expense.currency_code)}.
+                Insufficient funds. Account balance is{' '}
+                {formatMoney(accountBalance, expense.currency_code)}.
               </p>
             ) : null}
           </div>
@@ -172,7 +173,8 @@ export function PayExpenseDialog({
             </div>
             {exceedsOutstanding ? (
               <p className="text-xs text-destructive">
-                Payment amount cannot exceed remaining balance of {formatMoney(expense.outstanding, expense.currency_code)}.
+                Payment amount cannot exceed remaining balance of{' '}
+                {formatMoney(expense.outstanding, expense.currency_code)}.
               </p>
             ) : null}
           </div>
@@ -196,14 +198,12 @@ export function PayExpenseDialog({
             <Button
               type="submit"
               disabled={
-                busy ||
-                !accountId ||
-                numAmount <= 0 ||
-                hasInsufficientBalance ||
-                exceedsOutstanding
+                busy || !accountId || numAmount <= 0 || hasInsufficientBalance || exceedsOutstanding
               }
             >
-              {busy ? 'Processing…' : `Disburse ${formatMoney(numAmount || 0, expense.currency_code)}`}
+              {busy
+                ? 'Processing…'
+                : `Disburse ${formatMoney(numAmount || 0, expense.currency_code)}`}
             </Button>
           </DialogFooter>
         </form>

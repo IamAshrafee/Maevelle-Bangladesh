@@ -91,7 +91,10 @@ export function CourierQuoteCard({
 
         <p className="text-[10px] text-muted-foreground/80 flex items-center gap-1">
           <Info className="size-3 shrink-0" />
-          <span>Courier cost is an operational expense recorded separately from customer billing revenue.</span>
+          <span>
+            Courier cost is an operational expense recorded separately from customer billing
+            revenue.
+          </span>
         </p>
       </CardContent>
     </Card>

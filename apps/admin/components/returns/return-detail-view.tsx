@@ -3,32 +3,25 @@
 import * as React from 'react';
 import {
   AlertCircle,
-  Archive,
   ArrowLeft,
   Ban,
-  Check,
   CheckCircle2,
-  Copy,
   DollarSign,
   ExternalLink,
-  Info,
   Loader2,
   PackageCheck,
   Phone,
   Printer,
   RefreshCw,
-  RotateCcw,
-  ShieldAlert,
   Truck,
   Warehouse,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { AdminPage, PageActions, PageHeader } from '@/components/ui/page-shell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { TooltipProvider } from '@/components/ui/tooltip';
 import {
   InventoryDispositionBadge,
   ReturnAuthStatusBadge,
@@ -56,12 +49,10 @@ interface ReturnDetailViewProps {
 }
 
 export function ReturnDetailView({ id }: ReturnDetailViewProps) {
-  const router = useRouter();
   const [returnCase, setReturnCase] = React.useState<ReturnCaseDetailItem | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState('');
   const [successMessage, setSuccessMessage] = React.useState('');
-  const [copied, setCopied] = React.useState(false);
 
   // Dialog states
   const [authorizeOpen, setAuthorizeOpen] = React.useState(false);
@@ -94,13 +85,6 @@ export function ReturnDetailView({ id }: ReturnDetailViewProps) {
   React.useEffect(() => {
     void loadCase();
   }, [loadCase]);
-
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  };
 
   if (loading) {
     return (
@@ -363,9 +347,7 @@ export function ReturnDetailView({ id }: ReturnDetailViewProps) {
                   <span className="font-semibold text-foreground text-sm">
                     Return Line Items ({returnCase.lines.length})
                   </span>
-                  <span className="text-xs font-mono text-muted-foreground">
-                    Req / Auth / Recv
-                  </span>
+                  <span className="text-xs font-mono text-muted-foreground">Req / Auth / Recv</span>
                 </div>
 
                 <div className="divide-y divide-border">
@@ -412,7 +394,10 @@ export function ReturnDetailView({ id }: ReturnDetailViewProps) {
                   </div>
 
                   {isOpen && uninspectedLines.length > 0 && (
-                    <Badge variant="outline" className="bg-warning/10 text-warning border-warning/30 text-xs">
+                    <Badge
+                      variant="outline"
+                      className="bg-warning/10 text-warning border-warning/30 text-xs"
+                    >
                       {uninspectedLines.length} item(s) awaiting inspection
                     </Badge>
                   )}
@@ -423,8 +408,8 @@ export function ReturnDetailView({ id }: ReturnDetailViewProps) {
                     <Warehouse className="size-8 mx-auto opacity-40" />
                     <p className="text-sm font-medium">No physical receipts posted yet</p>
                     <p className="text-xs max-w-sm mx-auto">
-                      When the return shipment arrives, post a physical receipt to register items into
-                      warehouse inspection hold.
+                      When the return shipment arrives, post a physical receipt to register items
+                      into warehouse inspection hold.
                     </p>
                     {isOpen && (
                       <Button
@@ -536,7 +521,9 @@ export function ReturnDetailView({ id }: ReturnDetailViewProps) {
                             </p>
                           )}
                           {insp.notes && (
-                            <p className="text-muted-foreground italic">&ldquo;{insp.notes}&rdquo;</p>
+                            <p className="text-muted-foreground italic">
+                              &ldquo;{insp.notes}&rdquo;
+                            </p>
                           )}
                         </div>
                       ))}
@@ -607,7 +594,9 @@ export function ReturnDetailView({ id }: ReturnDetailViewProps) {
 
                   {returnCase.reason_text && (
                     <div className="bg-muted/40 p-3 rounded-lg border text-xs">
-                      <strong className="text-foreground block mb-0.5">Customer Context Note:</strong>
+                      <strong className="text-foreground block mb-0.5">
+                        Customer Context Note:
+                      </strong>
                       <p className="text-muted-foreground whitespace-pre-wrap">
                         {returnCase.reason_text}
                       </p>

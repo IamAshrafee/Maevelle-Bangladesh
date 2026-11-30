@@ -9,7 +9,6 @@ import { useAdminContext } from '../admin-capabilities';
 import { StatusBadge } from '../status-badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { toast } from '@/components/ui/toast';
 import { fetchApiData } from '@/lib/api';
 import { paymentError } from '@/lib/payments/transport';
@@ -87,7 +86,10 @@ export function CheckoutMethodsPanel({
       </div>
 
       {error && (
-        <p role="alert" className="text-xs text-destructive bg-destructive/10 border border-destructive/20 p-2.5 rounded-lg">
+        <p
+          role="alert"
+          className="text-xs text-destructive bg-destructive/10 border border-destructive/20 p-2.5 rounded-lg"
+        >
           {error}
         </p>
       )}
@@ -137,19 +139,25 @@ export function CheckoutMethodsPanel({
                     {row.wallet && (
                       <div className="grid grid-cols-3 gap-2 rounded-lg bg-muted/30 p-2.5 text-xs text-center sm:text-left">
                         <div>
-                          <span className="block text-[11px] text-muted-foreground">Account Number</span>
+                          <span className="block text-[11px] text-muted-foreground">
+                            Account Number
+                          </span>
                           <span className="font-mono text-xs font-semibold tabular-nums text-foreground">
                             ••••••{row.wallet.receivingNumberEnding}
                           </span>
                         </div>
                         <div>
-                          <span className="block text-[11px] text-muted-foreground">Time to Pay</span>
+                          <span className="block text-[11px] text-muted-foreground">
+                            Time to Pay
+                          </span>
                           <span className="font-mono text-xs font-semibold tabular-nums text-foreground">
                             {row.wallet.submissionMinutes} mins
                           </span>
                         </div>
                         <div>
-                          <span className="block text-[11px] text-muted-foreground">Review Window</span>
+                          <span className="block text-[11px] text-muted-foreground">
+                            Review Window
+                          </span>
                           <span className="font-mono text-xs font-semibold tabular-nums text-foreground">
                             {row.wallet.reviewMinutes} mins
                           </span>

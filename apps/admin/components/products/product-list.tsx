@@ -296,8 +296,17 @@ export function ProductList() {
               <StatsCard key={card.label} className="flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1">
                   <StatsTitle>{card.label}</StatsTitle>
-                  <StatsValue className={cn(card.valueClass, state === 'loading' && worklist && 'opacity-60 transition-opacity')}>
-                    {state === 'loading' && !worklist ? <Skeleton className="h-7 w-12" /> : card.value}
+                  <StatsValue
+                    className={cn(
+                      card.valueClass,
+                      state === 'loading' && worklist && 'opacity-60 transition-opacity',
+                    )}
+                  >
+                    {state === 'loading' && !worklist ? (
+                      <Skeleton className="h-7 w-12" />
+                    ) : (
+                      card.value
+                    )}
                   </StatsValue>
                   <StatsDescription>{card.description}</StatsDescription>
                 </div>
@@ -505,89 +514,100 @@ export function ProductList() {
               ) : (
                 worklist?.items.map((product) => (
                   <tr className="group hover:bg-muted/35" key={product.id}>
-                  <td className="px-3 py-2.5">
-                    <input
-                      aria-label={`Select ${product.title}`}
-                      type="checkbox"
-                      checked={selected.has(product.id)}
-                      onChange={() => toggleProduct(product.id)}
-                    />
-                  </td>
-                  <td className="max-w-sm px-3 py-2.5">
-                    <Link
-                      className="flex min-w-0 items-center gap-3 rounded focus-visible:ring-3 focus-visible:ring-ring/40"
-                      href={`/products/${product.id}`}
-                    >
-                      <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted ring-1 ring-foreground/10">
-                        {product.primaryMediaId ? (
-                          <img
-                            alt=""
-                            className="size-full object-cover"
-                            height={44}
-                            loading="lazy"
-                            src={getAdminMediaUrl(product.primaryMediaId, {
-                              rendition: 'thumbnail',
-                            })}
-                            width={44}
-                          />
+                    <td className="px-3 py-2.5">
+                      <input
+                        aria-label={`Select ${product.title}`}
+                        type="checkbox"
+                        checked={selected.has(product.id)}
+                        onChange={() => toggleProduct(product.id)}
+                      />
+                    </td>
+                    <td className="max-w-sm px-3 py-2.5">
+                      <Link
+                        className="flex min-w-0 items-center gap-3 rounded focus-visible:ring-3 focus-visible:ring-ring/40"
+                        href={`/products/${product.id}`}
+                      >
+                        <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted ring-1 ring-foreground/10">
+                          {product.primaryMediaId ? (
+                            <img
+                              alt=""
+                              className="size-full object-cover"
+                              height={44}
+                              loading="lazy"
+                              src={getAdminMediaUrl(product.primaryMediaId, {
+                                rendition: 'thumbnail',
+                              })}
+                              width={44}
+                            />
+                          ) : (
+                            <ImageIcon
+                              className="size-4 text-muted-foreground"
+                              aria-hidden="true"
+                            />
+                          )}
+                        </span>
+                        <span className="min-w-0">
+                          <strong className="block truncate font-medium text-foreground">
+                            {product.title}
+                          </strong>
+                          <small className="block truncate text-xs text-muted-foreground">
+                            {product.productTypeName ?? 'No Product Type'} · /{product.handle}
+                          </small>
+                        </span>
+                      </Link>
+                    </td>
+                    <td className="px-3 py-2.5 tabular-nums">{product.variantCount ?? 0}</td>
+                    <td className="px-3 py-2.5 font-medium tabular-nums">
+                      {productPrice(product)}
+                    </td>
+                    <td className="px-3 py-2.5 font-mono tabular-nums">
+                      {formatQuantity(product.availableQuantity)}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <div className="space-y-1">
+                        <StatusBadge status={product.readinessState} />
+                        {product.attention ? (
+                          <Link
+                            className="line-clamp-3 block max-w-52 text-xs leading-relaxed text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/30"
+                            href={productReadinessResolutionHref(
+                              product.id,
+                              product.attention.code,
+                            )}
+                          >
+                            <span className="font-medium text-foreground">
+                              Fix {product.attention.label}:
+                            </span>{' '}
+                            {product.attention.message}
+                          </Link>
                         ) : (
-                          <ImageIcon className="size-4 text-muted-foreground" aria-hidden="true" />
+                          <p className="text-xs text-muted-foreground">
+                            Ready to review or publish.
+                          </p>
                         )}
-                      </span>
-                      <span className="min-w-0">
-                        <strong className="block truncate font-medium text-foreground">
-                          {product.title}
-                        </strong>
-                        <small className="block truncate text-xs text-muted-foreground">
-                          {product.productTypeName ?? 'No Product Type'} · /{product.handle}
-                        </small>
-                      </span>
-                    </Link>
-                  </td>
-                  <td className="px-3 py-2.5 tabular-nums">{product.variantCount ?? 0}</td>
-                  <td className="px-3 py-2.5 font-medium tabular-nums">{productPrice(product)}</td>
-                  <td className="px-3 py-2.5 font-mono tabular-nums">
-                    {formatQuantity(product.availableQuantity)}
-                  </td>
-                  <td className="px-3 py-2.5">
-                    <div className="space-y-1">
-                      <StatusBadge status={product.readinessState} />
-                      {product.attention ? (
-                        <Link
-                          className="line-clamp-3 block max-w-52 text-xs leading-relaxed text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/30"
-                          href={productReadinessResolutionHref(product.id, product.attention.code)}
-                        >
-                          <span className="font-medium text-foreground">
-                            Fix {product.attention.label}:
-                          </span>{' '}
-                          {product.attention.message}
-                        </Link>
-                      ) : (
-                        <p className="text-xs text-muted-foreground">Ready to review or publish.</p>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-3 py-2.5">
-                    <div className="flex flex-wrap gap-1">
-                      <StatusBadge status={product.status} />
-                      <StatusBadge status={product.publicationStatus} />
-                    </div>
-                  </td>
-                  <td className="px-3 py-2.5 whitespace-nowrap text-muted-foreground">
-                    {productDate(product.updatedAt)}
-                  </td>
-                  <td className="px-3 py-2.5">
-                    <Button
-                      aria-label={`Open ${product.title}`}
-                      size="icon-sm"
-                      variant="ghost"
-                      render={<Link href={`/products/${product.id}`} />}
-                    >
-                      <ArrowRight aria-hidden="true" />
-                    </Button>
-                  </td>
-                </tr>
-              )))}
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <div className="flex flex-wrap gap-1">
+                        <StatusBadge status={product.status} />
+                        <StatusBadge status={product.publicationStatus} />
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5 whitespace-nowrap text-muted-foreground">
+                      {productDate(product.updatedAt)}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <Button
+                        aria-label={`Open ${product.title}`}
+                        size="icon-sm"
+                        variant="ghost"
+                        render={<Link href={`/products/${product.id}`} />}
+                      >
+                        <ArrowRight aria-hidden="true" />
+                      </Button>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -631,7 +651,9 @@ export function ProductList() {
                             className="size-full object-cover"
                             height={48}
                             loading="lazy"
-                            src={getAdminMediaUrl(product.primaryMediaId, { rendition: 'thumbnail' })}
+                            src={getAdminMediaUrl(product.primaryMediaId, {
+                              rendition: 'thumbnail',
+                            })}
                             width={48}
                           />
                         ) : (

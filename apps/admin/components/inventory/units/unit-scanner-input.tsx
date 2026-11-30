@@ -1,7 +1,15 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { ScanBarcode, Camera, ArrowRight, Loader2, X, CheckCircle2, AlertCircle } from 'lucide-react';
+import {
+  ScanBarcode,
+  Camera,
+  ArrowRight,
+  Loader2,
+  X,
+  CheckCircle2,
+  AlertCircle,
+} from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { lookupUnitByCode } from '@/lib/inventory/units';
@@ -108,11 +116,15 @@ export function UnitScannerInput({
     try {
       setError(null);
       if (!navigator.mediaDevices?.getUserMedia) {
-        setError('Camera access is not available in this browser. Use a handheld scanner or enter the Unit Code.');
+        setError(
+          'Camera access is not available in this browser. Use a handheld scanner or enter the Unit Code.',
+        );
         return;
       }
       if (!('BarcodeDetector' in window)) {
-        setError('Camera barcode detection is not supported in this browser. Use a handheld scanner or enter the Unit Code.');
+        setError(
+          'Camera barcode detection is not supported in this browser. Use a handheld scanner or enter the Unit Code.',
+        );
         return;
       }
       setCameraActive(true);
@@ -248,13 +260,20 @@ export function UnitScannerInput({
       {successCode ? (
         <p className="mt-1.5 flex items-center gap-1 text-xs font-medium text-success animate-in fade-in duration-150">
           <CheckCircle2 className="size-3 shrink-0" />
-          <span>Scanned & verified: <strong className="font-mono">{successCode}</strong></span>
+          <span>
+            Scanned & verified: <strong className="font-mono">{successCode}</strong>
+          </span>
         </p>
       ) : null}
 
       {/* Camera Preview Modal Overlay */}
       {cameraActive ? (
-        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/80 p-4" role="dialog" aria-modal="true" aria-label="Camera barcode scanner">
+        <div
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/80 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Camera barcode scanner"
+        >
           <div className="bg-card w-full max-w-md rounded-xl overflow-hidden border shadow-lg flex flex-col">
             <div className="p-3 border-b flex justify-between items-center bg-muted/40">
               <span className="text-xs font-semibold flex items-center gap-1.5">
@@ -270,12 +289,7 @@ export function UnitScannerInput({
               </button>
             </div>
             <div className="relative aspect-4/3 bg-black flex items-center justify-center overflow-hidden">
-              <video
-                ref={videoRef}
-                playsInline
-                muted
-                className="w-full h-full object-cover"
-              />
+              <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
               <div className="absolute inset-x-8 inset-y-16 border-2 border-primary/80 rounded-lg pointer-events-none animate-pulse flex items-center justify-center">
                 <span className="text-[10px] text-white/90 bg-black/60 px-2 py-0.5 rounded">
                   Align Barcode Inside Box

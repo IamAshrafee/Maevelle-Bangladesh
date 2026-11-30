@@ -2,29 +2,19 @@
 
 import * as React from 'react';
 import {
-  AlertCircle,
-  Archive,
-  ArrowRight,
   Ban,
   Check,
-  CheckCircle2,
-  ChevronRight,
-  Clock,
   Copy,
   DollarSign,
   ExternalLink,
-  Info,
   Loader2,
   Maximize2,
   PackageCheck,
   Phone,
   Printer,
   RefreshCw,
-  RotateCcw,
-  ShieldAlert,
   Truck,
   Warehouse,
-  XCircle,
 } from 'lucide-react';
 import Link from 'next/link';
 import {
@@ -38,7 +28,6 @@ import {
 } from '@/components/ui/sheet';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   InventoryDispositionBadge,
@@ -94,7 +83,6 @@ export function ReturnDetailSheet({
 
   const isCustomer = returnCase?.case_type === 'CUSTOMER_RETURN';
   const isOpen = returnCase?.case_status === 'OPEN';
-  const isResolved = returnCase?.case_status === 'RESOLVED';
   const isCancelled = returnCase?.case_status === 'CANCELLED';
 
   // Compute uninspected receipt lines count
@@ -172,30 +160,34 @@ export function ReturnDetailSheet({
                       </Button>
                     )}
                     <Tooltip>
-                      <TooltipTrigger render={
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="size-8"
-                          onClick={() => window.print()}
-                          title="Print return slip"
-                        >
-                          <Printer className="size-3.5" />
-                        </Button>
-                      } />
+                      <TooltipTrigger
+                        render={
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-8"
+                            onClick={() => window.print()}
+                            title="Print return slip"
+                          >
+                            <Printer className="size-3.5" />
+                          </Button>
+                        }
+                      />
                       <TooltipContent side="bottom" className="text-xs">
                         Print return slip
                       </TooltipContent>
                     </Tooltip>
                     <Tooltip>
-                      <TooltipTrigger render={
-                        <Link
-                          href={`/returns/${returnCase.id}`}
-                          className="inline-flex items-center justify-center size-8 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
-                        >
-                          <Maximize2 className="size-3.5" />
-                        </Link>
-                      } />
+                      <TooltipTrigger
+                        render={
+                          <Link
+                            href={`/returns/${returnCase.id}`}
+                            className="inline-flex items-center justify-center size-8 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                          >
+                            <Maximize2 className="size-3.5" />
+                          </Link>
+                        }
+                      />
                       <TooltipContent side="bottom" className="text-xs">
                         Open dedicated page view
                       </TooltipContent>
@@ -206,19 +198,23 @@ export function ReturnDetailSheet({
                 {/* Primary Action Banner if Action Needed */}
                 {isOpen && (
                   <div className="mt-3 pt-3 border-t border-border/60 flex items-center justify-between flex-wrap gap-2">
-                    <span className="text-xs font-semibold text-foreground">Operational Actions:</span>
+                    <span className="text-xs font-semibold text-foreground">
+                      Operational Actions:
+                    </span>
                     <div className="flex items-center gap-2 flex-wrap">
                       {/* Customer Return Authorization */}
-                      {isCustomer && returnCase.authorization_status === 'PENDING' && onAuthorize && (
-                        <Button
-                          size="sm"
-                          className="h-8 text-xs gap-1.5 bg-primary text-primary-foreground hover:bg-primary-hover"
-                          onClick={onAuthorize}
-                        >
-                          <PackageCheck className="size-3.5" />
-                          <span>Authorize Return</span>
-                        </Button>
-                      )}
+                      {isCustomer &&
+                        returnCase.authorization_status === 'PENDING' &&
+                        onAuthorize && (
+                          <Button
+                            size="sm"
+                            className="h-8 text-xs gap-1.5 bg-primary text-primary-foreground hover:bg-primary-hover"
+                            onClick={onAuthorize}
+                          >
+                            <PackageCheck className="size-3.5" />
+                            <span>Authorize Return</span>
+                          </Button>
+                        )}
 
                       {/* Reverse Carrier / Transport */}
                       {returnCase.transport_status !== 'ARRIVED' &&
@@ -420,7 +416,9 @@ export function ReturnDetailSheet({
 
                     {returnCase.reason_text && (
                       <div className="sm:col-span-2 bg-muted/40 p-3 rounded-lg border text-xs">
-                        <strong className="text-foreground block mb-0.5">Customer Context Note:</strong>
+                        <strong className="text-foreground block mb-0.5">
+                          Customer Context Note:
+                        </strong>
                         <p className="text-muted-foreground whitespace-pre-wrap">
                           {returnCase.reason_text}
                         </p>
@@ -462,7 +460,9 @@ export function ReturnDetailSheet({
                     {returnCase.lines.map((line) => (
                       <div key={line.id} className="p-3 flex items-center justify-between gap-3">
                         <div className="min-w-0 pr-2">
-                          <p className="font-medium text-foreground truncate">{line.product_title}</p>
+                          <p className="font-medium text-foreground truncate">
+                            {line.product_title}
+                          </p>
                           <div className="flex items-center gap-2 flex-wrap font-mono text-[11px] text-muted-foreground">
                             <span>{line.sku}</span>
                             {line.unit_price && (
@@ -502,7 +502,10 @@ export function ReturnDetailSheet({
                     </div>
 
                     {uninspectedLines.length > 0 && (
-                      <Badge variant="outline" className="bg-warning/10 text-warning border-warning/30 text-[10px]">
+                      <Badge
+                        variant="outline"
+                        className="bg-warning/10 text-warning border-warning/30 text-[10px]"
+                      >
                         {uninspectedLines.length} line(s) awaiting inspection
                       </Badge>
                     )}
@@ -512,8 +515,8 @@ export function ReturnDetailSheet({
                     <div className="p-6 text-center text-muted-foreground space-y-2">
                       <Warehouse className="size-6 mx-auto opacity-40" />
                       <p className="text-xs">
-                        No physical receipts posted yet. When package arrives at the warehouse, post a
-                        physical receipt to begin condition inspection.
+                        No physical receipts posted yet. When package arrives at the warehouse, post
+                        a physical receipt to begin condition inspection.
                       </p>
                       {isOpen && onPostReceipt && (
                         <Button
@@ -625,7 +628,9 @@ export function ReturnDetailSheet({
                               </p>
                             )}
                             {insp.notes && (
-                              <p className="text-muted-foreground italic">&ldquo;{insp.notes}&rdquo;</p>
+                              <p className="text-muted-foreground italic">
+                                &ldquo;{insp.notes}&rdquo;
+                              </p>
                             )}
                           </div>
                         ))}

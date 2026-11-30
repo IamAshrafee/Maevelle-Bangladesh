@@ -31,10 +31,7 @@ export function formatDateTime(value?: string | null): string {
   }
 }
 
-export function formatDeliveryMoney(
-  amount?: string | number | null,
-  currency = 'BDT',
-): string {
+export function formatDeliveryMoney(amount?: string | number | null, currency = 'BDT'): string {
   if (amount === null || amount === undefined || amount === '') return '0 ৳';
   return formatMoneyUtil(amount, currency);
 }

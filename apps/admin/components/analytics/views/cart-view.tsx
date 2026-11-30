@@ -9,12 +9,7 @@ import {
 } from '@maevelle/contracts';
 import { MetricCard } from '@/components/analytics/analytics-kpi-card';
 import { NativeSelect } from '@/components/ui/native-select';
-import {
-  EmptyState,
-  ErrorState,
-  PagePanel,
-  PageSection,
-} from '@/components/ui/page-shell';
+import { EmptyState, ErrorState, PagePanel, PageSection } from '@/components/ui/page-shell';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ApiRequestError, fetchApiData } from '@/lib/api';
 import { CartActivityTable, CartValueTable, formatCartCount } from './cart-activity-tables';

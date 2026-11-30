@@ -67,7 +67,13 @@ export function CostingConsole() {
             <Button render={<Link href="/costing/needs-valuation" />} nativeButton={false}>
               Needs valuation
             </Button>
-            <Button variant="outline" render={<Link href="/costing/journal"/>} nativeButton={false}>Cost adjustments and losses</Button>
+            <Button
+              variant="outline"
+              render={<Link href="/costing/journal" />}
+              nativeButton={false}
+            >
+              Cost adjustments and losses
+            </Button>
             <CostingHelpButton onClick={() => setHelpOpen(true)} />
             <Button variant="outline" onClick={() => void reload()} type="button">
               Refresh

@@ -290,9 +290,13 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
                 />
               }
             >
-              <Star className={cn('size-4', conversation.isStarred && 'fill-warning text-warning')} />
+              <Star
+                className={cn('size-4', conversation.isStarred && 'fill-warning text-warning')}
+              />
             </TooltipTrigger>
-            <TooltipContent>{conversation.isStarred ? 'Remove star' : 'Star conversation'}</TooltipContent>
+            <TooltipContent>
+              {conversation.isStarred ? 'Remove star' : 'Star conversation'}
+            </TooltipContent>
           </Tooltip>
         ) : null}
 

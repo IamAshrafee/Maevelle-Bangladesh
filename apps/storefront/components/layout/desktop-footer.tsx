@@ -66,7 +66,8 @@ export function DesktopFooter({
               </span>
             </Link>
             <p className="text-body-sm text-xs leading-relaxed text-on-surface-variant">
-              Heirloom jewelry, freshwater pearls, and fine mulberry silk handcrafted with contemporary South Asian editorial grace.
+              Heirloom jewelry, freshwater pearls, and fine mulberry silk handcrafted with
+              contemporary South Asian editorial grace.
             </p>
           </div>
 
@@ -108,7 +109,10 @@ export function DesktopFooter({
                   type="submit"
                 >
                   <span>{isSubmitting ? 'Joining…' : 'Join'}</span>
-                  <ArrowRightIcon className="transition-transform duration-150 group-hover:translate-x-0.5" size={13} />
+                  <ArrowRightIcon
+                    className="transition-transform duration-150 group-hover:translate-x-0.5"
+                    size={13}
+                  />
                 </button>
               </form>
             )}
@@ -124,12 +128,18 @@ export function DesktopFooter({
             </span>
             <ul className="space-y-2 text-xs font-label-md text-on-surface-variant">
               <li>
-                <Link className="transition-colors duration-150 hover:text-primary" href="/collections">
+                <Link
+                  className="transition-colors duration-150 hover:text-primary"
+                  href="/collections"
+                >
                   All Collections
                 </Link>
               </li>
               <li>
-                <Link className="transition-colors duration-150 hover:text-primary" href="/new-arrivals">
+                <Link
+                  className="transition-colors duration-150 hover:text-primary"
+                  href="/new-arrivals"
+                >
                   New Arrivals
                 </Link>
               </li>
@@ -139,7 +149,10 @@ export function DesktopFooter({
                 </Link>
               </li>
               <li>
-                <Link className="transition-colors duration-150 hover:text-primary" href="/categories">
+                <Link
+                  className="transition-colors duration-150 hover:text-primary"
+                  href="/categories"
+                >
                   Category Directory
                 </Link>
               </li>
@@ -158,27 +171,42 @@ export function DesktopFooter({
             </span>
             <ul className="space-y-2 text-xs font-label-md text-on-surface-variant">
               <li>
-                <Link className="transition-colors duration-150 hover:text-primary" href="/orders/track">
+                <Link
+                  className="transition-colors duration-150 hover:text-primary"
+                  href="/orders/track"
+                >
                   Track Your Order
                 </Link>
               </li>
               <li>
-                <Link className="transition-colors duration-150 hover:text-primary" href="/policies/shipping">
+                <Link
+                  className="transition-colors duration-150 hover:text-primary"
+                  href="/policies/shipping"
+                >
                   Dhaka 24-Hour Express Shipping
                 </Link>
               </li>
               <li>
-                <Link className="transition-colors duration-150 hover:text-primary" href="/policies/returns">
+                <Link
+                  className="transition-colors duration-150 hover:text-primary"
+                  href="/policies/returns"
+                >
                   7-Day Returns &amp; Exchanges
                 </Link>
               </li>
               <li>
-                <Link className="transition-colors duration-150 hover:text-primary" href="/policies/terms">
+                <Link
+                  className="transition-colors duration-150 hover:text-primary"
+                  href="/policies/terms"
+                >
                   Care Guide &amp; Authenticity
                 </Link>
               </li>
               <li>
-                <Link className="transition-colors duration-150 hover:text-primary" href="/reviews/submit">
+                <Link
+                  className="transition-colors duration-150 hover:text-primary"
+                  href="/reviews/submit"
+                >
                   Write a Review
                 </Link>
               </li>
@@ -192,7 +220,8 @@ export function DesktopFooter({
             </span>
             <div className="space-y-2 text-xs leading-relaxed text-on-surface-variant font-label-md">
               <p>
-                <strong className="text-on-surface font-semibold">Online Boutique:</strong> 100% Online E-commerce Store
+                <strong className="text-on-surface font-semibold">Online Boutique:</strong> 100%
+                Online E-commerce Store
               </p>
               <p>
                 <strong className="text-on-surface font-semibold">Customer Concierge:</strong>{' '}
@@ -204,7 +233,9 @@ export function DesktopFooter({
                 </a>
               </p>
               <p>
-                <strong className="text-on-surface font-semibold">Doorstep Inspection:</strong> Inspect your items upon delivery before payment across all 64 districts in Bangladesh.
+                <strong className="text-on-surface font-semibold">Doorstep Inspection:</strong>{' '}
+                Inspect your items upon delivery before payment across all 64 districts in
+                Bangladesh.
               </p>
             </div>
           </div>
@@ -214,7 +245,9 @@ export function DesktopFooter({
         <div className="flex flex-wrap items-center justify-between gap-4 pt-8 border-t border-border/30 text-xs text-on-surface-variant/80 font-label-sm">
           {/* Copyright & Region */}
           <div className="flex items-center gap-2">
-            <span>© {new Date().getFullYear()} {storeName} Bangladesh Ltd.</span>
+            <span>
+              © {new Date().getFullYear()} {storeName} Bangladesh Ltd.
+            </span>
             <span>•</span>
             <span className="inline-flex items-center gap-1 text-[11px] text-on-surface-variant/70">
               <span>🇧🇩 Bangladesh (৳ BDT)</span>
@@ -239,17 +272,32 @@ export function DesktopFooter({
 
           {/* Legal Links & Back To Top */}
           <div className="flex items-center gap-5">
-            <nav aria-label="Legal policies" className="flex items-center gap-3.5 text-xs font-label-md">
-              <Link className="transition-colors duration-150 hover:text-primary" href="/policies/privacy">
+            <nav
+              aria-label="Legal policies"
+              className="flex items-center gap-3.5 text-xs font-label-md"
+            >
+              <Link
+                className="transition-colors duration-150 hover:text-primary"
+                href="/policies/privacy"
+              >
                 Privacy
               </Link>
-              <Link className="transition-colors duration-150 hover:text-primary" href="/policies/terms">
+              <Link
+                className="transition-colors duration-150 hover:text-primary"
+                href="/policies/terms"
+              >
                 Terms
               </Link>
-              <Link className="transition-colors duration-150 hover:text-primary" href="/policies/shipping">
+              <Link
+                className="transition-colors duration-150 hover:text-primary"
+                href="/policies/shipping"
+              >
                 Shipping
               </Link>
-              <Link className="transition-colors duration-150 hover:text-primary" href="/policies/returns">
+              <Link
+                className="transition-colors duration-150 hover:text-primary"
+                href="/policies/returns"
+              >
                 Returns
               </Link>
             </nav>
@@ -265,7 +313,10 @@ export function DesktopFooter({
               type="button"
             >
               <span>Back to top</span>
-              <ArrowUpIcon className="transition-transform duration-200 ease-out group-hover:-translate-y-1" size={12} />
+              <ArrowUpIcon
+                className="transition-transform duration-200 ease-out group-hover:-translate-y-1"
+                size={12}
+              />
             </button>
           </div>
         </div>

@@ -63,7 +63,8 @@ export function CancelExpenseDialog({
               <Ban className="size-5" /> Cancel {expense.expense_number}
             </DialogTitle>
             <DialogDescription>
-              Only unpaid expenses can be cancelled. The record and reason will be retained in audit history.
+              Only unpaid expenses can be cancelled. The record and reason will be retained in audit
+              history.
             </DialogDescription>
           </DialogHeader>
 

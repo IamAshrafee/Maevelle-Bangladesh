@@ -84,11 +84,17 @@ export const sizingGuideUpgradeCase: UpgradeCase = {
     const directWorkspace = await getCatalogProductWorkspace(db, organizationId, direct!.productId);
     assert.equal(directWorkspace?.sizingGuideSource, 'DIRECT');
     assert.ok(directWorkspace.sizeGuideId);
-    const inheritedWorkspace = await getCatalogProductWorkspace(db, organizationId, inherited!.productId);
+    const inheritedWorkspace = await getCatalogProductWorkspace(
+      db,
+      organizationId,
+      inherited!.productId,
+    );
     assert.equal(inheritedWorkspace?.sizingGuideSource, 'CATEGORY');
     assert.equal(inheritedWorkspace.sizeGuideId, null);
 
-    const { rows: [column] } = await sql`
+    const {
+      rows: [column],
+    } = await sql`
       select guide.measurement_basis, guide_column.display_name, guide_column.position,
         measurement.value_exact::text
       from sizing.size_guides guide

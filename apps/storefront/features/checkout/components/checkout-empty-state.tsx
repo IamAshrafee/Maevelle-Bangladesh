@@ -109,9 +109,7 @@ export function CheckoutEmptyState() {
             <ShieldCheckIcon size={18} />
           </div>
           <div className="text-left">
-            <h2 className="text-xs font-semibold text-on-surface sm:text-sm">
-              Secure Checkout
-            </h2>
+            <h2 className="text-xs font-semibold text-on-surface sm:text-sm">Secure Checkout</h2>
             <p className="mt-0.5 text-xs leading-relaxed text-on-surface-variant">
               Cash on delivery, bKash, and encrypted card settlements.
             </p>

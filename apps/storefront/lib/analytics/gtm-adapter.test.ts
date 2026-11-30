@@ -48,9 +48,7 @@ describe('GTM Measurement Adapter', () => {
   describe('initGtm', () => {
     it('pushes gtm.js to dataLayer and injects container script', () => {
       initGtm('GTM-TEST123');
-      expect(mockDataLayer).toContainEqual(
-        expect.objectContaining({ event: 'gtm.js' }),
-      );
+      expect(mockDataLayer).toContainEqual(expect.objectContaining({ event: 'gtm.js' }));
       expect(document.createElement).toHaveBeenCalledWith('script');
       expect(document.head.appendChild).toHaveBeenCalled();
       expect(window.__maevelle_gtm_loaded).toBe(true);

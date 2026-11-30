@@ -16,21 +16,22 @@ import { InventoryDashboard } from '../components/inventory/inventory-dashboard'
 import { AdminCapabilitiesProvider } from '../components/admin-capabilities';
 import type { PromotionItem } from '../components/promotions/types';
 
-vi.mock('../components/catalog-classification/classification-api', async () => {
-  const actual = await vi.importActual<any>(
-    '../components/catalog-classification/classification-api',
-  );
-  return {
-    ...actual,
-    classificationRequest: vi.fn(() => new Promise(() => {})),
-  };
-});
+vi.mock(
+  import('../components/catalog-classification/classification-api'),
+  async (importOriginal) => {
+    const actual = await importOriginal();
+    return {
+      ...actual,
+      classificationRequest: vi.fn(() => new Promise<never>(() => {})),
+    };
+  },
+);
 
-vi.mock('../lib/inventory/api', async () => {
-  const actual = await vi.importActual<any>('../lib/inventory/api');
+vi.mock(import('../lib/inventory/api'), async (importOriginal) => {
+  const actual = await importOriginal();
   return {
     ...actual,
-    inventoryRequest: vi.fn(() => new Promise(() => {})),
+    inventoryRequest: vi.fn(() => new Promise<never>(() => {})),
   };
 });
 
@@ -319,7 +320,7 @@ describe('Progressive Rendering & Data Loading Architecture', () => {
   });
 
   describe('Example B: Categories Management Progressive Architecture', () => {
-    it('renders page header, Add Category action, tabs, and skeleton stats immediately on mount', () => {
+    it('renders the header, create action, classification tabs, and skeleton stats on mount', () => {
       const html = renderToStaticMarkup(<CatalogClassificationConsole />);
 
       // Shell & Actions are immediately visible
@@ -329,7 +330,6 @@ describe('Progressive Rendering & Data Loading Architecture', () => {
       expect(html).toContain('Categories');
       expect(html).toContain('Tags');
       expect(html).toContain('Occasions');
-      expect(html).toContain('Collections');
 
       // Stats cards show skeleton placeholders rather than false "0" counts
       expect(html).toContain('Total');

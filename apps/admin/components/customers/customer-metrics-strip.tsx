@@ -3,13 +3,7 @@
 import { Banknote, CheckCircle, Clock, Coins, ShoppingBag, TrendingUp } from 'lucide-react';
 import type { CustomerDetailDto } from '@maevelle/contracts';
 
-import {
-  Stats,
-  StatsCard,
-  StatsDescription,
-  StatsTitle,
-  StatsValue,
-} from '@/components/ui/stats';
+import { Stats, StatsCard, StatsDescription, StatsTitle, StatsValue } from '@/components/ui/stats';
 
 interface CustomerMetricsStripProps {
   readonly customer: CustomerDetailDto;

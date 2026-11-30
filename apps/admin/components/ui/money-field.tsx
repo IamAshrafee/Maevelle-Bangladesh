@@ -5,8 +5,10 @@ import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 
-export interface MoneyFieldProps
-  extends Omit<React.ComponentProps<'input'>, 'value' | 'onChange' | 'size' | 'prefix'> {
+export interface MoneyFieldProps extends Omit<
+  React.ComponentProps<'input'>,
+  'value' | 'onChange' | 'size' | 'prefix'
+> {
   /** Label for the money field */
   readonly label?: string;
   /** Descriptive hint rendered below the input */
@@ -161,9 +163,7 @@ export const MoneyField = React.forwardRef<HTMLInputElement, MoneyFieldProps>(
             disabled={disabled}
             required={required}
             aria-invalid={Boolean(error)}
-            aria-describedby={
-              error ? errorId : description ? descriptionId : undefined
-            }
+            aria-describedby={error ? errorId : description ? descriptionId : undefined}
             className={cn(
               'font-mono tabular-nums text-base md:text-sm pointer-coarse:text-base',
               symbolPadding,

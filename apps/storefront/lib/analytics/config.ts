@@ -73,6 +73,8 @@ export function isMetaPixelEnabled(config: MeasurementConfig = getMeasurementCon
   return Boolean(config.metaPixelId);
 }
 
-export function hasConfiguredProviders(config: MeasurementConfig = getMeasurementConfig()): boolean {
+export function hasConfiguredProviders(
+  config: MeasurementConfig = getMeasurementConfig(),
+): boolean {
   return isGa4Enabled(config) || isGtmEnabled(config) || isMetaPixelEnabled(config);
 }

@@ -97,8 +97,8 @@ export function ReconcileUnknownBookingDialog({
               <HelpCircle className="size-5" /> Reconcile Unknown Courier Outcome
             </SheetTitle>
             <SheetDescription>
-              The booking request for <strong className="text-foreground">{deliveryNumber}</strong> had
-              an ambiguous outcome (network timeout or provider uncertainty). Check the courier
+              The booking request for <strong className="text-foreground">{deliveryNumber}</strong>{' '}
+              had an ambiguous outcome (network timeout or provider uncertainty). Check the courier
               dashboard before confirming to prevent duplicate consignments.
             </SheetDescription>
           </SheetHeader>

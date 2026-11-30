@@ -3,11 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Boxes, PackagePlus, RotateCcw, Truck } from 'lucide-react';
-import type {
-  CourierAccountDto,
-  DeliveryClaimDto,
-  DeliveryDto,
-} from '@maevelle/contracts';
+import type { CourierAccountDto, DeliveryClaimDto, DeliveryDto } from '@maevelle/contracts';
 
 import { Button } from '@/components/ui/button';
 import { AdminPage, PageHeader } from '@/components/ui/page-shell';
@@ -305,7 +301,8 @@ export function DeliveryConsole() {
   const handleCreateDeliverySuccess = async (createdDeliveryId?: string) => {
     toast.add({
       title: 'Delivery Shipment Prepared',
-      description: 'Shipment has been created from fulfillment and is ready for courier assignment.',
+      description:
+        'Shipment has been created from fulfillment and is ready for courier assignment.',
       type: 'success',
     });
     await reload();
@@ -316,9 +313,7 @@ export function DeliveryConsole() {
 
   const activeException = selectedDelivery?.exceptions.find((ex) => ex.id === resolveExceptionId);
   const hasActiveFilters = Boolean(
-    urlQuery.trim() ||
-      (urlStatus && urlStatus !== 'ALL') ||
-      (urlCarrier && urlCarrier !== 'ALL'),
+    urlQuery.trim() || (urlStatus && urlStatus !== 'ALL') || (urlCarrier && urlCarrier !== 'ALL'),
   );
 
   return (
@@ -356,11 +351,7 @@ export function DeliveryConsole() {
                   <Truck className="size-4" /> Couriers & Accounts
                 </Button>
 
-                <Button
-                  render={<Link href="/rto" />}
-                  variant="outline"
-                  className="gap-1.5 bg-card"
-                >
+                <Button render={<Link href="/rto" />} variant="outline" className="gap-1.5 bg-card">
                   <RotateCcw className="size-4" /> RTO Queue
                 </Button>
 

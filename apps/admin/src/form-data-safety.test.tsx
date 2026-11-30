@@ -9,6 +9,21 @@ import {
   type UseFormDialogLifecycleReturn,
 } from '../hooks/use-form-dialog-lifecycle';
 
+function changeDetails(
+  cancel: () => void,
+): NonNullable<Parameters<UseFormDialogLifecycleReturn['handleOpenChange']>[1]> {
+  return {
+    reason: 'none',
+    event: new Event('close'),
+    cancel,
+    allowPropagation() {},
+    isCanceled: false,
+    isPropagationAllowed: false,
+    trigger: undefined,
+    preventUnmountOnClose() {},
+  };
+}
+
 function renderHook(options: UseFormDialogLifecycleOptions): UseFormDialogLifecycleReturn {
   let captured: UseFormDialogLifecycleReturn | null = null;
   function TestRig() {
@@ -96,7 +111,7 @@ describe('Phase 3: Form Data Safety & Lifecycle', () => {
     it('allows dismissal when form is clean', () => {
       const onClose = vi.fn();
       const cancelFn = vi.fn();
-      const mockDetails = { cancel: cancelFn } as any;
+      const mockDetails = changeDetails(cancelFn);
 
       const lifecycle = renderHook({ isDirty: false, onClose });
       lifecycle.handleOpenChange(false, mockDetails);
@@ -108,7 +123,7 @@ describe('Phase 3: Form Data Safety & Lifecycle', () => {
     it('intercepts close via details.cancel() when form is dirty', () => {
       const onClose = vi.fn();
       const cancelFn = vi.fn();
-      const mockDetails = { cancel: cancelFn } as any;
+      const mockDetails = changeDetails(cancelFn);
 
       const lifecycle = renderHook({ isDirty: true, onClose });
       lifecycle.handleOpenChange(false, mockDetails);
@@ -124,7 +139,7 @@ describe('Phase 3: Form Data Safety & Lifecycle', () => {
     it('intercepts close via details.cancel() when in-flight submission is active', () => {
       const onClose = vi.fn();
       const cancelFn = vi.fn();
-      const mockDetails = { cancel: cancelFn } as any;
+      const mockDetails = changeDetails(cancelFn);
 
       const lifecycle = renderHook({
         isDirty: false,
@@ -140,7 +155,7 @@ describe('Phase 3: Form Data Safety & Lifecycle', () => {
     it('supports onOpenChange callback directly for open and clean close', () => {
       const onOpenChange = vi.fn();
       const cancelFn = vi.fn();
-      const mockDetails = { cancel: cancelFn } as any;
+      const mockDetails = changeDetails(cancelFn);
 
       const lifecycle = renderHook({ isDirty: false, onOpenChange });
       lifecycle.handleOpenChange(true, mockDetails);

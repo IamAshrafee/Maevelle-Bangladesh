@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import Link from 'next/link';
-import { ClipboardCheck, Truck, AlertTriangle, ArrowUpRight, Info } from 'lucide-react';
+import { ClipboardCheck, Truck, AlertTriangle, ArrowUpRight } from 'lucide-react';
 import { usePaymentPermission } from './use-payment-query';
 import { ClaimReviewQueue } from './claim-review';
 import { CodOperations } from './record-panels';
@@ -17,15 +17,17 @@ interface ActionQueueHubProps {
   readonly onSubtabChange: (subtab: ActionQueueSubtab) => void;
 }
 
-export function ActionQueueHub({
-  subtab = 'claims',
-  onSubtabChange,
-}: ActionQueueHubProps) {
+export function ActionQueueHub({ subtab = 'claims', onSubtabChange }: ActionQueueHubProps) {
   const canReview = usePaymentPermission('payments.review');
   const canVerify = usePaymentPermission('payments.verify');
 
   const availableSubtabs = useMemo(() => {
-    const list: { id: ActionQueueSubtab; label: string; icon: typeof ClipboardCheck; desc: string }[] = [];
+    const list: {
+      id: ActionQueueSubtab;
+      label: string;
+      icon: typeof ClipboardCheck;
+      desc: string;
+    }[] = [];
     if (canReview) {
       list.push({
         id: 'claims',
@@ -60,7 +62,8 @@ export function ActionQueueHub({
   if (availableSubtabs.length === 0) {
     return (
       <PaymentNotice>
-        You do not have permission to review wallet claims, verify COD, or handle receipt exceptions.
+        You do not have permission to review wallet claims, verify COD, or handle receipt
+        exceptions.
       </PaymentNotice>
     );
   }
@@ -117,10 +120,13 @@ export function ActionQueueHub({
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  Record here that the customer paid cash to the delivery agent upon receiving their parcel. This completes the customer&apos;s payment obligation for the order.
+                  Record here that the customer paid cash to the delivery agent upon receiving their
+                  parcel. This completes the customer&apos;s payment obligation for the order.
                 </p>
                 <div className="pt-1 text-xs">
-                  <span className="text-muted-foreground">Looking to reconcile courier bank deposits and shipping fees? Go to </span>
+                  <span className="text-muted-foreground">
+                    Looking to reconcile courier bank deposits and shipping fees? Go to{' '}
+                  </span>
                   <Link
                     href="/finance/cod-settlements"
                     className="inline-flex items-center font-medium text-primary hover:underline"

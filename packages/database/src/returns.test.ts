@@ -332,7 +332,10 @@ describe('reverse logistics', () => {
   it('ships and returns both priced and pending units without inventing costs or complete margin', async () => {
     const input = await returnFixture('2');
     const addition = await adjustInventory(database.db, {
-      ...input, condition: 'SELLABLE', quantityDelta: '3', reasonCode: 'OPENING_BALANCE',
+      ...input,
+      condition: 'SELLABLE',
+      quantityDelta: '3',
+      reasonCode: 'OPENING_BALANCE',
       idempotencyKey: crypto.randomUUID(),
     });
     const order = await deliveredOrder(input, 'DELIVERED', undefined, '4');
@@ -341,29 +344,50 @@ describe('reverse logistics', () => {
     ]);
     expect(await listCogsRecognitions(database.db, input.organizationId, [])).toEqual([]);
     await rebuildSalesFacts(database.db, input.organizationId);
-    const margin = await sql`select acquisition_cost_amount, gross_margin_amount from analytics.sales_facts
+    const margin =
+      await sql`select acquisition_cost_amount, gross_margin_amount from analytics.sales_facts
       where source_order_line_id = ${order.orderLineId}`.execute(database.db);
     expect(margin.rows).toEqual([{ acquisition_cost_amount: null, gross_margin_amount: null }]);
     const created = await createReturnCase(database.db, {
-      ...input, orderId: order.orderId, reasonCode: 'WRONG_SIZE', idempotencyKey: crypto.randomUUID(),
-      lines: [{ orderLineId: order.orderLineId, deliveryLineId: order.deliveryLineId, quantity: '4' }],
+      ...input,
+      orderId: order.orderId,
+      reasonCode: 'WRONG_SIZE',
+      idempotencyKey: crypto.randomUUID(),
+      lines: [
+        { orderLineId: order.orderLineId, deliveryLineId: order.deliveryLineId, quantity: '4' },
+      ],
     });
     await authorizeReturnCase(database.db, {
-      ...input, returnCaseId: created.id, expectedVersion: 1, idempotencyKey: crypto.randomUUID(),
+      ...input,
+      returnCaseId: created.id,
+      expectedVersion: 1,
+      idempotencyKey: crypto.randomUUID(),
     });
-    const { rows: [line] } = await sql<{ id: string }>`select id from returns.return_lines where return_case_id=${created.id}`.execute(database.db);
+    const {
+      rows: [line],
+    } = await sql<{
+      id: string;
+    }>`select id from returns.return_lines where return_case_id=${created.id}`.execute(database.db);
     const command = {
-      ...input, returnCaseId: created.id, idempotencyKey: crypto.randomUUID(),
+      ...input,
+      returnCaseId: created.id,
+      idempotencyKey: crypto.randomUUID(),
       lines: [{ returnLineId: line!.id, quantity: '3', condition: 'INSPECTION' as const }],
     };
     const first = await postReturnReceipt(database.db, command);
     await expect(postReturnReceipt(database.db, command)).resolves.toEqual(first);
     await postReturnReceipt(database.db, {
-      ...command, idempotencyKey: crypto.randomUUID(), lines: [{ ...command.lines[0]!, quantity: '1' }],
+      ...command,
+      idempotencyKey: crypto.randomUUID(),
+      lines: [{ ...command.lines[0]!, quantity: '1' }],
     });
-    await expect(postReturnReceipt(database.db, {
-      ...command, idempotencyKey: crypto.randomUUID(), lines: [{ ...command.lines[0]!, quantity: '1' }],
-    })).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(
+      postReturnReceipt(database.db, {
+        ...command,
+        idempotencyKey: crypto.randomUUID(),
+        lines: [{ ...command.lines[0]!, quantity: '1' }],
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
     const facts = await sql`
       select (select sum(quantity)::text from costing.return_cost_layers where organization_id=${input.organizationId}) as priced,
         (select count(*)::int from costing.cogs_recoveries where organization_id=${input.organizationId}) as recoveries,
@@ -372,30 +396,51 @@ describe('reverse logistics', () => {
           where returned.organization_id=${input.organizationId} and source.inventory_transaction_id=${addition.transactionId}) as pending,
         (select remaining_quantity::text from costing.pending_cost_positions where organization_id=${input.organizationId}
           and condition_code='INSPECTION') as inspection`.execute(database.db);
-    expect(facts.rows[0]).toEqual({ priced: '2.000000', recoveries: 1, pending: '2.000000', inspection: '2.000000' });
+    expect(facts.rows[0]).toEqual({
+      priced: '2.000000',
+      recoveries: 1,
+      pending: '2.000000',
+      inspection: '2.000000',
+    });
     expect(await verifyReturnIntegrity(database.db, input.organizationId)).toEqual([]);
-    expect((await verifyCostingIntegrity(database.db, input.organizationId)).map((issue) => issue.code)).toEqual([
-      'UNCOSTED_INVENTORY', 'UNCOSTED_INVENTORY',
-    ]);
+    expect(
+      (await verifyCostingIntegrity(database.db, input.organizationId)).map((issue) => issue.code),
+    ).toEqual(['UNCOSTED_INVENTORY', 'UNCOSTED_INVENTORY']);
   });
 
   it('shows a delivered pending-only fulfillment without recognizing a monetary amount', async () => {
     const input = await returnFixture('2');
     await moveInventoryCondition(database.db, {
-      ...input, fromCondition: 'SELLABLE', toCondition: 'DAMAGED', quantity: '2',
+      ...input,
+      fromCondition: 'SELLABLE',
+      toCondition: 'DAMAGED',
+      quantity: '2',
       idempotencyKey: crypto.randomUUID(),
     });
     await adjustInventory(database.db, {
-      ...input, condition: 'SELLABLE', quantityDelta: '1', reasonCode: 'OPENING_BALANCE',
+      ...input,
+      condition: 'SELLABLE',
+      quantityDelta: '1',
+      reasonCode: 'OPENING_BALANCE',
       idempotencyKey: crypto.randomUUID(),
     });
     const order = await deliveredOrder(input);
     expect(await listCogsRecognitions(database.db, input.organizationId)).toMatchObject([
-      { delivery_id: order.deliveryId, pending_quantity: '1.000000', total_cost: null, currency_code: null },
+      {
+        delivery_id: order.deliveryId,
+        pending_quantity: '1.000000',
+        total_cost: null,
+        currency_code: null,
+      },
     ]);
-    const { rows } = await sql`select 1 from costing.cogs_recognitions where organization_id=${input.organizationId}`.execute(database.db);
+    const { rows } =
+      await sql`select 1 from costing.cogs_recognitions where organization_id=${input.organizationId}`.execute(
+        database.db,
+      );
     expect(rows).toEqual([]);
-    expect(await verifyCostingIntegrity(database.db, input.organizationId)).toEqual([expect.objectContaining({code:'HISTORICAL_COST_PENDING'})]);
+    expect(await verifyCostingIntegrity(database.db, input.organizationId)).toEqual([
+      expect.objectContaining({ code: 'HISTORICAL_COST_PENDING' }),
+    ]);
   });
   it('keeps return intent commercial, then restores stock and recovers COGS only on the immutable receipt', async () => {
     const input = await returnFixture();
@@ -437,7 +482,10 @@ describe('reverse logistics', () => {
       lines: [{ returnLineId: line.rows[0]!.id, condition: 'SELLABLE', quantity: '1' }],
       idempotencyKey: crypto.randomUUID(),
     });
-    const receiptLine = await sql<{ id: string; version: string }>`select id,version::text from returns.return_receipt_lines where return_line_id=${line.rows[0]!.id}`.execute(
+    const receiptLine = await sql<{
+      id: string;
+      version: string;
+    }>`select id,version::text from returns.return_receipt_lines where return_line_id=${line.rows[0]!.id}`.execute(
       database.db,
     );
     await inspectReturnReceiptLine(database.db, {
@@ -496,11 +544,13 @@ describe('reverse logistics', () => {
       actorId: input.actorId,
       orderId: order.orderId,
       reasonCode: 'WRONG_SIZE',
-      lines: [{
-        orderLineId: order.orderLineId,
-        deliveryLineId: order.deliveryLineId,
-        quantity: '1',
-      }],
+      lines: [
+        {
+          orderLineId: order.orderLineId,
+          deliveryLineId: order.deliveryLineId,
+          quantity: '1',
+        },
+      ],
       idempotencyKey: crypto.randomUUID(),
     });
     await authorizeReturnCase(database.db, {
@@ -563,11 +613,15 @@ describe('reverse logistics', () => {
       referenceType: 'returns.return_receipt',
       referenceId: receipt.id,
     });
-    expect((await reconcileSerializedInventory(database.db, {
-      organizationId: input.organizationId,
-      variantId: input.variantId,
-      locationId: input.locationId,
-    })).isConsistent).toBe(true);
+    expect(
+      (
+        await reconcileSerializedInventory(database.db, {
+          organizationId: input.organizationId,
+          variantId: input.variantId,
+          locationId: input.locationId,
+        })
+      ).isConsistent,
+    ).toBe(true);
     expect(await verifyReturnIntegrity(database.db, input.organizationId)).toEqual([]);
     expect(await verifyCostingIntegrity(database.db, input.organizationId)).toEqual([]);
   });
@@ -607,7 +661,10 @@ describe('reverse logistics', () => {
       lines: [{ returnLineId: line.rows[0]!.id, condition: 'SELLABLE', quantity: '1' }],
       idempotencyKey: crypto.randomUUID(),
     });
-    const receiptLine = await sql<{ id: string; version: string }>`select id,version::text from returns.return_receipt_lines where return_line_id=${line.rows[0]!.id}`.execute(
+    const receiptLine = await sql<{
+      id: string;
+      version: string;
+    }>`select id,version::text from returns.return_receipt_lines where return_line_id=${line.rows[0]!.id}`.execute(
       database.db,
     );
     await inspectReturnReceiptLine(database.db, {

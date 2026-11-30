@@ -3,38 +3,19 @@ export type ReturnCaseType = 'CUSTOMER_RETURN' | 'RTO';
 export type ReturnCaseStatus = 'OPEN' | 'RESOLVED' | 'CANCELLED';
 
 export type ReturnAuthStatus =
-  | 'NOT_REQUIRED'
-  | 'PENDING'
-  | 'APPROVED'
-  | 'PARTIALLY_APPROVED'
-  | 'REJECTED';
+  'NOT_REQUIRED' | 'PENDING' | 'APPROVED' | 'PARTIALLY_APPROVED' | 'REJECTED';
 
 export type ReturnTransportStatus =
-  | 'NOT_STARTED'
-  | 'EXPECTED'
-  | 'IN_TRANSIT'
-  | 'ARRIVED'
-  | 'LOST'
-  | 'CANCELLED';
+  'NOT_STARTED' | 'EXPECTED' | 'IN_TRANSIT' | 'ARRIVED' | 'LOST' | 'CANCELLED';
 
 export type ReturnReceiptStatus =
-  | 'NOT_RECEIVED'
-  | 'PARTIALLY_RECEIVED'
-  | 'RECEIVED'
-  | 'DISCREPANCY';
+  'NOT_RECEIVED' | 'PARTIALLY_RECEIVED' | 'RECEIVED' | 'DISCREPANCY';
 
 export type ReturnInspectionStatus =
-  | 'NOT_REQUIRED'
-  | 'PENDING'
-  | 'PARTIALLY_INSPECTED'
-  | 'COMPLETED';
+  'NOT_REQUIRED' | 'PENDING' | 'PARTIALLY_INSPECTED' | 'COMPLETED';
 
 export type ReturnCommercialResolutionStatus =
-  | 'PENDING'
-  | 'NO_REFUND_REQUIRED'
-  | 'REFUND_PENDING'
-  | 'REFUND_COMPLETED'
-  | 'OTHER_RESOLUTION';
+  'PENDING' | 'NO_REFUND_REQUIRED' | 'REFUND_PENDING' | 'REFUND_COMPLETED' | 'OTHER_RESOLUTION';
 
 export type ReturnReasonCode =
   | 'CUSTOMER_CHANGED_MIND'
@@ -51,12 +32,7 @@ export type ReturnReasonCode =
   | 'OTHER';
 
 export type ReturnOperationalQueue =
-  | 'ALL'
-  | 'AWAITING_AUTH'
-  | 'IN_TRANSIT'
-  | 'AWAITING_RECEIPT'
-  | 'AWAITING_INSPECTION'
-  | 'RESOLVED';
+  'ALL' | 'AWAITING_AUTH' | 'IN_TRANSIT' | 'AWAITING_RECEIPT' | 'AWAITING_INSPECTION' | 'RESOLVED';
 
 export interface ReturnCaseListItem {
   readonly id: string;

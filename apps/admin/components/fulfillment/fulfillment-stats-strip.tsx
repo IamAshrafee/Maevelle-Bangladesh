@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Boxes, CheckCircle2, Clock, PackageCheck, Truck } from 'lucide-react';
+import { Boxes, Clock, PackageCheck, Truck } from 'lucide-react';
 import type { FulfillmentDto } from '@maevelle/contracts';
 
 import { Stats, StatsCard, StatsDescription, StatsTitle, StatsValue } from '@/components/ui/stats';
@@ -20,7 +20,9 @@ export function FulfillmentStatsStrip({
   onSelectStatusFilter,
 }: FulfillmentStatsStripProps) {
   const total = fulfillments.length;
-  const draftOrReady = fulfillments.filter((f) => f.status === 'DRAFT' || f.status === 'READY').length;
+  const draftOrReady = fulfillments.filter(
+    (f) => f.status === 'DRAFT' || f.status === 'READY',
+  ).length;
   const picking = fulfillments.filter((f) => f.status === 'PICKING').length;
   const packed = fulfillments.filter((f) => f.status === 'PACKED').length;
   const dispatched = fulfillments.filter((f) => f.status === 'DISPATCHED').length;

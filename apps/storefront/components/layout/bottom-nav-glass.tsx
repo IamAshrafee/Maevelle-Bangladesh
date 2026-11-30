@@ -36,7 +36,7 @@ function createDisplacementMap(width: number, height: number): DisplacementMap |
       // The flat center is neutral. The curved rim samples inward along the capsule normal.
       if (depth >= 0 && depth < bevel && distance > 0) {
         const curvature = (1 - depth / bevel) ** 1.6;
-        const strength = 112 * curvature / distance;
+        const strength = (112 * curvature) / distance;
         red = Math.round(127.5 - cap * strength);
         green = Math.round(127.5 - vertical * strength);
       }
@@ -109,8 +109,20 @@ export function BottomNavGlass({ children }: { children: ReactNode }) {
       {map && (
         <svg aria-hidden="true" className="pointer-events-none absolute size-0" focusable="false">
           <defs>
-            <filter id={filterId} x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
-              <feGaussianBlur in="SourceGraphic" stdDeviation="1.2" edgeMode="duplicate" result="softened" />
+            <filter
+              id={filterId}
+              x="0"
+              y="0"
+              width="100%"
+              height="100%"
+              colorInterpolationFilters="sRGB"
+            >
+              <feGaussianBlur
+                in="SourceGraphic"
+                stdDeviation="1.2"
+                edgeMode="duplicate"
+                result="softened"
+              />
               <feImage href={map.image} width={map.width} height={map.height} result="rim" />
               <feDisplacementMap
                 in="softened"

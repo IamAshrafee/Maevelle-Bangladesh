@@ -108,15 +108,19 @@ export function ExpensesConsole() {
           fetchApiData<PaginatedResultDto<FinanceExpenseDto>>(
             `/admin/finance/expenses?${params.toString()}`,
           ).catch(() => ({ items: [], pagination: emptyPagination })),
-          fetchApiData<FinanceExpensesSummaryDto>('/admin/finance/expenses/summary').catch(() => null),
+          fetchApiData<FinanceExpensesSummaryDto>('/admin/finance/expenses/summary').catch(
+            () => null,
+          ),
           fetchApiData<readonly ExpenseCategoryDto[]>('/admin/finance/categories').catch(() => []),
           canViewAccounts
-            ? fetchApiData<readonly FinancialAccountDto[]>('/admin/finance/accounts').catch(() => [])
-            : Promise.resolve([]),
-          canViewCapital
-            ? fetchApiData<readonly CapitalContributorDto[]>('/admin/finance/capital/contributors').catch(
+            ? fetchApiData<readonly FinancialAccountDto[]>('/admin/finance/accounts').catch(
                 () => [],
               )
+            : Promise.resolve([]),
+          canViewCapital
+            ? fetchApiData<readonly CapitalContributorDto[]>(
+                '/admin/finance/capital/contributors',
+              ).catch(() => [])
             : Promise.resolve([]),
         ]);
 
@@ -218,9 +222,7 @@ export function ExpensesConsole() {
 
   // Selection handlers
   const handleToggleSelectOne = (id: string) => {
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id],
-    );
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]));
   };
 
   const payableExpenses = React.useMemo(
@@ -502,10 +504,7 @@ export function ExpensesConsole() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.setAttribute('href', url);
-    link.setAttribute(
-      'download',
-      `expenses-export-${new Date().toISOString().slice(0, 10)}.csv`,
-    );
+    link.setAttribute('download', `expenses-export-${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -520,7 +519,9 @@ export function ExpensesConsole() {
         className="gap-1.5 h-9"
         onClick={handleExportCsv}
         disabled={data.expenses.length === 0}
-        title={data.expenses.length === 0 ? 'No expenses to export' : 'Export current expenses to CSV'}
+        title={
+          data.expenses.length === 0 ? 'No expenses to export' : 'Export current expenses to CSV'
+        }
       >
         <Download className="size-4" />
         <span className="hidden sm:inline">Export CSV</span>
@@ -538,10 +539,7 @@ export function ExpensesConsole() {
       ) : null}
 
       {canCreateExpenses ? (
-        <Button
-          className="gap-1.5 h-9"
-          onClick={() => setDialogState({ kind: 'record-expense' })}
-        >
+        <Button className="gap-1.5 h-9" onClick={() => setDialogState({ kind: 'record-expense' })}>
           <Plus className="size-4" />
           <span>Record Expense</span>
         </Button>
@@ -559,9 +557,7 @@ export function ExpensesConsole() {
           actions={headerActions}
         />
 
-        {message ? (
-          <OperationalFeedback tone={messageTone}>{message}</OperationalFeedback>
-        ) : null}
+        {message ? <OperationalFeedback tone={messageTone}>{message}</OperationalFeedback> : null}
 
         {/* Executive Metric Cards */}
         {state === 'ready' && data.summary ? (

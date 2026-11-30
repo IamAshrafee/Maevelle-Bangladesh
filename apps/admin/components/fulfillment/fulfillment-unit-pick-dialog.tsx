@@ -155,151 +155,154 @@ export function FulfillmentUnitPickDialog({
     <>
       <Sheet open={open} onOpenChange={handleOpenChange}>
         <SheetContent side="right" className="gap-0 p-0 sm:max-w-2xl">
-        <SheetHeader className="shrink-0 border-b border-border px-5 py-4 pr-11 text-left">
-          <SheetTitle className="flex items-center gap-2 text-base font-semibold">
-            <PackageCheck className="size-4 text-primary" />
-            <span>Barcode Pick & Pack Verification — {fulfillment.fulfillmentNumber}</span>
-          </SheetTitle>
-          <p className="text-xs text-muted-foreground">
-            Scan physical item units before packing into shipping parcels to guarantee zero
-            fulfillment errors.
-          </p>
-        </SheetHeader>
+          <SheetHeader className="shrink-0 border-b border-border px-5 py-4 pr-11 text-left">
+            <SheetTitle className="flex items-center gap-2 text-base font-semibold">
+              <PackageCheck className="size-4 text-primary" />
+              <span>Barcode Pick & Pack Verification — {fulfillment.fulfillmentNumber}</span>
+            </SheetTitle>
+            <p className="text-xs text-muted-foreground">
+              Scan physical item units before packing into shipping parcels to guarantee zero
+              fulfillment errors.
+            </p>
+          </SheetHeader>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-          {error ? (
-            <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-xs text-destructive flex items-center gap-2">
-              <AlertCircle className="size-4 shrink-0" />
-              <span>{error}</span>
-            </div>
-          ) : null}
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            {error ? (
+              <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-xs text-destructive flex items-center gap-2">
+                <AlertCircle className="size-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            ) : null}
 
-          {/* Scanner Input */}
-          <div className="bg-muted/30 p-3 rounded-xl border">
-            <span className="text-xs font-semibold text-foreground block mb-1.5">
-              Scan Barcode on Item Tag:
-            </span>
-            <UnitScannerInput
-              autoFocus
-              continuous
-              onCodeScanned={handleCodeScanned}
-              size="default"
-              placeholder="Scan Code 128 barcode or enter MVU Unit Code…"
-            />
-          </div>
-
-          {/* Line Items Checklist */}
-          <div className="space-y-2">
-            <span className="text-xs font-semibold text-foreground block">
-              Required Items on Fulfillment
-            </span>
-            <div className="space-y-2">
-              {lineRequirements.map(({ line, requiredQty, allocatedCount, isSatisfied }) => (
-                <div
-                  key={line.id}
-                  className={cn(
-                    'p-3 rounded-lg border transition-colors flex items-center justify-between text-xs',
-                    isSatisfied
-                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-950 dark:text-emerald-100'
-                      : 'bg-card border-border',
-                  )}
-                >
-                  <div className="space-y-0.5">
-                    <p className="font-semibold text-foreground">{line.productTitle}</p>
-                    <span className="font-mono text-[11px] text-muted-foreground">{line.sku}</span>
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono tabular-nums font-bold text-sm">
-                      {allocatedCount} / {requiredQty}
-                    </span>
-                    {isSatisfied ? (
-                      <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold text-xs">
-                        <CheckCircle2 className="size-4" /> Picked
-                      </span>
-                    ) : (
-                      <span className="text-xs text-amber-600 dark:text-amber-400 font-medium">
-                        Awaiting Scan
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Scanned Units List */}
-          {allocations.length > 0 ? (
-            <div className="space-y-2 pt-2 border-t">
-              <span className="text-xs font-semibold text-foreground block">
-                Verified Physical Units ({allocations.length})
+            {/* Scanner Input */}
+            <div className="bg-muted/30 p-3 rounded-xl border">
+              <span className="text-xs font-semibold text-foreground block mb-1.5">
+                Scan Barcode on Item Tag:
               </span>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {allocations.map((a) => (
+              <UnitScannerInput
+                autoFocus
+                continuous
+                onCodeScanned={handleCodeScanned}
+                size="default"
+                placeholder="Scan Code 128 barcode or enter MVU Unit Code…"
+              />
+            </div>
+
+            {/* Line Items Checklist */}
+            <div className="space-y-2">
+              <span className="text-xs font-semibold text-foreground block">
+                Required Items on Fulfillment
+              </span>
+              <div className="space-y-2">
+                {lineRequirements.map(({ line, requiredQty, allocatedCount, isSatisfied }) => (
                   <div
-                    key={a.unit.id}
-                    className="p-2.5 rounded-lg border bg-muted/40 flex items-center justify-between text-xs"
+                    key={line.id}
+                    className={cn(
+                      'p-3 rounded-lg border transition-colors flex items-center justify-between text-xs',
+                      isSatisfied
+                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-950 dark:text-emerald-100'
+                        : 'bg-card border-border',
+                    )}
                   >
-                    <div>
-                      <span className="font-mono font-bold text-foreground block">
-                        {a.unit.unitCode}
-                      </span>
-                      <span className="font-mono text-[10px] text-muted-foreground truncate block max-w-[150px]">
-                        {a.lineSku}
+                    <div className="space-y-0.5">
+                      <p className="font-semibold text-foreground">{line.productTitle}</p>
+                      <span className="font-mono text-[11px] text-muted-foreground">
+                        {line.sku}
                       </span>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveAllocation(a.unit.id)}
-                      className="text-muted-foreground hover:text-destructive p-1 rounded"
-                      title="Remove unit"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono tabular-nums font-bold text-sm">
+                        {allocatedCount} / {requiredQty}
+                      </span>
+                      {isSatisfied ? (
+                        <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold text-xs">
+                          <CheckCircle2 className="size-4" /> Picked
+                        </span>
+                      ) : (
+                        <span className="text-xs text-amber-600 dark:text-amber-400 font-medium">
+                          Awaiting Scan
+                        </span>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
             </div>
-          ) : null}
-        </div>
 
-        <SheetFooter className="shrink-0 flex-row items-center justify-end gap-2 border-t border-border bg-card/50 px-5 py-3 pb-[max(1rem,env(safe-area-inset-bottom,0px))] sm:pb-3">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => handleOpenChange(false)}
-            disabled={submitting}
-          >
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            variant="default"
-            size="sm"
-            onClick={handleSubmitAllocations}
-            disabled={submitting || allocations.length === 0}
-            className="gap-1.5"
-          >
-            {submitting ? (
-              <>
-                <Loader2 className="size-3.5 animate-spin" />
-                <span>Allocating…</span>
-              </>
-            ) : (
-              <>
-                <CheckCircle2 className="size-3.5" />
-                <span>
-                  Confirm {allocations.length} Scanned {allocations.length === 1 ? 'Unit' : 'Units'}
+            {/* Scanned Units List */}
+            {allocations.length > 0 ? (
+              <div className="space-y-2 pt-2 border-t">
+                <span className="text-xs font-semibold text-foreground block">
+                  Verified Physical Units ({allocations.length})
                 </span>
-              </>
-            )}
-          </Button>
-        </SheetFooter>
-      </SheetContent>
-    </Sheet>
-    {discardConfirmDialog}
-  </>
-);
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {allocations.map((a) => (
+                    <div
+                      key={a.unit.id}
+                      className="p-2.5 rounded-lg border bg-muted/40 flex items-center justify-between text-xs"
+                    >
+                      <div>
+                        <span className="font-mono font-bold text-foreground block">
+                          {a.unit.unitCode}
+                        </span>
+                        <span className="font-mono text-[10px] text-muted-foreground truncate block max-w-[150px]">
+                          {a.lineSku}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveAllocation(a.unit.id)}
+                        className="text-muted-foreground hover:text-destructive p-1 rounded"
+                        title="Remove unit"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          <SheetFooter className="shrink-0 flex-row items-center justify-end gap-2 border-t border-border bg-card/50 px-5 py-3 pb-[max(1rem,env(safe-area-inset-bottom,0px))] sm:pb-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => handleOpenChange(false)}
+              disabled={submitting}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="default"
+              size="sm"
+              onClick={handleSubmitAllocations}
+              disabled={submitting || allocations.length === 0}
+              className="gap-1.5"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 className="size-3.5 animate-spin" />
+                  <span>Allocating…</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="size-3.5" />
+                  <span>
+                    Confirm {allocations.length} Scanned{' '}
+                    {allocations.length === 1 ? 'Unit' : 'Units'}
+                  </span>
+                </>
+              )}
+            </Button>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
+      {discardConfirmDialog}
+    </>
+  );
 }

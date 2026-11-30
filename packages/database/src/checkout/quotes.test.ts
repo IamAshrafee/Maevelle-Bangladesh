@@ -4,7 +4,7 @@ import { sql, type KyselyPlugin, type QueryId } from 'kysely';
 import { Migrator } from 'kysely/migration';
 import { migrationProvider } from '../migrations/index.js';
 import { runMigrations } from '../migrate.js';
-import { cartFixture, isolatedCartDatabase } from '../testing/cart-fixture.js';
+import { cartFixture, isolatedCartDatabase, legacyCartFixture } from '../testing/cart-fixture.js';
 import { createCheckoutDraft, updateCheckoutDraft, checkoutTransaction } from './commands.js';
 import {
   createCheckoutGuestSession,
@@ -417,8 +417,7 @@ describe('Phase 03A real PostgreSQL commercial quotes', () => {
     let once = false;
     const plugin: KyselyPlugin = {
       transformQuery(args) {
-        const n = args.node as unknown as { sqlFragments?: string[] };
-        if (!once && n.sqlFragments?.join('').includes('select distinct on (variant_id)'))
+        if (!once && JSON.stringify(args.node).includes('select distinct on (variant_id)'))
           queries.add(args.queryId);
         return args.node;
       },
@@ -438,7 +437,12 @@ describe('Phase 03A real PostgreSQL commercial quotes', () => {
       { revision: '2' },
       key(),
     );
-    await seen.promise;
+    await Promise.race([
+      seen.promise,
+      pending.then(() => {
+        throw new Error('Quote completed without reaching the price read.');
+      }),
+    ]);
     try {
       await setCurrentVariantPrice(db(), {
         ...context(),
@@ -737,9 +741,9 @@ describe('Phase 03A populated 3220 upgrade', () => {
         provider: migrationProvider,
       }).migrateTo('3220_checkout_delivery');
       if (previous.error) throw previous.error;
-      const fixture = await cartFixture(isolated.database);
+      const fixture = await legacyCartFixture(isolated.database);
       await checkoutDeliveryUpgradeCase.before(isolated.database.db, fixture.organizationId);
-      expect((await runMigrations(isolated.database.db)).executed).toEqual([
+      const expectedMigrations = [
         '3221_checkout_quotes',
         '3222_manual_payment_integrity',
         '3223_checkout_placement',
@@ -747,7 +751,10 @@ describe('Phase 03A populated 3220 upgrade', () => {
         '3225_privacy_preferences',
         '3226_retail_money_settlement',
         '3227_checkout_delivery_areas',
-      ]);
+      ];
+      expect(
+        (await runMigrations(isolated.database.db)).executed.slice(0, expectedMigrations.length),
+      ).toEqual(expectedMigrations);
       await checkoutDeliveryUpgradeCase.after(isolated.database.db, fixture.organizationId);
       expect(
         (

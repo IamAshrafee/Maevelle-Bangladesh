@@ -673,9 +673,15 @@ export function CustomerContactSection({
                 value={verifySource}
                 onChange={(e) => setVerifySource(e.target.value)}
               >
-                <NativeSelectOption value="OPERATOR_CONFIRMED">Operator Phone Call Confirmed</NativeSelectOption>
-                <NativeSelectOption value="WHATSAPP_CONFIRMED">WhatsApp Confirmed</NativeSelectOption>
-                <NativeSelectOption value="ORDER_DELIVERED">Confirmed via Completed Order Delivery</NativeSelectOption>
+                <NativeSelectOption value="OPERATOR_CONFIRMED">
+                  Operator Phone Call Confirmed
+                </NativeSelectOption>
+                <NativeSelectOption value="WHATSAPP_CONFIRMED">
+                  WhatsApp Confirmed
+                </NativeSelectOption>
+                <NativeSelectOption value="ORDER_DELIVERED">
+                  Confirmed via Completed Order Delivery
+                </NativeSelectOption>
                 <NativeSelectOption value="MANUAL_AUDIT">Manual Merchant Audit</NativeSelectOption>
               </NativeSelect>
             </div>
@@ -697,10 +703,7 @@ export function CustomerContactSection({
       </Dialog>
 
       {/* Delete Contact Confirmation Dialog */}
-      <Dialog
-        open={Boolean(deleteTarget)}
-        onOpenChange={(open) => !open && setDeleteTarget(null)}
-      >
+      <Dialog open={Boolean(deleteTarget)} onOpenChange={(open) => !open && setDeleteTarget(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
@@ -708,9 +711,7 @@ export function CustomerContactSection({
             </DialogTitle>
             <DialogDescription>
               Are you sure you want to remove{' '}
-              <span className="font-semibold text-foreground font-mono">
-                {deleteTarget?.label}
-              </span>
+              <span className="font-semibold text-foreground font-mono">{deleteTarget?.label}</span>
               ? This contact will no longer be linked to this customer for communications or
               identity resolution.
             </DialogDescription>

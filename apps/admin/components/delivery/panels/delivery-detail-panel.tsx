@@ -191,11 +191,7 @@ export function DeliveryDetailPanel({
         </TabsContent>
 
         <TabsContent value="risk">
-          <DeliveryRiskTab
-            delivery={delivery}
-            history={customerHistory}
-            loading={contextLoading}
-          />
+          <DeliveryRiskTab delivery={delivery} history={customerHistory} loading={contextLoading} />
         </TabsContent>
 
         <TabsContent value="finance">

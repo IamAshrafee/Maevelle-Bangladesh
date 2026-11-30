@@ -24,11 +24,7 @@ export function Breadcrumb({
   ...props
 }: BreadcrumbProps) {
   return (
-    <nav
-      aria-label="Breadcrumb"
-      className={cx('min-w-0 w-full', className)}
-      {...props}
-    >
+    <nav aria-label="Breadcrumb" className={cx('min-w-0 w-full', className)} {...props}>
       <ol className="flex items-center flex-wrap gap-1.5 text-[12px] sm:text-[13px] text-on-surface-variant font-normal leading-normal">
         {items
           ? items.map((item, index) => {
@@ -90,12 +86,7 @@ export function BreadcrumbItem({ className, ...props }: ComponentProps<'li'>) {
 
 export type BreadcrumbLinkProps = ComponentProps<typeof Link>;
 
-export function BreadcrumbLink({
-  className,
-  href,
-  children,
-  ...props
-}: BreadcrumbLinkProps) {
+export function BreadcrumbLink({ className, href, children, ...props }: BreadcrumbLinkProps) {
   return (
     <Link
       href={href}
@@ -110,11 +101,7 @@ export function BreadcrumbLink({
   );
 }
 
-export function BreadcrumbCurrent({
-  className,
-  children,
-  ...props
-}: ComponentProps<'span'>) {
+export function BreadcrumbCurrent({ className, children, ...props }: ComponentProps<'span'>) {
   return (
     <span
       aria-current="page"

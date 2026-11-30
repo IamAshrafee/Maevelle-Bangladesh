@@ -264,11 +264,19 @@ export function CustomerAccountCard({
                   value={linkType}
                   onChange={(e) => setLinkType(e.target.value)}
                 >
-                  <NativeSelectOption value="MANUAL_CLAIM">Manual Operator Claim</NativeSelectOption>
-                  <NativeSelectOption value="VERIFIED_PHONE">Verified Phone Link</NativeSelectOption>
-                  <NativeSelectOption value="VERIFIED_EMAIL">Verified Email Link</NativeSelectOption>
+                  <NativeSelectOption value="MANUAL_CLAIM">
+                    Manual Operator Claim
+                  </NativeSelectOption>
+                  <NativeSelectOption value="VERIFIED_PHONE">
+                    Verified Phone Link
+                  </NativeSelectOption>
+                  <NativeSelectOption value="VERIFIED_EMAIL">
+                    Verified Email Link
+                  </NativeSelectOption>
                   <NativeSelectOption value="INVITATION">Merchant Invitation</NativeSelectOption>
-                  <NativeSelectOption value="GUEST_CONVERSION">Guest Checkout Conversion</NativeSelectOption>
+                  <NativeSelectOption value="GUEST_CONVERSION">
+                    Guest Checkout Conversion
+                  </NativeSelectOption>
                 </NativeSelect>
               </div>
             </div>

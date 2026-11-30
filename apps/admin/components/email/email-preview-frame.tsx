@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { Smartphone, Monitor, FileText, Copy, Check, ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
 interface EmailPreviewFrameProps {
@@ -164,7 +163,8 @@ export function EmailPreviewFrame({
             aria-hidden="true"
           />
           <span>
-            PREVIEW ONLY — Zero business side effects. No email or external network request was sent.
+            PREVIEW ONLY — Zero business side effects. No email or external network request was
+            sent.
           </span>
         </div>
       ) : null}

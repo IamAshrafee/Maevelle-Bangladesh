@@ -100,10 +100,7 @@ export function CapitalContributorDialog({
   return (
     <>
       <Sheet open={open} onOpenChange={handleOpenChange}>
-        <SheetContent
-          side="right"
-          className="flex w-full flex-col gap-0 p-0 sm:max-w-lg"
-        >
+        <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-lg">
           <SheetHeader className="shrink-0 border-b border-border/60 px-6 py-4 text-left">
             <SheetTitle>
               {mode === 'edit' ? 'Edit capital contributor' : 'Add capital contributor'}
@@ -174,14 +171,21 @@ export function CapitalContributorDialog({
                     disabled={busy}
                   >
                     <option value="ACTIVE">Active (can contribute and fund costs)</option>
-                    <option value="INACTIVE">Inactive (history preserved; blocks new activity)</option>
+                    <option value="INACTIVE">
+                      Inactive (history preserved; blocks new activity)
+                    </option>
                   </NativeSelect>
                 </label>
               ) : null}
             </div>
 
             <SheetFooter className="shrink-0 flex-row items-center justify-end gap-2 border-t border-border/60 bg-card/50 px-6 py-3 pb-[max(1rem,env(safe-area-inset-bottom,0px))] sm:pb-3">
-              <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={busy}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => handleOpenChange(false)}
+                disabled={busy}
+              >
                 Cancel
               </Button>
               <Button type="submit" disabled={busy || !displayName.trim()}>

@@ -92,7 +92,11 @@ export function TeamPermissionsEditor({
     onChange({ capabilityCodes: nextCodes, scopes: nextScopes });
   };
 
-  const handleToggleLocationScope = (capabilityCode: string, locationId: string, checked: boolean) => {
+  const handleToggleLocationScope = (
+    capabilityCode: string,
+    locationId: string,
+    checked: boolean,
+  ) => {
     if (readOnly) return;
     let nextScopes: AccessScopeDto[];
     if (checked) {
@@ -136,7 +140,10 @@ export function TeamPermissionsEditor({
       {/* Top Toolbar: Search + Quick Preset Selector */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative flex-1">
-          <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" aria-hidden="true" />
+          <Search
+            className="absolute left-3 top-2.5 size-4 text-muted-foreground"
+            aria-hidden="true"
+          />
           <Input
             placeholder="Search capabilities or domains…"
             value={search}
@@ -248,15 +255,12 @@ export function TeamPermissionsEditor({
                 {/* Capability Rows */}
                 {isOpen ? (
                   <div className="border-t border-border/50 divide-y divide-border/30 bg-muted/20 px-3 py-2">
-                    <p className="text-xs text-muted-foreground pb-2 px-1">
-                      {domain.description}
-                    </p>
+                    <p className="text-xs text-muted-foreground pb-2 px-1">{domain.description}</p>
                     {capabilities.map((capability) => {
-                      const isChecked = value.capabilityCodes.includes(
-                        capability.capability_code,
-                      );
+                      const isChecked = value.capabilityCodes.includes(capability.capability_code);
                       const badge = getSensitivityBadge(capability.sensitivity);
-                      const supportsLocation = capability.supported_scope_types?.includes('LOCATION');
+                      const supportsLocation =
+                        capability.supported_scope_types?.includes('LOCATION');
                       const activeLocationScopes = value.scopes.filter(
                         (s) => s.capabilityCode === capability.capability_code,
                       );
@@ -268,10 +272,7 @@ export function TeamPermissionsEditor({
                               checked={isChecked}
                               disabled={readOnly}
                               onCheckedChange={(checked) =>
-                                handleToggleCapability(
-                                  capability.capability_code,
-                                  checked === true,
-                                )
+                                handleToggleCapability(capability.capability_code, checked === true)
                               }
                               className="mt-0.5"
                             />
@@ -337,14 +338,16 @@ export function TeamPermissionsEditor({
                                         }
                                       />
                                       <span className="truncate">
-                                        {loc.name} <span className="text-muted-foreground">({loc.code})</span>
+                                        {loc.name}{' '}
+                                        <span className="text-muted-foreground">({loc.code})</span>
                                       </span>
                                     </label>
                                   );
                                 })}
                               </div>
                               <p className="text-[11px] text-muted-foreground italic">
-                                Note: Leaving all locations unselected grants organization-wide access for this capability.
+                                Note: Leaving all locations unselected grants organization-wide
+                                access for this capability.
                               </p>
                             </div>
                           ) : null}

@@ -91,7 +91,11 @@ export function InventoryItemDetail({ inventoryItemId }: { inventoryItemId: stri
             {canViewCosting ? (
               <Button
                 variant="outline"
-                render={<Link href={`/costing/needs-valuation?inventoryItemId=${encodeURIComponent(inventoryItemId)}`} />}
+                render={
+                  <Link
+                    href={`/costing/needs-valuation?inventoryItemId=${encodeURIComponent(inventoryItemId)}`}
+                  />
+                }
                 nativeButton={false}
               >
                 Review valuation gaps

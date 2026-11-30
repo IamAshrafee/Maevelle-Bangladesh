@@ -123,7 +123,9 @@ export function LandedCostWorksheetsTable({
         </div>
       </div>
 
-      <div className={`grid gap-3 md:hidden ${loading && !isInitialLoading ? 'opacity-60 transition-opacity' : ''}`}>
+      <div
+        className={`grid gap-3 md:hidden ${loading && !isInitialLoading ? 'opacity-60 transition-opacity' : ''}`}
+      >
         {isInitialLoading ? (
           Array.from({ length: 3 }).map((_, i) => (
             <article key={i} className="rounded-xl border bg-card p-4 shadow-2xs space-y-3">
@@ -167,7 +169,10 @@ export function LandedCostWorksheetsTable({
                 <div>
                   <dt className="text-muted-foreground">Additional Expenses</dt>
                   <dd className="mt-1 font-mono font-semibold tabular-nums">
-                    {formatSupplyMoney(totalAdditionalCost.toString(), worksheet.base_currency_code)}
+                    {formatSupplyMoney(
+                      totalAdditionalCost.toString(),
+                      worksheet.base_currency_code,
+                    )}
                   </dd>
                 </div>
                 <div>
@@ -201,22 +206,36 @@ export function LandedCostWorksheetsTable({
               <TableHead className="text-right font-semibold">Action</TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody className={loading && !isInitialLoading ? 'opacity-60 transition-opacity' : undefined}>
+          <TableBody
+            className={loading && !isInitialLoading ? 'opacity-60 transition-opacity' : undefined}
+          >
             {isInitialLoading ? (
               Array.from({ length: 5 }).map((_, i) => (
                 <TableRow key={i} className="text-xs">
-                  <TableCell><Skeleton className="h-4 w-28" /></TableCell>
+                  <TableCell>
+                    <Skeleton className="h-4 w-28" />
+                  </TableCell>
                   <TableCell>
                     <div className="space-y-1">
                       <Skeleton className="h-4 w-32" />
                       <Skeleton className="h-3 w-24" />
                     </div>
                   </TableCell>
-                  <TableCell><Skeleton className="h-5 w-16 rounded-full" /></TableCell>
-                  <TableCell className="text-right"><Skeleton className="h-4 w-20 ml-auto" /></TableCell>
-                  <TableCell><Skeleton className="h-4 w-8" /></TableCell>
-                  <TableCell><Skeleton className="h-4 w-20" /></TableCell>
-                  <TableCell className="text-right"><Skeleton className="h-8 w-24 ml-auto rounded-md" /></TableCell>
+                  <TableCell>
+                    <Skeleton className="h-5 w-16 rounded-full" />
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Skeleton className="h-4 w-20 ml-auto" />
+                  </TableCell>
+                  <TableCell>
+                    <Skeleton className="h-4 w-8" />
+                  </TableCell>
+                  <TableCell>
+                    <Skeleton className="h-4 w-20" />
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Skeleton className="h-8 w-24 ml-auto rounded-md" />
+                  </TableCell>
                 </TableRow>
               ))
             ) : filteredWorksheets.length === 0 ? (

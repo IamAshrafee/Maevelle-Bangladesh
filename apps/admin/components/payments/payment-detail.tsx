@@ -3,14 +3,11 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import {
-  ArrowLeft,
   CheckCircle2,
-  Copy,
   ExternalLink,
   Landmark,
   Mail,
   Phone,
-  ReceiptText,
   RefreshCw,
   RotateCcw,
   Truck,
@@ -36,13 +33,7 @@ import { formatFinanceDate, formatMoney, humanizeFinanceCode } from '@/lib/finan
 import { paymentError } from '@/lib/payments/transport';
 import { useAdminContext } from '../admin-capabilities';
 import { usePaymentQuery, usePaymentPermission } from './use-payment-query';
-import {
-  CopyButton,
-  PaymentMoney,
-  PaymentNotice,
-  PaymentQueryState,
-  paymentLabel,
-} from './payment-ui';
+import { CopyButton, PaymentMoney, PaymentNotice, PaymentQueryState } from './payment-ui';
 import { ReceiptReconciliation } from './receipt-workspace';
 import { CashSettlementPanel } from './cash-settlement-panel';
 import { PaymentGuide } from './payment-guide';
@@ -194,7 +185,12 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {p && canRefund && p.status === 'CONFIRMED' && Number(p.net) > 0 && (
-              <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setRefundOpen(true)}>
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                onClick={() => setRefundOpen(true)}
+              >
                 <RotateCcw className="size-3.5" />
                 Request Refund
               </Button>
@@ -228,7 +224,9 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
                 'Refunds cannot exceed the net retained balance on the original payment.',
               ]}
               relatedLinks={[
-                ...(p?.orderId ? [{ label: 'View Linked Order', href: `/orders/${p.orderId}` }] : []),
+                ...(p?.orderId
+                  ? [{ label: 'View Linked Order', href: `/orders/${p.orderId}` }]
+                  : []),
                 { label: 'Treasury Accounts', href: '/finance/accounts' },
                 { label: 'Courier COD Settlements', href: '/finance/cod-settlements' },
               ]}
@@ -323,7 +321,9 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
                     <div>
                       <span className="block text-xs text-muted-foreground">Payment Number</span>
                       <div className="flex items-center gap-1.5 mt-0.5">
-                        <span className="font-mono font-bold text-foreground">{p.paymentNumber}</span>
+                        <span className="font-mono font-bold text-foreground">
+                          {p.paymentNumber}
+                        </span>
                         <CopyButton value={p.paymentNumber} label="Payment Number" />
                       </div>
                     </div>
@@ -342,7 +342,9 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
                     </div>
 
                     <div>
-                      <span className="block text-xs text-muted-foreground">Transaction Reference</span>
+                      <span className="block text-xs text-muted-foreground">
+                        Transaction Reference
+                      </span>
                       <div className="flex items-center gap-1.5 mt-0.5">
                         {p.externalReference ? (
                           <>
@@ -358,7 +360,9 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
                     </div>
 
                     <div>
-                      <span className="block text-xs text-muted-foreground">Confirmed Timestamp</span>
+                      <span className="block text-xs text-muted-foreground">
+                        Confirmed Timestamp
+                      </span>
                       <span className="block font-mono text-xs text-foreground mt-0.5 tabular-nums">
                         {formatFinanceDate(p.confirmedAt, true)}
                       </span>
@@ -412,23 +416,30 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
                         <div className="grid grid-cols-2 gap-2 text-muted-foreground">
                           <div>
                             Delivery:{' '}
-                            <strong className="text-foreground font-mono">{p.source.deliveryNumber}</strong>
+                            <strong className="text-foreground font-mono">
+                              {p.source.deliveryNumber}
+                            </strong>
                           </div>
                           <div>
                             Courier:{' '}
-                            <strong className="text-foreground">{p.source.carrierName ?? 'Manual'}</strong>
+                            <strong className="text-foreground">
+                              {p.source.carrierName ?? 'Manual'}
+                            </strong>
                           </div>
                           {p.source.trackingReference && (
                             <div className="col-span-2 flex items-center gap-1.5">
                               <span>Tracking:</span>
-                              <code className="font-mono text-foreground">{p.source.trackingReference}</code>
+                              <code className="font-mono text-foreground">
+                                {p.source.trackingReference}
+                              </code>
                               <CopyButton value={p.source.trackingReference} label="Tracking" />
                             </div>
                           )}
                         </div>
                       ) : (
                         <div className="text-muted-foreground">
-                          Submission ID: <code className="font-mono text-foreground">{p.source.id}</code>
+                          Submission ID:{' '}
+                          <code className="font-mono text-foreground">{p.source.id}</code>
                         </div>
                       )}
                     </div>
@@ -457,7 +468,9 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
                       <div className="grid grid-cols-2 gap-2 text-muted-foreground pt-1">
                         <div>
                           Account:{' '}
-                          <strong className="text-foreground">{p.financePosting.accountName}</strong>
+                          <strong className="text-foreground">
+                            {p.financePosting.accountName}
+                          </strong>
                         </div>
                         <div>
                           Transaction:{' '}
@@ -467,7 +480,8 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
                         </div>
                       </div>
                       <p className="text-[11px] text-muted-foreground">
-                        This inflow is balanced in the authoritative general ledger. Do not post again.
+                        This inflow is balanced in the authoritative general ledger. Do not post
+                        again.
                       </p>
                     </div>
                   ) : p.method === 'COD' ? (
@@ -483,7 +497,10 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
                       </div>
                       <p className="text-muted-foreground leading-relaxed">
                         Cash collected by courier upon delivery. Track courier batch remittances in{' '}
-                        <Link href="/finance/cod-settlements" className="font-medium text-primary hover:underline">
+                        <Link
+                          href="/finance/cod-settlements"
+                          className="font-medium text-primary hover:underline"
+                        >
                           Finance COD settlements →
                         </Link>
                       </p>
@@ -497,7 +514,8 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
                         <StatusBadge status="NOT_POSTED" />
                       </div>
                       <p className="text-muted-foreground">
-                        This legacy or manual record has not been posted into an active treasury cash/bank account.
+                        This legacy or manual record has not been posted into an active treasury
+                        cash/bank account.
                       </p>
                       {canPostFinance && (
                         <Button
@@ -513,7 +531,6 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
                       )}
                     </div>
                   )}
-
                 </CardContent>
               </Card>
             </div>
@@ -570,7 +587,9 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
                           </div>
 
                           <div className="flex items-baseline justify-between rounded-md bg-rose-50/50 dark:bg-rose-950/20 px-2.5 py-1.5 border border-rose-200/60 dark:border-rose-900/40">
-                            <span className="text-[11px] text-muted-foreground">Refund amount:</span>
+                            <span className="text-[11px] text-muted-foreground">
+                              Refund amount:
+                            </span>
                             <span className="font-mono text-xs font-bold tabular-nums text-destructive">
                               -{formatMoney(refund.amount, refund.currency)}
                             </span>
@@ -637,10 +656,15 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
                                     <code className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-mono">
                                       {refund.externalReference}
                                     </code>
-                                    <CopyButton value={refund.externalReference} label="Reference" />
+                                    <CopyButton
+                                      value={refund.externalReference}
+                                      label="Reference"
+                                    />
                                   </div>
                                 ) : (
-                                  <span className="text-xs text-muted-foreground italic">Pending</span>
+                                  <span className="text-xs text-muted-foreground italic">
+                                    Pending
+                                  </span>
                                 )}
                               </TableCell>
                               <TableCell className="text-xs text-muted-foreground">

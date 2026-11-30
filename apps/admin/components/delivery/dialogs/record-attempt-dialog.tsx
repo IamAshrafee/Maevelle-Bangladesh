@@ -95,8 +95,9 @@ export function RecordDeliveryAttemptDialog({
               <Clock className="size-5 text-warning" /> Record Delivery Attempt
             </SheetTitle>
             <SheetDescription>
-              Log an attempt outcome for <strong className="text-foreground">{deliveryNumber}</strong>{' '}
-              without immediately failing the order if a retry is planned.
+              {'Log an attempt outcome for '}
+              <strong className="text-foreground">{deliveryNumber}</strong> without immediately
+              failing the order if a retry is planned.
             </SheetDescription>
           </SheetHeader>
 

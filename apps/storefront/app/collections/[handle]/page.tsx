@@ -4,10 +4,7 @@ import { Suspense } from 'react';
 import { merchandisingLimits } from '@maevelle/contracts';
 import { CatalogBrowser } from '@/features/catalog/components/catalog-browser';
 import { CatalogRetry } from '@/features/catalog/components/catalog-retry';
-import {
-  ListingLoading,
-  ListingPageFrame,
-} from '@/features/catalog/components/listing-layout';
+import { ListingLoading, ListingPageFrame } from '@/features/catalog/components/listing-layout';
 import { listingMetadata } from '@/features/catalog/listing-metadata';
 import {
   catalogHref,
@@ -81,10 +78,7 @@ export default async function CollectionDetailPage({ params, searchParams }: Col
   }
 
   return (
-    <ListingPageFrame
-      title={result.collection.name}
-      breadcrumbs={[collectionsIndexCrumb]}
-    >
+    <ListingPageFrame title={result.collection.name} breadcrumbs={[collectionsIndexCrumb]}>
       {result.collection.description && (
         <p className="max-w-2xl text-body-md text-on-surface-variant">
           {result.collection.description}

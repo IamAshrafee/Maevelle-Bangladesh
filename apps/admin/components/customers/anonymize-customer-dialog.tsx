@@ -71,7 +71,15 @@ export function AnonymizeCustomerDialog({ customer, onCompleted }: AnonymizeCust
 
   return (
     <Dialog open={open} onOpenChange={lifecycle.handleOpenChange}>
-      <DialogTrigger render={<Button variant="outline" size="sm" className="h-9 gap-1 text-muted-foreground hover:text-destructive" />}>
+      <DialogTrigger
+        render={
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-9 gap-1 text-muted-foreground hover:text-destructive"
+          />
+        }
+      >
         <ShieldX className="size-3.5" aria-hidden="true" /> Anonymize
       </DialogTrigger>
       <DialogContent className="sm:max-w-lg">
@@ -101,10 +109,18 @@ export function AnonymizeCustomerDialog({ customer, onCompleted }: AnonymizeCust
               value={reasonCode}
               onChange={(e) => setReasonCode(e.target.value)}
             >
-              <NativeSelectOption value="CUSTOMER_REQUEST">Customer Privacy / Erasure Request</NativeSelectOption>
-              <NativeSelectOption value="REGULATORY_REQUEST">Regulatory / Compliance Mandate</NativeSelectOption>
-              <NativeSelectOption value="MERCHANT_DATA_CLEANUP">Merchant Account Hygiene</NativeSelectOption>
-              <NativeSelectOption value="FRAUD_ENFORCEMENT">Fraud / Legal Investigation</NativeSelectOption>
+              <NativeSelectOption value="CUSTOMER_REQUEST">
+                Customer Privacy / Erasure Request
+              </NativeSelectOption>
+              <NativeSelectOption value="REGULATORY_REQUEST">
+                Regulatory / Compliance Mandate
+              </NativeSelectOption>
+              <NativeSelectOption value="MERCHANT_DATA_CLEANUP">
+                Merchant Account Hygiene
+              </NativeSelectOption>
+              <NativeSelectOption value="FRAUD_ENFORCEMENT">
+                Fraud / Legal Investigation
+              </NativeSelectOption>
             </NativeSelect>
           </div>
 
@@ -120,7 +136,9 @@ export function AnonymizeCustomerDialog({ customer, onCompleted }: AnonymizeCust
 
           <div className="space-y-1.5 border-t pt-3">
             <Label htmlFor="anonymize-confirmation" className="text-xs">
-              Type Customer Code <span className="font-mono font-bold text-foreground">{customer.customerNumber}</span> to confirm:
+              Type Customer Code{' '}
+              <span className="font-mono font-bold text-foreground">{customer.customerNumber}</span>{' '}
+              to confirm:
             </Label>
             <Input
               id="anonymize-confirmation"

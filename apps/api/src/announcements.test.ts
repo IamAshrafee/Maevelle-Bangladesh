@@ -37,16 +37,24 @@ async function adminUser(isOwner: boolean) {
   const email = `announcement-${crypto.randomUUID()}@test.local`;
   const password = 'synthetic-announcements-password';
   const { user } = await auth.api.signUpEmail({ body: { email, password, name: 'Test operator' } });
-  if (isOwner) await createOwnerMembership(database.db, organizationId, user.id, 'Owner');
+  const userId = user?.id;
+  if (!userId) throw new Error('Announcement test operator sign-up did not return a user ID.');
+  if (isOwner) await createOwnerMembership(database.db, organizationId, userId, 'Owner');
   else {
-    await createStandardMembership(database.db, organizationId, user.id, 'Editor');
+    await createStandardMembership(database.db, organizationId, userId, 'Editor');
     await sql`
       insert into iam.membership_capability_grants (membership_id, capability_code)
       select id, 'promotions.announcements.edit' from iam.organization_memberships
-      where organization_id = ${organizationId} and user_id = ${user.id}
+      where organization_id = ${organizationId} and user_id = ${userId}
     `.execute(database.db);
   }
-  const response = await auth.api.signInEmail({ body: { email, password }, asResponse: true });
+  const response = await auth.handler(
+    new Request('http://localhost:3000/auth/sign-in/email', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
+      body: JSON.stringify({ email, password }),
+    }),
+  );
   expect(response.status).toBe(200);
   return response.headers
     .getSetCookie()

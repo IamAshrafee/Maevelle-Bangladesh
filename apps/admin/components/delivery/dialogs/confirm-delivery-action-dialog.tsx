@@ -102,11 +102,7 @@ export function ConfirmDeliveryActionDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={loading}>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            variant={config.variant}
-            onClick={handleAction}
-            disabled={loading}
-          >
+          <AlertDialogAction variant={config.variant} onClick={handleAction} disabled={loading}>
             {loading ? <Spinner className="size-4 mr-1.5" /> : null}
             {config.confirmLabel}
           </AlertDialogAction>

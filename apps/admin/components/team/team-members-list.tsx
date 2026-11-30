@@ -40,12 +40,16 @@ export function TeamMembersList({
 }) {
   const router = useRouter();
   const { activeActor, presets } = useTeam();
-  const [twoFactorFilter, setTwoFactorFilter] = useState<'ALL' | 'ENABLED' | 'REQUIRED' | 'DISABLED'>('ALL');
+  const [twoFactorFilter, setTwoFactorFilter] = useState<
+    'ALL' | 'ENABLED' | 'REQUIRED' | 'DISABLED'
+  >('ALL');
 
   const filteredMembers = members.filter((member) => {
     if (twoFactorFilter === 'ENABLED') return member.two_factor_enabled;
-    if (twoFactorFilter === 'REQUIRED') return !member.two_factor_enabled && member.two_factor_required;
-    if (twoFactorFilter === 'DISABLED') return !member.two_factor_enabled && !member.two_factor_required;
+    if (twoFactorFilter === 'REQUIRED')
+      return !member.two_factor_enabled && member.two_factor_required;
+    if (twoFactorFilter === 'DISABLED')
+      return !member.two_factor_enabled && !member.two_factor_required;
     return true;
   });
 
@@ -54,7 +58,10 @@ export function TeamMembersList({
       {/* Search and Filters */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" aria-hidden="true" />
+          <Search
+            className="absolute left-3 top-2.5 size-4 text-muted-foreground"
+            aria-hidden="true"
+          />
           <Input
             placeholder="Search by name or email…"
             value={searchQuery}
@@ -121,7 +128,9 @@ export function TeamMembersList({
         ) : filteredMembers.length === 0 ? (
           <div className="p-12 text-center space-y-2">
             <Users className="size-8 text-muted-foreground mx-auto opacity-50" />
-            <p className="text-sm font-medium text-foreground">No team members match your criteria</p>
+            <p className="text-sm font-medium text-foreground">
+              No team members match your criteria
+            </p>
             <p className="text-xs text-muted-foreground">
               {searchQuery || statusFilter !== 'ALL' || twoFactorFilter !== 'ALL'
                 ? 'Try clearing the search query or changing the filter options.'
@@ -146,7 +155,11 @@ export function TeamMembersList({
                 {filteredMembers.map((member) => {
                   const isSelf = activeActor.membershipId === member.id;
                   const isOwner = member.membership_type === 'OWNER';
-                  const roleName = getRoleSummary(member.capabilities, presets, member.membership_type);
+                  const roleName = getRoleSummary(
+                    member.capabilities,
+                    presets,
+                    member.membership_type,
+                  );
 
                   return (
                     <tr

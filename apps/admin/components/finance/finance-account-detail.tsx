@@ -429,23 +429,38 @@ export function FinanceAccountDetail({ accountId }: { readonly accountId: string
               />
             ) : (
               <>
-              <StatementExport accountId={accountId} />
-              <AccountLedgerTab
-                onReverseAdjustment={canAdjustCash ? (id, reason) =>
-                  handleCommand(`/admin/finance/cash-adjustments/${id}/reverse`, { reason }) : undefined}
-                onReverse={canTransfer ? (id,reason)=>handleCommand(`/admin/finance/transfers/${id}/reverse`,{reason}) : undefined}
-                ledgerData={ledgerData}
-                filters={ledgerFilters}
-                isLoading={isLedgerLoading}
-                onFiltersChange={handleFiltersChange}
-                onResetFilters={handleResetFilters}
-              />
+                <StatementExport accountId={accountId} />
+                <AccountLedgerTab
+                  onReverseAdjustment={
+                    canAdjustCash
+                      ? (id, reason) =>
+                          handleCommand(`/admin/finance/cash-adjustments/${id}/reverse`, { reason })
+                      : undefined
+                  }
+                  onReverse={
+                    canTransfer
+                      ? (id, reason) =>
+                          handleCommand(`/admin/finance/transfers/${id}/reverse`, { reason })
+                      : undefined
+                  }
+                  ledgerData={ledgerData}
+                  filters={ledgerFilters}
+                  isLoading={isLedgerLoading}
+                  onFiltersChange={handleFiltersChange}
+                  onResetFilters={handleResetFilters}
+                />
               </>
             )}
           </TabsContent>
 
           <TabsContent value="reconciliations" className="outline-hidden">
-            {canViewReconciliation && <BankStatements accountId={accountId} currency={account.currency_code} manage={canReconcile}/> }
+            {canViewReconciliation && (
+              <BankStatements
+                accountId={accountId}
+                currency={account.currency_code}
+                manage={canReconcile}
+              />
+            )}
             {canViewReconciliation ? (
               <ReconciliationControls
                 pagination={reconciliationPagination}

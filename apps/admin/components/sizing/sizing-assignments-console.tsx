@@ -31,7 +31,6 @@ import {
   PagePanel,
   PageSection,
 } from '@/components/ui/page-shell';
-import { TableSkeletonRows } from '@/components/ui/table-skeleton';
 import { cn } from '@/lib/utils';
 import {
   applyCategoryDefaultSizeGuide,
@@ -185,91 +184,91 @@ export function SizingAssignmentsConsole() {
           />
         ) : (
           <div className={cn('grid gap-3', loading && 'opacity-60 transition-opacity')}>
-                {filteredCategories.map((category) => (
-                  <PagePanel key={category.categoryId} className="p-4 shadow-none">
-                    <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,26rem)] lg:items-center">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h2 className="font-semibold text-foreground">{category.categoryName}</h2>
-                          <StatusBadge
-                            status={
-                              category.hasPublishedGuide
-                                ? 'PUBLISHED'
-                                : category.sizeGuideId
-                                  ? 'UNAVAILABLE'
-                                  : 'NOT_ASSIGNED'
-                            }
-                            tone={
-                              category.hasPublishedGuide
-                                ? 'success'
-                                : category.sizeGuideId
-                                  ? 'danger'
-                                  : 'neutral'
-                            }
-                          />
-                        </div>
-                        <p className="mt-1 truncate font-mono text-xs text-muted-foreground">
-                          {category.categoryPath}
-                        </p>
-                      </div>
-                      <NativeSelect
-                        aria-label={`Default guide for ${category.categoryName}`}
-                        value={category.sizeGuideId ?? ''}
-                        disabled={!canManageAssignments || savingCategoryId === category.categoryId}
-                        onChange={(event) =>
-                          void previewCategoryGuide(category.categoryId, event.target.value)
+            {filteredCategories.map((category) => (
+              <PagePanel key={category.categoryId} className="p-4 shadow-none">
+                <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,26rem)] lg:items-center">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-semibold text-foreground">{category.categoryName}</h2>
+                      <StatusBadge
+                        status={
+                          category.hasPublishedGuide
+                            ? 'PUBLISHED'
+                            : category.sizeGuideId
+                              ? 'UNAVAILABLE'
+                              : 'NOT_ASSIGNED'
                         }
-                      >
-                        <option value="">No Category guide</option>
-                        {guides.map((guide) => (
-                          <option key={guide.id} value={guide.id}>
-                            {guide.name}
-                          </option>
-                        ))}
-                      </NativeSelect>
+                        tone={
+                          category.hasPublishedGuide
+                            ? 'success'
+                            : category.sizeGuideId
+                              ? 'danger'
+                              : 'neutral'
+                        }
+                      />
                     </div>
-                  </PagePanel>
-                ))}
-              </div>
-            )}
-          </PageSection>
+                    <p className="mt-1 truncate font-mono text-xs text-muted-foreground">
+                      {category.categoryPath}
+                    </p>
+                  </div>
+                  <NativeSelect
+                    aria-label={`Default guide for ${category.categoryName}`}
+                    value={category.sizeGuideId ?? ''}
+                    disabled={!canManageAssignments || savingCategoryId === category.categoryId}
+                    onChange={(event) =>
+                      void previewCategoryGuide(category.categoryId, event.target.value)
+                    }
+                  >
+                    <option value="">No Category guide</option>
+                    {guides.map((guide) => (
+                      <option key={guide.id} value={guide.id}>
+                        {guide.name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </div>
+              </PagePanel>
+            ))}
+          </div>
+        )}
+      </PageSection>
 
-          <PageSection
-            title="Direct Product assignments"
-            description="These Products intentionally override their primary Category. Change or remove an override from the Product context."
-          >
-            {directAssignments.length === 0 ? (
-              <EmptyState
-                icon={Link2}
-                title="No direct Product overrides"
-                description="Products currently inherit their primary Category guide or have no guide."
-              />
-            ) : (
-              <div className="grid gap-3 sm:grid-cols-2">
-                {directAssignments.map((assignment) => (
-                  <PagePanel key={assignment.productId} className="p-4 shadow-none">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <h3 className="truncate font-semibold text-foreground">
-                          {assignment.productTitle}
-                        </h3>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                          {guideById.get(assignment.sizeGuideId!)?.name ?? 'Assigned guide'}
-                        </p>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        render={<Link href={`/products/${assignment.productId}`} />}
-                      >
-                        Open <ExternalLink aria-hidden="true" />
-                      </Button>
-                    </div>
-                  </PagePanel>
-                ))}
-              </div>
-            )}
-          </PageSection>
+      <PageSection
+        title="Direct Product assignments"
+        description="These Products intentionally override their primary Category. Change or remove an override from the Product context."
+      >
+        {directAssignments.length === 0 ? (
+          <EmptyState
+            icon={Link2}
+            title="No direct Product overrides"
+            description="Products currently inherit their primary Category guide or have no guide."
+          />
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {directAssignments.map((assignment) => (
+              <PagePanel key={assignment.productId} className="p-4 shadow-none">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="truncate font-semibold text-foreground">
+                      {assignment.productTitle}
+                    </h3>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {guideById.get(assignment.sizeGuideId!)?.name ?? 'Assigned guide'}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    render={<Link href={`/products/${assignment.productId}`} />}
+                  >
+                    Open <ExternalLink aria-hidden="true" />
+                  </Button>
+                </div>
+              </PagePanel>
+            ))}
+          </div>
+        )}
+      </PageSection>
 
       <Dialog
         open={Boolean(assignmentPreview)}

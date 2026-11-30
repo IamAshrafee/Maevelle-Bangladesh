@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { FilterX, RefreshCw, RotateCcw, Search, Warehouse, X } from 'lucide-react';
+import { FilterX, RefreshCw, Search, Warehouse, X } from 'lucide-react';
 import type { WarehouseLocationDto } from '@maevelle/contracts';
 
 import { Button } from '@/components/ui/button';
@@ -82,7 +82,8 @@ export function FulfillmentToolbar({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const hasActiveFilters = query.trim() !== '' || statusFilter !== 'ALL' || locationFilter !== 'ALL';
+  const hasActiveFilters =
+    query.trim() !== '' || statusFilter !== 'ALL' || locationFilter !== 'ALL';
 
   return (
     <TooltipProvider>

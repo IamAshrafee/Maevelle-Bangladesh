@@ -54,6 +54,7 @@ function cleanCopy(copy: AnnouncementCopy): AnnouncementCopy {
     !label ||
     label.length > announcementLimits.linkLabel ||
     href.length > announcementLimits.href ||
+    // eslint-disable-next-line no-control-regex -- Reject controls removed or normalized by URL parsing.
     /[\u0000-\u0020\u007f\\]/u.test(href)
   )
     invalid('Enter a valid link and label.');

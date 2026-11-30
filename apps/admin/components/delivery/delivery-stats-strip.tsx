@@ -110,7 +110,10 @@ export function DeliveryStatsStrip({
                 <Clock className="size-3.5 text-warning" />
               </StatsTitle>
               <StatsValue
-                className={cn('font-mono tabular-nums', ready > 0 ? 'text-warning' : 'text-foreground')}
+                className={cn(
+                  'font-mono tabular-nums',
+                  ready > 0 ? 'text-warning' : 'text-foreground',
+                )}
               >
                 {ready}
               </StatsValue>
@@ -147,7 +150,10 @@ export function DeliveryStatsStrip({
                 <Route className="size-3.5 text-info" />
               </StatsTitle>
               <StatsValue
-                className={cn('font-mono tabular-nums', inTransit > 0 ? 'text-info' : 'text-foreground')}
+                className={cn(
+                  'font-mono tabular-nums',
+                  inTransit > 0 ? 'text-info' : 'text-foreground',
+                )}
               >
                 {inTransit}
               </StatsValue>

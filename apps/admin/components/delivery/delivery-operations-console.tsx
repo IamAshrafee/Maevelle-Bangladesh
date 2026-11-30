@@ -118,9 +118,9 @@ export function DeliveryOperationsConsole() {
           () => ({ items: [] }),
         ),
         fetchApiData<PathaoStatusSummary>('/admin/integrations/pathao').catch(() => null),
-        fetchApiData<{ data?: readonly SteadfastStatusSummary[] } | readonly SteadfastStatusSummary[]>(
-          '/admin/integrations/steadfast',
-        ).catch(() => []),
+        fetchApiData<
+          { data?: readonly SteadfastStatusSummary[] } | readonly SteadfastStatusSummary[]
+        >('/admin/integrations/steadfast').catch(() => []),
       ]);
 
       const delList = Array.isArray(delRes)
@@ -261,7 +261,9 @@ export function DeliveryOperationsConsole() {
         >
           <StatsCard className="cursor-pointer hover:border-primary/40 transition-colors duration-120 h-full">
             <StatsTitle>Ready for Dispatch</StatsTitle>
-            <StatsValue className="font-mono tabular-nums">{fulfillmentsReadyForBooking.length}</StatsValue>
+            <StatsValue className="font-mono tabular-nums">
+              {fulfillmentsReadyForBooking.length}
+            </StatsValue>
           </StatsCard>
         </Link>
         <Link
@@ -270,7 +272,9 @@ export function DeliveryOperationsConsole() {
         >
           <StatsCard className="cursor-pointer hover:border-primary/40 transition-colors duration-120 h-full">
             <StatsTitle>Parcels in Transit</StatsTitle>
-            <StatsValue className="font-mono tabular-nums text-info">{deliveriesInTransit.length}</StatsValue>
+            <StatsValue className="font-mono tabular-nums text-info">
+              {deliveriesInTransit.length}
+            </StatsValue>
           </StatsCard>
         </Link>
         <Link
@@ -279,7 +283,12 @@ export function DeliveryOperationsConsole() {
         >
           <StatsCard className="cursor-pointer hover:border-primary/40 transition-colors duration-120 h-full">
             <StatsTitle>Delivery Failures</StatsTitle>
-            <StatsValue className={cn('font-mono tabular-nums', deliveryFailures.length > 0 ? 'text-destructive' : '')}>
+            <StatsValue
+              className={cn(
+                'font-mono tabular-nums',
+                deliveryFailures.length > 0 ? 'text-destructive' : '',
+              )}
+            >
               {deliveryFailures.length}
             </StatsValue>
           </StatsCard>
@@ -290,7 +299,9 @@ export function DeliveryOperationsConsole() {
         >
           <StatsCard className="cursor-pointer hover:border-primary/40 transition-colors duration-120 h-full">
             <StatsTitle>RTO Returning</StatsTitle>
-            <StatsValue className="font-mono tabular-nums text-warning">{rtoReturning.length}</StatsValue>
+            <StatsValue className="font-mono tabular-nums text-warning">
+              {rtoReturning.length}
+            </StatsValue>
           </StatsCard>
         </Link>
         <Link
@@ -299,7 +310,12 @@ export function DeliveryOperationsConsole() {
         >
           <StatsCard className="cursor-pointer hover:border-primary/40 transition-colors duration-120 h-full">
             <StatsTitle>Stock Awaiting Inspection</StatsTitle>
-            <StatsValue className={cn('font-mono tabular-nums', returnsAwaitingInspection.length > 0 ? 'text-warning' : '')}>
+            <StatsValue
+              className={cn(
+                'font-mono tabular-nums',
+                returnsAwaitingInspection.length > 0 ? 'text-warning' : '',
+              )}
+            >
               {returnsAwaitingInspection.length}
             </StatsValue>
           </StatsCard>
@@ -401,9 +417,7 @@ export function DeliveryOperationsConsole() {
           {/* Queue 3: RTO Awaiting Physical Receipt */}
           <Card
             className={`border transition-colors duration-120 ${
-              rtoArrivedAwaitingReceipt.length > 0
-                ? 'border-info/30 bg-info/10'
-                : 'border-border'
+              rtoArrivedAwaitingReceipt.length > 0 ? 'border-info/30 bg-info/10' : 'border-border'
             }`}
           >
             <CardHeader className="p-4 pb-2">
@@ -643,7 +657,10 @@ export function DeliveryOperationsConsole() {
                         {pathaoData.accounts[0].status}
                       </Badge>
                     ) : (
-                      <Badge variant="outline" className="text-[10px] text-warning border-warning/30">
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] text-warning border-warning/30"
+                      >
                         Not Configured
                       </Badge>
                     )}
@@ -678,7 +695,10 @@ export function DeliveryOperationsConsole() {
                         {steadfastData.status}
                       </Badge>
                     ) : (
-                      <Badge variant="outline" className="text-[10px] text-warning border-warning/30">
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] text-warning border-warning/30"
+                      >
                         Not Configured
                       </Badge>
                     )}

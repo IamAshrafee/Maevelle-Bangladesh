@@ -767,7 +767,12 @@ export function ActivitySection({
   };
 
   const hasFilters = Boolean(
-    query.trim() || direction !== 'ALL' || transactionType !== 'ALL' || selectedAccount || from || to,
+    query.trim() ||
+    direction !== 'ALL' ||
+    transactionType !== 'ALL' ||
+    selectedAccount ||
+    from ||
+    to,
   );
 
   const presets = [
@@ -842,8 +847,14 @@ export function ActivitySection({
 
           <div className="grid gap-1 text-sm font-medium">
             <label htmlFor="ledger-account-filter">Account</label>
-            <AccountPicker id="ledger-account-filter" label="Account" selected={selectedAccount}
-              onSelect={onAccountChange} activeOnly={false} disabled={loading} />
+            <AccountPicker
+              id="ledger-account-filter"
+              label="Account"
+              selected={selectedAccount}
+              onSelect={onAccountChange}
+              activeOnly={false}
+              disabled={loading}
+            />
           </div>
 
           <label className="grid gap-1 text-sm font-medium">
@@ -1080,7 +1091,11 @@ export function ReconciliationSection({
                 </span>
                 <StatusBadge status={matched ? 'MATCHED' : resolved ? 'RESOLVED' : 'EXCEPTION'} />
               </CardTitle>
-              <CardDescription>{check.statement_date ? `Statement ending ${check.statement_date}` : formatFinanceDate(check.created_at, true)}</CardDescription>
+              <CardDescription>
+                {check.statement_date
+                  ? `Statement ending ${check.statement_date}`
+                  : formatFinanceDate(check.created_at, true)}
+              </CardDescription>
             </CardHeader>
             <CardContent className="grid grid-cols-3 gap-3 text-sm">
               <span>

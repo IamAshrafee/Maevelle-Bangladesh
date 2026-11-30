@@ -136,13 +136,9 @@ describe('catalog search parameters', () => {
       robots: { index: true, follow: true },
     });
 
-    const saleFilteredMeta = listingMetadata(
-      'SALE',
-      '/sale',
-      'Sale',
-      'Seasonal discounts.',
-      { availability: 'IN_STOCK' },
-    );
+    const saleFilteredMeta = listingMetadata('SALE', '/sale', 'Sale', 'Seasonal discounts.', {
+      availability: 'IN_STOCK',
+    });
     expect(saleFilteredMeta).toMatchObject({
       alternates: { canonical: '/sale' },
       robots: { index: false, follow: true },

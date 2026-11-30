@@ -17,7 +17,7 @@ import { mutateGuestCart } from './cart/receipts.js';
 import { createCouponCode, createPromotion } from './promotions.js';
 import { adjustInventory } from './inventory.js';
 import { createPriceDefinition, setCurrentVariantPrice } from './pricing.js';
-import { cartFixture, isolatedCartDatabase } from './testing/cart-fixture.js';
+import { cartFixture, isolatedCartDatabase, legacyCartFixture } from './testing/cart-fixture.js';
 import { hashToken } from '@maevelle/security';
 
 let isolation: Awaited<ReturnType<typeof isolatedCartDatabase>>;
@@ -759,7 +759,7 @@ describe('Cart foundation actual PostgreSQL', () => {
       });
       const result = await migrator.migrateToLatest();
       if (result.error) throw result.error;
-      const f = await cartFixture(upgrade);
+      const f = await legacyCartFixture(upgrade);
       const token = 'upgrade-token-only-for-synthetic-local-fixture';
       const old = await sql<{
         id: string;

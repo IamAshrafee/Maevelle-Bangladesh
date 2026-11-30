@@ -6,7 +6,6 @@ import {
   AlertCircle,
   Calculator,
   CheckCircle2,
-  ExternalLink,
   Info,
   Loader2,
   Package,
@@ -29,9 +28,8 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Textarea } from '@/components/ui/textarea';
-import { apiRequest, fetchApiData } from '@/lib/api';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { fetchApiData } from '@/lib/api';
 import { useFormDialogLifecycle } from '@/hooks/use-form-dialog-lifecycle';
 import { cn } from '@/lib/utils';
 import { formatWholeTaka } from '@/lib/format/numbers';
@@ -91,9 +89,7 @@ export function CourierBookingDialog({
   const [mode, setMode] = useState<'automated' | 'manual'>(initialMode);
 
   // Automated Booking State
-  const [selectedAccountId, setSelectedAccountId] = useState<string>(
-    courierAccounts[0]?.id ?? '',
-  );
+  const [selectedAccountId, setSelectedAccountId] = useState<string>(courierAccounts[0]?.id ?? '');
   const [weightKg, setWeightKg] = useState('0.5');
   const [quote, setQuote] = useState<CourierQuoteDto | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
@@ -109,7 +105,6 @@ export function CourierBookingDialog({
   // Selected account details
   const selectedAccount = courierAccounts.find((a) => a.id === selectedAccountId);
   const isPathao = selectedAccount?.providerCode === 'PATHAO';
-  const isSteadfast = selectedAccount?.providerCode === 'STEADFAST';
 
   useEffect(() => {
     if (open) {
@@ -187,7 +182,9 @@ export function CourierBookingDialog({
       onOpenChange(false);
       await onSuccess();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Manual courier booking could not be recorded.');
+      setError(
+        err instanceof Error ? err.message : 'Manual courier booking could not be recorded.',
+      );
     } finally {
       setSubmitting(false);
     }
@@ -240,7 +237,9 @@ export function CourierBookingDialog({
                   {cod.required ? formatWholeTaka(cod.expectedAmount) : 'PREPAID (৳0)'}
                 </p>
                 {cod.required ? (
-                  <span className="text-[10px] text-warning font-medium">To collect from buyer</span>
+                  <span className="text-[10px] text-warning font-medium">
+                    To collect from buyer
+                  </span>
                 ) : (
                   <span className="text-[10px] text-success font-medium">Paid in advance</span>
                 )}
@@ -283,7 +282,11 @@ export function CourierBookingDialog({
 
             {mode === 'automated' ? (
               /* Automated Courier Integration Form */
-              <form id="automated-booking-form" onSubmit={handleAutomatedSubmit} className="space-y-4">
+              <form
+                id="automated-booking-form"
+                onSubmit={handleAutomatedSubmit}
+                className="space-y-4"
+              >
                 {/* Account Selection */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
@@ -339,7 +342,12 @@ export function CourierBookingDialog({
                     >
                       {courierAccounts.map((acc) => (
                         <NativeSelectOption key={acc.id} value={acc.id}>
-                          {acc.name} — {acc.providerCode === 'PATHAO' ? 'Pathao Courier' : acc.providerCode === 'STEADFAST' ? 'Steadfast Courier' : acc.providerCode}
+                          {acc.name} —{' '}
+                          {acc.providerCode === 'PATHAO'
+                            ? 'Pathao Courier'
+                            : acc.providerCode === 'STEADFAST'
+                              ? 'Steadfast Courier'
+                              : acc.providerCode}
                         </NativeSelectOption>
                       ))}
                     </NativeSelect>
@@ -350,9 +358,14 @@ export function CourierBookingDialog({
                   <>
                     {/* Weight & Parcel Config */}
                     <div className="space-y-1.5">
-                      <Label htmlFor="weightInput" className="text-xs font-medium flex items-center justify-between">
+                      <Label
+                        htmlFor="weightInput"
+                        className="text-xs font-medium flex items-center justify-between"
+                      >
                         <span>Package Weight (kg)</span>
-                        <span className="text-[11px] text-muted-foreground">Used for carrier quote & billing</span>
+                        <span className="text-[11px] text-muted-foreground">
+                          Used for carrier quote & billing
+                        </span>
                       </Label>
                       <div className="flex gap-2 items-center">
                         <Input
@@ -428,7 +441,8 @@ export function CourierBookingDialog({
                     {/* Carrier-specific info note */}
                     <div className="rounded-lg border bg-muted/30 p-3 space-y-1 text-[11px] text-muted-foreground">
                       <p className="font-semibold text-foreground flex items-center gap-1.5">
-                        <CheckCircle2 className="size-3.5 text-success" /> Instant Consignment & Tracking
+                        <CheckCircle2 className="size-3.5 text-success" /> Instant Consignment &
+                        Tracking
                       </p>
                       <p>
                         Confirming booking will register the shipment with{' '}
@@ -474,7 +488,10 @@ export function CourierBookingDialog({
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="trackingInput" className="text-xs font-medium flex items-center justify-between">
+                  <Label
+                    htmlFor="trackingInput"
+                    className="text-xs font-medium flex items-center justify-between"
+                  >
                     <span>Consignment / Tracking Reference</span>
                     <span className="text-[10px] text-muted-foreground">Required for tracking</span>
                   </Label>
@@ -494,7 +511,8 @@ export function CourierBookingDialog({
                   </p>
                   <p>
                     Manual carrier consignments transition to <strong>Booked</strong> status.
-                    Milestones and delivery attempts can be recorded manually in the consignment panel.
+                    Milestones and delivery attempts can be recorded manually in the consignment
+                    panel.
                   </p>
                 </div>
               </form>

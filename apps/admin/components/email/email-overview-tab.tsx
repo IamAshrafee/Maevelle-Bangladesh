@@ -11,7 +11,6 @@ import {
   TrendingUp,
   Activity,
   Zap,
-  Clock,
   Eye,
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -73,7 +72,8 @@ export function EmailOverviewTab({
             <div>
               <h3 className="font-semibold text-sm">Transactional Sending Disabled Globally</h3>
               <p className="mt-0.5 text-xs opacity-90 leading-relaxed">
-                System email delivery is suppressed. Customer transactional communications will not dispatch until re-enabled.
+                System email delivery is suppressed. Customer transactional communications will not
+                dispatch until re-enabled.
               </p>
             </div>
           </div>
@@ -96,7 +96,8 @@ export function EmailOverviewTab({
               <h3 className="font-semibold text-sm">Development Recipient Redirect Active</h3>
               <p className="mt-0.5 text-xs opacity-90 leading-relaxed">
                 Customer emails in this environment are redirected to{' '}
-                <strong className="font-mono">{diagnostic?.testRecipientOverride}</strong> to prevent accidental shopper messaging.
+                <strong className="font-mono">{diagnostic?.testRecipientOverride}</strong> to
+                prevent accidental shopper messaging.
               </p>
             </div>
           </div>
@@ -197,7 +198,9 @@ export function EmailOverviewTab({
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground truncate font-mono">
-            {diagnostic?.from ? diagnostic.from.replace(/<.*>/, '').trim() || 'Maevelle' : 'Maevelle'}
+            {diagnostic?.from
+              ? diagnostic.from.replace(/<.*>/, '').trim() || 'Maevelle'
+              : 'Maevelle'}
           </CardContent>
         </Card>
 
@@ -230,9 +233,7 @@ export function EmailOverviewTab({
               {diagnostic?.replyTo ?? 'maevelleBangladesh@gmail.com'}
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">
-            Human support mailbox
-          </CardContent>
+          <CardContent className="text-xs text-muted-foreground">Human support mailbox</CardContent>
         </Card>
       </section>
 
@@ -310,7 +311,9 @@ export function EmailOverviewTab({
                 />
               </div>
               <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground">
-                <span>Calculated from {diagnostic?.last_7_days?.total ?? 0} transactional dispatches</span>
+                <span>
+                  Calculated from {diagnostic?.last_7_days?.total ?? 0} transactional dispatches
+                </span>
                 <span>Target: &gt; 98.5%</span>
               </div>
             </div>
@@ -332,7 +335,8 @@ export function EmailOverviewTab({
                   <AlertTriangle className="size-3.5" aria-hidden="true" /> Top Failure Reason
                 </span>
                 <p className="mt-1 font-mono font-medium text-foreground">
-                  {diagnostic.top_failure_reason.code} ({diagnostic.top_failure_reason.count} occurrences)
+                  {diagnostic.top_failure_reason.code} ({diagnostic.top_failure_reason.count}{' '}
+                  occurrences)
                 </p>
               </div>
             ) : (

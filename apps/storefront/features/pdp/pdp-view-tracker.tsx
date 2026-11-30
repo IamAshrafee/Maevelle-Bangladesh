@@ -1,9 +1,12 @@
-
 'use client';
 
 import { useEffect, useRef } from 'react';
 import type { CommerceItemDto } from '@maevelle/contracts';
-import { currentCommerceConsent, permitsAnalytics, permitsMarketing } from '@/lib/analytics/consent';
+import {
+  currentCommerceConsent,
+  permitsAnalytics,
+  permitsMarketing,
+} from '@/lib/analytics/consent';
 import {
   createBrowserCommerceEvent,
   publishCommerceEvent,

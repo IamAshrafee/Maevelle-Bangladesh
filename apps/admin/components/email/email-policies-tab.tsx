@@ -1,15 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import {
-  AlertTriangle,
-  ShieldCheck,
-  ArrowRight,
-  Settings,
-  CheckCircle2,
-  XCircle,
-  HelpCircle,
-} from 'lucide-react';
+import { AlertTriangle, ShieldCheck, ArrowRight, Settings, CheckCircle2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
@@ -47,13 +39,19 @@ interface EmailPoliciesTabProps {
 }
 
 const policyExplanations: Record<string, string> = {
-  ORDER_PLACED: 'Triggered when a customer finishes checkout or places a COD order. Acknowledges receipt.',
-  ORDER_CONFIRMED: 'Triggered when staff verifies customer contact and confirms the order for fulfillment.',
-  PAYMENT_VERIFIED: 'Triggered when customer payment (bKash, Nagad, card) is verified and reconciled.',
-  ORDER_DISPATCHED: 'Triggered when a fulfillment parcel is handed over to Pathao or courier partner.',
-  DELIVERY_COMPLETED: 'Triggered when courier confirms successful customer delivery and parcel handoff.',
+  ORDER_PLACED:
+    'Triggered when a customer finishes checkout or places a COD order. Acknowledges receipt.',
+  ORDER_CONFIRMED:
+    'Triggered when staff verifies customer contact and confirms the order for fulfillment.',
+  PAYMENT_VERIFIED:
+    'Triggered when customer payment (bKash, Nagad, card) is verified and reconciled.',
+  ORDER_DISPATCHED:
+    'Triggered when a fulfillment parcel is handed over to Pathao or courier partner.',
+  DELIVERY_COMPLETED:
+    'Triggered when courier confirms successful customer delivery and parcel handoff.',
   ORDER_CANCELLED: 'Triggered when an order is cancelled prior to final delivery handoff.',
-  REFUND_COMPLETED: 'Triggered when a customer financial refund has been fully processed and settled.',
+  REFUND_COMPLETED:
+    'Triggered when a customer financial refund has been fully processed and settled.',
 };
 
 export function EmailPoliciesTab({ policies, diagnostic, onRefresh }: EmailPoliciesTabProps) {
@@ -152,7 +150,8 @@ export function EmailPoliciesTab({ policies, diagnostic, onRefresh }: EmailPolic
             Delivery Eligibility & Policy Precedence
           </CardTitle>
           <CardDescription className="text-xs">
-            How Maevelle validates whether a customer transactional email can be queued and dispatched
+            How Maevelle validates whether a customer transactional email can be queued and
+            dispatched
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -160,26 +159,39 @@ export function EmailPoliciesTab({ policies, diagnostic, onRefresh }: EmailPolic
             <span className="rounded-md bg-background border px-2.5 py-1 text-foreground font-semibold shadow-2xs">
               1. Global Email: {diagnostic?.enabled ? 'Active ✓' : 'Disabled ✕'}
             </span>
-            <ArrowRight className="size-3 text-muted-foreground hidden sm:inline" aria-hidden="true" />
+            <ArrowRight
+              className="size-3 text-muted-foreground hidden sm:inline"
+              aria-hidden="true"
+            />
             <span className="rounded-md bg-background border px-2.5 py-1 text-foreground font-semibold shadow-2xs">
               2. Event Capability: Enabled
             </span>
-            <ArrowRight className="size-3 text-muted-foreground hidden sm:inline" aria-hidden="true" />
+            <ArrowRight
+              className="size-3 text-muted-foreground hidden sm:inline"
+              aria-hidden="true"
+            />
             <span className="rounded-md bg-background border px-2.5 py-1 text-foreground font-semibold shadow-2xs">
               3. Customer Has Email
             </span>
-            <ArrowRight className="size-3 text-muted-foreground hidden sm:inline" aria-hidden="true" />
+            <ArrowRight
+              className="size-3 text-muted-foreground hidden sm:inline"
+              aria-hidden="true"
+            />
             <span className="rounded-md bg-background border px-2.5 py-1 text-foreground font-semibold shadow-2xs">
               4. Recipient Not Suppressed
             </span>
-            <ArrowRight className="size-3 text-muted-foreground hidden sm:inline" aria-hidden="true" />
+            <ArrowRight
+              className="size-3 text-muted-foreground hidden sm:inline"
+              aria-hidden="true"
+            />
             <span className="rounded-md bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-1 text-emerald-700 dark:text-emerald-400 font-bold shadow-2xs">
               Dispatch Queued ✓
             </span>
           </div>
           <p className="mt-3 text-[11px] text-muted-foreground leading-relaxed">
             Policy toggles govern outbound communications only; disabling an email policy never
-            delays or impacts core commerce operations such as order placement, payment, or parcel shipping.
+            delays or impacts core commerce operations such as order placement, payment, or parcel
+            shipping.
           </p>
         </CardContent>
       </Card>
@@ -189,7 +201,9 @@ export function EmailPoliciesTab({ policies, diagnostic, onRefresh }: EmailPolic
         <CardHeader className="pb-3 border-b bg-muted/20">
           <div className="flex items-center justify-between">
             <div>
-              <CardTitle className="text-base">Transactional Notification Policies ({policies.length})</CardTitle>
+              <CardTitle className="text-base">
+                Transactional Notification Policies ({policies.length})
+              </CardTitle>
               <CardDescription className="text-xs">
                 Per-event sending authorization, automatic triggers, and manual operator permissions
               </CardDescription>
@@ -213,7 +227,8 @@ export function EmailPoliciesTab({ policies, diagnostic, onRefresh }: EmailPolic
             <TableBody>
               {policies.map((p) => {
                 const friendlyName = eventDisplayLabels[p.notification_type] || p.notification_type;
-                const explanation = policyExplanations[p.notification_type] || 'Transactional email policy.';
+                const explanation =
+                  policyExplanations[p.notification_type] || 'Transactional email policy.';
 
                 return (
                   <TableRow
@@ -306,7 +321,10 @@ export function EmailPoliciesTab({ policies, diagnostic, onRefresh }: EmailPolic
       </Card>
 
       {/* Policy Configuration Modal Dialog */}
-      <Dialog open={Boolean(editingPolicy)} onOpenChange={(open) => !open && setEditingPolicy(null)}>
+      <Dialog
+        open={Boolean(editingPolicy)}
+        onOpenChange={(open) => !open && setEditingPolicy(null)}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Configure Email Policy</DialogTitle>
@@ -314,7 +332,8 @@ export function EmailPoliciesTab({ policies, diagnostic, onRefresh }: EmailPolic
               Adjust sending rules for{' '}
               <strong>
                 {editingPolicy
-                  ? eventDisplayLabels[editingPolicy.notification_type] || editingPolicy.notification_type
+                  ? eventDisplayLabels[editingPolicy.notification_type] ||
+                    editingPolicy.notification_type
                   : ''}
               </strong>
               . Changes take effect immediately.
@@ -359,7 +378,9 @@ export function EmailPoliciesTab({ policies, diagnostic, onRefresh }: EmailPolic
                 {/* 2. Automatic Triggering */}
                 <div className="flex items-center justify-between pt-3">
                   <div>
-                    <span className="font-semibold text-foreground text-xs">Automatic Triggering</span>
+                    <span className="font-semibold text-foreground text-xs">
+                      Automatic Triggering
+                    </span>
                     <p className="text-[11px] text-muted-foreground">
                       Queue delivery automatically when order status transitions
                     </p>

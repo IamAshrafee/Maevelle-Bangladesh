@@ -1737,10 +1737,6 @@ h3 {
   min-height: 38rem;
 }
 
-
-
-
-
 /* Customer content, footer */
 .policy-page,
 .review-submit-page {
@@ -1785,7 +1781,6 @@ h3 {
   .brand {
     text-align: center;
   }
-
 }
 
 @media (max-width: 780px) {
@@ -1830,7 +1825,6 @@ h3 {
   .review-score {
     text-align: left;
   }
-
 }
 
 @media (max-width: 480px) {
@@ -1867,7 +1861,6 @@ h3 {
     align-items: start;
     flex-direction: column;
   }
-
 }
 
 @media (prefers-reduced-motion: reduce) {

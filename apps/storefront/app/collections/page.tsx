@@ -5,10 +5,7 @@ import { Suspense } from 'react';
 import { ArrowRightIcon } from '@/components/ui/icons';
 import { Skeleton } from '@/components/ui/skeleton';
 import { CatalogRetry } from '@/features/catalog/components/catalog-retry';
-import {
-  catalogLinkStyle,
-  ListingPageFrame,
-} from '@/features/catalog/components/listing-layout';
+import { catalogLinkStyle, ListingPageFrame } from '@/features/catalog/components/listing-layout';
 import {
   catalogHref,
   hasCatalogFilters,
@@ -22,9 +19,7 @@ type CollectionsRoute = {
   readonly searchParams: Promise<StorefrontSearchParams>;
 };
 
-export async function generateMetadata({
-  searchParams,
-}: CollectionsRoute): Promise<Metadata> {
+export async function generateMetadata({ searchParams }: CollectionsRoute): Promise<Metadata> {
   const query = parseCatalogSearchParams(await searchParams);
   const policy = storefrontSeoPolicy.COLLECTION_INDEX;
   const filtered = hasCatalogFilters(query) || Boolean(query.query);
@@ -82,8 +77,8 @@ async function CollectionsDirectory({ page }: { readonly page: number }) {
           No collections available yet
         </h2>
         <p className="mx-auto max-w-md text-body-md text-on-surface-variant">
-          Our curated edits and seasonal capsules are currently being prepared. In
-          the meantime, discover all available pieces in our catalog.
+          Our curated edits and seasonal capsules are currently being prepared. In the meantime,
+          discover all available pieces in our catalog.
         </p>
         <div className="pt-2">
           <Link className={catalogLinkStyle} href="/shop" prefetch={false}>

@@ -3,8 +3,15 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
 import { Input } from '../components/ui/input';
-import { Sheet, SheetBody, SheetContent, SheetFooter } from '../components/ui/sheet';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
+import { SheetBody } from '../components/ui/sheet';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '../components/ui/table';
 import { PagePanel } from '../components/ui/page-shell';
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs';
 
@@ -18,8 +25,16 @@ describe('Operational Smoke Verification & Interaction Safety', () => {
   it('1. verifies customer & order filter controls have responsive 16px touch sizes', () => {
     const markup = renderToStaticMarkup(
       <div>
-        <Input id="customer-from" type="date" className="h-9 text-base md:text-xs pointer-coarse:text-base" />
-        <Input id="orders-to" type="date" className="h-8 md:h-8 text-base md:text-xs pointer-coarse:text-base pointer-coarse:h-9" />
+        <Input
+          id="customer-from"
+          type="date"
+          className="h-9 text-base md:text-xs pointer-coarse:text-base"
+        />
+        <Input
+          id="orders-to"
+          type="date"
+          className="h-8 md:h-8 text-base md:text-xs pointer-coarse:text-base pointer-coarse:h-9"
+        />
       </div>,
     );
 
@@ -156,7 +171,8 @@ describe('Operational Smoke Verification & Interaction Safety', () => {
   });
 
   it('10. verifies sidebar mobile drawer footer provides Home Indicator clearance without affecting desktop', () => {
-    const footerClass = 'flex flex-col gap-0.5 border-t border-sidebar-border p-2 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] md:pb-2 shrink-0';
+    const footerClass =
+      'flex flex-col gap-0.5 border-t border-sidebar-border p-2 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] md:pb-2 shrink-0';
     expect(footerClass).toContain('pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]');
     expect(footerClass).toContain('md:pb-2');
   });

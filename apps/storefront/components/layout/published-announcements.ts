@@ -1,6 +1,7 @@
 import { announcementLimits, type PublicAnnouncementDto } from '@maevelle/contracts';
 
 function isSafeAnnouncementLink(href: string) {
+  // eslint-disable-next-line no-control-regex -- Reject controls removed or normalized by URL parsing.
   if (/[\u0000-\u0020\u007f\\]/u.test(href)) return false;
   if (href.startsWith('/')) return !href.startsWith('//');
   try {

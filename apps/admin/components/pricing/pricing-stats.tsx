@@ -4,13 +4,7 @@ import * as React from 'react';
 import { motion } from 'motion/react';
 import { CalendarClock, Layers, Percent, Tag } from 'lucide-react';
 
-import {
-  Stats,
-  StatsCard,
-  StatsDescription,
-  StatsTitle,
-  StatsValue,
-} from '@/components/ui/stats';
+import { Stats, StatsCard, StatsDescription, StatsTitle, StatsValue } from '@/components/ui/stats';
 import { StatsValueSkeleton } from '@/components/ui/table-skeleton';
 import { formatMoney } from '@/lib/format/numbers';
 import { cn } from '@/lib/utils';
@@ -54,8 +48,7 @@ export function PricingStats({ items, loading = false }: PricingStatsProps) {
       }
     }
 
-    const averageLiveBdt =
-      liveBdtCount > 0 ? Math.round(totalLiveBdtAmount / liveBdtCount) : null;
+    const averageLiveBdt = liveBdtCount > 0 ? Math.round(totalLiveBdtAmount / liveBdtCount) : null;
 
     return {
       liveActiveCount,
@@ -81,7 +74,10 @@ export function PricingStats({ items, loading = false }: PricingStatsProps) {
         <StatsCard>
           <div className="flex items-center justify-between">
             <StatsTitle>Live Active</StatsTitle>
-            <span className="flex size-2 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
+            <span
+              className="flex size-2 rounded-full bg-emerald-500 animate-pulse"
+              aria-hidden="true"
+            />
           </div>
           <StatsValue className={cn(isRefreshing && 'opacity-60 transition-opacity')}>
             {isInitialLoading ? <StatsValueSkeleton /> : metrics.liveActiveCount}
@@ -146,4 +142,3 @@ export function PricingStats({ items, loading = false }: PricingStatsProps) {
     </motion.div>
   );
 }
-

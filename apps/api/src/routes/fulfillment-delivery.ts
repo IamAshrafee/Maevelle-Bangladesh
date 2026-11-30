@@ -1029,14 +1029,10 @@ export function registerFulfillmentDeliveryRoutes(
           ? { id: 'runtime-auth-key', value: Buffer.from(config.authEncryptionKey, 'base64') }
           : { id: 'runtime-auth-key', value: Buffer.alloc(32) };
 
-        const provider = await resolveCourierProvider(
-          database.db,
-          authKey,
-          {
-            accountId: body.integrationAccountId,
-            providerCode: prepared.providerCode,
-          },
-        );
+        const provider = await resolveCourierProvider(database.db, authKey, {
+          accountId: body.integrationAccountId,
+          providerCode: prepared.providerCode,
+        });
 
         if (!provider || !provider.quote) {
           return reply.code(422).send({

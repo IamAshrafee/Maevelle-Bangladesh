@@ -7,7 +7,6 @@ import {
   sendMetaInitiateCheckout,
   sendMetaPageView,
   sendMetaPurchaseForbidden,
-
   sendMetaViewContent,
 } from './adapters/meta-pixel-adapter';
 import type {

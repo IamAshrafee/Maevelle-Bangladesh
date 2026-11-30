@@ -89,7 +89,7 @@ export function getFollowUpPresets(): readonly { label: string; value: string }[
   // Next Monday 10:00 AM
   const nextMonday = new Date(now);
   const dayOfWeek = nextMonday.getDay();
-  const daysUntilMonday = ((1 + 7 - dayOfWeek) % 7) || 7;
+  const daysUntilMonday = (1 + 7 - dayOfWeek) % 7 || 7;
   nextMonday.setDate(nextMonday.getDate() + daysUntilMonday);
   nextMonday.setHours(10, 0, 0, 0);
 
@@ -100,5 +100,3 @@ export function getFollowUpPresets(): readonly { label: string; value: string }[
     { label: 'Next Monday', value: formatLocalDateTime(nextMonday) },
   ];
 }
-
-

@@ -653,18 +653,26 @@ export function FinanceConsole({
             key={owner.organizationId}
             organizationId={owner.organizationId}
             revision={directoryRevision}
-            onTransfer={canTransfer ? (account) =>
-              setDialog({ kind: 'transfer', defaultSourceAccount: account })
-              : undefined}
+            onTransfer={
+              canTransfer
+                ? (account) => setDialog({ kind: 'transfer', defaultSourceAccount: account })
+                : undefined
+            }
 
-            onViewActivity={canViewCash ? (account) => {
-              setLedgerAccount(account);
-              setLedgerPage(1);
-              handleTabChange('movements');
-            } : undefined}
-            onReconcile={canManageReconciliation ? (account) =>
-              setDialog({ kind: 'balance-check', defaultAccount: account })
-              : undefined}
+            onViewActivity={
+              canViewCash
+                ? (account) => {
+                    setLedgerAccount(account);
+                    setLedgerPage(1);
+                    handleTabChange('movements');
+                  }
+                : undefined
+            }
+            onReconcile={
+              canManageReconciliation
+                ? (account) => setDialog({ kind: 'balance-check', defaultAccount: account })
+                : undefined
+            }
             onCreateAccount={canManageAccounts ? () => setDialog({ kind: 'account' }) : undefined}
           />
         ) : null}
@@ -779,7 +787,8 @@ export function FinanceConsole({
         {codDialogOpen ? (
           <CodSettlementDialog
             open
-            page={data.outstandingCodPage.pagination.page} totalPages={data.outstandingCodPage.pagination.totalPages}
+            page={data.outstandingCodPage.pagination.page}
+            totalPages={data.outstandingCodPage.pagination.totalPages}
             onPageChange={setOutstandingCodPage}
             payments={data.outstandingCodPayments}
             busy={busy || state === 'loading'}

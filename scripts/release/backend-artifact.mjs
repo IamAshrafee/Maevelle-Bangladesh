@@ -1,9 +1,24 @@
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 
 const [action, service, rootArgument, dependenciesArgument] = process.argv.slice(2);
-if (!['assemble', 'check'].includes(action) || !['api', 'worker'].includes(service) || !rootArgument)
-  throw new Error('Usage: backend-artifact.mjs assemble|check api|worker <artifact-root> [production-install-root]');
+if (
+  !['assemble', 'check'].includes(action) ||
+  !['api', 'worker'].includes(service) ||
+  !rootArgument
+)
+  throw new Error(
+    'Usage: backend-artifact.mjs assemble|check api|worker <artifact-root> [production-install-root]',
+  );
 
 const root = resolve(rootArgument);
 const app = 'apps/' + service;
@@ -11,10 +26,20 @@ const database = 'packages/database';
 const history = 'scripts/check-migration-history.mjs';
 const baseline = database + '/migration-history-baseline.json';
 const migrationSource = database + '/src/migrations';
-const developmentPackages = new Set(['vitest', 'typescript', 'tsx', 'next', 'react', 'react-dom', '@maevelle/testkit']);
+const developmentPackages = new Set([
+  'vitest',
+  'typescript',
+  'tsx',
+  'next',
+  'react',
+  'react-dom',
+  '@maevelle/testkit',
+]);
 const unusedAuthPeers = new Set(['next', 'react', 'react-dom', 'vitest']);
-const testPath = /(?:^|\/)(?:tests?|testing|testkit|fixtures?|__tests__|__mocks__)(?:\/|$)|\.(?:test|spec)\.[^.]+$|(?:^|\/)(?:[\w-]*upgrade-cases?|upgrade-test-cli|benchmark)\.js$/u;
-const privateName = /^(?:\.env(?:\..*)?|\.git|\.ssh|\.npmrc|id_(?:rsa|ed25519)|.*\.(?:pem|key|pfx|p12|dump|sqlite3?|tar|tgz|zip))$/iu;
+const testPath =
+  /(?:^|\/)(?:tests?|testing|testkit|fixtures?|__tests__|__mocks__)(?:\/|$)|\.(?:test|spec)\.[^.]+$|(?:^|\/)(?:[\w-]*upgrade-cases?|upgrade-test-cli|benchmark)\.js$/u;
+const privateName =
+  /^(?:\.env(?:\..*)?|\.git|\.ssh|\.npmrc|id_(?:rsa|ed25519)|.*\.(?:pem|key|pfx|p12|dump|sqlite3?|tar|tgz|zip))$/iu;
 const apiOnly = new Set([
   'apps/api/dist/src/bootstrap-owner.js',
   database + '/dist/src/migrate-cli.js',
@@ -45,12 +70,14 @@ function workspaceClosure(read) {
 }
 
 function runtimeJavaScript(path) {
-  return path.endsWith('.js')
-    && !testPath.test(path)
-    && !path.startsWith(database + '/dist/src/seed/')
-    && !path.startsWith(database + '/dist/src/imports/skybuy/cli.')
-    && !path.startsWith(database + '/dist/src/imports/skybuy/apply-cli.')
-    && (service === 'api' || !apiOnly.has(path));
+  return (
+    path.endsWith('.js') &&
+    !testPath.test(path) &&
+    !path.startsWith(database + '/dist/src/seed/') &&
+    !path.startsWith(database + '/dist/src/imports/skybuy/cli.') &&
+    !path.startsWith(database + '/dist/src/imports/skybuy/apply-cli.') &&
+    (service === 'api' || !apiOnly.has(path))
+  );
 }
 
 function copy(from, to) {
@@ -65,8 +92,7 @@ function copyRuntimeDependencies(projects, dependencyRoot) {
   function copyLink(link) {
     const path = relative(dependencyRoot, link);
     const target = realpathSync(link);
-    if (!lstatSync(link).isSymbolicLink())
-      throw new Error('Expected pnpm package link: ' + path);
+    if (!lstatSync(link).isSymbolicLink()) throw new Error('Expected pnpm package link: ' + path);
     if (!target.startsWith(store + sep)) {
       if (!projects.has(relative(dependencyRoot, target)))
         throw new Error('Unexpected linked workspace package: ' + path);
@@ -90,12 +116,19 @@ function copyRuntimeDependencies(projects, dependencyRoot) {
     for (const name of dependencies) {
       // The Fastify integration uses Better Auth's Node handler and Kysely
       // adapter. Its optional UI and test integrations are used outside this image.
-      if (manifest.name === 'better-auth' && unusedAuthPeers.has(name)
-          && manifest.peerDependenciesMeta?.[name]?.optional
-          && !(name in (manifest.dependencies ?? {}))) continue;
+      if (
+        manifest.name === 'better-auth' &&
+        unusedAuthPeers.has(name) &&
+        manifest.peerDependenciesMeta?.[name]?.optional &&
+        !(name in (manifest.dependencies ?? {}))
+      )
+        continue;
       const dependency = join(modules, name);
       if (existsSync(dependency)) copyLink(dependency);
-      else if (name in (manifest.dependencies ?? {}) && !(name in (manifest.optionalDependencies ?? {})))
+      else if (
+        name in (manifest.dependencies ?? {}) &&
+        !(name in (manifest.optionalDependencies ?? {}))
+      )
         throw new Error('Unresolved transitive dependency: ' + manifest.name + ' -> ' + name);
     }
   }
@@ -113,11 +146,14 @@ function assemble() {
     const destination = join(root, path);
     // Keep only executable export targets. Removed test and development exports
     // stay available in the repository and in the API verification stage.
-    const exports = Object.fromEntries(Object.entries(manifest.exports ?? {}).flatMap(([name, entry]) => {
-      const target = typeof entry === 'string' ? entry : entry.default;
-      if (!target?.startsWith('./dist/')) throw new Error('Unrecognized export ' + path + ' ' + name);
-      return runtimeJavaScript(path + '/' + target.slice(2)) ? [[name, target]] : [];
-    }));
+    const exports = Object.fromEntries(
+      Object.entries(manifest.exports ?? {}).flatMap(([name, entry]) => {
+        const target = typeof entry === 'string' ? entry : entry.default;
+        if (!target?.startsWith('./dist/'))
+          throw new Error('Unrecognized export ' + path + ' ' + name);
+        return runtimeJavaScript(path + '/' + target.slice(2)) ? [[name, target]] : [];
+      }),
+    );
     const runtimeManifest = {
       name: manifest.name,
       version: manifest.version,
@@ -126,7 +162,10 @@ function assemble() {
       ...(manifest.dependencies ? { dependencies: manifest.dependencies } : {}),
     };
     mkdirSync(destination, { recursive: true });
-    writeFileSync(join(destination, 'package.json'), JSON.stringify(runtimeManifest, null, 2) + '\n');
+    writeFileSync(
+      join(destination, 'package.json'),
+      JSON.stringify(runtimeManifest, null, 2) + '\n',
+    );
 
     const output = path + '/dist/src';
     const allowed = readdirSync(output, { recursive: true, withFileTypes: true });
@@ -151,7 +190,8 @@ function check() {
     database + '/dist/src/migrations/index.js',
   ];
   for (const [path, manifest] of projects) {
-    for (const target of Object.values(manifest.exports ?? {})) required.push(path + '/' + target.slice(2));
+    for (const target of Object.values(manifest.exports ?? {}))
+      required.push(path + '/' + target.slice(2));
   }
   for (const path of required) {
     if (!existsSync(join(root, path))) errors.push('Missing required runtime file: ' + path);
@@ -169,12 +209,17 @@ function check() {
         // Dependency package contents are third-party. Inspect the workspace and
         // local links independently and refuse core build/test tool installations.
         for (const name of developmentPackages) {
-          if (existsSync(join(file, name))) errors.push('Development dependency present: ' + path + '/' + name);
+          if (existsSync(join(file, name)))
+            errors.push('Development dependency present: ' + path + '/' + name);
         }
         if (path === 'node_modules') {
           const store = join(file, '.pnpm');
           if (!existsSync(store)) errors.push('Missing pnpm virtual store');
-          else if (readdirSync(store).some((name) => /^(?:vitest|typescript|tsx|next|react|react-dom|@vitest\+[^@]+)@/u.test(name)))
+          else if (
+            readdirSync(store).some((name) =>
+              /^(?:vitest|typescript|tsx|next|react|react-dom|@vitest\+[^@]+)@/u.test(name),
+            )
+          )
             errors.push('Development tool present in pnpm virtual store');
         }
         continue;
@@ -188,12 +233,21 @@ function check() {
         continue;
       }
       const project = [...projects.keys()].find((name) => path.startsWith(name + '/'));
-      const allowed = project && (path === project + '/package.json'
-        || (path.startsWith(project + '/dist/src/') && runtimeJavaScript(path)));
-      const auditInput = service === 'api' && (path === history || path === baseline
-        || new RegExp('^' + migrationSource + '/(?:index|\\d{4}_[a-z0-9_]+)\\.ts$', 'u').test(path));
+      const allowed =
+        project &&
+        (path === project + '/package.json' ||
+          (path.startsWith(project + '/dist/src/') && runtimeJavaScript(path)));
+      const auditInput =
+        service === 'api' &&
+        (path === history ||
+          path === baseline ||
+          new RegExp('^' + migrationSource + '/(?:index|\\d{4}_[a-z0-9_]+)\\.ts$', 'u').test(path));
       if (!allowed && !auditInput) errors.push('Unexpected project artifact: ' + path);
-      if (/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|\bAKIA[0-9A-Z]{16}\b|\bgh[pousr]_[A-Za-z0-9_]{20,}\b/u.test(readFileSync(file, 'utf8')))
+      if (
+        /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|\bAKIA[0-9A-Z]{16}\b|\bgh[pousr]_[A-Za-z0-9_]{20,}\b/u.test(
+          readFileSync(file, 'utf8'),
+        )
+      )
         errors.push('High-confidence credential material in ' + path);
     }
   }
@@ -216,7 +270,9 @@ function check() {
 
   inspect(root);
   if (errors.length) throw new Error(errors.join('\n'));
-  console.log(service + ' artifact verified across ' + projects.size + ' runtime workspace packages');
+  console.log(
+    service + ' artifact verified across ' + projects.size + ' runtime workspace packages',
+  );
 }
 
 if (action === 'assemble') assemble();

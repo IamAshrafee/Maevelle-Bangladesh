@@ -174,6 +174,3 @@ export interface ProductSeedItem {
   readonly variants: readonly ProductSeedVariant[];
   readonly media?: readonly ProductSeedMedia[];
 }
-
-
-

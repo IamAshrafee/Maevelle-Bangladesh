@@ -96,10 +96,7 @@ export async function listReturnCasePage(
   };
 }
 
-export async function getReturnsSummary(
-  db: Kysely<DatabaseSchema>,
-  organizationId: string,
-) {
+export async function getReturnsSummary(db: Kysely<DatabaseSchema>, organizationId: string) {
   const summary = await sql<{
     total_customer_returns: string;
     total_rto: string;
@@ -176,19 +173,20 @@ export async function getReturnCase(
     db,
   );
   if (!header.rows[0]) throw new ReturnDomainError('NOT_FOUND', 'Return case was not found.');
-  const [lines, receipts, receiptLines, inspections, reverseShipments, refunds, recovery] = await Promise.all([
-    sql<{
-      id: string;
-      order_line_id: string;
-      fulfillment_line_id: string | null;
-      delivery_line_id: string | null;
-      requested_quantity: string;
-      authorized_quantity: string;
-      received_quantity: string;
-      unit_price: string | null;
-      sku: string;
-      product_title: string;
-    }>`select line.id, line.order_line_id, line.fulfillment_line_id, line.delivery_line_id,
+  const [lines, receipts, receiptLines, inspections, reverseShipments, refunds, recovery] =
+    await Promise.all([
+      sql<{
+        id: string;
+        order_line_id: string;
+        fulfillment_line_id: string | null;
+        delivery_line_id: string | null;
+        requested_quantity: string;
+        authorized_quantity: string;
+        received_quantity: string;
+        unit_price: string | null;
+        sku: string;
+        product_title: string;
+      }>`select line.id, line.order_line_id, line.fulfillment_line_id, line.delivery_line_id,
       line.requested_quantity::text, line.authorized_quantity::text, line.received_quantity::text,
       order_line.unit_price::text as unit_price,
       variant.sku, product.title as product_title
@@ -198,30 +196,28 @@ export async function getReturnCase(
       join catalog.products product on product.id=variant.product_id
       where line.organization_id=${input.organizationId} and line.return_case_id=${input.returnCaseId}
       order by line.created_at, line.id`.execute(db),
-    sql<{
-      id: string;
-      receipt_number: string;
-      status: string;
-      posted_at: string;
-      location_name: string | null;
-    }>`select receipt.id, receipt.receipt_number, receipt.status, receipt.posted_at::text,
+      sql<{
+        id: string;
+        receipt_number: string;
+        status: string;
+        posted_at: string;
+        location_name: string | null;
+      }>`select receipt.id, receipt.receipt_number, receipt.status, receipt.posted_at::text,
       loc.name as location_name
       from returns.return_receipts receipt
       left join warehouse.locations loc on loc.id=receipt.receiving_location_id
       where receipt.organization_id=${input.organizationId} and receipt.return_case_id=${input.returnCaseId}
-      order by receipt.posted_at desc`.execute(
-      db,
-    ),
-    sql<{
-      id: string;
-      receipt_number: string;
-      version: string;
-      sku: string;
-      product_title: string | null;
-      quantity: string;
-      inspected_quantity: string;
-      condition_code: string;
-    }>`select receipt_line.id,receipt.receipt_number,receipt_line.version::text,variant.sku,
+      order by receipt.posted_at desc`.execute(db),
+      sql<{
+        id: string;
+        receipt_number: string;
+        version: string;
+        sku: string;
+        product_title: string | null;
+        quantity: string;
+        inspected_quantity: string;
+        condition_code: string;
+      }>`select receipt_line.id,receipt.receipt_number,receipt_line.version::text,variant.sku,
       product.title as product_title,
       receipt_line.quantity::text,receipt_line.inspected_quantity::text,receipt_line.condition_code
       from returns.return_receipt_lines receipt_line
@@ -232,16 +228,16 @@ export async function getReturnCase(
       join catalog.products product on product.id=variant.product_id
       where receipt_line.organization_id=${input.organizationId} and receipt.return_case_id=${input.returnCaseId}
       order by receipt.posted_at,receipt_line.created_at,receipt_line.id`.execute(db),
-    sql<{
-      id: string;
-      return_receipt_line_id: string;
-      quantity: string;
-      outcome: string;
-      notes: string | null;
-      inspected_at: string;
-      sku: string | null;
-      product_title: string | null;
-    }>`select inspection.id, inspection.return_receipt_line_id, inspection.quantity::text,
+      sql<{
+        id: string;
+        return_receipt_line_id: string;
+        quantity: string;
+        outcome: string;
+        notes: string | null;
+        inspected_at: string;
+        sku: string | null;
+        product_title: string | null;
+      }>`select inspection.id, inspection.return_receipt_line_id, inspection.quantity::text,
       inspection.outcome, inspection.notes, inspection.inspected_at::text,
       variant.sku as sku, product.title as product_title
       from returns.return_inspections inspection
@@ -253,47 +249,45 @@ export async function getReturnCase(
       join catalog.products product on product.id=variant.product_id
       where inspection.organization_id=${input.organizationId} and receipt.return_case_id=${input.returnCaseId}
       order by inspection.inspected_at desc`.execute(db),
-    sql<{
-      id: string;
-      shipment_number: string;
-      provider_code: string;
-      status: string;
-      tracking_reference: string | null;
-      external_consignment_id: string | null;
-      shipped_at: string | null;
-      arrived_at: string | null;
-      created_at: string;
-    }>`select id,shipment_number,provider_code,status,tracking_reference,
+      sql<{
+        id: string;
+        shipment_number: string;
+        provider_code: string;
+        status: string;
+        tracking_reference: string | null;
+        external_consignment_id: string | null;
+        shipped_at: string | null;
+        arrived_at: string | null;
+        created_at: string;
+      }>`select id,shipment_number,provider_code,status,tracking_reference,
       external_consignment_id,shipped_at::text,arrived_at::text,created_at::text
       from returns.reverse_shipments where organization_id=${input.organizationId} and return_case_id=${input.returnCaseId}
       order by created_at desc`.execute(db),
-    sql<{
-      id: string;
-      refund_id: string;
-      created_at: string;
-      refund_number: string | null;
-      amount: string | null;
-      currency_code: string | null;
-      refund_status: string | null;
-    }>`select link.id, link.refund_id, link.created_at::text,
+      sql<{
+        id: string;
+        refund_id: string;
+        created_at: string;
+        refund_number: string | null;
+        amount: string | null;
+        currency_code: string | null;
+        refund_status: string | null;
+      }>`select link.id, link.refund_id, link.created_at::text,
       refund.refund_number, refund.amount::text, refund.currency_code, refund.status as refund_status
       from returns.return_refund_links link
       left join payments.refunds refund on refund.id=link.refund_id
       where link.organization_id=${input.organizationId} and link.return_case_id=${input.returnCaseId}
-      order by link.created_at desc`.execute(
-      db,
-    ),
-    sql<{
-      total_cost: string;
-      currency_code: string;
-    }>`select coalesce(sum(recovery.total_cost),0)::text as total_cost, coalesce(max(recovery.currency_code),'') as currency_code
+      order by link.created_at desc`.execute(db),
+      sql<{
+        total_cost: string;
+        currency_code: string;
+      }>`select coalesce(sum(recovery.total_cost),0)::text as total_cost, coalesce(max(recovery.currency_code),'') as currency_code
       from costing.cogs_recoveries recovery
       join returns.return_receipt_lines line on line.id=recovery.return_receipt_line_id
       join returns.return_receipts receipt on receipt.id=line.return_receipt_id
       where recovery.organization_id=${input.organizationId} and receipt.return_case_id=${input.returnCaseId}`.execute(
-      db,
-    ),
-  ]);
+        db,
+      ),
+    ]);
   return {
     ...header.rows[0],
     lines: lines.rows,
@@ -730,7 +724,10 @@ export async function postReturnReceipt(
       costSlices: Awaited<ReturnType<typeof readReturnCostSlices>>['slices'];
     }[] = [];
     if (new Set(input.lines.map((line) => line.returnLineId)).size !== input.lines.length)
-      throw new ReturnDomainError('VALIDATION_FAILED', 'Include each return line once per receipt.');
+      throw new ReturnDomainError(
+        'VALIDATION_FAILED',
+        'Include each return line once per receipt.',
+      );
     for (const line of input.lines) {
       const source = await sql<{
         inventory_item_id: string;
@@ -751,7 +748,11 @@ export async function postReturnReceipt(
           'CONFLICT',
           'Reverse receipt exceeds authorized physical quantity.',
         );
-      const sources = await readReturnCostSlices(tx, { ...input, fulfillmentLineId: item.fulfillment_line_id, quantity: line.quantity });
+      const sources = await readReturnCostSlices(tx, {
+        ...input,
+        fulfillmentLineId: item.fulfillment_line_id,
+        quantity: line.quantity,
+      });
       if (!sources.covered)
         throw new ReturnDomainError(
           'CONFLICT',
@@ -791,8 +792,11 @@ export async function postReturnReceipt(
       for (const slice of line.costSlices) {
         if (slice.kind === 'PENDING') {
           await restorePendingReturnCostInTransaction(tx, {
-            ...input, receiptLineId: inserted.rows[0]!.id, fulfillmentLineId: line.fulfillmentLineId,
-            sourceId: slice.sourceId, quantity: slice.quantity,
+            ...input,
+            receiptLineId: inserted.rows[0]!.id,
+            fulfillmentLineId: line.fulfillmentLineId,
+            sourceId: slice.sourceId,
+            quantity: slice.quantity,
           });
           continue;
         }
@@ -805,7 +809,9 @@ export async function postReturnReceipt(
           tx,
         );
       }
-      const recognized = line.costSlices.filter((slice) => slice.kind === 'PRICED').filter((slice) => slice.recognized);
+      const recognized = line.costSlices
+        .filter((slice) => slice.kind === 'PRICED')
+        .filter((slice) => slice.recognized);
       if (recognized.length) {
         const assignmentIds = new Set(recognized.map((slice) => slice.assignmentId));
         if (assignmentIds.size !== 1)
@@ -814,7 +820,10 @@ export async function postReturnReceipt(
             'A reverse receipt must not combine Cost Assignments.',
           );
         const recoveryCost = sql.join(
-          recognized.map((slice) => sql`coalesce(${slice.exactTotal}::numeric, ${slice.quantity}::numeric * ${slice.unitCost}::numeric)`),
+          recognized.map(
+            (slice) =>
+              sql`coalesce(${slice.exactTotal}::numeric, ${slice.quantity}::numeric * ${slice.unitCost}::numeric)`,
+          ),
           sql` + `,
         );
         await sql`insert into costing.cogs_recoveries (organization_id,return_receipt_line_id,outbound_cost_assignment_id,total_cost,currency_code) values (${input.organizationId},${inserted.rows[0]!.id},${recognized[0]!.assignmentId},${recoveryCost},${recognized[0]!.currency})`.execute(

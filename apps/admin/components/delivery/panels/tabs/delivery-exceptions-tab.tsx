@@ -54,7 +54,9 @@ export function DeliveryExceptionsTab({
                 <Badge variant="destructive" className="text-[10px]">
                   {ex.type.replaceAll('_', ' ')}
                 </Badge>
-                <span className="text-[10px] text-muted-foreground">{formatDate(ex.createdAt)}</span>
+                <span className="text-[10px] text-muted-foreground">
+                  {formatDate(ex.createdAt)}
+                </span>
               </div>
               <p className="text-xs text-foreground">{ex.summary}</p>
               <Button
@@ -92,11 +94,7 @@ export function DeliveryExceptionsTab({
                   </>
                 ) : null}
               </p>
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() => onSelectTransitionClaim(claim)}
-              >
+              <Button size="xs" variant="outline" onClick={() => onSelectTransitionClaim(claim)}>
                 Update Status
               </Button>
             </div>

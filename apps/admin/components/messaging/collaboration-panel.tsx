@@ -571,11 +571,7 @@ function CustomerContext({
         agents={agents}
         onCreated={onRefresh}
       />
-      <QuickTagDialog
-        open={newTagOpen}
-        onOpenChange={setNewTagOpen}
-        onCreated={onRefresh}
-      />
+      <QuickTagDialog open={newTagOpen} onOpenChange={setNewTagOpen} onCreated={onRefresh} />
     </div>
   );
 }

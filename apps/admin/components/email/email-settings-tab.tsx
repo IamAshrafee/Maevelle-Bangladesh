@@ -77,7 +77,9 @@ export function EmailSettingsTab({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
+    null,
+  );
 
   // New recipient input state for allow list
   const [newRecipientInput, setNewRecipientInput] = useState('');
@@ -101,7 +103,9 @@ export function EmailSettingsTab({
     try {
       const [res, intRes] = await Promise.all([
         fetchApiData<ModuleSettingsResponseDto<EmailSettingsDto>>('/admin/settings/email'),
-        fetchApiData<IntegrationSummaryDto>('/admin/settings/integrations/resend').catch(() => undefined),
+        fetchApiData<IntegrationSummaryDto>('/admin/settings/integrations/resend').catch(
+          () => undefined,
+        ),
       ]);
 
       if (res) {
@@ -133,14 +137,14 @@ export function EmailSettingsTab({
   // Compute dirty state
   const isDirty = Boolean(
     initialData &&
-      (form.enabled !== initialData.settings.enabled ||
-        form.provider !== initialData.settings.provider ||
-        form.fromName !== initialData.settings.fromName ||
-        form.fromAddress !== initialData.settings.fromAddress ||
-        form.replyTo !== initialData.settings.replyTo ||
-        form.testRecipientOverride !== (initialData.settings.testRecipientOverride ?? '') ||
-        JSON.stringify(form.allowedTestRecipients) !==
-          JSON.stringify(initialData.settings.allowedTestRecipients ?? [])),
+    (form.enabled !== initialData.settings.enabled ||
+      form.provider !== initialData.settings.provider ||
+      form.fromName !== initialData.settings.fromName ||
+      form.fromAddress !== initialData.settings.fromAddress ||
+      form.replyTo !== initialData.settings.replyTo ||
+      form.testRecipientOverride !== (initialData.settings.testRecipientOverride ?? '') ||
+      JSON.stringify(form.allowedTestRecipients) !==
+        JSON.stringify(initialData.settings.allowedTestRecipients ?? [])),
   );
 
   const handleDiscard = () => {
@@ -358,16 +362,25 @@ export function EmailSettingsTab({
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             {!hideTitle && (
-              <h2 className="text-xl font-semibold tracking-tight text-foreground">Email Settings</h2>
+              <h2 className="text-xl font-semibold tracking-tight text-foreground">
+                Email Settings
+              </h2>
             )}
             <SettingStatusBadge
-              status={form.enabled ? readiness?.status ?? 'ready' : 'disabled'}
-              label={form.enabled ? (readiness?.status === 'ready' ? 'Ready' : 'Needs attention') : 'Disabled'}
+              status={form.enabled ? (readiness?.status ?? 'ready') : 'disabled'}
+              label={
+                form.enabled
+                  ? readiness?.status === 'ready'
+                    ? 'Ready'
+                    : 'Needs attention'
+                  : 'Disabled'
+              }
             />
             <RuntimeEffectBadge runtimeMutable requiresRestart={false} />
           </div>
           <p className="text-xs text-muted-foreground mt-1">
-            Configure how Maevelle sends transactional customer notifications, authenticates providers, and safeguards testing.
+            Configure how Maevelle sends transactional customer notifications, authenticates
+            providers, and safeguards testing.
           </p>
         </div>
 
@@ -460,15 +473,31 @@ export function EmailSettingsTab({
           icon={Server}
           badge={
             <SettingStatusBadge
-              status={isResend ? (resendApiKeyConfigured ? 'CONNECTED' : 'NEEDS_CONFIGURATION') : 'CONNECTED'}
-              label={isResend ? (resendApiKeyConfigured ? 'Connected' : 'Missing credentials') : 'Local Mode'}
+              status={
+                isResend
+                  ? resendApiKeyConfigured
+                    ? 'CONNECTED'
+                    : 'NEEDS_CONFIGURATION'
+                  : 'CONNECTED'
+              }
+              label={
+                isResend
+                  ? resendApiKeyConfigured
+                    ? 'Connected'
+                    : 'Missing credentials'
+                  : 'Local Mode'
+              }
             />
           }
           actions={
             isResend ? (
               <Link
                 href="/settings/integrations/resend"
-                className={buttonVariants({ variant: 'outline', size: 'sm', className: 'text-xs h-7.5 gap-1.5' })}
+                className={buttonVariants({
+                  variant: 'outline',
+                  size: 'sm',
+                  className: 'text-xs h-7.5 gap-1.5',
+                })}
               >
                 Manage Resend
                 <ArrowUpRight className="size-3.5" />
@@ -831,9 +860,12 @@ export function EmailSettingsTab({
       <Dialog open={testModalOpen} onOpenChange={setTestModalOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-base font-semibold">Send Test Transactional Email</DialogTitle>
+            <DialogTitle className="text-base font-semibold">
+              Send Test Transactional Email
+            </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground pt-1">
-              Queues an authentic email through Maevelle&apos;s real background worker pipeline to verify template rendering and provider delivery.
+              Queues an authentic email through Maevelle&apos;s real background worker pipeline to
+              verify template rendering and provider delivery.
             </DialogDescription>
           </DialogHeader>
 

@@ -235,7 +235,10 @@ export function ExpensesFilterBar({
             <SlidersHorizontal className="size-4" />
             <span className="hidden sm:inline">Filters</span>
             {activeFilterCount > 0 ? (
-              <Badge variant="default" className="size-5 rounded-full p-0 text-[11px] justify-center">
+              <Badge
+                variant="default"
+                className="size-5 rounded-full p-0 text-[11px] justify-center"
+              >
                 {activeFilterCount}
               </Badge>
             ) : null}
@@ -315,9 +318,7 @@ export function ExpensesFilterBar({
           {from || to ? (
             <Badge variant="secondary" className="gap-1 px-2 py-0.5">
               <Calendar className="size-3" />
-              <span>
-                {from && to ? `${from} to ${to}` : from ? `From ${from}` : `Until ${to}`}
-              </span>
+              <span>{from && to ? `${from} to ${to}` : from ? `From ${from}` : `Until ${to}`}</span>
               <button
                 type="button"
                 className="hover:text-foreground"
@@ -434,11 +435,7 @@ export function ExpensesFilterBar({
                 </div>
                 <div className="space-y-1.5">
                   <label className="font-medium text-foreground">To Date</label>
-                  <Input
-                    type="date"
-                    value={localTo}
-                    onChange={(e) => setLocalTo(e.target.value)}
-                  />
+                  <Input type="date" value={localTo} onChange={(e) => setLocalTo(e.target.value)} />
                 </div>
               </div>
             </div>
@@ -448,7 +445,12 @@ export function ExpensesFilterBar({
                 Clear
               </Button>
               <div className="flex gap-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => setDrawerOpen(false)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setDrawerOpen(false)}
+                >
                   Cancel
                 </Button>
                 <Button type="button" size="sm" onClick={handleApplyDrawerFilters}>

@@ -42,12 +42,17 @@ export function PaymentField({
       <span className="flex items-center justify-between gap-2">
         <span>
           {label}
-          {!required ? <span className="font-normal text-muted-foreground"> (optional)</span> : null}
+          {!required ? (
+            <span className="font-normal text-muted-foreground"> (optional)</span>
+          ) : null}
         </span>
         {hint && (
           <TooltipProvider>
             <Tooltip>
-              <TooltipTrigger type="button" className="text-xs text-muted-foreground hover:text-foreground">
+              <TooltipTrigger
+                type="button"
+                className="text-xs text-muted-foreground hover:text-foreground"
+              >
                 Help
               </TooltipTrigger>
               <TooltipContent>{hint}</TooltipContent>
@@ -105,7 +110,9 @@ export function PaymentMoney({
 
   return (
     <span className={cn('block min-w-0', className)}>
-      {label ? <span className="block text-xs font-normal text-muted-foreground">{label}</span> : null}
+      {label ? (
+        <span className="block text-xs font-normal text-muted-foreground">{label}</span>
+      ) : null}
       <span className={cn('font-mono tabular-nums text-foreground', sizeClasses)}>
         {paymentMoney(String(value ?? 0), currency)}
       </span>
@@ -154,9 +161,7 @@ export function CopyButton({
             <Copy className="size-3" />
           )}
         </TooltipTrigger>
-        <TooltipContent side="top">
-          {copied ? 'Copied!' : `Copy ${label}`}
-        </TooltipContent>
+        <TooltipContent side="top">{copied ? 'Copied!' : `Copy ${label}`}</TooltipContent>
       </Tooltip>
     </TooltipProvider>
   );
@@ -173,13 +178,18 @@ export function PaymentNotice({
 }) {
   const toneClasses = {
     neutral: 'border-border bg-muted/40 text-muted-foreground',
-    warning: 'border-amber-200 bg-amber-50/60 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-300',
+    warning:
+      'border-amber-200 bg-amber-50/60 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-300',
     info: 'border-sky-200 bg-sky-50/60 text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/20 dark:text-sky-300',
   }[tone];
 
   return (
     <div
-      className={cn('rounded-lg border p-3 text-xs sm:text-sm leading-relaxed', toneClasses, className)}
+      className={cn(
+        'rounded-lg border p-3 text-xs sm:text-sm leading-relaxed',
+        toneClasses,
+        className,
+      )}
       role="status"
     >
       {children}
@@ -219,7 +229,9 @@ export function PaymentQueryState({
         onRetry={query.refresh}
       />
     );
-  return <div className={query.loading ? 'opacity-60 transition-opacity' : undefined}>{children}</div>;
+  return (
+    <div className={query.loading ? 'opacity-60 transition-opacity' : undefined}>{children}</div>
+  );
 }
 
 export function PaymentPager({
@@ -238,7 +250,8 @@ export function PaymentPager({
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm text-muted-foreground">
       <span className="font-mono tabular-nums">
-        Showing up to {pageSize} of <strong className="text-foreground">{total}</strong> records · Page {page} of {totalPages}
+        Showing up to {pageSize} of <strong className="text-foreground">{total}</strong> records ·
+        Page {page} of {totalPages}
       </span>
       <div className="flex items-center gap-1.5">
         <Button

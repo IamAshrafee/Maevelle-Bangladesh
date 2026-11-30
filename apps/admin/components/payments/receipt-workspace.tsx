@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, RefreshCw, RotateCcw, ShieldAlert } from 'lucide-react';
+import { RefreshCw, RotateCcw } from 'lucide-react';
 import type { PaymentDetailDto, PaymentPageDto, PaymentExceptionDto } from '@maevelle/contracts';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -72,7 +72,9 @@ export function ReceiptReconciliation({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3">
           <div className="space-y-0.5">
             <div className="flex items-center gap-2">
-              <h3 className="text-base font-semibold text-foreground">Verified Receipt & Reconciliation</h3>
+              <h3 className="text-base font-semibold text-foreground">
+                Verified Receipt & Reconciliation
+              </h3>
               {r && <StatusBadge status={r.reversed ? 'REVERSED' : r.disposition} />}
             </div>
             {payment.externalReference && (
@@ -120,14 +122,17 @@ export function ReceiptReconciliation({
                   value={r.remainingUnallocated}
                   currency={payment.currency}
                   size="lg"
-                  className={Number(r.remainingUnallocated) > 0 ? 'text-amber-600 dark:text-amber-400' : ''}
+                  className={
+                    Number(r.remainingUnallocated) > 0 ? 'text-amber-600 dark:text-amber-400' : ''
+                  }
                 />
               </div>
             </div>
 
             {r.disposition === 'LATE_RECEIPT_LIABILITY' && (
               <PaymentNotice tone="warning">
-                Late funds were retained for reconciliation. This did not reopen the Order or allocate stock.
+                Late funds were retained for reconciliation. This did not reopen the Order or
+                allocate stock.
               </PaymentNotice>
             )}
 
@@ -144,7 +149,11 @@ export function ReceiptReconciliation({
               {showRefundAction && (
                 <div className="flex items-center gap-1.5">
                   <span>Current Order Outstanding:</span>
-                  <PaymentMoney value={payment.order.outstanding} currency={payment.currency} size="sm" />
+                  <PaymentMoney
+                    value={payment.order.outstanding}
+                    currency={payment.currency}
+                    size="sm"
+                  />
                 </div>
               )}
             </div>
@@ -168,13 +177,15 @@ export function ReceiptReconciliation({
 
             {refundBlocksReversal && (
               <PaymentNotice tone="warning">
-                Existing refund obligations block reversal. Reconcile their financial history before any correction.
+                Existing refund obligations block reversal. Reconcile their financial history before
+                any correction.
               </PaymentNotice>
             )}
 
             {r.verifiedBy === actor.actorId && (
               <p className="text-xs text-muted-foreground">
-                Maker-checker rule: A different authorized operator must correct or reverse this receipt.
+                Maker-checker rule: A different authorized operator must correct or reverse this
+                receipt.
               </p>
             )}
           </>
@@ -187,7 +198,9 @@ export function ReceiptReconciliation({
         {/* Refund history on this receipt */}
         {payment.refunds.length > 0 && (
           <div className="space-y-3 pt-3 border-t border-border">
-            <h4 className="text-sm font-semibold text-foreground">Refund History on This Payment</h4>
+            <h4 className="text-sm font-semibold text-foreground">
+              Refund History on This Payment
+            </h4>
             <div className="grid gap-2">
               {payment.refunds.map((refund) => (
                 <div
@@ -195,7 +208,9 @@ export function ReceiptReconciliation({
                   className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/20 p-3 text-xs"
                 >
                   <div className="space-y-0.5">
-                    <span className="font-mono font-semibold text-foreground">{refund.refundNumber}</span>
+                    <span className="font-mono font-semibold text-foreground">
+                      {refund.refundNumber}
+                    </span>
                     <span className="block text-muted-foreground">
                       Requested {formatFinanceDate(refund.requestedAt, true)}
                     </span>
@@ -255,7 +270,8 @@ export function ReceiptExceptions() {
         <div>
           <h3 className="text-base font-semibold text-foreground">Receipt Exceptions Queue</h3>
           <p className="text-xs text-muted-foreground">
-            Late payments, excess money received, and reversed receipts requiring financial disposition.
+            Late payments, excess money received, and reversed receipts requiring financial
+            disposition.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={q.refresh}>
@@ -270,7 +286,10 @@ export function ReceiptExceptions() {
             {/* Mobile Cards (< 768px) */}
             <div className="grid gap-3 md:hidden">
               {q.data.items.map((r) => (
-                <Card key={r.paymentId} className="overflow-hidden border-border bg-card shadow-2xs">
+                <Card
+                  key={r.paymentId}
+                  className="overflow-hidden border-border bg-card shadow-2xs"
+                >
                   <CardContent className="grid gap-3 p-4">
                     <div className="flex items-start justify-between gap-2">
                       <div className="space-y-0.5">
@@ -299,7 +318,11 @@ export function ReceiptExceptions() {
                       </div>
                       <div>
                         <span className="block text-[11px] text-muted-foreground">Unallocated</span>
-                        <PaymentMoney value={r.unallocated} size="sm" className="text-amber-600 dark:text-amber-400" />
+                        <PaymentMoney
+                          value={r.unallocated}
+                          size="sm"
+                          className="text-amber-600 dark:text-amber-400"
+                        />
                       </div>
                     </div>
 
@@ -363,7 +386,11 @@ export function ReceiptExceptions() {
                           <PaymentMoney value={r.received} size="sm" />
                         </TableCell>
                         <TableCell className="text-right">
-                          <PaymentMoney value={r.unallocated} size="sm" className="text-amber-600 dark:text-amber-400" />
+                          <PaymentMoney
+                            value={r.unallocated}
+                            size="sm"
+                            className="text-amber-600 dark:text-amber-400"
+                          />
                         </TableCell>
                         <TableCell>
                           <StatusBadge status={r.status} />

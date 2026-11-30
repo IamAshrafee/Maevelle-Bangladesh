@@ -6,12 +6,7 @@ import { adjustInventory } from '../../inventory.js';
 import { attachMediaToProduct, registerUrlMedia } from '../../media.js';
 import { productSeedData } from '../data/products.js';
 import { slugify } from '../helpers/slug.js';
-import type {
-  ProductSeedItem,
-  SeedContext,
-  SeedModule,
-  SeedModuleResult,
-} from '../types.js';
+import type { ProductSeedItem, SeedContext, SeedModule, SeedModuleResult } from '../types.js';
 
 interface ExistingProductRow {
   readonly id: string;
@@ -91,8 +86,12 @@ export function createProductsSeedModule(
         `.execute(context.db),
       ]);
 
-      const categoriesByHandle = new Map(categoryRows.rows.map((r) => [r.handle.toLowerCase(), r.id]));
-      const productTypesByCode = new Map(productTypeRows.rows.map((r) => [r.code.toLowerCase(), r.id]));
+      const categoriesByHandle = new Map(
+        categoryRows.rows.map((r) => [r.handle.toLowerCase(), r.id]),
+      );
+      const productTypesByCode = new Map(
+        productTypeRows.rows.map((r) => [r.code.toLowerCase(), r.id]),
+      );
       const tagsByName = new Map(
         tagRows.rows.flatMap((r) => [
           [r.name.toLowerCase().trim(), r.id],
@@ -112,7 +111,9 @@ export function createProductsSeedModule(
         ]),
       );
       const colorsByCode = new Map(colorRows.rows.map((r) => [r.code.toLowerCase(), r.id]));
-      const sizeSystemsByCode = new Map(sizeSystemRows.rows.map((r) => [r.code.toLowerCase(), r.id]));
+      const sizeSystemsByCode = new Map(
+        sizeSystemRows.rows.map((r) => [r.code.toLowerCase(), r.id]),
+      );
       const warehousesByCode = new Map<string, string>();
       for (const r of warehouseRows.rows) {
         warehousesByCode.set(r.code.toUpperCase(), r.id);
@@ -134,8 +135,12 @@ export function createProductsSeedModule(
         sizeDefsBySystemAndCode.set(`${r.size_system_id}:::${r.code.toLowerCase()}`, r.id);
       }
 
-      const existingByHandle = new Map(existingProducts.rows.map((r) => [r.handle.toLowerCase(), r]));
-      const existingByTitle = new Map(existingProducts.rows.map((r) => [r.title.toLowerCase().trim(), r]));
+      const existingByHandle = new Map(
+        existingProducts.rows.map((r) => [r.handle.toLowerCase(), r]),
+      );
+      const existingByTitle = new Map(
+        existingProducts.rows.map((r) => [r.title.toLowerCase().trim(), r]),
+      );
 
       let createdCount = 0;
       let updatedCount = 0;
@@ -143,7 +148,8 @@ export function createProductsSeedModule(
 
       for (const item of items) {
         const handle = item.handle ? item.handle.trim().toLowerCase() : slugify(item.title);
-        const existing = existingByHandle.get(handle) ?? existingByTitle.get(item.title.toLowerCase().trim());
+        const existing =
+          existingByHandle.get(handle) ?? existingByTitle.get(item.title.toLowerCase().trim());
 
         if (existing) {
           // Check if any variant stocks are missing and fulfill them
@@ -171,7 +177,7 @@ export function createProductsSeedModule(
               `.execute(context.db);
 
               if (!existingLevel.rows[0]) {
-                const addition=await adjustInventory(context.db, {
+                const addition = await adjustInventory(context.db, {
                   organizationId: context.organizationId,
                   actorId: context.actorId,
                   variantId,
@@ -179,11 +185,17 @@ export function createProductsSeedModule(
                   condition: 'SELLABLE',
                   quantityDelta: stock.quantity,
                   reasonCode: 'OPENING_BALANCE',
-                  note: `Seed inventory for ${v.sku} at ${stock.warehouseCode}${stock.syntheticUnitCost?' (synthetic cost evidence)':' (intentionally unvalued fixture)'}`,
+                  note: `Seed inventory for ${v.sku} at ${stock.warehouseCode}${stock.syntheticUnitCost ? ' (synthetic cost evidence)' : ' (intentionally unvalued fixture)'}`,
                   idempotencyKey: `seed-stock-${context.organizationId}-${variantId}-${locationId}`,
                 });
-                if(stock.syntheticUnitCost)await postSyntheticOpeningStockCost(context.db,{organizationId:context.organizationId,actorId:context.actorId,
-                  transactionId:addition.transactionId,unitCost:stock.syntheticUnitCost,sku:v.sku});
+                if (stock.syntheticUnitCost)
+                  await postSyntheticOpeningStockCost(context.db, {
+                    organizationId: context.organizationId,
+                    actorId: context.actorId,
+                    transactionId: addition.transactionId,
+                    unitCost: stock.syntheticUnitCost,
+                    sku: v.sku,
+                  });
                 addedStock = true;
               }
             }
@@ -256,7 +268,9 @@ export function createProductsSeedModule(
             position: axis.position ?? axisIdx,
             isVisual,
             values: axis.values.map((val, valIdx) => {
-              const colorId = val.colorCode ? colorsByCode.get(val.colorCode.toLowerCase()) : undefined;
+              const colorId = val.colorCode
+                ? colorsByCode.get(val.colorCode.toLowerCase())
+                : undefined;
               const sizeDefinitionId =
                 sizeSystemId && val.sizeCode
                   ? sizeDefsBySystemAndCode.get(`${sizeSystemId}:::${val.sizeCode.toLowerCase()}`)
@@ -290,7 +304,9 @@ export function createProductsSeedModule(
             priceAmount: v.amount,
             ...(v.compareAtAmount ? { compareAtAmount: v.compareAtAmount } : {}),
             ...(v.barcode ? { barcode: v.barcode } : {}),
-            ...(v.weightGrams ? { weight: { value: String(v.weightGrams), unit: 'G' as const } } : {}),
+            ...(v.weightGrams
+              ? { weight: { value: String(v.weightGrams), unit: 'G' as const } }
+              : {}),
             ...(primaryColorId ? { primaryColorId } : {}),
           };
         });
@@ -399,7 +415,7 @@ export function createProductsSeedModule(
             const locationId = warehousesByCode.get(stock.warehouseCode.toUpperCase());
             if (!locationId) continue;
 
-            const addition=await adjustInventory(context.db, {
+            const addition = await adjustInventory(context.db, {
               organizationId: context.organizationId,
               actorId: context.actorId,
               variantId,
@@ -407,11 +423,17 @@ export function createProductsSeedModule(
               condition: 'SELLABLE',
               quantityDelta: stock.quantity,
               reasonCode: 'OPENING_BALANCE',
-              note: `Seed inventory for ${v.sku} at ${stock.warehouseCode}${stock.syntheticUnitCost?' (synthetic cost evidence)':' (intentionally unvalued fixture)'}`,
+              note: `Seed inventory for ${v.sku} at ${stock.warehouseCode}${stock.syntheticUnitCost ? ' (synthetic cost evidence)' : ' (intentionally unvalued fixture)'}`,
               idempotencyKey: `seed-stock-${context.organizationId}-${variantId}-${locationId}`,
             });
-            if(stock.syntheticUnitCost)await postSyntheticOpeningStockCost(context.db,{organizationId:context.organizationId,actorId:context.actorId,
-              transactionId:addition.transactionId,unitCost:stock.syntheticUnitCost,sku:v.sku});
+            if (stock.syntheticUnitCost)
+              await postSyntheticOpeningStockCost(context.db, {
+                organizationId: context.organizationId,
+                actorId: context.actorId,
+                transactionId: addition.transactionId,
+                unitCost: stock.syntheticUnitCost,
+                sku: v.sku,
+              });
           }
         }
 

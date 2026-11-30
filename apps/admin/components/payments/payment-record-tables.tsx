@@ -1,6 +1,6 @@
 'use client';
 
-import { CheckCircle2, Copy, ExternalLink, Landmark, RotateCcw } from 'lucide-react';
+import { CheckCircle2, Landmark, RotateCcw } from 'lucide-react';
 import Link from 'next/link';
 
 import { Badge } from '@/components/ui/badge';

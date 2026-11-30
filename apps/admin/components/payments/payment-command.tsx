@@ -143,7 +143,10 @@ export function PaymentCommand({
           <>
             {context}
             {error ? (
-              <p role="alert" className="text-xs text-destructive bg-destructive/10 border border-destructive/20 p-2.5 rounded-lg">
+              <p
+                role="alert"
+                className="text-xs text-destructive bg-destructive/10 border border-destructive/20 p-2.5 rounded-lg"
+              >
                 {error}
               </p>
             ) : null}
@@ -169,7 +172,10 @@ export function PaymentCommand({
                 {stage !== 'edit' ? (
                   <dl className="grid gap-2.5 rounded-lg border border-border bg-muted/20 p-4">
                     {summary.map(([label, value], i) => (
-                      <div key={i} className="min-w-0 flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1 border-b border-border/40 pb-1.5 last:border-0 last:pb-0">
+                      <div
+                        key={i}
+                        className="min-w-0 flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1 border-b border-border/40 pb-1.5 last:border-0 last:pb-0"
+                      >
                         <dt className="text-xs text-muted-foreground">{label}</dt>
                         <dd className="break-words text-xs sm:text-sm font-mono font-medium tabular-nums text-foreground">
                           {value || 'Not supplied'}

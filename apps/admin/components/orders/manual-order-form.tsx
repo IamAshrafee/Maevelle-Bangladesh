@@ -426,11 +426,7 @@ export function ManualOrderForm({
 
           <div className="space-y-2">
             <Label htmlFor="salesChannel">Sales channel</Label>
-            <NativeSelect
-              id="salesChannel"
-              name="salesChannel"
-              defaultValue="ADMIN"
-            >
+            <NativeSelect id="salesChannel" name="salesChannel" defaultValue="ADMIN">
               <NativeSelectOption value="ADMIN">Admin entry</NativeSelectOption>
               <NativeSelectOption value="FACEBOOK">Facebook</NativeSelectOption>
               <NativeSelectOption value="INSTAGRAM">Instagram</NativeSelectOption>
@@ -442,12 +438,7 @@ export function ManualOrderForm({
           </div>
           <div className="space-y-2">
             <Label htmlFor="locationId">Stock location</Label>
-            <NativeSelect
-              id="locationId"
-              name="locationId"
-              required
-              disabled={isLoading || busy}
-            >
+            <NativeSelect id="locationId" name="locationId" required disabled={isLoading || busy}>
               <NativeSelectOption value="">Select a location</NativeSelectOption>
               {locations.map((location) => (
                 <NativeSelectOption key={location.id} value={location.id}>

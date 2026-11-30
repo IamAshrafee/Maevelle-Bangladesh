@@ -133,13 +133,19 @@ it('enforces account ownership, validates identifiers, and returns paginated bal
 it('recovers a committed account request in another session without allowing a replacement', async () => {
   const headers = { 'x-organization-id': organizationId };
   const payload = {
-    accountNumber: 'RECOVERY-CHAIN', name: 'Recovered account', accountType: 'CASH',
-    currencyCode: 'BDT', idempotencyKey: crypto.randomUUID(),
+    accountNumber: 'RECOVERY-CHAIN',
+    name: 'Recovered account',
+    accountType: 'CASH',
+    currencyCode: 'BDT',
+    idempotencyKey: crypto.randomUUID(),
   };
   const pendingUrl = '/admin/finance/pending-command';
   const path = '/admin/finance/accounts';
   const lost = await app.inject({
-    method: 'POST', url: path, headers: { ...headers, 'x-test-uncertain-response': 'true' }, payload,
+    method: 'POST',
+    url: path,
+    headers: { ...headers, 'x-test-uncertain-response': 'true' },
+    payload,
   });
   expect(lost.statusCode, lost.body).toBe(500);
   const recovery = await app.inject({ method: 'GET', url: pendingUrl, headers });
@@ -148,22 +154,43 @@ it('recovers a committed account request in another session without allowing a r
     where organization_id=${organizationId} and actor_id=${ownerId}`.execute(database.db);
   const reviewUrl = pendingUrl + '/review';
   const worklist = await app.inject({ method: 'GET', url: reviewUrl, headers });
-  expect(worklist.json().data.items).toEqual([{
-    actor_id: ownerId, actor_name: 'Treasury Owner', operation: 'finance.accounts.manage', created_at: expect.any(String),
-  }]);
-  expect((await app.inject({
-    method: 'GET', url: reviewUrl, headers: { 'x-organization-id': foreignOrganizationId },
-  })).statusCode).toBe(403);
+  expect(worklist.json().data.items).toEqual([
+    {
+      actor_id: ownerId,
+      actor_name: 'Treasury Owner',
+      operation: 'finance.accounts.manage',
+      created_at: expect.any(String),
+    },
+  ]);
+  expect(
+    (
+      await app.inject({
+        method: 'GET',
+        url: reviewUrl,
+        headers: { 'x-organization-id': foreignOrganizationId },
+      })
+    ).statusCode,
+  ).toBe(403);
   const unrelated = await app.inject({
-    method: 'POST', url: path, headers, payload: { ...payload, idempotencyKey: crypto.randomUUID(), accountNumber: 'REPLACEMENT' },
+    method: 'POST',
+    url: path,
+    headers,
+    payload: { ...payload, idempotencyKey: crypto.randomUUID(), accountNumber: 'REPLACEMENT' },
   });
   expect(unrelated.statusCode, unrelated.body).toBe(409);
   const recovered = await app.inject({
-    method: 'POST', url: path, headers, payload: recovery.json().data.pending.request_body,
+    method: 'POST',
+    url: path,
+    headers,
+    payload: recovery.json().data.pending.request_body,
   });
   expect(recovered.statusCode, recovered.body).toBe(201);
-  expect((await app.inject({ method: 'GET', url: pendingUrl, headers })).json().data.pending).toBeNull();
+  expect(
+    (await app.inject({ method: 'GET', url: pendingUrl, headers })).json().data.pending,
+  ).toBeNull();
   const { rows } = await sql`select account_number from finance.financial_accounts
-    where organization_id=${organizationId} and account_number in ('RECOVERY-CHAIN', 'REPLACEMENT')`.execute(database.db);
+    where organization_id=${organizationId} and account_number in ('RECOVERY-CHAIN', 'REPLACEMENT')`.execute(
+    database.db,
+  );
   expect(rows).toEqual([{ account_number: 'RECOVERY-CHAIN' }]);
 });

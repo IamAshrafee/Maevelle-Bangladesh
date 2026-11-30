@@ -71,8 +71,10 @@ export interface IntegrityCheckDefinition {
 }
 
 const descriptions: Record<string, string> = {
-  FINANCIAL_GUARDS_MISSING: 'Financial database protections are missing or disabled. Restore the guarded schema before recording new money.',
-  FINANCIAL_TRANSACTION_INCOMPLETE: 'A financial transaction has missing or unexpected account entries or a missing source document. Review the authoritative records; do not add a balancing entry blindly.',
+  FINANCIAL_GUARDS_MISSING:
+    'Financial database protections are missing or disabled. Restore the guarded schema before recording new money.',
+  FINANCIAL_TRANSACTION_INCOMPLETE:
+    'A financial transaction has missing or unexpected account entries or a missing source document. Review the authoritative records; do not add a balancing entry blindly.',
   RETURN_RECEIVED_EXCEEDS_AUTHORIZATION: 'Received Return quantity exceeds its authorization.',
   RETURN_RECEIPT_MISSING_INVENTORY:
     'A Return Receipt is missing its authoritative Inventory posting.',
@@ -360,7 +362,7 @@ export const integrityCheckRegistry: readonly IntegrityCheckDefinition[] = [
           code: row.code,
           summary: row.summary,
           entityType: 'costing.record',
-          ...(row.code === 'HISTORICAL_COST_PENDING' ? {severity: 'ERROR' as const} : {}),
+          ...(row.code === 'HISTORICAL_COST_PENDING' ? { severity: 'ERROR' as const } : {}),
           ...(row.entityId ? { entityId: row.entityId } : {}),
           ...(row.expected ? { expected: row.expected } : {}),
           ...(row.observed ? { observed: row.observed } : {}),
@@ -407,8 +409,15 @@ export const integrityCheckRegistry: readonly IntegrityCheckDefinition[] = [
     run: async (db, organizationId) => {
       const rows = await verifyFinanceIntegrity(db, organizationId);
       const evidence = await scanFinancePostingEvidence(db, organizationId);
-      const count = await sql<{ count: string }>`select ((select count(*) from finance.finance_transactions where organization_id=${organizationId}) + (select count(*) from accounting.journals where organization_id=${organizationId}) + (select count(*) from finance.bank_statements where organization_id=${organizationId} and closed_at is not null))::text as count`.execute(db);
-      return { recordsInspected: Number(count.rows[0]?.count ?? 0), findings: [...fromCodes(rows, 'finance.record'), ...evidence] };
+      const count = await sql<{
+        count: string;
+      }>`select ((select count(*) from finance.finance_transactions where organization_id=${organizationId}) + (select count(*) from accounting.journals where organization_id=${organizationId}) + (select count(*) from finance.bank_statements where organization_id=${organizationId} and closed_at is not null))::text as count`.execute(
+        db,
+      );
+      return {
+        recordsInspected: Number(count.rows[0]?.count ?? 0),
+        findings: [...fromCodes(rows, 'finance.record'), ...evidence],
+      };
     },
   },
   {
@@ -765,14 +774,23 @@ export async function executeIntegrityRun(
     try {
       const assess = async (connection: Kysely<DatabaseSchema>) => {
         const result = await definition.run(connection, claimed.organization_id);
-        await persistFindings(connection, { runId, organizationId: claimed.organization_id, definition, findings: result.findings });
+        await persistFindings(connection, {
+          runId,
+          organizationId: claimed.organization_id,
+          definition,
+          findings: result.findings,
+        });
         return result;
       };
-      const result = ['costing.core','finance.core'].includes(checkId) ? await db.transaction().execute(async (tx) => {
-        // Serialize scan evidence with its persistence so an older snapshot cannot overwrite a newer verification.
-        await sql`select pg_advisory_xact_lock(hashtextextended(${`${claimed.organization_id}:${checkId}`}, 0))`.execute(tx);
-        return assess(tx);
-      }) : await assess(db);
+      const result = ['costing.core', 'finance.core'].includes(checkId)
+        ? await db.transaction().execute(async (tx) => {
+            // Serialize scan evidence with its persistence so an older snapshot cannot overwrite a newer verification.
+            await sql`select pg_advisory_xact_lock(hashtextextended(${`${claimed.organization_id}:${checkId}`}, 0))`.execute(
+              tx,
+            );
+            return assess(tx);
+          })
+        : await assess(db);
       completed += 1;
       records += result.recordsInspected;
       findings += result.findings.length;
@@ -922,17 +940,24 @@ export async function cancelIntegrityRun(
 }
 
 export async function getIntegrityOverview(db: Kysely<DatabaseSchema>, organizationId: string) {
-  const [countsResult, latestRunResult, activeRunResult, moduleRows, recentRows, queueRows, coverageRows] =
-    await Promise.all([
-      sql<{
-        open_count: string;
-        critical_count: string;
-        error_count: string;
-        warning_count: string;
-        info_count: string;
-        resolved_count: string;
-        accepted_count: string;
-      }>`select
+  const [
+    countsResult,
+    latestRunResult,
+    activeRunResult,
+    moduleRows,
+    recentRows,
+    queueRows,
+    coverageRows,
+  ] = await Promise.all([
+    sql<{
+      open_count: string;
+      critical_count: string;
+      error_count: string;
+      warning_count: string;
+      info_count: string;
+      resolved_count: string;
+      accepted_count: string;
+    }>`select
         count(*) filter (where status in ('OPEN','INVESTIGATING','REPAIR_PENDING','REPAIRING'))::text as open_count,
         count(*) filter (where status in ('OPEN','INVESTIGATING','REPAIR_PENDING','REPAIRING') and severity = 'CRITICAL')::text as critical_count,
         count(*) filter (where status in ('OPEN','INVESTIGATING','REPAIR_PENDING','REPAIRING') and severity = 'ERROR')::text as error_count,
@@ -943,26 +968,26 @@ export async function getIntegrityOverview(db: Kysely<DatabaseSchema>, organizat
       from platform.integrity_issues
       where organization_id = ${organizationId}`.execute(db),
 
-      sql<
-        Record<string, unknown> & { status: string }
-      >`select id::text,trigger_type,scope_type,scope_module,selected_check_ids,status,started_at::text,completed_at::text,checks_total,checks_completed,checks_failed,records_inspected::text,findings_detected,error_summary,created_at::text
+    sql<
+      Record<string, unknown> & { status: string }
+    >`select id::text,trigger_type,scope_type,scope_module,selected_check_ids,status,started_at::text,completed_at::text,checks_total,checks_completed,checks_failed,records_inspected::text,findings_detected,error_summary,created_at::text
         from platform.integrity_runs
         where organization_id=${organizationId} and status in ('SUCCEEDED', 'PARTIAL', 'FAILED', 'INTERRUPTED')
         order by created_at desc, id desc limit 1`.execute(db),
 
-      sql<
-        Record<string, unknown> & { status: string }
-      >`select id::text,trigger_type,scope_type,scope_module,selected_check_ids,status,started_at::text,completed_at::text,checks_total,checks_completed,checks_failed,records_inspected::text,findings_detected,error_summary,lease_expires_at::text,created_at::text
+    sql<
+      Record<string, unknown> & { status: string }
+    >`select id::text,trigger_type,scope_type,scope_module,selected_check_ids,status,started_at::text,completed_at::text,checks_total,checks_completed,checks_failed,records_inspected::text,findings_detected,error_summary,lease_expires_at::text,created_at::text
         from platform.integrity_runs
         where organization_id=${organizationId} and status in ('QUEUED', 'RUNNING')
         order by created_at desc, id desc limit 1`.execute(db),
 
-      sql<{
-        domain: string;
-        open_count: string;
-        critical_count: string;
-        last_detected_at: string | null;
-      }>`select domain,
+    sql<{
+      domain: string;
+      open_count: string;
+      critical_count: string;
+      last_detected_at: string | null;
+    }>`select domain,
         count(*) filter (where status in ('OPEN','INVESTIGATING','REPAIR_PENDING','REPAIRING'))::text as open_count,
         count(*) filter (where status in ('OPEN','INVESTIGATING','REPAIR_PENDING','REPAIRING') and severity = 'CRITICAL')::text as critical_count,
         max(last_detected_at)::text as last_detected_at
@@ -970,31 +995,31 @@ export async function getIntegrityOverview(db: Kysely<DatabaseSchema>, organizat
       where organization_id = ${organizationId}
       group by domain`.execute(db),
 
-      sql<
-        Record<string, unknown>
-      >`select id::text,check_id,check_version,domain,category,issue_type code,severity,confidence,entity_type,entity_id::text,status,summary,summary description,details,first_detected_at::text,first_detected_at::text detected_at,last_detected_at::text,occurrence_count,repair_reference,case when check_id='analytics.projection' or (check_id='reviews.projection' and issue_type='RATING_SUMMARY_DRIFT' and entity_id is not null) then 'REBUILDABLE_PROJECTION' else 'DIAGNOSIS_ONLY' end repairability,version::text
+    sql<
+      Record<string, unknown>
+    >`select id::text,check_id,check_version,domain,category,issue_type code,severity,confidence,entity_type,entity_id::text,status,summary,summary description,details,first_detected_at::text,first_detected_at::text detected_at,last_detected_at::text,occurrence_count,repair_reference,case when check_id='analytics.projection' or (check_id='reviews.projection' and issue_type='RATING_SUMMARY_DRIFT' and entity_id is not null) then 'REBUILDABLE_PROJECTION' else 'DIAGNOSIS_ONLY' end repairability,version::text
         from platform.integrity_issues
         where organization_id=${organizationId} and status in ('OPEN','INVESTIGATING','REPAIR_PENDING','REPAIRING')
         order by case severity when 'CRITICAL' then 0 when 'ERROR' then 1 when 'WARNING' then 2 else 3 end, last_detected_at desc, id desc
         limit 5`.execute(db),
 
-      sql<{
-        queued_runs: string;
-        running_runs: string;
-        failed_runs: string;
-      }>`select
+    sql<{
+      queued_runs: string;
+      running_runs: string;
+      failed_runs: string;
+    }>`select
         count(*) filter (where status = 'QUEUED')::text as queued_runs,
         count(*) filter (where status = 'RUNNING')::text as running_runs,
         count(*) filter (where status in ('FAILED', 'INTERRUPTED'))::text as failed_runs
       from platform.integrity_runs
       where organization_id = ${organizationId}`.execute(db),
 
-      sql<{
-        check_id: string;
-        check_version: number | null;
-        status: string | null;
-        completed_at: string | null;
-      }>`
+    sql<{
+      check_id: string;
+      check_version: number | null;
+      status: string | null;
+      completed_at: string | null;
+    }>`
         select distinct on (selected.check_id) selected.check_id, assessment.check_version,
           assessment.status, assessment.completed_at::text
         from platform.integrity_runs run
@@ -1002,7 +1027,7 @@ export async function getIntegrityOverview(db: Kysely<DatabaseSchema>, organizat
         left join platform.integrity_run_checks assessment on assessment.run_id=run.id and assessment.check_id=selected.check_id
         where run.organization_id=${organizationId}
         order by selected.check_id,run.created_at desc,run.id desc`.execute(db),
-    ]);
+  ]);
 
   const counts = countsResult.rows[0];
   const totalOpen = Number(counts?.open_count ?? 0);
@@ -1074,27 +1099,42 @@ export async function getIntegrityOverview(db: Kysely<DatabaseSchema>, organizat
     moduleMap.set(row.domain, existing);
   }
 
-  const coverage = new Map(coverageRows.rows.map(row => [row.check_id, row]));
+  const coverage = new Map(coverageRows.rows.map((row) => [row.check_id, row]));
   const modules = [...moduleMap.entries()].map(([mod, data]) => {
-    const checks = integrityCheckRegistry.filter(check => check.module === mod);
-    const assessed = checks.some(check => coverage.has(check.id));
-    const completed = checks.length > 0 && checks.every(check => {
-      const result = coverage.get(check.id);
-      const maximumAge = check.schedule === 'FREQUENT' ? 2 * 60 * 60_000
-        : check.schedule === 'NIGHTLY' ? 26 * 60 * 60_000 : Infinity;
-      return result?.status === 'SUCCEEDED' && result.check_version === check.version && result.completed_at &&
-        Date.now() - Date.parse(result.completed_at) <= maximumAge;
-    });
+    const checks = integrityCheckRegistry.filter((check) => check.module === mod);
+    const assessed = checks.some((check) => coverage.has(check.id));
+    const completed =
+      checks.length > 0 &&
+      checks.every((check) => {
+        const result = coverage.get(check.id);
+        const maximumAge =
+          check.schedule === 'FREQUENT'
+            ? 2 * 60 * 60_000
+            : check.schedule === 'NIGHTLY'
+              ? 26 * 60 * 60_000
+              : Infinity;
+        return (
+          result?.status === 'SUCCEEDED' &&
+          result.check_version === check.version &&
+          result.completed_at &&
+          Date.now() - Date.parse(result.completed_at) <= maximumAge
+        );
+      });
     return {
       module: mod,
       checkCount: data.checkCount,
       openFindingsCount: data.openFindingsCount,
       criticalCount: data.criticalCount,
       lastDetectedAt: data.lastDetectedAt,
-      status: (data.criticalCount > 0 ? 'CRITICAL_ISSUES'
-        : data.openFindingsCount > 0 ? 'ATTENTION_REQUIRED'
-          : completed ? 'HEALTHY' : assessed ? 'ATTENTION_REQUIRED' : 'NOT_RUN') as
-          'HEALTHY' | 'CRITICAL_ISSUES' | 'ATTENTION_REQUIRED' | 'NOT_RUN',
+      status: (data.criticalCount > 0
+        ? 'CRITICAL_ISSUES'
+        : data.openFindingsCount > 0
+          ? 'ATTENTION_REQUIRED'
+          : completed
+            ? 'HEALTHY'
+            : assessed
+              ? 'ATTENTION_REQUIRED'
+              : 'NOT_RUN') as 'HEALTHY' | 'CRITICAL_ISSUES' | 'ATTENTION_REQUIRED' | 'NOT_RUN',
     };
   });
 

@@ -459,12 +459,7 @@ export function RefundCompletionDialog({
       <form onSubmit={(event) => void onSubmit(event)} className="space-y-4">
         <div className="space-y-1.5">
           <Label htmlFor="completion-ref">External transaction / gateway reference</Label>
-          <Input
-            id="completion-ref"
-            name="externalReference"
-            autoComplete="off"
-            required
-          />
+          <Input id="completion-ref" name="externalReference" autoComplete="off" required />
         </div>
         <OperationalFeedback tone="warning">
           <ReceiptText className="size-4 shrink-0" aria-hidden="true" />

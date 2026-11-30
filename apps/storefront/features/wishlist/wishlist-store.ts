@@ -582,7 +582,11 @@ async function drain() {
       publish({ sync: desired.size ? 'pending' : 'synced', message: null });
       if (confirmedAbsent && liveSaves.has(intent) && result.version > beforeVersion) {
         const title = presentations.get(id)?.title;
-        if (title && 'preferredVariantId' in result && typeof result.preferredVariantId === 'string')
+        if (
+          title &&
+          'preferredVariantId' in result &&
+          typeof result.preferredVariantId === 'string'
+        )
           measureWishlistAddition(result.preferredVariantId, title);
       }
     } catch (error) {

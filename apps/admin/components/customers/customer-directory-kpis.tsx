@@ -31,9 +31,11 @@ export function CustomerDirectoryKpis({
   const repeatCount = analytics?.commerce?.repeatBuyers ?? 0;
   const repeatRate = analytics?.commerce?.repeatBuyerRatePercent ?? 0;
 
-  const totalRevenue = analytics?.commerce?.netCompletedRevenueBdt ?? analytics?.commerce?.completedRevenueBdt ?? '0';
+  const totalRevenue =
+    analytics?.commerce?.netCompletedRevenueBdt ?? analytics?.commerce?.completedRevenueBdt ?? '0';
   const aov = analytics?.commerce?.averageOrderValueBdt ?? '0';
-  const duplicateOrRisks = (analytics?.openDuplicateCandidates ?? 0) + (analytics?.openFollowUps ?? 0);
+  const duplicateOrRisks =
+    (analytics?.openDuplicateCandidates ?? 0) + (analytics?.openFollowUps ?? 0);
 
   if (loading && !analytics && !totalCount) {
     return (

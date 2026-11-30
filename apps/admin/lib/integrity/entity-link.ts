@@ -21,7 +21,7 @@ export function resolveEntityLink(
   const idSlice = entityId ? `${entityId.slice(0, 8)}…` : '';
 
   // Special case: UNCOSTED_INVENTORY points to stock valuation evidence
-  if (['UNCOSTED_INVENTORY','HISTORICAL_COST_PENDING'].includes(options?.code ?? '') && entityId) {
+  if (['UNCOSTED_INVENTORY', 'HISTORICAL_COST_PENDING'].includes(options?.code ?? '') && entityId) {
     if (options?.canViewCosting !== false) {
       return {
         href: `/costing/needs-valuation/${entityId}`,
@@ -112,9 +112,17 @@ export function resolveEntityLink(
         shortLabel: entityId ? `Costing ${idSlice}` : 'Costing',
       };
     case 'finance.bank_statement':
-      return { href: '/finance/accounts', label: 'Bank statement reconciliation', shortLabel: 'Bank statement' };
+      return {
+        href: '/finance/accounts',
+        label: 'Bank statement reconciliation',
+        shortLabel: 'Bank statement',
+      };
     case 'accounting.journal':
-      return { href: '/finance/accounting', label: 'General ledger journals', shortLabel: 'Journal' };
+      return {
+        href: '/finance/accounting',
+        label: 'General ledger journals',
+        shortLabel: 'Journal',
+      };
     case 'finance.record':
       return {
         href: '/finance',

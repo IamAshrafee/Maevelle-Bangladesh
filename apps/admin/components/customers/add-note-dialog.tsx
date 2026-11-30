@@ -100,7 +100,12 @@ export function AddNoteDialog({
             </div>
 
             <SheetFooter className="shrink-0 flex-row items-center justify-end gap-2 border-t border-border bg-card/50 px-5 py-3 pb-[max(1rem,env(safe-area-inset-bottom,0px))] sm:pb-3">
-              <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={busy}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => handleOpenChange(false)}
+                disabled={busy}
+              >
                 Cancel
               </Button>
               <Button type="submit" disabled={busy || !body.trim()}>

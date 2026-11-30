@@ -76,7 +76,7 @@ export function ReturnCreateDialog({ initialOrderId, onSuccess }: ReturnCreateDi
       const items: readonly OrderSummary[] = Array.isArray(res)
         ? res
         : res && typeof res === 'object' && 'items' in res
-          ? res.items ?? []
+          ? (res.items ?? [])
           : [];
       setOrders(items);
     } catch {
@@ -246,7 +246,8 @@ export function ReturnCreateDialog({ initialOrderId, onSuccess }: ReturnCreateDi
                             )}
                           </div>
                           <span className="text-muted-foreground text-[11px] block">
-                            {ord.customerName || 'Guest'}{ord.customerPhone ? ` · ${ord.customerPhone}` : ''}
+                            {ord.customerName || 'Guest'}
+                            {ord.customerPhone ? ` · ${ord.customerPhone}` : ''}
                           </span>
                         </div>
                         <div className="flex items-center gap-2">
@@ -277,12 +278,20 @@ export function ReturnCreateDialog({ initialOrderId, onSuccess }: ReturnCreateDi
                   value={reasonCode}
                   onChange={(e) => setReasonCode(e.target.value)}
                 >
-                  <NativeSelectOption value="CUSTOMER_CHANGED_MIND">Customer Changed Mind</NativeSelectOption>
+                  <NativeSelectOption value="CUSTOMER_CHANGED_MIND">
+                    Customer Changed Mind
+                  </NativeSelectOption>
                   <NativeSelectOption value="WRONG_ITEM_SENT">Wrong Item Sent</NativeSelectOption>
                   <NativeSelectOption value="WRONG_SIZE">Wrong Size / Fit Issue</NativeSelectOption>
-                  <NativeSelectOption value="DAMAGED_ON_ARRIVAL">Damaged on Arrival</NativeSelectOption>
-                  <NativeSelectOption value="DEFECTIVE_PRODUCT">Defective / Quality Problem</NativeSelectOption>
-                  <NativeSelectOption value="QUALITY_NOT_EXPECTED">Quality Below Expectation</NativeSelectOption>
+                  <NativeSelectOption value="DAMAGED_ON_ARRIVAL">
+                    Damaged on Arrival
+                  </NativeSelectOption>
+                  <NativeSelectOption value="DEFECTIVE_PRODUCT">
+                    Defective / Quality Problem
+                  </NativeSelectOption>
+                  <NativeSelectOption value="QUALITY_NOT_EXPECTED">
+                    Quality Below Expectation
+                  </NativeSelectOption>
                   <NativeSelectOption value="OTHER">Other Reason</NativeSelectOption>
                 </NativeSelect>
               </div>

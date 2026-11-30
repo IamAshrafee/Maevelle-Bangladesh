@@ -65,8 +65,8 @@ export function AvailabilityControl() {
           <ChevronDown className="size-3 opacity-60" />
         </TooltipTrigger>
         <TooltipContent>
-          Support availability · Status: {status.toLowerCase()} ({availability?.capacity ?? 10}{' '}
-          max capacity)
+          Support availability · Status: {status.toLowerCase()} ({availability?.capacity ?? 10} max
+          capacity)
         </TooltipContent>
       </Tooltip>
       <DropdownMenuContent align="end">

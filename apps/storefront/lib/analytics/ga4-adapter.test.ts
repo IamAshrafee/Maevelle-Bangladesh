@@ -179,7 +179,8 @@ describe('GA4 Measurement Adapter', () => {
 
       sendGa4Search(event);
       expect(mockGtag).toHaveBeenCalledWith('event', 'catalog_search', {
-        search_results_count: 0, zero_results: true,
+        search_results_count: 0,
+        zero_results: true,
       });
     });
 
@@ -321,7 +322,8 @@ describe('GA4 Measurement Adapter', () => {
 
       dispatchGa4Event(event);
       expect(mockGtag).toHaveBeenCalledWith('event', 'catalog_search', {
-        search_results_count: 2, zero_results: false,
+        search_results_count: 2,
+        zero_results: false,
       });
     });
   });

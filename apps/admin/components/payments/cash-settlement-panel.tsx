@@ -28,7 +28,6 @@ import { formatFinanceDate } from '@/lib/finance/types';
 export function CashSettlementPanel({ orderId }: { orderId: string }) {
   const view = usePaymentPermission('payments.view');
   const correct = usePaymentPermission('payments.correct');
-  const manage = usePaymentPermission('payments.cash_adjustments.manage');
   const [page, setPage] = useState(1);
   const [reverse, setReverse] = useState<CashAdjustmentDto>();
 
@@ -92,7 +91,8 @@ export function CashSettlementPanel({ orderId }: { orderId: string }) {
 
         <p className="text-xs text-muted-foreground leading-relaxed">
           Courier custody and remittance shortages are reconciled separately. A waiver is a non-cash
-          operational memorandum, not a cash receipt. Refunds are limited to genuine refundable receipts.
+          operational memorandum, not a cash receipt. Refunds are limited to genuine refundable
+          receipts.
         </p>
 
         <div className="pt-2 border-t border-border">
@@ -115,7 +115,8 @@ export function CashSettlementPanel({ orderId }: { orderId: string }) {
                         Reason: <strong className="text-foreground">{a.reason}</strong>
                       </div>
                       <div>
-                        Collection Evidence: <span className="font-mono">{a.collectionEvidenceReference}</span>
+                        Collection Evidence:{' '}
+                        <span className="font-mono">{a.collectionEvidenceReference}</span>
                       </div>
                       <div>
                         Policy Revision: <span className="font-mono">{a.policyRevision}</span>

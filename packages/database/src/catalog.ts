@@ -1508,10 +1508,7 @@ export async function createCatalogProduct(
       ['occasions', occasionIds],
     ] as const) {
       if (ids.length === 0) continue;
-      const source =
-        table === 'tags'
-          ? sql`catalog.tags`
-          : sql`catalog.occasions`;
+      const source = table === 'tags' ? sql`catalog.tags` : sql`catalog.occasions`;
       const available = await sql<{ id: string }>`select id::text from ${source}
         where organization_id=${input.organizationId} and status='ACTIVE'
           and id=any(${ids}::uuid[])`.execute(transaction);
@@ -2378,7 +2375,9 @@ export async function moveCatalogCategory(
   },
 ): Promise<void> {
   await db.transaction().execute(async (transaction) => {
-    await sql`select pg_advisory_xact_lock(hashtextextended(${input.organizationId}::text, 3228))`.execute(transaction);
+    await sql`select pg_advisory_xact_lock(hashtextextended(${input.organizationId}::text, 3228))`.execute(
+      transaction,
+    );
     if (input.parentCategoryId) {
       const invalid = await sql<{ found: boolean }>`
         with recursive descendants as (
@@ -5437,10 +5436,7 @@ export async function saveCatalogProductWorkspace(
       ['occasions', occasionIds],
     ] as const) {
       if (ids.length === 0) continue;
-      const source =
-        table === 'tags'
-          ? sql`catalog.tags`
-          : sql`catalog.occasions`;
+      const source = table === 'tags' ? sql`catalog.tags` : sql`catalog.occasions`;
       const available = await sql<{ id: string }>`select id::text from ${source}
         where organization_id=${input.organizationId} and status='ACTIVE' and id=any(${ids}::uuid[])`.execute(
         transaction,
@@ -5469,7 +5465,11 @@ export async function saveCatalogProductWorkspace(
       );
     }
     if (input.collectionIds !== undefined) {
-      await assignProductCollections(transaction, { ...input, productId: targetProductId, collectionIds });
+      await assignProductCollections(transaction, {
+        ...input,
+        productId: targetProductId,
+        collectionIds,
+      });
     }
 
     if (input.sizeSystemId) {

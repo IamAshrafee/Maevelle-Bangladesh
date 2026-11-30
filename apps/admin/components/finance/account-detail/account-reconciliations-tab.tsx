@@ -108,7 +108,11 @@ export function AccountReconciliationsTab({
                         <Scale className="size-3.5 text-muted-foreground" />
                         <Tooltip>
                           <TooltipTrigger>
-                            <span>{check.statement_date ? `Statement ending ${check.statement_date}` : formatFinanceDate(check.created_at, true)}</span>
+                            <span>
+                              {check.statement_date
+                                ? `Statement ending ${check.statement_date}`
+                                : formatFinanceDate(check.created_at, true)}
+                            </span>
                           </TooltipTrigger>
                           <TooltipContent side="top">
                             {new Date(check.created_at).toISOString()}

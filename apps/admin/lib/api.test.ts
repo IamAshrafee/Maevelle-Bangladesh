@@ -26,20 +26,18 @@ describe('API response safety', () => {
     await expect(apiRequest('/admin/finance/safety')).rejects.toThrow('Refresh the record');
     vi.stubGlobal(
       'fetch',
-      vi
-        .fn()
-        .mockResolvedValue(
-          new Response(
-            JSON.stringify({
-              error: {
-                code: 'FINANCIAL_SAFETY_BLOCKED',
-                message: 'Safety check blocked the change.',
-                requestId: 'review-123',
-              },
-            }),
-            { status: 409 },
-          ),
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            error: {
+              code: 'FINANCIAL_SAFETY_BLOCKED',
+              message: 'Safety check blocked the change.',
+              requestId: 'review-123',
+            },
+          }),
+          { status: 409 },
         ),
+      ),
     );
     await expect(apiRequest('/admin/finance/transfers')).rejects.toMatchObject({
       code: 'FINANCIAL_SAFETY_BLOCKED',

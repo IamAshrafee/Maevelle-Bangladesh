@@ -1,4 +1,4 @@
-import * as React from 'react';
+import type { CustomerDetailDto } from '@maevelle/contracts';
 import { describe, it, expect, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 
@@ -68,23 +68,28 @@ describe('Customer Directory UI Components', () => {
 
   it('renders loading skeleton when analytics are loading', () => {
     const html = renderToStaticMarkup(
-      <CustomerDirectoryKpis
-        activeQueue="ALL"
-        onSelectQueue={vi.fn()}
-        loading={true}
-      />,
+      <CustomerDirectoryKpis activeQueue="ALL" onSelectQueue={vi.fn()} loading={true} />,
     );
 
     expect(html).toContain('animate-pulse');
   });
 
   it('renders CustomerMetricsStrip with design system stats and monetary formatting', () => {
-    const mockCustomer = {
+    const mockCustomer: CustomerDetailDto = {
       id: 'cust_123',
       displayName: 'Rahim Ahmed',
       customerNumber: 'CUST-001',
       status: 'ACTIVE',
       createdAt: '2025-01-01T00:00:00.000Z',
+      version: 1,
+      firstSource: 'STOREFRONT',
+      latestSource: 'STOREFRONT',
+      addresses: [],
+      phones: [],
+      emails: [],
+      tags: [],
+      notes: [],
+      restrictions: [],
       commerceMetrics: {
         lifetimeOrderValue: '12500.00',
         totalOrders: 5,
@@ -92,11 +97,12 @@ describe('Customer Directory UI Components', () => {
         cancelledOrders: 1,
         collectedAmount: '12500.00',
         outstandingAmount: '0.00',
+        refundedAmount: '0.00',
         averageOrderValue: '2500.00',
         lastOrderAt: '2025-06-01T12:00:00.000Z',
         activeOrders: 0,
       },
-    } as any;
+    };
 
     const html = renderToStaticMarkup(<CustomerMetricsStrip customer={mockCustomer} />);
 

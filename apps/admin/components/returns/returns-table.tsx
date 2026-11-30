@@ -2,21 +2,15 @@
 
 import * as React from 'react';
 import {
-  ArrowUpDown,
   Check,
   ChevronRight,
   Copy,
   ExternalLink,
   Eye,
-  Layers,
   LayoutGrid,
   List,
-  PackageCheck,
   Phone,
   RotateCcw,
-  Search,
-  Truck,
-  Warehouse,
 } from 'lucide-react';
 import Link from 'next/link';
 import {
@@ -27,7 +21,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import {
@@ -189,20 +182,22 @@ export function ReturnsTable({
                             #{item.return_number}
                           </span>
                           <Tooltip>
-                            <TooltipTrigger render={
-                              <button
-                                type="button"
-                                aria-label="Copy return number"
-                                onClick={(e) => copyToClipboard(item.return_number, item.id, e)}
-                                className="text-muted-foreground hover:text-foreground transition-colors p-0.5"
-                              >
-                                {copiedId === item.id ? (
-                                  <Check className="size-3 text-success" />
-                                ) : (
-                                  <Copy className="size-3" />
-                                )}
-                              </button>
-                            } />
+                            <TooltipTrigger
+                              render={
+                                <button
+                                  type="button"
+                                  aria-label="Copy return number"
+                                  onClick={(e) => copyToClipboard(item.return_number, item.id, e)}
+                                  className="text-muted-foreground hover:text-foreground transition-colors p-0.5"
+                                >
+                                  {copiedId === item.id ? (
+                                    <Check className="size-3 text-success" />
+                                  ) : (
+                                    <Copy className="size-3" />
+                                  )}
+                                </button>
+                              }
+                            />
                             <TooltipContent side="top" className="text-[11px]">
                               {copiedId === item.id ? 'Copied!' : 'Copy return #'}
                             </TooltipContent>
@@ -245,16 +240,18 @@ export function ReturnsTable({
                     {/* Return Reason */}
                     <TableCell className="align-top py-2.5">
                       <Tooltip>
-                        <TooltipTrigger render={
-                          <div className="max-w-[200px] text-left">
-                            <span className="text-xs font-medium text-foreground block truncate">
-                              {formatReturnReason(item.reason_code)}
-                            </span>
-                            <span className="text-[11px] text-muted-foreground line-clamp-1">
-                              {getReturnReasonDescription(item.reason_code)}
-                            </span>
-                          </div>
-                        } />
+                        <TooltipTrigger
+                          render={
+                            <div className="max-w-[200px] text-left">
+                              <span className="text-xs font-medium text-foreground block truncate">
+                                {formatReturnReason(item.reason_code)}
+                              </span>
+                              <span className="text-[11px] text-muted-foreground line-clamp-1">
+                                {getReturnReasonDescription(item.reason_code)}
+                              </span>
+                            </div>
+                          }
+                        />
                         <TooltipContent side="top" className="text-xs max-w-xs">
                           <p className="font-semibold">{formatReturnReason(item.reason_code)}</p>
                           <p className="text-[11px] text-muted-foreground mt-0.5">
@@ -289,20 +286,22 @@ export function ReturnsTable({
                     {/* Actions Column */}
                     <TableCell className="align-top py-2.5 text-right">
                       <Tooltip>
-                        <TooltipTrigger render={
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="h-7 px-2 text-xs gap-1 border-border/80 hover:bg-primary/10 hover:text-primary hover:border-primary/40"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onSelectCase(item);
-                            }}
-                          >
-                            <Eye className="size-3.5 text-primary" />
-                            <span className="hidden lg:inline">Inspect</span>
-                          </Button>
-                        } />
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-7 px-2 text-xs gap-1 border-border/80 hover:bg-primary/10 hover:text-primary hover:border-primary/40"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSelectCase(item);
+                              }}
+                            >
+                              <Eye className="size-3.5 text-primary" />
+                              <span className="hidden lg:inline">Inspect</span>
+                            </Button>
+                          }
+                        />
                         <TooltipContent side="left" className="text-xs">
                           Open operational drawer & actions
                         </TooltipContent>
@@ -404,20 +403,28 @@ export function ReturnsTable({
                 <div className="grid grid-cols-2 gap-2 pt-1">
                   {isCustomer && (
                     <div className="space-y-0.5">
-                      <span className="text-[10px] text-muted-foreground block uppercase">Auth:</span>
+                      <span className="text-[10px] text-muted-foreground block uppercase">
+                        Auth:
+                      </span>
                       <ReturnAuthStatusBadge status={item.authorization_status} />
                     </div>
                   )}
                   <div className="space-y-0.5">
-                    <span className="text-[10px] text-muted-foreground block uppercase">Courier:</span>
+                    <span className="text-[10px] text-muted-foreground block uppercase">
+                      Courier:
+                    </span>
                     <ReturnTransportStatusBadge status={item.transport_status} />
                   </div>
                   <div className="space-y-0.5">
-                    <span className="text-[10px] text-muted-foreground block uppercase">Receipt:</span>
+                    <span className="text-[10px] text-muted-foreground block uppercase">
+                      Receipt:
+                    </span>
                     <ReturnReceiptStatusBadge status={item.receipt_status} />
                   </div>
                   <div className="space-y-0.5">
-                    <span className="text-[10px] text-muted-foreground block uppercase">QC Inspection:</span>
+                    <span className="text-[10px] text-muted-foreground block uppercase">
+                      QC Inspection:
+                    </span>
                     <ReturnInspectionStatusBadge status={item.inspection_status} />
                   </div>
                 </div>

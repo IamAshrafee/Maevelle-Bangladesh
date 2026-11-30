@@ -541,7 +541,9 @@ export function TransitionTransportDialog({
           {isCurrentlyInTransit && (
             <div className="rounded-lg border border-info/30 bg-info/10 p-2.5 text-xs text-info flex items-center gap-2">
               <Truck className="size-4 shrink-0" />
-              <span>Current state: <strong>In Reverse Transit</strong>. Advance to Arrived or mark Lost.</span>
+              <span>
+                Current state: <strong>In Reverse Transit</strong>. Advance to Arrived or mark Lost.
+              </span>
             </div>
           )}
 
@@ -787,7 +789,10 @@ export function PostReturnReceiptDialog({
             ) : locations.length === 0 ? (
               <div className="p-3 bg-warning/10 border border-warning/30 rounded-lg text-xs text-warning flex items-center gap-2">
                 <AlertCircle className="size-4 shrink-0" />
-                <span>No warehouse locations with stock-holding capability found. Configure a warehouse location before receiving returns.</span>
+                <span>
+                  No warehouse locations with stock-holding capability found. Configure a warehouse
+                  location before receiving returns.
+                </span>
               </div>
             ) : (
               <Select
@@ -910,7 +915,9 @@ export function PostReturnReceiptDialog({
             </Button>
             <Button
               type="submit"
-              disabled={busy || !selectedLocationId || locations.length === 0 || totalReceivingNow <= 0}
+              disabled={
+                busy || !selectedLocationId || locations.length === 0 || totalReceivingNow <= 0
+              }
             >
               {busy ? (
                 <>
@@ -1212,13 +1219,13 @@ export function LinkRefundDialog({
     setError('');
     try {
       const qParam = query.trim() ? `&q=${encodeURIComponent(query.trim())}` : '';
-      const res = await fetchApiData<{ items: readonly ExistingRefund[] } | readonly ExistingRefund[]>(
-        `/admin/refunds?pageSize=50${qParam}`,
-      );
+      const res = await fetchApiData<
+        { items: readonly ExistingRefund[] } | readonly ExistingRefund[]
+      >(`/admin/refunds?pageSize=50${qParam}`);
       const list: readonly ExistingRefund[] = Array.isArray(res)
         ? res
         : res && typeof res === 'object' && 'items' in res
-          ? res.items ?? []
+          ? (res.items ?? [])
           : [];
       setRefunds(list);
       if (list[0]) {

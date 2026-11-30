@@ -130,7 +130,9 @@ export function TransitionClaimDialog({
                   <NativeSelectOption value="PAID">
                     PAID (Compensation disbursed / settled)
                   </NativeSelectOption>
-                  <NativeSelectOption value="CLOSED">CLOSED (Resolved and completed)</NativeSelectOption>
+                  <NativeSelectOption value="CLOSED">
+                    CLOSED (Resolved and completed)
+                  </NativeSelectOption>
                 </NativeSelect>
               </div>
 

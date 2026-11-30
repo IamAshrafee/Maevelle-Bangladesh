@@ -96,9 +96,7 @@ describe('Delivery components unit tests', () => {
   });
 
   it('renders DeliveryCommercialCard with order, fulfillment, and COD amount', () => {
-    const markup = renderToStaticMarkup(
-      <DeliveryCommercialCard delivery={mockDelivery} />,
-    );
+    const markup = renderToStaticMarkup(<DeliveryCommercialCard delivery={mockDelivery} />);
 
     expect(markup).toContain('ORD-1001');
     expect(markup).toContain('FUL-2001');

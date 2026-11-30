@@ -41,9 +41,12 @@ export function PolicyPanel() {
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-base font-semibold text-foreground">Wallet Deadlines & Review Windows</h3>
+          <h3 className="text-base font-semibold text-foreground">
+            Wallet Deadlines & Review Windows
+          </h3>
           <p className="text-xs text-muted-foreground">
-            Configure how long shoppers have to pay, and the extra window staff have to check manual claims.
+            Configure how long shoppers have to pay, and the extra window staff have to check manual
+            claims.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -62,7 +65,8 @@ export function PolicyPanel() {
 
       <PaymentNotice tone="info">
         The payment window starts when the order is placed. The review window gives staff extra time
-        to check submitted claims against receiving statements. Another authorized operator must approve both windows.
+        to check submitted claims against receiving statements. Another authorized operator must
+        approve both windows.
       </PaymentNotice>
 
       <PaymentQueryState query={q}>
@@ -83,13 +87,17 @@ export function PolicyPanel() {
 
                     <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted/30 p-2.5 text-center">
                       <div>
-                        <span className="block text-[11px] text-muted-foreground">Customer to Pay</span>
+                        <span className="block text-[11px] text-muted-foreground">
+                          Customer to Pay
+                        </span>
                         <span className="font-mono text-xs font-bold tabular-nums text-foreground">
                           {p.submissionMinutes} mins
                         </span>
                       </div>
                       <div>
-                        <span className="block text-[11px] text-muted-foreground">Staff Review Window</span>
+                        <span className="block text-[11px] text-muted-foreground">
+                          Staff Review Window
+                        </span>
                         <span className="font-mono text-xs font-bold tabular-nums text-foreground">
                           {p.reviewMinutes} mins
                         </span>
@@ -98,7 +106,9 @@ export function PolicyPanel() {
 
                     <p className="text-xs text-muted-foreground">
                       Proposed by {p.createdBy === c.actorId ? 'You' : 'Another operator'}.{' '}
-                      {p.policyId ? 'Approved for use in Checkout.' : 'Awaiting independent approval.'}
+                      {p.policyId
+                        ? 'Approved for use in Checkout.'
+                        : 'Awaiting independent approval.'}
                     </p>
 
                     {approve && !p.policyId && (

@@ -139,7 +139,10 @@ async function readHomepageRevision(
   }
 
   await Promise.all(
-    Array.from({ length: Math.min(homepageSectionConcurrency, layout.sections.length) }, loadSections),
+    Array.from(
+      { length: Math.min(homepageSectionConcurrency, layout.sections.length) },
+      loadSections,
+    ),
   );
   if (revisionChanged) return null;
   return {

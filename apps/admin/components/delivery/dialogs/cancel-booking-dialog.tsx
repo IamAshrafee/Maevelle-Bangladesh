@@ -55,8 +55,7 @@ export function CancelBookingDialog({
     await onConfirm(trimmed);
   };
 
-  const carrier =
-    delivery.manualCarrierName || delivery.activeBooking?.providerCode || 'Courier';
+  const carrier = delivery.manualCarrierName || delivery.activeBooking?.providerCode || 'Courier';
   const consignment =
     delivery.activeBooking?.externalConsignmentId ||
     delivery.trackingReference ||

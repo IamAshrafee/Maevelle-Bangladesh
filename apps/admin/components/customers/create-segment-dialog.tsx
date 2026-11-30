@@ -120,8 +120,12 @@ export function CreateSegmentDialog({ onSegmentCreated, trigger }: CreateSegment
               onChange={(e) => setType(e.target.value as typeof type)}
               className="h-9 text-xs"
             >
-              <NativeSelectOption value="STATIC">Static (Manual operator membership)</NativeSelectOption>
-              <NativeSelectOption value="DYNAMIC">Dynamic (Rule-based automatic audience)</NativeSelectOption>
+              <NativeSelectOption value="STATIC">
+                Static (Manual operator membership)
+              </NativeSelectOption>
+              <NativeSelectOption value="DYNAMIC">
+                Dynamic (Rule-based automatic audience)
+              </NativeSelectOption>
             </NativeSelect>
           </div>
 
@@ -157,7 +161,8 @@ export function CreateSegmentDialog({ onSegmentCreated, trigger }: CreateSegment
             </div>
           ) : (
             <div className="rounded-lg border bg-muted/20 p-3 text-xs text-muted-foreground">
-              Members are added explicitly by operators from customer profiles or directory bulk actions.
+              Members are added explicitly by operators from customer profiles or directory bulk
+              actions.
             </div>
           )}
 
@@ -171,7 +176,12 @@ export function CreateSegmentDialog({ onSegmentCreated, trigger }: CreateSegment
             >
               Cancel
             </Button>
-            <Button type="submit" size="sm" disabled={saving || !name.trim()} className="h-9 text-xs">
+            <Button
+              type="submit"
+              size="sm"
+              disabled={saving || !name.trim()}
+              className="h-9 text-xs"
+            >
               {saving ? 'Creating…' : 'Create Segment'}
             </Button>
           </DialogFooter>

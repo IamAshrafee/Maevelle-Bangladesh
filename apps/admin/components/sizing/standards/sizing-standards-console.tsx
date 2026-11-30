@@ -498,606 +498,614 @@ export function SizingStandardsConsole() {
       ) : null}
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border pb-3">
-            <TabsList className="h-10 p-1 bg-muted/60">
-              <TabsTrigger value="domains" className="gap-1.5 text-xs touch-manipulation">
-                <FolderTree className="size-3.5" />
-                <span>Domains & Systems</span>
-                <Badge variant="secondary" className="ml-1 text-[10px] px-1 py-0">
-                  {domains.length}
-                </Badge>
-              </TabsTrigger>
-              <TabsTrigger value="sizes" className="gap-1.5 text-xs touch-manipulation">
-                <Layers className="size-3.5" />
-                <span>Size Definitions</span>
-                <Badge variant="secondary" className="ml-1 text-[10px] px-1 py-0">
-                  {sizeDefinitions.length}
-                </Badge>
-              </TabsTrigger>
-              <TabsTrigger value="measurements" className="gap-1.5 text-xs touch-manipulation">
-                <Ruler className="size-3.5" />
-                <span>Measurement Dimensions</span>
-                <Badge variant="secondary" className="ml-1 text-[10px] px-1 py-0">
-                  {measurements.length}
-                </Badge>
-              </TabsTrigger>
-            </TabsList>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-border pb-3">
+          <TabsList className="h-10 p-1 bg-muted/60">
+            <TabsTrigger value="domains" className="gap-1.5 text-xs touch-manipulation">
+              <FolderTree className="size-3.5" />
+              <span>Domains & Systems</span>
+              <Badge variant="secondary" className="ml-1 text-[10px] px-1 py-0">
+                {domains.length}
+              </Badge>
+            </TabsTrigger>
+            <TabsTrigger value="sizes" className="gap-1.5 text-xs touch-manipulation">
+              <Layers className="size-3.5" />
+              <span>Size Definitions</span>
+              <Badge variant="secondary" className="ml-1 text-[10px] px-1 py-0">
+                {sizeDefinitions.length}
+              </Badge>
+            </TabsTrigger>
+            <TabsTrigger value="measurements" className="gap-1.5 text-xs touch-manipulation">
+              <Ruler className="size-3.5" />
+              <span>Measurement Dimensions</span>
+              <Badge variant="secondary" className="ml-1 text-[10px] px-1 py-0">
+                {measurements.length}
+              </Badge>
+            </TabsTrigger>
+          </TabsList>
 
-            <div className="flex items-center gap-3">
-              <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={showArchived}
-                  onChange={(e) => setShowArchived(e.target.checked)}
-                  className="rounded border-border text-primary focus:ring-primary size-3.5"
-                />
-                <span>Show archived items</span>
-              </label>
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={showArchived}
+                onChange={(e) => setShowArchived(e.target.checked)}
+                className="rounded border-border text-primary focus:ring-primary size-3.5"
+              />
+              <span>Show archived items</span>
+            </label>
+          </div>
+        </div>
+
+        {/* TAB 1: DOMAINS & SYSTEMS */}
+        <TabsContent value="domains" className="space-y-4 m-0 focus-visible:outline-none">
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Filter domains or systems…"
+                className="h-9 pl-9 text-xs"
+              />
             </div>
           </div>
 
-          {/* TAB 1: DOMAINS & SYSTEMS */}
-          <TabsContent value="domains" className="space-y-4 m-0 focus-visible:outline-none">
-            <div className="flex items-center gap-2">
+          {loading && domains.length === 0 ? (
+            <div className="space-y-4" aria-busy="true">
+              {[1, 2].map((i) => (
+                <PagePanel key={i} className="p-5 border-border space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div className="space-y-2">
+                      <Skeleton className="h-5 w-40" />
+                      <Skeleton className="h-3.5 w-60" />
+                    </div>
+                    <Skeleton className="h-8 w-24" />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border/50">
+                    <Skeleton className="h-16 w-full" />
+                    <Skeleton className="h-16 w-full" />
+                  </div>
+                </PagePanel>
+              ))}
+            </div>
+          ) : visibleDomains.length === 0 ? (
+            <EmptyState
+              icon={FolderTree}
+              title="No sizing domains found"
+              description="Create a domain (e.g. Womenswear, Menswear, Footwear) to organize sizing standards."
+              action={
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setEditingDomain(null);
+                    setDomainModalOpen(true);
+                  }}
+                >
+                  Create Domain
+                </Button>
+              }
+            />
+          ) : (
+            <div className={cn('space-y-4', loading && 'opacity-60 transition-opacity')}>
+              {visibleDomains.map((domain) => {
+                const domainSystems = systems.filter(
+                  (s) => s.sizingDomainId === domain.id && (showArchived || s.status === 'ACTIVE'),
+                );
+                const isBusy = busyId === domain.id;
+
+                return (
+                  <PagePanel key={domain.id} className="p-5 border-border">
+                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 border-b border-border/60 pb-4">
+                      <div>
+                        <div className="flex items-center gap-2.5">
+                          <h3 className="text-base font-semibold text-foreground">{domain.name}</h3>
+                          <StatusBadge status={domain.status} />
+                          <Badge variant="outline" className="text-[10px] uppercase font-mono">
+                            {domain.subjectType}
+                          </Badge>
+                        </div>
+                        <p className="mt-1 font-mono text-xs text-muted-foreground">
+                          Code: {domain.code} · {domainSystems.length} configured system
+                          {domainSystems.length === 1 ? '' : 's'}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {domain.status === 'ACTIVE' ? (
+                          <>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setSystemParentDomainId(domain.id);
+                                setEditingSystem(null);
+                                setSystemModalOpen(true);
+                              }}
+                              className="min-h-9 sm:min-h-8 text-xs gap-1"
+                            >
+                              <Plus className="size-3.5" />
+                              <span>Add System</span>
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                setEditingDomain(domain);
+                                setDomainModalOpen(true);
+                              }}
+                              className="size-8 p-0 text-muted-foreground hover:text-foreground"
+                              title="Edit domain name"
+                            >
+                              <Pencil className="size-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              disabled={isBusy}
+                              onClick={() => void handleToggleDomain(domain)}
+                              className="size-8 p-0 text-muted-foreground hover:text-destructive"
+                              title="Archive domain"
+                            >
+                              <Archive className="size-3.5" />
+                            </Button>
+                          </>
+                        ) : (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={isBusy}
+                            onClick={() => void handleToggleDomain(domain)}
+                            className="text-xs text-success gap-1"
+                          >
+                            <RotateCcw className="size-3.5" />
+                            <span>Restore</span>
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Systems inside this Domain */}
+                    <div className="mt-4">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Regional Sizing Systems
+                      </span>
+                      {domainSystems.length === 0 ? (
+                        <p className="mt-2 text-xs text-muted-foreground/70 italic">
+                          No regional systems configured in this domain. Add a system like
+                          International Alpha (S–XL) or EU Numeric.
+                        </p>
+                      ) : (
+                        <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                          {domainSystems.map((sys) => {
+                            const sysSizes = sizeDefinitions.filter(
+                              (s) => s.sizeSystemId === sys.id,
+                            );
+                            const isSysBusy = busyId === sys.id;
+
+                            return (
+                              <div
+                                key={sys.id}
+                                className="rounded-lg border border-border/80 bg-muted/20 p-3 flex flex-col justify-between gap-2"
+                              >
+                                <div>
+                                  <div className="flex items-center justify-between gap-1.5">
+                                    <strong className="text-xs font-semibold text-foreground truncate">
+                                      {sys.name}
+                                    </strong>
+                                    <StatusBadge status={sys.status} />
+                                  </div>
+                                  <p className="mt-0.5 text-[11px] text-muted-foreground font-mono">
+                                    {sys.code} {sys.regionCode ? `· ${sys.regionCode}` : ''}
+                                  </p>
+                                  <p className="mt-1 text-[11px] text-muted-foreground">
+                                    {sysSizes.length} canonical size
+                                    {sysSizes.length === 1 ? '' : 's'} defined
+                                  </p>
+                                </div>
+
+                                <div className="flex items-center justify-between border-t border-border/40 pt-2 mt-1">
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => {
+                                      setSelectedSystemFilter(sys.id);
+                                      setActiveTab('sizes');
+                                    }}
+                                    className="h-7 text-[11px] text-primary p-0 hover:bg-transparent hover:underline"
+                                  >
+                                    View Sizes ({sysSizes.length})
+                                  </Button>
+                                  <div className="flex items-center gap-1">
+                                    {sys.status === 'ACTIVE' ? (
+                                      <>
+                                        <Button
+                                          variant="ghost"
+                                          size="sm"
+                                          onClick={() => {
+                                            setEditingSystem(sys);
+                                            setSystemModalOpen(true);
+                                          }}
+                                          className="size-7 p-0 text-muted-foreground"
+                                          title="Edit system"
+                                        >
+                                          <Pencil className="size-3" />
+                                        </Button>
+                                        <Button
+                                          variant="ghost"
+                                          size="sm"
+                                          disabled={isSysBusy}
+                                          onClick={() => void handleToggleSystem(sys)}
+                                          className="size-7 p-0 text-muted-foreground hover:text-destructive"
+                                          title="Archive system"
+                                        >
+                                          <Archive className="size-3" />
+                                        </Button>
+                                      </>
+                                    ) : (
+                                      <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        disabled={isSysBusy || domain.status !== 'ACTIVE'}
+                                        onClick={() => void handleToggleSystem(sys)}
+                                        className="size-7 p-0 text-success"
+                                        title="Restore system"
+                                      >
+                                        <RotateCcw className="size-3" />
+                                      </Button>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </PagePanel>
+                );
+              })}
+            </div>
+          )}
+        </TabsContent>
+
+        {/* TAB 2: SIZE DEFINITIONS */}
+        <TabsContent value="sizes" className="space-y-4 m-0 focus-visible:outline-none">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 flex-1">
               <div className="relative flex-1 max-w-sm">
                 <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
                 <Input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Filter domains or systems…"
+                  placeholder="Search size labels or codes…"
                   className="h-9 pl-9 text-xs"
                 />
               </div>
-            </div>
-
-            {loading && domains.length === 0 ? (
-              <div className="space-y-4" aria-busy="true">
-                {[1, 2].map((i) => (
-                  <PagePanel key={i} className="p-5 border-border space-y-4">
-                    <div className="flex items-center justify-between">
-                      <div className="space-y-2">
-                        <Skeleton className="h-5 w-40" />
-                        <Skeleton className="h-3.5 w-60" />
-                      </div>
-                      <Skeleton className="h-8 w-24" />
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border/50">
-                      <Skeleton className="h-16 w-full" />
-                      <Skeleton className="h-16 w-full" />
-                    </div>
-                  </PagePanel>
+              <NativeSelect
+                value={selectedSystemFilter}
+                onChange={(e) => setSelectedSystemFilter(e.target.value)}
+                className="h-9 text-xs max-w-xs bg-card"
+              >
+                <option value="ALL">All Size Systems</option>
+                {systems.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.code})
+                  </option>
                 ))}
-              </div>
-            ) : visibleDomains.length === 0 ? (
-              <EmptyState
-                icon={FolderTree}
-                title="No sizing domains found"
-                description="Create a domain (e.g. Womenswear, Menswear, Footwear) to organize sizing standards."
-                action={
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      setEditingDomain(null);
-                      setDomainModalOpen(true);
-                    }}
-                  >
-                    Create Domain
-                  </Button>
-                }
-              />
-            ) : (
-              <div className={cn('space-y-4', loading && 'opacity-60 transition-opacity')}>
-                {visibleDomains.map((domain) => {
-                  const domainSystems = systems.filter(
-                    (s) =>
-                      s.sizingDomainId === domain.id && (showArchived || s.status === 'ACTIVE'),
-                  );
-                  const isBusy = busyId === domain.id;
-
-                  return (
-                    <PagePanel key={domain.id} className="p-5 border-border">
-                      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 border-b border-border/60 pb-4">
-                        <div>
-                          <div className="flex items-center gap-2.5">
-                            <h3 className="text-base font-semibold text-foreground">
-                              {domain.name}
-                            </h3>
-                            <StatusBadge status={domain.status} />
-                            <Badge variant="outline" className="text-[10px] uppercase font-mono">
-                              {domain.subjectType}
-                            </Badge>
-                          </div>
-                          <p className="mt-1 font-mono text-xs text-muted-foreground">
-                            Code: {domain.code} · {domainSystems.length} configured system
-                            {domainSystems.length === 1 ? '' : 's'}
-                          </p>
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          {domain.status === 'ACTIVE' ? (
-                            <>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => {
-                                  setSystemParentDomainId(domain.id);
-                                  setEditingSystem(null);
-                                  setSystemModalOpen(true);
-                                }}
-                                className="min-h-9 sm:min-h-8 text-xs gap-1"
-                              >
-                                <Plus className="size-3.5" />
-                                <span>Add System</span>
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => {
-                                  setEditingDomain(domain);
-                                  setDomainModalOpen(true);
-                                }}
-                                className="size-8 p-0 text-muted-foreground hover:text-foreground"
-                                title="Edit domain name"
-                              >
-                                <Pencil className="size-3.5" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={isBusy}
-                                onClick={() => void handleToggleDomain(domain)}
-                                className="size-8 p-0 text-muted-foreground hover:text-destructive"
-                                title="Archive domain"
-                              >
-                                <Archive className="size-3.5" />
-                              </Button>
-                            </>
-                          ) : (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={isBusy}
-                              onClick={() => void handleToggleDomain(domain)}
-                              className="text-xs text-success gap-1"
-                            >
-                              <RotateCcw className="size-3.5" />
-                              <span>Restore</span>
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Systems inside this Domain */}
-                      <div className="mt-4">
-                        <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                          Regional Sizing Systems
-                        </span>
-                        {domainSystems.length === 0 ? (
-                          <p className="mt-2 text-xs text-muted-foreground/70 italic">
-                            No regional systems configured in this domain. Add a system like
-                            International Alpha (S–XL) or EU Numeric.
-                          </p>
-                        ) : (
-                          <div className="mt-2.5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                            {domainSystems.map((sys) => {
-                              const sysSizes = sizeDefinitions.filter(
-                                (s) => s.sizeSystemId === sys.id,
-                              );
-                              const isSysBusy = busyId === sys.id;
-
-                              return (
-                                <div
-                                  key={sys.id}
-                                  className="rounded-lg border border-border/80 bg-muted/20 p-3 flex flex-col justify-between gap-2"
-                                >
-                                  <div>
-                                    <div className="flex items-center justify-between gap-1.5">
-                                      <strong className="text-xs font-semibold text-foreground truncate">
-                                        {sys.name}
-                                      </strong>
-                                      <StatusBadge status={sys.status} />
-                                    </div>
-                                    <p className="mt-0.5 text-[11px] text-muted-foreground font-mono">
-                                      {sys.code} {sys.regionCode ? `· ${sys.regionCode}` : ''}
-                                    </p>
-                                    <p className="mt-1 text-[11px] text-muted-foreground">
-                                      {sysSizes.length} canonical size
-                                      {sysSizes.length === 1 ? '' : 's'} defined
-                                    </p>
-                                  </div>
-
-                                  <div className="flex items-center justify-between border-t border-border/40 pt-2 mt-1">
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      onClick={() => {
-                                        setSelectedSystemFilter(sys.id);
-                                        setActiveTab('sizes');
-                                      }}
-                                      className="h-7 text-[11px] text-primary p-0 hover:bg-transparent hover:underline"
-                                    >
-                                      View Sizes ({sysSizes.length})
-                                    </Button>
-                                    <div className="flex items-center gap-1">
-                                      {sys.status === 'ACTIVE' ? (
-                                        <>
-                                          <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            onClick={() => {
-                                              setEditingSystem(sys);
-                                              setSystemModalOpen(true);
-                                            }}
-                                            className="size-7 p-0 text-muted-foreground"
-                                            title="Edit system"
-                                          >
-                                            <Pencil className="size-3" />
-                                          </Button>
-                                          <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            disabled={isSysBusy}
-                                            onClick={() => void handleToggleSystem(sys)}
-                                            className="size-7 p-0 text-muted-foreground hover:text-destructive"
-                                            title="Archive system"
-                                          >
-                                            <Archive className="size-3" />
-                                          </Button>
-                                        </>
-                                      ) : (
-                                        <Button
-                                          variant="ghost"
-                                          size="sm"
-                                          disabled={isSysBusy || domain.status !== 'ACTIVE'}
-                                          onClick={() => void handleToggleSystem(sys)}
-                                          className="size-7 p-0 text-success"
-                                          title="Restore system"
-                                        >
-                                          <RotateCcw className="size-3" />
-                                        </Button>
-                                      )}
-                                    </div>
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    </PagePanel>
-                  );
-                })}
-              </div>
-            )}
-          </TabsContent>
-
-          {/* TAB 2: SIZE DEFINITIONS */}
-          <TabsContent value="sizes" className="space-y-4 m-0 focus-visible:outline-none">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2 flex-1">
-                <div className="relative flex-1 max-w-sm">
-                  <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
-                  <Input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search size labels or codes…"
-                    className="h-9 pl-9 text-xs"
-                  />
-                </div>
-                <NativeSelect
-                  value={selectedSystemFilter}
-                  onChange={(e) => setSelectedSystemFilter(e.target.value)}
-                  className="h-9 text-xs max-w-xs bg-card"
-                >
-                  <option value="ALL">All Size Systems</option>
-                  {systems.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.code})
-                    </option>
-                  ))}
-                </NativeSelect>
-              </div>
+              </NativeSelect>
             </div>
+          </div>
 
-            {loading && sizeDefinitions.length === 0 ? (
-              <PagePanel className="p-0 border-border overflow-hidden" aria-busy="true">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-muted/40 font-semibold text-muted-foreground border-b border-border">
-                      <tr>
-                        <th className="px-4 py-3">Label</th>
-                        <th className="px-4 py-3">Code</th>
-                        <th className="px-4 py-3">Size System</th>
-                        <th className="px-4 py-3">Deterministic Sort Order</th>
-                        <th className="px-4 py-3">Status</th>
-                        <th className="px-4 py-3 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border/40">
-                      <TableSkeletonRows
-                        columns={6}
-                        rows={6}
-                        columnWidths={['w-20', 'w-16', 'w-32', 'w-16', 'w-20', 'w-12 ml-auto']}
-                      />
-                    </tbody>
-                  </table>
-                </div>
-              </PagePanel>
-            ) : visibleSizes.length === 0 ? (
-              <EmptyState
-                icon={Layers}
-                title="No size definitions found"
-                description="Add canonical sizes (such as S, M, L, XL, 38, 40) under an active size system."
-                action={
-                  <Button
-                    size="sm"
-                    disabled={activeSystems.length === 0}
-                    onClick={() => {
-                      setEditingSize(null);
-                      setSizeParentSystemId(
-                        selectedSystemFilter !== 'ALL'
-                          ? selectedSystemFilter
-                          : (activeSystems[0]?.id ?? ''),
-                      );
-                      setSizeModalOpen(true);
-                    }}
+          {loading && sizeDefinitions.length === 0 ? (
+            <PagePanel className="p-0 border-border overflow-hidden" aria-busy="true">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-muted/40 font-semibold text-muted-foreground border-b border-border">
+                    <tr>
+                      <th className="px-4 py-3">Label</th>
+                      <th className="px-4 py-3">Code</th>
+                      <th className="px-4 py-3">Size System</th>
+                      <th className="px-4 py-3">Deterministic Sort Order</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/40">
+                    <TableSkeletonRows
+                      columns={6}
+                      rows={6}
+                      columnWidths={['w-20', 'w-16', 'w-32', 'w-16', 'w-20', 'w-12 ml-auto']}
+                    />
+                  </tbody>
+                </table>
+              </div>
+            </PagePanel>
+          ) : visibleSizes.length === 0 ? (
+            <EmptyState
+              icon={Layers}
+              title="No size definitions found"
+              description="Add canonical sizes (such as S, M, L, XL, 38, 40) under an active size system."
+              action={
+                <Button
+                  size="sm"
+                  disabled={activeSystems.length === 0}
+                  onClick={() => {
+                    setEditingSize(null);
+                    setSizeParentSystemId(
+                      selectedSystemFilter !== 'ALL'
+                        ? selectedSystemFilter
+                        : (activeSystems[0]?.id ?? ''),
+                    );
+                    setSizeModalOpen(true);
+                  }}
+                >
+                  Add Size Definition
+                </Button>
+              }
+            />
+          ) : (
+            <PagePanel className="p-0 border-border overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-muted/40 font-semibold text-muted-foreground border-b border-border">
+                    <tr>
+                      <th className="px-4 py-3">Label</th>
+                      <th className="px-4 py-3">Code</th>
+                      <th className="px-4 py-3">Size System</th>
+                      <th className="px-4 py-3">Deterministic Sort Order</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody
+                    className={cn(
+                      'divide-y divide-border/40',
+                      loading && 'opacity-60 transition-opacity',
+                    )}
                   >
-                    Add Size Definition
-                  </Button>
-                }
-              />
-            ) : (
-              <PagePanel className="p-0 border-border overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-muted/40 font-semibold text-muted-foreground border-b border-border">
-                      <tr>
-                        <th className="px-4 py-3">Label</th>
-                        <th className="px-4 py-3">Code</th>
-                        <th className="px-4 py-3">Size System</th>
-                        <th className="px-4 py-3">Deterministic Sort Order</th>
-                        <th className="px-4 py-3">Status</th>
-                        <th className="px-4 py-3 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className={cn('divide-y divide-border/40', loading && 'opacity-60 transition-opacity')}>
-                      {visibleSizes.map((size) => {
-                        const system = systems.find((s) => s.id === size.sizeSystemId);
-                        const isBusy = busyId === size.id;
+                    {visibleSizes.map((size) => {
+                      const system = systems.find((s) => s.id === size.sizeSystemId);
+                      const isBusy = busyId === size.id;
 
-                        return (
-                          <tr key={size.id} className="hover:bg-muted/30 transition-colors">
-                            <td className="px-4 py-3">
-                              <strong className="font-semibold text-foreground text-sm font-mono">
-                                {size.label}
-                              </strong>
-                            </td>
-                            <td className="px-4 py-3 font-mono text-muted-foreground">
-                              {size.code}
-                            </td>
-                            <td className="px-4 py-3 text-foreground">
-                              {system?.name ?? 'Unknown system'}
-                            </td>
-                            <td className="px-4 py-3 font-mono text-muted-foreground tabular-nums">
-                              {size.sortOrder}
-                            </td>
-                            <td className="px-4 py-3">
-                              <StatusBadge status={size.status} />
-                            </td>
-                            <td className="px-4 py-3 text-right">
-                              <div className="inline-flex items-center gap-1">
-                                {size.status === 'ACTIVE' ? (
-                                  <>
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      onClick={() => {
-                                        setEditingSize(size);
-                                        setSizeParentSystemId(size.sizeSystemId);
-                                        setSizeModalOpen(true);
-                                      }}
-                                      className="size-7 p-0 text-muted-foreground"
-                                      title="Edit size"
-                                    >
-                                      <Pencil className="size-3.5" />
-                                    </Button>
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      disabled={isBusy}
-                                      onClick={() => void handleToggleSize(size)}
-                                      className="size-7 p-0 text-muted-foreground hover:text-destructive"
-                                      title="Archive size"
-                                    >
-                                      <Archive className="size-3.5" />
-                                    </Button>
-                                  </>
-                                ) : (
+                      return (
+                        <tr key={size.id} className="hover:bg-muted/30 transition-colors">
+                          <td className="px-4 py-3">
+                            <strong className="font-semibold text-foreground text-sm font-mono">
+                              {size.label}
+                            </strong>
+                          </td>
+                          <td className="px-4 py-3 font-mono text-muted-foreground">{size.code}</td>
+                          <td className="px-4 py-3 text-foreground">
+                            {system?.name ?? 'Unknown system'}
+                          </td>
+                          <td className="px-4 py-3 font-mono text-muted-foreground tabular-nums">
+                            {size.sortOrder}
+                          </td>
+                          <td className="px-4 py-3">
+                            <StatusBadge status={size.status} />
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <div className="inline-flex items-center gap-1">
+                              {size.status === 'ACTIVE' ? (
+                                <>
                                   <Button
                                     variant="ghost"
                                     size="sm"
-                                    disabled={isBusy || system?.status !== 'ACTIVE'}
-                                    onClick={() => void handleToggleSize(size)}
-                                    className="size-7 p-0 text-success"
-                                    title="Restore size"
+                                    onClick={() => {
+                                      setEditingSize(size);
+                                      setSizeParentSystemId(size.sizeSystemId);
+                                      setSizeModalOpen(true);
+                                    }}
+                                    className="size-7 p-0 text-muted-foreground"
+                                    title="Edit size"
                                   >
-                                    <RotateCcw className="size-3.5" />
+                                    <Pencil className="size-3.5" />
                                   </Button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </PagePanel>
-            )}
-          </TabsContent>
-
-          {/* TAB 3: MEASUREMENT DIMENSIONS */}
-          <TabsContent value="measurements" className="space-y-4 m-0 focus-visible:outline-none">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2 flex-1">
-                <div className="relative flex-1 max-w-sm">
-                  <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
-                  <Input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search dimensions (chest, waist, length)…"
-                    className="h-9 pl-9 text-xs"
-                  />
-                </div>
-                <NativeSelect
-                  value={selectedDomainFilter}
-                  onChange={(e) => setSelectedDomainFilter(e.target.value)}
-                  className="h-9 text-xs max-w-xs bg-card"
-                >
-                  <option value="ALL">All Sizing Domains</option>
-                  {domains.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </div>
-            </div>
-
-            {loading && measurements.length === 0 ? (
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true">
-                {[1, 2, 3, 4, 5, 6].map((i) => (
-                  <PagePanel key={i} className="p-4 flex flex-col justify-between gap-3 border-border">
-                    <div className="space-y-2">
-                      <div className="flex items-start justify-between gap-2">
-                        <Skeleton className="h-4 w-28" />
-                        <Skeleton className="h-5 w-16" />
-                      </div>
-                      <Skeleton className="h-3 w-40" />
-                      <Skeleton className="h-8 w-full" />
-                    </div>
-                  </PagePanel>
-                ))}
-              </div>
-            ) : visibleMeasurements.length === 0 ? (
-              <EmptyState
-                icon={Ruler}
-                title="No measurement dimensions found"
-                description="Create measurement dimensions (such as Chest, Waist, Inseam, Sleeve) to use as chart columns."
-                action={
-                  <Button
-                    size="sm"
-                    disabled={activeDomains.length === 0}
-                    onClick={() => {
-                      setEditingMeasurement(null);
-                      setMeasurementParentDomainId(
-                        selectedDomainFilter !== 'ALL'
-                          ? selectedDomainFilter
-                          : (activeDomains[0]?.id ?? ''),
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    disabled={isBusy}
+                                    onClick={() => void handleToggleSize(size)}
+                                    className="size-7 p-0 text-muted-foreground hover:text-destructive"
+                                    title="Archive size"
+                                  >
+                                    <Archive className="size-3.5" />
+                                  </Button>
+                                </>
+                              ) : (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={isBusy || system?.status !== 'ACTIVE'}
+                                  onClick={() => void handleToggleSize(size)}
+                                  className="size-7 p-0 text-success"
+                                  title="Restore size"
+                                >
+                                  <RotateCcw className="size-3.5" />
+                                </Button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
                       );
-                      setMeasurementModalOpen(true);
-                    }}
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </PagePanel>
+          )}
+        </TabsContent>
+
+        {/* TAB 3: MEASUREMENT DIMENSIONS */}
+        <TabsContent value="measurements" className="space-y-4 m-0 focus-visible:outline-none">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 flex-1">
+              <div className="relative flex-1 max-w-sm">
+                <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search dimensions (chest, waist, length)…"
+                  className="h-9 pl-9 text-xs"
+                />
+              </div>
+              <NativeSelect
+                value={selectedDomainFilter}
+                onChange={(e) => setSelectedDomainFilter(e.target.value)}
+                className="h-9 text-xs max-w-xs bg-card"
+              >
+                <option value="ALL">All Sizing Domains</option>
+                {domains.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+          </div>
+
+          {loading && measurements.length === 0 ? (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true">
+              {[1, 2, 3, 4, 5, 6].map((i) => (
+                <PagePanel
+                  key={i}
+                  className="p-4 flex flex-col justify-between gap-3 border-border"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <Skeleton className="h-4 w-28" />
+                      <Skeleton className="h-5 w-16" />
+                    </div>
+                    <Skeleton className="h-3 w-40" />
+                    <Skeleton className="h-8 w-full" />
+                  </div>
+                </PagePanel>
+              ))}
+            </div>
+          ) : visibleMeasurements.length === 0 ? (
+            <EmptyState
+              icon={Ruler}
+              title="No measurement dimensions found"
+              description="Create measurement dimensions (such as Chest, Waist, Inseam, Sleeve) to use as chart columns."
+              action={
+                <Button
+                  size="sm"
+                  disabled={activeDomains.length === 0}
+                  onClick={() => {
+                    setEditingMeasurement(null);
+                    setMeasurementParentDomainId(
+                      selectedDomainFilter !== 'ALL'
+                        ? selectedDomainFilter
+                        : (activeDomains[0]?.id ?? ''),
+                    );
+                    setMeasurementModalOpen(true);
+                  }}
+                >
+                  Add Dimension
+                </Button>
+              }
+            />
+          ) : (
+            <div
+              className={cn(
+                'grid gap-3 sm:grid-cols-2 lg:grid-cols-3',
+                loading && 'opacity-60 transition-opacity',
+              )}
+            >
+              {visibleMeasurements.map((m) => {
+                const domain = domains.find((d) => d.id === m.sizingDomainId);
+                const isBusy = busyId === m.id;
+
+                return (
+                  <PagePanel
+                    key={m.id}
+                    className="p-4 flex flex-col justify-between gap-3 border-border"
                   >
-                    Add Dimension
-                  </Button>
-                }
-              />
-            ) : (
-              <div className={cn('grid gap-3 sm:grid-cols-2 lg:grid-cols-3', loading && 'opacity-60 transition-opacity')}>
-                {visibleMeasurements.map((m) => {
-                  const domain = domains.find((d) => d.id === m.sizingDomainId);
-                  const isBusy = busyId === m.id;
-
-                  return (
-                    <PagePanel
-                      key={m.id}
-                      className="p-4 flex flex-col justify-between gap-3 border-border"
-                    >
-                      <div>
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <h4 className="text-sm font-semibold text-foreground">{m.name}</h4>
-                            <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                              {m.code} · {domain?.name ?? 'Unknown domain'}
-                            </p>
-                          </div>
-                          <StatusBadge status={m.status} />
-                        </div>
-
-                        <div className="mt-2.5 flex items-center gap-2">
-                          <Badge variant="outline" className="text-[10px] font-mono">
-                            Unit: {m.defaultUnit}
-                          </Badge>
-                          <Badge variant="secondary" className="text-[10px] uppercase font-mono">
-                            {m.subjectType}
-                          </Badge>
-                        </div>
-
-                        {m.description ? (
-                          <p className="mt-2 text-xs text-muted-foreground line-clamp-2">
-                            {m.description}
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h4 className="text-sm font-semibold text-foreground">{m.name}</h4>
+                          <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                            {m.code} · {domain?.name ?? 'Unknown domain'}
                           </p>
-                        ) : null}
-
-                        {m.instructions ? (
-                          <p className="mt-1 text-[11px] italic text-muted-foreground/80 line-clamp-2">
-                            Measuring: {m.instructions}
-                          </p>
-                        ) : null}
+                        </div>
+                        <StatusBadge status={m.status} />
                       </div>
 
-                      <div className="flex items-center justify-between border-t border-border/40 pt-2.5">
-                        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                          Order: {m.sortOrder}
-                        </span>
-                        <div className="flex items-center gap-1">
-                          {m.status === 'ACTIVE' ? (
-                            <>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => {
-                                  setEditingMeasurement(m);
-                                  setMeasurementParentDomainId(m.sizingDomainId);
-                                  setMeasurementModalOpen(true);
-                                }}
-                                className="size-7 p-0 text-muted-foreground"
-                                title="Edit dimension"
-                              >
-                                <Pencil className="size-3.5" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={isBusy}
-                                onClick={() => void handleToggleMeasurement(m)}
-                                className="size-7 p-0 text-muted-foreground hover:text-destructive"
-                                title="Archive dimension"
-                              >
-                                <Archive className="size-3.5" />
-                              </Button>
-                            </>
-                          ) : (
+                      <div className="mt-2.5 flex items-center gap-2">
+                        <Badge variant="outline" className="text-[10px] font-mono">
+                          Unit: {m.defaultUnit}
+                        </Badge>
+                        <Badge variant="secondary" className="text-[10px] uppercase font-mono">
+                          {m.subjectType}
+                        </Badge>
+                      </div>
+
+                      {m.description ? (
+                        <p className="mt-2 text-xs text-muted-foreground line-clamp-2">
+                          {m.description}
+                        </p>
+                      ) : null}
+
+                      {m.instructions ? (
+                        <p className="mt-1 text-[11px] italic text-muted-foreground/80 line-clamp-2">
+                          Measuring: {m.instructions}
+                        </p>
+                      ) : null}
+                    </div>
+
+                    <div className="flex items-center justify-between border-t border-border/40 pt-2.5">
+                      <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                        Order: {m.sortOrder}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {m.status === 'ACTIVE' ? (
+                          <>
                             <Button
                               variant="ghost"
                               size="sm"
-                              disabled={isBusy || domain?.status !== 'ACTIVE'}
-                              onClick={() => void handleToggleMeasurement(m)}
-                              className="size-7 p-0 text-success"
-                              title="Restore dimension"
+                              onClick={() => {
+                                setEditingMeasurement(m);
+                                setMeasurementParentDomainId(m.sizingDomainId);
+                                setMeasurementModalOpen(true);
+                              }}
+                              className="size-7 p-0 text-muted-foreground"
+                              title="Edit dimension"
                             >
-                              <RotateCcw className="size-3.5" />
+                              <Pencil className="size-3.5" />
                             </Button>
-                          )}
-                        </div>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              disabled={isBusy}
+                              onClick={() => void handleToggleMeasurement(m)}
+                              className="size-7 p-0 text-muted-foreground hover:text-destructive"
+                              title="Archive dimension"
+                            >
+                              <Archive className="size-3.5" />
+                            </Button>
+                          </>
+                        ) : (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={isBusy || domain?.status !== 'ACTIVE'}
+                            onClick={() => void handleToggleMeasurement(m)}
+                            className="size-7 p-0 text-success"
+                            title="Restore dimension"
+                          >
+                            <RotateCcw className="size-3.5" />
+                          </Button>
+                        )}
                       </div>
-                    </PagePanel>
-                  );
-                })}
-              </div>
-            )}
-          </TabsContent>
-        </Tabs>
+                    </div>
+                  </PagePanel>
+                );
+              })}
+            </div>
+          )}
+        </TabsContent>
+      </Tabs>
 
       <StandardsDialogs
         activeDomains={activeDomains}

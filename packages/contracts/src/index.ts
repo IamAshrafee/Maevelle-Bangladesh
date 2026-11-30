@@ -2,6 +2,7 @@ export * from './checkout-delivery.js';
 export * from './checkout.js';
 export * from './finance-safety.js';
 /** Explicit transport DTOs shared by API clients; domain entities stay private to their owners. */
+import type { PublicAnnouncementDto } from './announcements.js';
 import type { CustomerLifecycleStageDto } from './crm.js';
 import type { VerifiedReceiptDto } from './checkout-payment.js';
 
@@ -997,7 +998,7 @@ export interface StorefrontContextDto {
   readonly currency: string;
   readonly locale: string;
   readonly announcement?: string;
-  readonly announcements?: readonly import('./announcements.js').PublicAnnouncementDto[];
+  readonly announcements?: readonly PublicAnnouncementDto[];
 }
 
 export * from './storefront-discovery.js';

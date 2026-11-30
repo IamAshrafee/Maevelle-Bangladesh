@@ -47,13 +47,23 @@ export function AnalyticsConsent() {
             Optional measurement stays off until you choose.
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
-            <Button className="min-h-12" size="sm" variant="outline" onClick={() => void savePrivacyChoices(false, false)}>
+            <Button
+              className="min-h-12"
+              size="sm"
+              variant="outline"
+              onClick={() => void savePrivacyChoices(false, false)}
+            >
               Decline optional purposes
             </Button>
             <Button className="min-h-12" size="sm" variant="outline" onClick={() => setOpen(true)}>
               Choose preferences
             </Button>
-            <Button className="min-h-12" size="sm" variant="ghost" onClick={() => setDismissed(true)}>
+            <Button
+              className="min-h-12"
+              size="sm"
+              variant="ghost"
+              onClick={() => setDismissed(true)}
+            >
               Not now
             </Button>
           </div>

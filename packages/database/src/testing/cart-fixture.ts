@@ -39,7 +39,10 @@ export async function isolatedCartDatabase() {
 }
 export async function cartFixture(
   database: Pick<DatabaseClient, 'db'>,
-  seedOpeningStock: (db: Parameters<typeof adjustInventory>[0], input: Parameters<typeof adjustInventory>[1]) => Promise<unknown> = adjustInventory,
+  seedOpeningStock: (
+    db: Parameters<typeof adjustInventory>[0],
+    input: Parameters<typeof adjustInventory>[1],
+  ) => Promise<unknown> = adjustInventory,
 ) {
   const code = `cart-${crypto.randomUUID()}`;
   const org = await createOrganization(database.db, {
@@ -97,5 +100,41 @@ export async function cartFixture(
     // Keep the synthetic price unambiguously current across host/database clock skew.
     effectiveFrom: new Date(Date.now() - 60_000),
   });
-  return { organizationId, code, actorId, productId: product.rows[0]!.id, variantId };
+  return {
+    organizationId,
+    code,
+    actorId,
+    productId: product.rows[0]!.id,
+    variantId,
+  };
+}
+
+/** Populate a Cart fixture before migration 3230 introduced pending costing positions. */
+export function legacyCartFixture(database: Pick<DatabaseClient, 'db'>) {
+  return cartFixture(database, async (db, stock) => {
+    await sql`
+        with item as (
+          insert into inventory.inventory_items (organization_id, variant_id)
+          values (${stock.organizationId}, ${stock.variantId}) returning id
+        ), opening as (
+          insert into inventory.inventory_transactions (organization_id, transaction_type, reason_code, created_by_actor_id)
+          values (${stock.organizationId}, 'OPENING_BALANCE', 'OPENING_BALANCE', ${stock.actorId}) returning id
+        ), level as (
+          insert into inventory.inventory_levels (organization_id, inventory_item_id, location_id, sellable_quantity)
+          select ${stock.organizationId}, item.id, ${stock.locationId}, ${stock.quantityDelta}::numeric from item
+        ), condition as (
+          insert into inventory.inventory_level_conditions (organization_id, inventory_item_id, location_id, condition_code, quantity)
+          select ${stock.organizationId}, item.id, ${stock.locationId}, ${stock.condition}, ${stock.quantityDelta}::numeric from item
+        ), movement as (
+          insert into inventory.inventory_movement_lines
+            (organization_id, inventory_transaction_id, inventory_item_id, location_id, condition_code, quantity_delta)
+          select ${stock.organizationId}, opening.id, item.id, ${stock.locationId}, ${stock.condition}, ${stock.quantityDelta}::numeric
+          from item cross join opening
+        )
+        insert into costing.unvalued_inventory_additions
+          (organization_id, inventory_transaction_id, inventory_item_id, location_id, condition_code, quantity, reason_code)
+        select ${stock.organizationId}, opening.id, item.id, ${stock.locationId}, ${stock.condition}, ${stock.quantityDelta}::numeric, 'OPENING_BALANCE'
+        from item cross join opening
+      `.execute(db);
+  });
 }

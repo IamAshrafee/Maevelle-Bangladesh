@@ -4,7 +4,6 @@ import { useState } from 'react';
 import {
   Ban,
   ShieldAlert,
-  Search,
   Plus,
   Copy,
   Check,
@@ -195,11 +194,13 @@ export function EmailSuppressionsTab({ suppressions, onRefresh }: EmailSuppressi
         <Card className="border-border shadow-2xs">
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-semibold flex items-center gap-1.5 text-foreground">
-              <Info className="size-3.5 shrink-0 text-primary" aria-hidden="true" /> Reputation Shield
+              <Info className="size-3.5 shrink-0 text-primary" aria-hidden="true" /> Reputation
+              Shield
             </CardTitle>
           </CardHeader>
           <CardContent className="text-[11px] text-muted-foreground leading-snug">
-            Suppressed addresses preserve mailbox reputation across Gmail and Yahoo, preventing account blacklisting.
+            Suppressed addresses preserve mailbox reputation across Gmail and Yahoo, preventing
+            account blacklisting.
           </CardContent>
         </Card>
       </div>
@@ -312,7 +313,9 @@ export function EmailSuppressionsTab({ suppressions, onRefresh }: EmailSuppressi
                   {/* Email Address with Copy Button */}
                   <TableCell className="pl-4 font-mono font-medium text-xs text-foreground">
                     <div className="flex items-center gap-1.5">
-                      <span className="truncate max-w-[140px] sm:max-w-xs">{item.normalized_email}</span>
+                      <span className="truncate max-w-[140px] sm:max-w-xs">
+                        {item.normalized_email}
+                      </span>
                       <TooltipProvider delay={100}>
                         <Tooltip>
                           <TooltipTrigger
@@ -346,8 +349,8 @@ export function EmailSuppressionsTab({ suppressions, onRefresh }: EmailSuppressi
                         item.reason === 'COMPLAINT'
                           ? 'destructive'
                           : item.reason === 'HARD_BOUNCE'
-                          ? 'outline'
-                          : 'secondary'
+                            ? 'outline'
+                            : 'secondary'
                       }
                       className="text-[10px]"
                     >
@@ -368,7 +371,11 @@ export function EmailSuppressionsTab({ suppressions, onRefresh }: EmailSuppressi
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 text-muted-foreground font-medium text-xs">
-                        <CheckCircle2 className="size-3 text-emerald-600 shrink-0" aria-hidden="true" /> Cleared
+                        <CheckCircle2
+                          className="size-3 text-emerald-600 shrink-0"
+                          aria-hidden="true"
+                        />{' '}
+                        Cleared
                       </span>
                     )}
                   </TableCell>
@@ -407,7 +414,10 @@ export function EmailSuppressionsTab({ suppressions, onRefresh }: EmailSuppressi
 
           {filtered.length === 0 ? (
             <div className="flex flex-col items-center justify-center p-12 text-center text-muted-foreground">
-              <CheckCircle2 className="mb-2 size-8 text-emerald-600 opacity-60" aria-hidden="true" />
+              <CheckCircle2
+                className="mb-2 size-8 text-emerald-600 opacity-60"
+                aria-hidden="true"
+              />
               <p className="font-semibold text-sm text-foreground">
                 No matching email suppressions
               </p>

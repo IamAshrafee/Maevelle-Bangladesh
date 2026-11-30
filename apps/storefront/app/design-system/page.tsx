@@ -1914,8 +1914,18 @@ export default function StorefrontDesignSystemPage() {
               <AnnouncementBar
                 dismissible={false}
                 messages={[
-                  { id: 'new', text: 'Discover our new arrivals', link: { label: 'Shop now', href: '/new-arrivals' }, endsAt: null },
-                  { id: 'sample', text: 'নতুন কালেকশন এখন পাওয়া যাচ্ছে', link: null, endsAt: null },
+                  {
+                    id: 'new',
+                    text: 'Discover our new arrivals',
+                    link: { label: 'Shop now', href: '/new-arrivals' },
+                    endsAt: null,
+                  },
+                  {
+                    id: 'sample',
+                    text: 'নতুন কালেকশন এখন পাওয়া যাচ্ছে',
+                    link: null,
+                    endsAt: null,
+                  },
                 ]}
               />
             </div>

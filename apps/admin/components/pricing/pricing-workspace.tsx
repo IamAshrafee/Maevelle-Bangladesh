@@ -2,12 +2,7 @@
 
 import * as React from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import {
-  AlertCircle,
-  CheckCircle2,
-  Plus,
-  X,
-} from 'lucide-react';
+import { AlertCircle, CheckCircle2, Plus, X } from 'lucide-react';
 
 import {
   AdminPage,
@@ -27,11 +22,7 @@ import { CreatePriceSheet } from './create-price-sheet';
 import { QuickPriceDialog } from './quick-price-dialog';
 import { VariantHistoryDrawer } from './variant-history-drawer';
 import { ArchivePriceDialog } from './archive-price-dialog';
-import {
-  getScheduleCategory,
-  type CatalogProductSummary,
-  type VariantPriceItem,
-} from './types';
+import { getScheduleCategory, type CatalogProductSummary, type VariantPriceItem } from './types';
 
 export function PricingWorkspace() {
   const [prices, setPrices] = React.useState<readonly VariantPriceItem[]>([]);
@@ -142,7 +133,13 @@ export function PricingWorkspace() {
         const matchesVariant = item.variantTitle?.toLowerCase().includes(q);
         const matchesCurrency = item.currency?.toLowerCase().includes(q);
         const matchesAmount = item.amount?.includes(q);
-        if (!matchesProduct && !matchesSku && !matchesVariant && !matchesCurrency && !matchesAmount) {
+        if (
+          !matchesProduct &&
+          !matchesSku &&
+          !matchesVariant &&
+          !matchesCurrency &&
+          !matchesAmount
+        ) {
           return false;
         }
       }
@@ -180,10 +177,7 @@ export function PricingWorkspace() {
               onRefresh={() => void loadWorkspaceData(true)}
               tooltip="Refresh pricing records"
             />
-            <Button
-              onClick={() => setCreateSheetOpen(true)}
-              className="gap-1.5 shadow-2xs"
-            >
+            <Button onClick={() => setCreateSheetOpen(true)} className="gap-1.5 shadow-2xs">
               <Plus className="size-4" aria-hidden="true" />
               <span>Set Variant Price</span>
             </Button>
@@ -318,4 +312,3 @@ export function PricingWorkspace() {
     </AdminPage>
   );
 }
-

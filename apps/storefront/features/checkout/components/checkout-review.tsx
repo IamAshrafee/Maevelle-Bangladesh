@@ -62,12 +62,7 @@ export function CheckoutReview() {
   }
 
   const isEmpty =
-    !draft &&
-    !orderStage &&
-    !busy &&
-    !pending &&
-    !state.guestCandidate &&
-    !state.issue;
+    !draft && !orderStage && !busy && !pending && !state.guestCandidate && !state.issue;
 
   if (!draft && !orderStage && !state.guestCandidate && !state.issue && busy) {
     return (

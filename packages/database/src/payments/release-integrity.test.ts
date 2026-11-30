@@ -32,10 +32,21 @@ const key = () => crypto.randomUUID();
 
 it('boots above legacy Finance suffix gaps, retains seven digits and rolls sequence allocation back atomically', async () => {
   const f = await manualPaymentFixture(db());
-  await sql`insert into finance.finance_transactions(organization_id,transaction_number,transaction_type,description,created_by)
-    values(${f.organizationId},'FIN-999999','EXTERNAL_ADJUSTMENT','Synthetic legacy gap',${f.owner})`.execute(
-    db(),
-  );
+  await db()
+    .transaction()
+    .execute(async (tx) => {
+      const posting = await sql<{ id: string }>`
+      insert into finance.finance_transactions
+        (organization_id, transaction_number, transaction_type, description, created_by)
+      values (${f.organizationId}, 'FIN-999999', 'EXTERNAL_ADJUSTMENT', 'Synthetic legacy gap', ${f.owner})
+      returning id
+    `.execute(tx);
+      await sql`
+      insert into finance.financial_account_entries
+        (organization_id, financial_account_id, finance_transaction_id, amount_delta, currency_code)
+      values (${f.organizationId}, ${f.accountId}, ${posting.rows[0]!.id}, 1, 'BDT')
+    `.execute(tx);
+    });
   await expect(
     db()
       .transaction()

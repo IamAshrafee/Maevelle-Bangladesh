@@ -85,7 +85,8 @@ export default async function ProductPage({ params, searchParams }: ProductRoute
 
   const breadcrumbItems = buildProductBreadcrumbs(product, categories);
   const viewVariant =
-    initialVariant ?? product.variants.find((variant) => variant.available && variant.price) ??
+    initialVariant ??
+    product.variants.find((variant) => variant.available && variant.price) ??
     product.variants.find((variant) => variant.price);
 
   const breadcrumb = breadcrumbJsonLd(

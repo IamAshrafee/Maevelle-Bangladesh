@@ -3,7 +3,7 @@ import { sql } from 'kysely';
 import { Migrator } from 'kysely/migration';
 import { migrationProvider } from '../migrations/index.js';
 import { runMigrations } from '../migrate.js';
-import { isolatedCartDatabase, cartFixture } from '../testing/cart-fixture.js';
+import { isolatedCartDatabase, cartFixture, legacyCartFixture } from '../testing/cart-fixture.js';
 import { checkoutDeliveryUpgradeCase } from './delivery-upgrade-case.js';
 import { normalizeDeliveryContact } from '../customers/delivery-contact.js';
 
@@ -17,9 +17,9 @@ describe('Phase 02A populated 3219 upgrade and referential integrity', () => {
       provider: migrationProvider,
     }).migrateTo('3219_checkout_foundation');
     if (previous.error) throw previous.error;
-    f = await cartFixture(isolation.database);
+    f = await legacyCartFixture(isolation.database);
     await checkoutDeliveryUpgradeCase.before(isolation.database.db, f.organizationId);
-    expect((await runMigrations(isolation.database.db)).executed).toEqual([
+    const expectedMigrations = [
       '3220_checkout_delivery',
       '3221_checkout_quotes',
       '3222_manual_payment_integrity',
@@ -28,7 +28,10 @@ describe('Phase 02A populated 3219 upgrade and referential integrity', () => {
       '3225_privacy_preferences',
       '3226_retail_money_settlement',
       '3227_checkout_delivery_areas',
-    ]);
+    ];
+    expect(
+      (await runMigrations(isolation.database.db)).executed.slice(0, expectedMigrations.length),
+    ).toEqual(expectedMigrations);
     await checkoutDeliveryUpgradeCase.after(isolation.database.db, f.organizationId);
   }, 60000);
   afterAll(async () => {

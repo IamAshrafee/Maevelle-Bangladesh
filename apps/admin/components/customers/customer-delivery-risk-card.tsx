@@ -64,7 +64,10 @@ export function CustomerDeliveryRiskCard({
   const visibleOutcomes = showAllOutcomes ? recentOutcomes : recentOutcomes.slice(0, 3);
 
   return (
-    <section className="rounded-xl border bg-card shadow-sm" aria-label="Customer Delivery Intelligence">
+    <section
+      className="rounded-xl border bg-card shadow-sm"
+      aria-label="Customer Delivery Intelligence"
+    >
       <div className="flex items-center justify-between border-b px-6 py-4">
         <div className="flex items-center gap-2">
           <Truck className="size-4 text-primary" aria-hidden="true" />
@@ -88,7 +91,9 @@ export function CustomerDeliveryRiskCard({
 
           <div className="rounded-lg border bg-muted/20 p-3">
             <span className="text-[11px] font-medium text-muted-foreground">RTO / Returned</span>
-            <p className={`mt-1 text-lg font-bold font-mono tabular-nums ${history.rtoCount > 0 ? 'text-rose-700 dark:text-rose-400' : 'text-foreground'}`}>
+            <p
+              className={`mt-1 text-lg font-bold font-mono tabular-nums ${history.rtoCount > 0 ? 'text-rose-700 dark:text-rose-400' : 'text-foreground'}`}
+            >
               {history.rtoCount}
             </p>
             <span className="text-[10px] text-muted-foreground font-mono tabular-nums">

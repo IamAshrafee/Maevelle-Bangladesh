@@ -341,7 +341,13 @@ export function OperationsConsole() {
               <NativeSelectOption value="purchases">Purchases</NativeSelectOption>
               <NativeSelectOption value="shipments">Shipments</NativeSelectOption>
             </NativeSelect>
-            <Input name="name" placeholder="View name" required maxLength={100} className="sm:w-64" />
+            <Input
+              name="name"
+              placeholder="View name"
+              required
+              maxLength={100}
+              className="sm:w-64"
+            />
             <button
               className="h-9 px-3 rounded-lg border border-border bg-card text-foreground font-medium text-xs hover:bg-muted transition-colors shadow-2xs cursor-pointer inline-flex items-center justify-center"
               type="submit"
@@ -409,7 +415,13 @@ export function OperationsConsole() {
             </label>
             <label className="space-y-1 text-xs font-medium">
               CSV file
-              <Input name="file" type="file" accept=".csv,text/csv" required className="cursor-pointer" />
+              <Input
+                name="file"
+                type="file"
+                accept=".csv,text/csv"
+                required
+                className="cursor-pointer"
+              />
             </label>
             <button
               className="h-9 px-3 rounded-lg border border-border bg-card text-foreground font-medium text-xs hover:bg-muted transition-colors shadow-2xs cursor-pointer inline-flex items-center justify-center"

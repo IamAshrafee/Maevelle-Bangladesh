@@ -8,13 +8,10 @@ import {
   HelpCircle,
   Inbox,
   Instagram,
-  MessageCircle,
   MessageSquare,
   MessageSquareReply,
   MessageSquareText,
   RefreshCw,
-  Sparkles,
-  TrendingUp,
   UsersRound,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -27,13 +24,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { ErrorState } from '@/components/ui/page-shell';
 import { Skeleton } from '@/components/ui/skeleton';
-import {
-  Stats,
-  StatsCard,
-  StatsDescription,
-  StatsTitle,
-  StatsValue,
-} from '@/components/ui/stats';
+import { Stats, StatsCard, StatsDescription, StatsTitle, StatsValue } from '@/components/ui/stats';
 import {
   Table,
   TableBody,
@@ -42,7 +33,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import * as api from './api';
 
@@ -178,7 +168,12 @@ export function ReportsView() {
             </div>
           </div>
         ) : (
-          <div className={cn('space-y-6 transition-opacity duration-150', state === 'loading' && 'opacity-60')}>
+          <div
+            className={cn(
+              'space-y-6 transition-opacity duration-150',
+              state === 'loading' && 'opacity-60',
+            )}
+          >
             {/* Primary KPI Stats Grid */}
             <div>
               <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
@@ -200,7 +195,9 @@ export function ReportsView() {
                     Avg. First Response
                   </StatsTitle>
                   <StatsValue>{duration(report.response.averageFirstResponseSeconds)}</StatsValue>
-                  <StatsDescription>{report.response.firstResponseCount} responses measured</StatsDescription>
+                  <StatsDescription>
+                    {report.response.firstResponseCount} responses measured
+                  </StatsDescription>
                 </StatsCard>
 
                 <StatsCard>
@@ -209,7 +206,9 @@ export function ReportsView() {
                     Avg. Resolution Time
                   </StatsTitle>
                   <StatsValue>{duration(report.response.averageResolutionSeconds)}</StatsValue>
-                  <StatsDescription>{report.response.resolutionCount} resolved tickets</StatsDescription>
+                  <StatsDescription>
+                    {report.response.resolutionCount} resolved tickets
+                  </StatsDescription>
                 </StatsCard>
 
                 <StatsCard>
@@ -247,12 +246,26 @@ export function ReportsView() {
                   <StatsDescription>Staff replies sent</StatsDescription>
                 </StatsCard>
 
-                <StatsCard className={cn(Boolean(totals.unanswered && totals.unanswered > 0) && 'bg-warning/5')}>
+                <StatsCard
+                  className={cn(
+                    Boolean(totals.unanswered && totals.unanswered > 0) && 'bg-warning/5',
+                  )}
+                >
                   <StatsTitle className="flex items-center gap-1.5">
-                    <HelpCircle className={cn('size-3.5', Boolean(totals.unanswered && totals.unanswered > 0) ? 'text-warning' : 'text-primary')} />
+                    <HelpCircle
+                      className={cn(
+                        'size-3.5',
+                        (totals.unanswered ?? 0) > 0 ? 'text-warning' : 'text-primary',
+                      )}
+                    />
                     Unanswered Threads
                   </StatsTitle>
-                  <StatsValue className={cn(Boolean(totals.unanswered && totals.unanswered > 0) && 'text-warning font-bold')}>
+                  <StatsValue
+                    className={cn(
+                      Boolean(totals.unanswered && totals.unanswered > 0) &&
+                        'text-warning font-bold',
+                    )}
+                  >
                     {totals.unanswered ?? 0}
                   </StatsValue>
                   <StatsDescription>Awaiting first staff response</StatsDescription>
@@ -274,7 +287,9 @@ export function ReportsView() {
               {/* Status Breakdown Card */}
               <Card className="shadow-2xs border-border">
                 <CardHeader>
-                  <CardTitle className="text-sm font-semibold">Conversation Status Distribution</CardTitle>
+                  <CardTitle className="text-sm font-semibold">
+                    Conversation Status Distribution
+                  </CardTitle>
                   <CardDescription className="text-xs">
                     Current lifecycle state of all recorded conversations
                   </CardDescription>
@@ -282,18 +297,43 @@ export function ReportsView() {
                 <CardContent>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                     {[
-                      { label: 'New', count: totals.new ?? 0, color: 'text-info bg-info/10 border-info/20' },
-                      { label: 'Open', count: totals.open ?? 0, color: 'text-primary bg-primary/10 border-primary/20' },
-                      { label: 'Pending', count: totals.pending ?? 0, color: 'text-warning bg-warning/10 border-warning/20' },
-                      { label: 'Resolved', count: totals.resolved ?? 0, color: 'text-success bg-success/10 border-success/20' },
-                      { label: 'Closed', count: totals.closed ?? 0, color: 'text-muted-foreground bg-muted/40 border-border' },
+                      {
+                        label: 'New',
+                        count: totals.new ?? 0,
+                        color: 'text-info bg-info/10 border-info/20',
+                      },
+                      {
+                        label: 'Open',
+                        count: totals.open ?? 0,
+                        color: 'text-primary bg-primary/10 border-primary/20',
+                      },
+                      {
+                        label: 'Pending',
+                        count: totals.pending ?? 0,
+                        color: 'text-warning bg-warning/10 border-warning/20',
+                      },
+                      {
+                        label: 'Resolved',
+                        count: totals.resolved ?? 0,
+                        color: 'text-success bg-success/10 border-success/20',
+                      },
+                      {
+                        label: 'Closed',
+                        count: totals.closed ?? 0,
+                        color: 'text-muted-foreground bg-muted/40 border-border',
+                      },
                     ].map((status) => (
                       <div
                         key={status.label}
-                        className={cn('rounded-xl border p-3 text-center transition-colors', status.color)}
+                        className={cn(
+                          'rounded-xl border p-3 text-center transition-colors',
+                          status.color,
+                        )}
                       >
                         <p className="text-xs font-medium">{status.label}</p>
-                        <p className="mt-1 font-mono text-xl font-bold tabular-nums">{status.count}</p>
+                        <p className="mt-1 font-mono text-xl font-bold tabular-nums">
+                          {status.count}
+                        </p>
                       </div>
                     ))}
                   </div>
@@ -305,7 +345,9 @@ export function ReportsView() {
                 <CardHeader>
                   <div className="flex items-center gap-2">
                     <CalendarClock className="size-4 text-primary" />
-                    <CardTitle className="text-sm font-semibold">Scheduled Follow-up Reminders</CardTitle>
+                    <CardTitle className="text-sm font-semibold">
+                      Scheduled Follow-up Reminders
+                    </CardTitle>
                   </div>
                   <CardDescription className="text-xs">
                     Operational task queue status across customer conversations
@@ -318,7 +360,9 @@ export function ReportsView() {
                       <p className="mt-2 font-mono text-3xl font-bold tabular-nums">
                         {totals.pendingFollowUps ?? 0}
                       </p>
-                      <p className="mt-1 text-[11px] text-muted-foreground">Scheduled for future action</p>
+                      <p className="mt-1 text-[11px] text-muted-foreground">
+                        Scheduled for future action
+                      </p>
                     </div>
 
                     <div
@@ -338,7 +382,9 @@ export function ReportsView() {
                       >
                         {totals.overdueFollowUps ?? 0}
                       </p>
-                      <p className="mt-1 text-[11px] text-muted-foreground">Passed deadline without closure</p>
+                      <p className="mt-1 text-[11px] text-muted-foreground">
+                        Passed deadline without closure
+                      </p>
                     </div>
                   </div>
                 </CardContent>
@@ -352,7 +398,9 @@ export function ReportsView() {
                 <CardHeader className="flex flex-row items-center justify-between pb-3">
                   <div>
                     <CardTitle className="text-sm font-semibold">Volume by Channel</CardTitle>
-                    <CardDescription className="text-xs">Inbound traffic per connected service</CardDescription>
+                    <CardDescription className="text-xs">
+                      Inbound traffic per connected service
+                    </CardDescription>
                   </div>
                   <Badge variant="outline" className="font-mono text-xs tabular-nums">
                     {report.byChannel.length} channel{report.byChannel.length === 1 ? '' : 's'}
@@ -411,8 +459,12 @@ export function ReportsView() {
               <Card className="shadow-2xs border-border">
                 <CardHeader className="flex flex-row items-center justify-between pb-3">
                   <div>
-                    <CardTitle className="text-sm font-semibold">Staff Workload & Replies</CardTitle>
-                    <CardDescription className="text-xs">Assigned load and response throughput</CardDescription>
+                    <CardTitle className="text-sm font-semibold">
+                      Staff Workload & Replies
+                    </CardTitle>
+                    <CardDescription className="text-xs">
+                      Assigned load and response throughput
+                    </CardDescription>
                   </div>
                   <Badge variant="outline" className="font-mono text-xs tabular-nums">
                     {report.byAgent.length} agent{report.byAgent.length === 1 ? '' : 's'}
@@ -452,7 +504,10 @@ export function ReportsView() {
                       ))}
                       {!report.byAgent.length ? (
                         <TableRow>
-                          <TableCell colSpan={3} className="text-center py-8 text-xs text-muted-foreground">
+                          <TableCell
+                            colSpan={3}
+                            className="text-center py-8 text-xs text-muted-foreground"
+                          >
                             No staff reply activity recorded in this period.
                           </TableCell>
                         </TableRow>

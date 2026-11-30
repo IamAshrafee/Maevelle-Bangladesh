@@ -36,7 +36,8 @@ export function StorefrontBottomControls() {
         dock.contains(focused) ||
         focused.closest('dialog, [role="dialog"]') ||
         !clearance
-      ) return;
+      )
+        return;
 
       const target = focused.getBoundingClientRect();
       if (target.height && target.bottom > bounds.top - 8 && target.top < window.innerHeight) {
@@ -50,7 +51,8 @@ export function StorefrontBottomControls() {
       frame = requestAnimationFrame(update);
     };
 
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(schedule);
+    const observer =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(schedule);
     observer?.observe(dock);
     document.addEventListener('focusin', schedule);
     window.addEventListener('resize', schedule);

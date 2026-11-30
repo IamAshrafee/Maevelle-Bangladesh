@@ -37,53 +37,63 @@ const statusConfig: Record<string, StatusItemConfig> = {
   DELIVERED: {
     label: 'Delivered',
     icon: CheckCircle2,
-    classes: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 dark:border-emerald-500/20',
+    classes:
+      'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 dark:border-emerald-500/20',
   },
   SENT: {
     label: 'Accepted by Provider',
     icon: Send,
-    classes: 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-400 dark:border-sky-500/20',
+    classes:
+      'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-400 dark:border-sky-500/20',
   },
   ACCEPTED: {
     label: 'Accepted by Provider',
     icon: Send,
-    classes: 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-400 dark:border-sky-500/20',
+    classes:
+      'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-400 dark:border-sky-500/20',
   },
   QUEUED: {
     label: 'Queued',
     icon: Clock,
-    classes: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400 dark:border-amber-500/20',
+    classes:
+      'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400 dark:border-amber-500/20',
   },
   PROCESSING: {
     label: 'Processing',
     icon: RefreshCw,
-    classes: 'border-primary/30 bg-primary-subtle text-primary dark:text-primary dark:border-primary/25',
+    classes:
+      'border-primary/30 bg-primary-subtle text-primary dark:text-primary dark:border-primary/25',
     iconClasses: 'animate-spin',
   },
   DELIVERY_DELAYED: {
     label: 'Delivery Delayed',
     icon: ClockAlert,
-    classes: 'border-amber-600/30 bg-amber-600/10 text-amber-800 dark:text-amber-300 dark:border-amber-600/20',
+    classes:
+      'border-amber-600/30 bg-amber-600/10 text-amber-800 dark:text-amber-300 dark:border-amber-600/20',
   },
   FAILED: {
     label: 'Failed',
     icon: XCircle,
-    classes: 'border-destructive/30 bg-destructive/10 text-destructive dark:text-destructive dark:border-destructive/20',
+    classes:
+      'border-destructive/30 bg-destructive/10 text-destructive dark:text-destructive dark:border-destructive/20',
   },
   REJECTED: {
     label: 'Rejected',
     icon: XCircle,
-    classes: 'border-destructive/30 bg-destructive/10 text-destructive dark:text-destructive dark:border-destructive/20',
+    classes:
+      'border-destructive/30 bg-destructive/10 text-destructive dark:text-destructive dark:border-destructive/20',
   },
   BOUNCED: {
     label: 'Bounced',
     icon: Undo2,
-    classes: 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-400 dark:border-rose-500/20',
+    classes:
+      'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-400 dark:border-rose-500/20',
   },
   COMPLAINED: {
     label: 'Spam Complaint',
     icon: ShieldAlert,
-    classes: 'border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-400 dark:border-purple-500/20',
+    classes:
+      'border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-400 dark:border-purple-500/20',
   },
   SUPPRESSED: {
     label: 'Suppressed',
@@ -98,7 +108,8 @@ const statusConfig: Record<string, StatusItemConfig> = {
   PENDING_MANUAL: {
     label: 'Manual Pending',
     icon: Hand,
-    classes: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400 dark:border-amber-500/20',
+    classes:
+      'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400 dark:border-amber-500/20',
   },
   NOT_APPLICABLE: {
     label: 'Not Applicable',
@@ -154,9 +165,7 @@ export function EmailStatusBadge({
   return (
     <TooltipProvider delay={150}>
       <Tooltip>
-        <TooltipTrigger
-          render={<span className="inline-block cursor-help">{badgeElement}</span>}
-        />
+        <TooltipTrigger render={<span className="inline-block cursor-help">{badgeElement}</span>} />
         <TooltipContent side="top" className="max-w-xs text-xs">
           <p className="font-semibold text-foreground">{config.label}</p>
           <p className="text-muted-foreground mt-0.5 leading-snug">{explanation}</p>

@@ -85,8 +85,9 @@ export function CancelOrderLineDialog({
         <DialogHeader>
           <DialogTitle>Cancel order item</DialogTitle>
           <DialogDescription>
-            {formatQuantity(line.quantity)} × {line.productTitle} ({line.sku}) will remain visible as cancelled
-            history. Its stock reservation and unpaid payment obligation will be reduced atomically.
+            {formatQuantity(line.quantity)} × {line.productTitle} ({line.sku}) will remain visible
+            as cancelled history. Its stock reservation and unpaid payment obligation will be
+            reduced atomically.
           </DialogDescription>
         </DialogHeader>
         {message ? (

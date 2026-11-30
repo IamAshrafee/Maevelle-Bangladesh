@@ -77,7 +77,9 @@ describe('Asset Management', () => {
       database.db,
     );
     await sql`insert into iam.organization_memberships (id,organization_id,user_id,membership_type,status)
-      values (${membershipId}::uuid,${otherOrganizationId},${userId}::uuid,'STANDARD','ACTIVE')`.execute(database.db);
+      values (${membershipId}::uuid,${otherOrganizationId},${userId}::uuid,'STANDARD','ACTIVE')`.execute(
+      database.db,
+    );
     await expect(
       assets.assignAsset(database.db, {
         organizationId,

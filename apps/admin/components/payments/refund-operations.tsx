@@ -131,7 +131,9 @@ export function RefundOperations({
               />
               <label className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
                 <Checkbox name="originalSourceVerified" required />
-                <span>I independently verified the original payment source and actual refund transfer.</span>
+                <span>
+                  I independently verified the original payment source and actual refund transfer.
+                </span>
               </label>
             </>
           ) : (

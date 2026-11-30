@@ -221,7 +221,10 @@ export function LocationOverview() {
           <>
             <div className="grid gap-3 md:hidden">
               {Array.from({ length: 3 }).map((_, i) => (
-                <div key={i} className="rounded-xl border border-border bg-card p-4 shadow-2xs space-y-4">
+                <div
+                  key={i}
+                  className="rounded-xl border border-border bg-card p-4 shadow-2xs space-y-4"
+                >
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1.5">
                       <Skeleton className="h-4 w-32" />
@@ -262,11 +265,21 @@ export function LocationOverview() {
                           </div>
                         </div>
                       </TableCell>
-                      <TableCell><Skeleton className="h-5 w-16 rounded-full" /></TableCell>
-                      <TableCell><Skeleton className="h-5 w-32 rounded-md" /></TableCell>
-                      <TableCell className="text-right"><Skeleton className="h-4 w-12 ml-auto" /></TableCell>
-                      <TableCell className="text-right"><Skeleton className="h-4 w-8 ml-auto" /></TableCell>
-                      <TableCell><Skeleton className="size-4 ml-auto" /></TableCell>
+                      <TableCell>
+                        <Skeleton className="h-5 w-16 rounded-full" />
+                      </TableCell>
+                      <TableCell>
+                        <Skeleton className="h-5 w-32 rounded-md" />
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Skeleton className="h-4 w-12 ml-auto" />
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Skeleton className="h-4 w-8 ml-auto" />
+                      </TableCell>
+                      <TableCell>
+                        <Skeleton className="size-4 ml-auto" />
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -292,7 +305,9 @@ export function LocationOverview() {
           />
         ) : (
           <>
-            <div className={`grid gap-3 md:hidden ${loading ? 'opacity-60 transition-opacity' : ''}`}>
+            <div
+              className={`grid gap-3 md:hidden ${loading ? 'opacity-60 transition-opacity' : ''}`}
+            >
               {filtered.map((location) => (
                 <Link
                   key={location.id}

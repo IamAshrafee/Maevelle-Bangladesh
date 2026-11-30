@@ -58,7 +58,9 @@ export function RecordExpenseSheet({
   const [categoryId, setCategoryId] = React.useState('');
   const [expenseDate, setExpenseDate] = React.useState(new Date().toLocaleDateString('en-CA'));
   const [amount, setAmount] = React.useState('');
-  const [fundingSource, setFundingSource] = React.useState<'UNPAID' | 'ACCOUNT' | 'OWNER_CAPITAL'>('UNPAID');
+  const [fundingSource, setFundingSource] = React.useState<'UNPAID' | 'ACCOUNT' | 'OWNER_CAPITAL'>(
+    'UNPAID',
+  );
   const [accountId, setAccountId] = React.useState('');
   const [contributorId, setContributorId] = React.useState('');
   const [externalReference, setExternalReference] = React.useState('');
@@ -150,7 +152,8 @@ export function RecordExpenseSheet({
                 <Receipt className="size-4 text-primary" /> Record Business Expense
               </SheetTitle>
               <SheetDescription>
-                Record operational obligations, supply fees, or utility costs. You can pay now or leave unpaid.
+                Record operational obligations, supply fees, or utility costs. You can pay now or
+                leave unpaid.
               </SheetDescription>
             </SheetHeader>
 
@@ -292,12 +295,15 @@ export function RecordExpenseSheet({
                     {hasInsufficientBalance ? (
                       <p className="flex items-center gap-1.5 text-xs text-destructive">
                         <AlertCircle className="size-3.5 shrink-0" />
-                        Selected account balance ({formatMoney(accountBalance, 'BDT')}) is less than expense amount.
+                        Selected account balance ({formatMoney(accountBalance, 'BDT')}) is less than
+                        expense amount.
                       </p>
                     ) : null}
 
                     <div className="space-y-1 pt-1">
-                      <label className="text-xs text-muted-foreground">Payment Reference / TrxID</label>
+                      <label className="text-xs text-muted-foreground">
+                        Payment Reference / TrxID
+                      </label>
                       <Input
                         className="bg-card h-8 text-xs font-mono"
                         placeholder="Cheque #, bKash TrxID, transfer ref…"

@@ -134,7 +134,8 @@ export function DeliveryRecipientCard({ delivery, onUpdated }: DeliveryRecipient
             </DialogTitle>
             <DialogDescription>
               Update recipient contact or shipping address for{' '}
-              <strong className="text-foreground">{delivery.deliveryNumber}</strong> before carrier handover.
+              <strong className="text-foreground">{delivery.deliveryNumber}</strong> before carrier
+              handover.
             </DialogDescription>
           </DialogHeader>
 

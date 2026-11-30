@@ -3,23 +3,17 @@
 import * as React from 'react';
 import {
   AlertCircle,
-  Boxes,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Filter,
   Loader2,
-  PackageCheck,
   RefreshCw,
-  RotateCcw,
   ScanBarcode,
   Search,
-  Truck,
-  Warehouse,
   X,
 } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useDeferredValue, useEffect, useMemo, useState, useCallback } from 'react';
+import { useDeferredValue, useEffect, useState, useCallback } from 'react';
 
 import { AdminPage, PageActions, PageHeader } from '@/components/ui/page-shell';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -236,7 +230,15 @@ export function ReturnsConsole({ initialTab = 'customer' }: ReturnsConsoleProps)
     } finally {
       setLoading(false);
     }
-  }, [activeTab, page, deferredSearch, statusFilter, operationalQueue, selectedIdFromUrl, fetchCaseDetail]);
+  }, [
+    activeTab,
+    page,
+    deferredSearch,
+    statusFilter,
+    operationalQueue,
+    selectedIdFromUrl,
+    fetchCaseDetail,
+  ]);
 
   useEffect(() => {
     void loadCases();
@@ -275,7 +277,8 @@ export function ReturnsConsole({ initialTab = 'customer' }: ReturnsConsoleProps)
     router.replace(`${pathname}?${params.toString()}`);
   };
 
-  const isFiltered = searchQuery.trim() !== '' || statusFilter !== 'ALL' || operationalQueue !== 'ALL';
+  const isFiltered =
+    searchQuery.trim() !== '' || statusFilter !== 'ALL' || operationalQueue !== 'ALL';
 
   // Workspace Tabs Items
   const workspaceTabItems: WorkspaceTabItem<ReturnCaseType>[] = [
@@ -461,8 +464,8 @@ export function ReturnsConsole({ initialTab = 'customer' }: ReturnsConsoleProps)
         activeTab={activeTab}
         totalCount={
           activeTab === 'CUSTOMER_RETURN'
-            ? summary?.totalCustomerReturns ?? totalItems
-            : summary?.totalRto ?? totalItems
+            ? (summary?.totalCustomerReturns ?? totalItems)
+            : (summary?.totalRto ?? totalItems)
         }
         openCount={summary?.openCases ?? 0}
         pendingAuthCount={summary?.awaitingAuth ?? 0}

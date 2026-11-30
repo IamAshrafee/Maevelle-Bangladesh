@@ -164,7 +164,9 @@ export function ManageCategoriesDialog({
                           </div>
                         ) : (
                           <div className="flex items-center gap-2">
-                            <span className="font-semibold text-foreground text-sm">{cat.name}</span>
+                            <span className="font-semibold text-foreground text-sm">
+                              {cat.name}
+                            </span>
                             <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground">
                               {cat.code}
                             </span>

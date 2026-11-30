@@ -11,10 +11,7 @@ import type {
   UserAccountOverviewDto,
 } from '@maevelle/contracts';
 import { apiRequest } from '@/lib/api';
-import {
-  AdminPage,
-  ErrorState,
-} from '@/components/ui/page-shell';
+import { AdminPage, ErrorState } from '@/components/ui/page-shell';
 import { Skeleton } from '@/components/ui/skeleton';
 import { NotificationPreferencesTab } from '@/components/notifications/notification-preferences-tab';
 import { AccountIdentityHeader } from './account-identity-header';
@@ -54,7 +51,10 @@ export function MyAccountConsole() {
 
   // Keep state in sync if browser back/forward is used
   useEffect(() => {
-    if (tabParam && ['profile', 'security', 'sessions', 'activity', 'notifications'].includes(tabParam)) {
+    if (
+      tabParam &&
+      ['profile', 'security', 'sessions', 'activity', 'notifications'].includes(tabParam)
+    ) {
       setActiveTab(tabParam);
     }
   }, [tabParam]);
@@ -63,7 +63,6 @@ export function MyAccountConsole() {
   const [overview, setOverview] = useState<UserAccountOverviewDto | null>(null);
   const [sessions, setSessions] = useState<readonly AccountSessionItemDto[]>([]);
   const [activities, setActivities] = useState<readonly AccountSecurityActivityItemDto[]>([]);
-  const [initialLoading, setInitialLoading] = useState(true);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [activitiesLoading, setActivitiesLoading] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
@@ -92,9 +91,8 @@ export function MyAccountConsole() {
   const loadActivities = useCallback(async () => {
     setActivitiesLoading(true);
     try {
-      const res = await apiRequest<ApiEnvelope<AccountSecurityActivityItemDto[]>>(
-        '/admin/account/activity',
-      );
+      const res =
+        await apiRequest<ApiEnvelope<AccountSecurityActivityItemDto[]>>('/admin/account/activity');
       setActivities(res.data ?? []);
     } catch {
       // Fallback
@@ -115,8 +113,6 @@ export function MyAccountConsole() {
           'Failed to load your account profile. Please check your connection and sign in again.',
         ),
       );
-    } finally {
-      setInitialLoading(false);
     }
   }, [loadOverview, loadSessions, loadActivities]);
 
@@ -130,10 +126,7 @@ export function MyAccountConsole() {
         <ErrorState
           title="Could not load My Account"
           message={pageError ?? 'Your personal profile information is currently unavailable.'}
-          onRetry={() => {
-            setInitialLoading(true);
-            void loadAll();
-          }}
+          onRetry={() => void loadAll()}
         />
       </AdminPage>
     );
@@ -161,7 +154,10 @@ export function MyAccountConsole() {
       )}
 
       {/* Navigation Tabs */}
-      <div className="flex border-b border-border my-6 gap-1 overflow-x-auto overscroll-x-contain scrollbar-none" role="tablist">
+      <div
+        className="flex border-b border-border my-6 gap-1 overflow-x-auto overscroll-x-contain scrollbar-none"
+        role="tablist"
+      >
         <button
           type="button"
           role="tab"
@@ -300,15 +296,10 @@ export function MyAccountConsole() {
         ) : null}
 
         {activeTab === 'activity' ? (
-          <SecurityActivityTab
-            activities={activities}
-            loading={activitiesLoading}
-          />
+          <SecurityActivityTab activities={activities} loading={activitiesLoading} />
         ) : null}
 
-        {activeTab === 'notifications' ? (
-          <NotificationPreferencesTab />
-        ) : null}
+        {activeTab === 'notifications' ? <NotificationPreferencesTab /> : null}
       </div>
     </AdminPage>
   );

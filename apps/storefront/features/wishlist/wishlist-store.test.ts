@@ -66,14 +66,22 @@ describe('shared Wishlist controller', () => {
   it('observes an identified account addition only after the server confirms the save', async () => {
     const variantId = '22222222-2222-4222-8222-222222222222';
     let completeSave!: (response: Response) => void;
-    const pendingSave = new Promise<Response>((resolve) => { completeSave = resolve; });
-    vi.stubGlobal('fetch', vi.fn(async (path: string) => {
-      if (path.endsWith('/shopper/session')) return ok({ authenticated: true, partition: 'account-a' });
-      if (path.includes('/wishlist?')) return ok({ items: [], count: 0, version: 1, nextCursor: null });
-      if (path.endsWith('/wishlist/saved-state')) return ok({ savedProductIds: [], count: 0, version: 1 });
-      if (path.endsWith(`/wishlist/items/${productId}`)) return pendingSave;
-      throw new Error(`Unexpected request: ${path}`);
-    }));
+    const pendingSave = new Promise<Response>((resolve) => {
+      completeSave = resolve;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path: string) => {
+        if (path.endsWith('/shopper/session'))
+          return ok({ authenticated: true, partition: 'account-a' });
+        if (path.includes('/wishlist?'))
+          return ok({ items: [], count: 0, version: 1, nextCursor: null });
+        if (path.endsWith('/wishlist/saved-state'))
+          return ok({ savedProductIds: [], count: 0, version: 1 });
+        if (path.endsWith(`/wishlist/items/${productId}`)) return pendingSave;
+        throw new Error(`Unexpected request: ${path}`);
+      }),
+    );
     const { wishlistStore } = await import('./wishlist-store');
     const unsubscribe = wishlistStore.subscribe(() => {});
     await vi.waitFor(() => expect(wishlistStore.getSnapshot().mode).toBe('account'));
@@ -81,18 +89,25 @@ describe('shared Wishlist controller', () => {
     wishlistStore.save(product, variantId);
     expect(measureWishlistAddition).not.toHaveBeenCalled();
     completeSave(ok({ version: 2, preferredVariantId: variantId }));
-    await vi.waitFor(() => expect(measureWishlistAddition).toHaveBeenCalledExactlyOnceWith(variantId, product.title));
+    await vi.waitFor(() =>
+      expect(measureWishlistAddition).toHaveBeenCalledExactlyOnceWith(variantId, product.title),
+    );
     unsubscribe();
   });
   it('keeps an account-list outage retryable without calling the shopper signed out', async () => {
     let online = false;
-    vi.stubGlobal('fetch', vi.fn(async (path: string) => {
-      if (path.endsWith('/shopper/session')) return ok({ authenticated: true, partition: 'account-a' });
-      if (path.includes('/wishlist?')) return online
-        ? ok({ items: [], count: 0, version: 1, nextCursor: null })
-        : Response.json({ error: { code: 'UNAVAILABLE' } }, { status: 503 });
-      throw new Error(`Unexpected request: ${path}`);
-    }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path: string) => {
+        if (path.endsWith('/shopper/session'))
+          return ok({ authenticated: true, partition: 'account-a' });
+        if (path.includes('/wishlist?'))
+          return online
+            ? ok({ items: [], count: 0, version: 1, nextCursor: null })
+            : Response.json({ error: { code: 'UNAVAILABLE' } }, { status: 503 });
+        throw new Error(`Unexpected request: ${path}`);
+      }),
+    );
     const { wishlistStore } = await import('./wishlist-store');
     const stop = wishlistStore.subscribe(() => {});
     await vi.waitFor(() => expect(wishlistStore.getSnapshot().sync).toBe('error'));
@@ -107,15 +122,36 @@ describe('shared Wishlist controller', () => {
   it('loads account pages progressively and keeps the server count authoritative', async () => {
     const olderId = '22222222-2222-4222-8222-222222222222';
     const pageItem = (id: string, savedAt: string) => ({
-      productId: id, preferredVariantId: null, preferredVariantAvailable: false,
-      savedAt, version: 1,
-      product: { handle: id, title: id, minimumPrice: '100', available: true, primaryMediaAssetId: null },
+      productId: id,
+      preferredVariantId: null,
+      preferredVariantAvailable: false,
+      savedAt,
+      version: 1,
+      product: {
+        handle: id,
+        title: id,
+        minimumPrice: '100',
+        available: true,
+        primaryMediaAssetId: null,
+      },
     });
     const fetch = vi.fn(async (path: string) => {
-      if (path.endsWith('/shopper/session')) return ok({ authenticated: true, partition: 'account-a' });
-      if (path.includes('/wishlist?')) return path.includes('cursor=older')
-        ? ok({ items: [pageItem(olderId, '2026-01-01T00:00:00.000Z')], count: 2, version: 1, nextCursor: null })
-        : ok({ items: [pageItem(productId, '2026-02-01T00:00:00.000Z')], count: 2, version: 1, nextCursor: 'older' });
+      if (path.endsWith('/shopper/session'))
+        return ok({ authenticated: true, partition: 'account-a' });
+      if (path.includes('/wishlist?'))
+        return path.includes('cursor=older')
+          ? ok({
+              items: [pageItem(olderId, '2026-01-01T00:00:00.000Z')],
+              count: 2,
+              version: 1,
+              nextCursor: null,
+            })
+          : ok({
+              items: [pageItem(productId, '2026-02-01T00:00:00.000Z')],
+              count: 2,
+              version: 1,
+              nextCursor: 'older',
+            });
       if (path.endsWith('/wishlist/saved-state'))
         return ok({ savedProductIds: [olderId], count: 2, version: 1 });
       throw new Error(`Unexpected request: ${path}`);
@@ -395,17 +431,31 @@ it('reconciles a confirmed Cart Move after a concurrent Wishlist write is rate l
   const otherProduct = { ...product, id: '22222222-2222-4222-8222-222222222222' };
   let moved = false;
   let finishWrite!: (response: Response) => void;
-  const write = new Promise<Response>((resolve) => { finishWrite = resolve; });
+  const write = new Promise<Response>((resolve) => {
+    finishWrite = resolve;
+  });
   const fetch = vi.fn(async (path: string) => {
     if (path.endsWith('/shopper/session'))
       return ok({ authenticated: true, partition: 'account-a' });
     if (path.includes('/wishlist?'))
       return ok({
-        items: moved ? [] : [{
-          productId, preferredVariantId: null, preferredVariantAvailable: false,
-          savedAt: '2026-11-03T00:00:00.000Z', version: 1,
-          product: { handle: 'current', title: 'Current product', minimumPrice: '100', available: true },
-        }],
+        items: moved
+          ? []
+          : [
+              {
+                productId,
+                preferredVariantId: null,
+                preferredVariantAvailable: false,
+                savedAt: '2026-11-03T00:00:00.000Z',
+                version: 1,
+                product: {
+                  handle: 'current',
+                  title: 'Current product',
+                  minimumPrice: '100',
+                  available: true,
+                },
+              },
+            ],
         count: moved ? 0 : 1,
         version: moved ? 2 : 1,
         nextCursor: null,
@@ -420,14 +470,22 @@ it('reconciles a confirmed Cart Move after a concurrent Wishlist write is rate l
     await vi.waitFor(() => expect(wishlistStore.getSnapshot().mode).toBe('account'));
     expect(wishlistStore.getSnapshot().items.map(({ id }) => id)).toEqual([productId]);
     expect(wishlistStore.save(otherProduct)).toBe(true);
-    await vi.waitFor(() => expect(fetch.mock.calls.some(([path]) => path.includes('/wishlist/items/'))).toBe(true));
+    await vi.waitFor(() =>
+      expect(fetch.mock.calls.some(([path]) => path.includes('/wishlist/items/'))).toBe(true),
+    );
 
     moved = true;
     wishlistStore.reconcileCartTransfer('account-a');
     expect(wishlistStore.getSnapshot().listVersion).toBe(1);
-    finishWrite(Response.json({ error: { code: 'RATE_LIMITED' } }, {
-      status: 429, headers: { 'retry-after': '3600' },
-    }));
+    finishWrite(
+      Response.json(
+        { error: { code: 'RATE_LIMITED' } },
+        {
+          status: 429,
+          headers: { 'retry-after': '3600' },
+        },
+      ),
+    );
 
     await vi.waitFor(() => expect(wishlistStore.getSnapshot().listVersion).toBe(2));
     expect(wishlistStore.getSnapshot().items.some(({ id }) => id === productId)).toBe(false);

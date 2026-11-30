@@ -471,7 +471,12 @@ export function SizingMappingsConsole() {
                       <th className="px-4 py-3 text-right">Quick Save</th>
                     </tr>
                   </thead>
-                  <tbody className={cn('divide-y divide-border', loading && 'opacity-60 transition-opacity')}>
+                  <tbody
+                    className={cn(
+                      'divide-y divide-border',
+                      loading && 'opacity-60 transition-opacity',
+                    )}
+                  >
                     {items.map((item) => {
                       const { candidates, selected, busy, isDirty, mismatch, system } =
                         getRowState(item);

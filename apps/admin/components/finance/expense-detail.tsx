@@ -23,13 +23,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { AdminPage, PageHeader } from '@/components/ui/page-shell';
 import { Skeleton } from '@/components/ui/skeleton';
-import {
-  Stats,
-  StatsCard,
-  StatsDescription,
-  StatsTitle,
-  StatsValue,
-} from '@/components/ui/stats';
+import { Stats, StatsCard, StatsDescription, StatsTitle, StatsValue } from '@/components/ui/stats';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { fetchApiData } from '@/lib/api';
 import { formatFinanceDate, formatMoney, humanizeFinanceCode } from '@/lib/finance/types';
@@ -252,13 +246,23 @@ export function ExpenseDetail({ expenseId }: { readonly expenseId: string }) {
   const headerActions = (
     <div className="flex flex-wrap items-center gap-2">
       {canCreate && expense.status === 'RECORDED' ? (
-        <Button variant="outline" size="sm" className="gap-1.5 h-9" onClick={() => setEditOpen(true)}>
+        <Button
+          variant="outline"
+          size="sm"
+          className="gap-1.5 h-9"
+          onClick={() => setEditOpen(true)}
+        >
           <Pencil className="size-3.5" /> Edit Details
         </Button>
       ) : null}
 
       {canCreate && expense.status === 'RECORDED' ? (
-        <Button variant="outline" size="sm" className="gap-1.5 h-9" onClick={() => setAdjustOpen(true)}>
+        <Button
+          variant="outline"
+          size="sm"
+          className="gap-1.5 h-9"
+          onClick={() => setAdjustOpen(true)}
+        >
           <PencilLine className="size-3.5" /> Adjust Amount
         </Button>
       ) : null}
@@ -345,7 +349,11 @@ export function ExpenseDetail({ expenseId }: { readonly expenseId: string }) {
                       className="inline-flex size-6 items-center justify-center rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
                       aria-label="Copy expense number"
                     >
-                      {copied ? <Check className="size-3 text-success" /> : <Copy className="size-3" />}
+                      {copied ? (
+                        <Check className="size-3 text-success" />
+                      ) : (
+                        <Copy className="size-3" />
+                      )}
                     </button>
                   }
                 />
@@ -354,9 +362,17 @@ export function ExpenseDetail({ expenseId }: { readonly expenseId: string }) {
             </div>
 
             <div className="flex items-center gap-3 text-xs text-muted-foreground">
-              <span>Payee: <strong className="text-foreground">{expense.payee_name || 'Not recorded'}</strong></span>
+              <span>
+                Payee:{' '}
+                <strong className="text-foreground">{expense.payee_name || 'Not recorded'}</strong>
+              </span>
               <span>·</span>
-              <span>Reference: <strong className="font-mono text-foreground">{expense.external_reference || 'None'}</strong></span>
+              <span>
+                Reference:{' '}
+                <strong className="font-mono text-foreground">
+                  {expense.external_reference || 'None'}
+                </strong>
+              </span>
             </div>
           </div>
 
@@ -376,7 +392,8 @@ export function ExpenseDetail({ expenseId }: { readonly expenseId: string }) {
                 {formatMoney(expense.paid, expense.currency_code)}
               </StatsValue>
               <StatsDescription className="text-xs text-muted-foreground">
-                {expense.payments.length} disbursement{expense.payments.length !== 1 ? 's' : ''} recorded
+                {expense.payments.length} disbursement{expense.payments.length !== 1 ? 's' : ''}{' '}
+                recorded
               </StatsDescription>
             </StatsCard>
 
@@ -384,7 +401,8 @@ export function ExpenseDetail({ expenseId }: { readonly expenseId: string }) {
               <StatsTitle>Adjustments</StatsTitle>
               <StatsValue>{formatMoney(expense.adjustments, expense.currency_code)}</StatsValue>
               <StatsDescription className="text-xs text-muted-foreground">
-                {expense.adjustmentHistory.length} adjustment{expense.adjustmentHistory.length !== 1 ? 's' : ''} recorded
+                {expense.adjustmentHistory.length} adjustment
+                {expense.adjustmentHistory.length !== 1 ? 's' : ''} recorded
               </StatsDescription>
             </StatsCard>
 

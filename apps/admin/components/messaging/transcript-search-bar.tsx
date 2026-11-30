@@ -121,12 +121,7 @@ export function TranscriptSearchBar({
         <Tooltip>
           <TooltipTrigger
             render={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={onClose}
-                aria-label="Close search"
-              />
+              <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close search" />
             }
           >
             <X className="size-3.5" />

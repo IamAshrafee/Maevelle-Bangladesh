@@ -37,12 +37,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { fetchApiData } from '@/lib/api';
 import { PageHeader } from '@/components/ui/page-shell';
 import { WorkspaceTabs, type WorkspaceTabItem } from '@/components/ui/workspace-tabs';
@@ -105,11 +100,7 @@ export function CustomersList() {
     return count;
   }, [status, source, lifecycleStage, linkedChannel, minSpend, maxSpend, from, to]);
 
-  const hasFilters = Boolean(
-    deferredQuery ||
-    activeAdvancedFilterCount > 0 ||
-    queue !== 'ALL',
-  );
+  const hasFilters = Boolean(deferredQuery || activeAdvancedFilterCount > 0 || queue !== 'ALL');
 
   const savedViewFilters = useMemo(
     () =>
@@ -436,7 +427,10 @@ export function CustomersList() {
                 role="status"
                 aria-live="polite"
               >
-                <CircleAlert className="mt-0.5 size-4 shrink-0 text-teal-600 dark:text-teal-400" aria-hidden="true" />
+                <CircleAlert
+                  className="mt-0.5 size-4 shrink-0 text-teal-600 dark:text-teal-400"
+                  aria-hidden="true"
+                />
                 <p className="leading-tight font-medium">{message}</p>
               </div>
             )}
@@ -456,11 +450,13 @@ export function CustomersList() {
           customers && customers.totalCount > 25 ? (
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 py-4 border-t">
               <p className="text-xs text-muted-foreground">
-                Showing <span className="font-medium text-foreground">{(page - 1) * 25 + 1}</span> to{' '}
+                Showing <span className="font-medium text-foreground">{(page - 1) * 25 + 1}</span>{' '}
+                to{' '}
                 <span className="font-medium text-foreground">
                   {Math.min(page * 25, customers.totalCount)}
                 </span>{' '}
-                of <span className="font-medium text-foreground">{customers.totalCount}</span> customers
+                of <span className="font-medium text-foreground">{customers.totalCount}</span>{' '}
+                customers
               </p>
               <div className="flex items-center gap-2">
                 <Button
@@ -520,7 +516,9 @@ export function CustomersList() {
             {/* Action Bar: Filter Toggle & View Switcher */}
             <div className="flex items-center gap-2">
               <Button
-                variant={showAdvancedFilters || activeAdvancedFilterCount > 0 ? 'secondary' : 'outline'}
+                variant={
+                  showAdvancedFilters || activeAdvancedFilterCount > 0 ? 'secondary' : 'outline'
+                }
                 size="sm"
                 onClick={() => setShowAdvancedFilters((prev) => !prev)}
                 className="text-xs h-9 gap-1.5"
@@ -682,7 +680,9 @@ export function CustomersList() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => replaceQuery({ minSpend: undefined, maxSpend: undefined, page: '1' })}
+                    onClick={() =>
+                      replaceQuery({ minSpend: undefined, maxSpend: undefined, page: '1' })
+                    }
                     className="hover:text-destructive"
                   >
                     <X className="size-3" />
@@ -727,11 +727,13 @@ export function CustomersList() {
                       onChange={(event) => replaceQuery({ status: event.target.value, page: '1' })}
                       className="h-8 text-xs"
                     >
-                      {['ALL', 'ACTIVE', 'INACTIVE', 'BLOCKED', 'MERGED', 'ANONYMIZED'].map((value) => (
-                        <NativeSelectOption key={value} value={value}>
-                          {value === 'ALL' ? 'All statuses' : value.replaceAll('_', ' ')}
-                        </NativeSelectOption>
-                      ))}
+                      {['ALL', 'ACTIVE', 'INACTIVE', 'BLOCKED', 'MERGED', 'ANONYMIZED'].map(
+                        (value) => (
+                          <NativeSelectOption key={value} value={value}>
+                            {value === 'ALL' ? 'All statuses' : value.replaceAll('_', ' ')}
+                          </NativeSelectOption>
+                        ),
+                      )}
                     </NativeSelect>
                   </div>
 
@@ -742,7 +744,9 @@ export function CustomersList() {
                     <NativeSelect
                       id="customer-lifecycle"
                       value={lifecycleStage}
-                      onChange={(event) => replaceQuery({ lifecycleStage: event.target.value, page: '1' })}
+                      onChange={(event) =>
+                        replaceQuery({ lifecycleStage: event.target.value, page: '1' })
+                      }
                       className="h-8 text-xs"
                     >
                       {[
@@ -770,7 +774,9 @@ export function CustomersList() {
                     <NativeSelect
                       id="customer-channel"
                       value={linkedChannel}
-                      onChange={(event) => replaceQuery({ linkedChannel: event.target.value, page: '1' })}
+                      onChange={(event) =>
+                        replaceQuery({ linkedChannel: event.target.value, page: '1' })
+                      }
                       className="h-8 text-xs"
                     >
                       {['ALL', 'WEBSITE', 'FACEBOOK', 'INSTAGRAM'].map((value) => (
@@ -934,9 +940,7 @@ export function CustomersList() {
                 </TableRow>
               </TableHeader>
               <TableBody
-                className={cn(
-                  state === 'loading' && customers && 'opacity-60 transition-opacity',
-                )}
+                className={cn(state === 'loading' && customers && 'opacity-60 transition-opacity')}
               >
                 {state === 'loading' && !customers ? (
                   <TableSkeletonRows
@@ -1005,7 +1009,9 @@ export function CustomersList() {
                                     render={
                                       <button
                                         type="button"
-                                        onClick={(e) => copyText(customer.id, customer.customerNumber, e)}
+                                        onClick={(e) =>
+                                          copyText(customer.id, customer.customerNumber, e)
+                                        }
                                         className="hover:text-foreground inline-flex items-center gap-1 rounded bg-muted/60 px-1.5 py-0.5 text-[11px]"
                                       />
                                     }
@@ -1018,7 +1024,9 @@ export function CustomersList() {
                                     )}
                                   </TooltipTrigger>
                                   <TooltipContent side="top" className="text-xs">
-                                    {copiedId === customer.id ? 'Copied code!' : 'Copy customer code'}
+                                    {copiedId === customer.id
+                                      ? 'Copied code!'
+                                      : 'Copy customer code'}
                                   </TooltipContent>
                                 </Tooltip>
                                 <Badge
@@ -1059,7 +1067,13 @@ export function CustomersList() {
                                     render={
                                       <button
                                         type="button"
-                                        onClick={(e) => copyText(`phone-${customer.id}`, customer.primaryPhone!, e)}
+                                        onClick={(e) =>
+                                          copyText(
+                                            `phone-${customer.id}`,
+                                            customer.primaryPhone!,
+                                            e,
+                                          )
+                                        }
                                         className="p-0.5 text-muted-foreground hover:text-foreground"
                                       />
                                     }
@@ -1071,7 +1085,9 @@ export function CustomersList() {
                                     )}
                                   </TooltipTrigger>
                                   <TooltipContent side="top" className="text-xs">
-                                    {copiedId === `phone-${customer.id}` ? 'Copied phone!' : 'Copy phone number'}
+                                    {copiedId === `phone-${customer.id}`
+                                      ? 'Copied phone!'
+                                      : 'Copy phone number'}
                                   </TooltipContent>
                                 </Tooltip>
                               </div>
@@ -1079,11 +1095,15 @@ export function CustomersList() {
                             {customer.primaryEmail ? (
                               <div className="flex items-center gap-1 text-muted-foreground">
                                 <Mail className="size-3 shrink-0 opacity-60" />
-                                <span className="truncate max-w-[170px]">{customer.primaryEmail}</span>
+                                <span className="truncate max-w-[170px]">
+                                  {customer.primaryEmail}
+                                </span>
                               </div>
                             ) : null}
                             {!customer.primaryPhone && !customer.primaryEmail && (
-                              <span className="text-xs italic text-muted-foreground">No contact on file</span>
+                              <span className="text-xs italic text-muted-foreground">
+                                No contact on file
+                              </span>
                             )}
                           </div>
                         </TableCell>
@@ -1097,7 +1117,10 @@ export function CustomersList() {
                             <div className="flex items-center gap-1.5 text-muted-foreground text-[11px]">
                               <span>{customer.orderCount ?? 0} order(s)</span>
                               {(customer.orderCount ?? 0) >= 2 && (
-                                <Badge variant="secondary" className="text-[9px] py-0 px-1 bg-primary/10 text-primary border-primary/20">
+                                <Badge
+                                  variant="secondary"
+                                  className="text-[9px] py-0 px-1 bg-primary/10 text-primary border-primary/20"
+                                >
                                   Repeat
                                 </Badge>
                               )}
@@ -1267,13 +1290,17 @@ export function CustomersList() {
                               <Phone className="size-3" /> {customer.primaryPhone}
                             </a>
                           ) : customer.primaryEmail ? (
-                            <p className="text-muted-foreground truncate text-xs">{customer.primaryEmail}</p>
+                            <p className="text-muted-foreground truncate text-xs">
+                              {customer.primaryEmail}
+                            </p>
                           ) : (
                             <p className="text-muted-foreground italic text-xs">No contact</p>
                           )}
                         </div>
                         <div>
-                          <span className="text-[11px] text-muted-foreground block">Total Spend</span>
+                          <span className="text-[11px] text-muted-foreground block">
+                            Total Spend
+                          </span>
                           <p className="mt-0.5 font-mono font-bold tabular-nums text-foreground">
                             {formatWholeTaka(customer.totalSpend)}{' '}
                             <span className="text-xs font-normal text-muted-foreground">
@@ -1291,7 +1318,10 @@ export function CustomersList() {
                           new Date(customer.createdAt),
                         )}
                       </span>
-                      <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                      <div
+                        className="flex items-center gap-1.5"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <Button
                           size="sm"
                           variant="outline"

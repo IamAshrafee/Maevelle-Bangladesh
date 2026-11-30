@@ -355,18 +355,30 @@ export function ReplenishmentWorkspace() {
                               <Skeleton className="h-3 w-24" />
                             </div>
                           </TableCell>
-                          <TableCell><Skeleton className="h-4 w-28" /></TableCell>
-                          <TableCell className="text-right"><Skeleton className="h-4 w-12 ml-auto" /></TableCell>
-                          <TableCell className="text-right"><Skeleton className="h-4 w-12 ml-auto" /></TableCell>
-                          <TableCell className="text-right"><Skeleton className="h-4 w-20 ml-auto" /></TableCell>
+                          <TableCell>
+                            <Skeleton className="h-4 w-28" />
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Skeleton className="h-4 w-12 ml-auto" />
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Skeleton className="h-4 w-12 ml-auto" />
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Skeleton className="h-4 w-20 ml-auto" />
+                          </TableCell>
                           <TableCell>
                             <div className="space-y-1">
                               <Skeleton className="h-3 w-16" />
                               <Skeleton className="h-5 w-20 rounded-full" />
                             </div>
                           </TableCell>
-                          <TableCell><Skeleton className="h-3 w-44" /></TableCell>
-                          <TableCell className="text-right"><Skeleton className="h-8 w-24 ml-auto rounded-md" /></TableCell>
+                          <TableCell>
+                            <Skeleton className="h-3 w-44" />
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Skeleton className="h-8 w-24 ml-auto rounded-md" />
+                          </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -385,7 +397,9 @@ export function ReplenishmentWorkspace() {
               />
             ) : (
               <>
-                <div className={`grid gap-3 md:hidden ${loading ? 'opacity-60 transition-opacity' : ''}`}>
+                <div
+                  className={`grid gap-3 md:hidden ${loading ? 'opacity-60 transition-opacity' : ''}`}
+                >
                   {recommendations.map((item) => (
                     <PagePanel
                       key={`${item.inventoryItemId}-${item.locationId}`}
@@ -562,12 +576,24 @@ export function ReplenishmentWorkspace() {
                           <Skeleton className="h-3 w-24" />
                         </div>
                       </TableCell>
-                      <TableCell><Skeleton className="h-4 w-28" /></TableCell>
-                      <TableCell className="text-right"><Skeleton className="h-4 w-12 ml-auto" /></TableCell>
-                      <TableCell className="text-right"><Skeleton className="h-4 w-12 ml-auto" /></TableCell>
-                      <TableCell className="text-right"><Skeleton className="h-4 w-12 ml-auto" /></TableCell>
-                      <TableCell><Skeleton className="h-4 w-24" /></TableCell>
-                      <TableCell className="text-right"><Skeleton className="h-8 w-16 ml-auto rounded-md" /></TableCell>
+                      <TableCell>
+                        <Skeleton className="h-4 w-28" />
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Skeleton className="h-4 w-12 ml-auto" />
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Skeleton className="h-4 w-12 ml-auto" />
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Skeleton className="h-4 w-12 ml-auto" />
+                      </TableCell>
+                      <TableCell>
+                        <Skeleton className="h-4 w-24" />
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Skeleton className="h-8 w-16 ml-auto rounded-md" />
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

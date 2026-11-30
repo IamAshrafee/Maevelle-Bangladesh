@@ -241,7 +241,10 @@ export function TransferOverview() {
           <>
             <div className="grid gap-3 md:hidden">
               {Array.from({ length: 3 }).map((_, i) => (
-                <div key={i} className="rounded-xl border border-border bg-card p-4 shadow-2xs space-y-4">
+                <div
+                  key={i}
+                  className="rounded-xl border border-border bg-card p-4 shadow-2xs space-y-4"
+                >
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1.5">
                       <Skeleton className="h-4 w-28" />
@@ -281,11 +284,21 @@ export function TransferOverview() {
                           <Skeleton className="h-3 w-16" />
                         </div>
                       </TableCell>
-                      <TableCell><Skeleton className="h-5 w-16 rounded-full" /></TableCell>
-                      <TableCell><Skeleton className="h-4 w-48" /></TableCell>
-                      <TableCell className="text-right"><Skeleton className="h-4 w-20 ml-auto" /></TableCell>
-                      <TableCell><Skeleton className="h-3 w-24" /></TableCell>
-                      <TableCell className="text-right"><Skeleton className="size-4 ml-auto" /></TableCell>
+                      <TableCell>
+                        <Skeleton className="h-5 w-16 rounded-full" />
+                      </TableCell>
+                      <TableCell>
+                        <Skeleton className="h-4 w-48" />
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Skeleton className="h-4 w-20 ml-auto" />
+                      </TableCell>
+                      <TableCell>
+                        <Skeleton className="h-3 w-24" />
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Skeleton className="size-4 ml-auto" />
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -311,7 +324,9 @@ export function TransferOverview() {
           />
         ) : (
           <>
-            <div className={`grid gap-3 md:hidden ${loading ? 'opacity-60 transition-opacity' : ''}`}>
+            <div
+              className={`grid gap-3 md:hidden ${loading ? 'opacity-60 transition-opacity' : ''}`}
+            >
               {transfers.map((transfer) => (
                 <Link
                   key={transfer.id}

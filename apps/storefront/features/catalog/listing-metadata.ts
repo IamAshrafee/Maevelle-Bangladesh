@@ -11,11 +11,7 @@ export function listingMetadata(
 ): Metadata {
   const policy = storefrontSeoPolicy[kind];
   const defaultSort =
-    kind === 'NEW_ARRIVALS'
-      ? 'NEWEST'
-      : kind === 'CATEGORY'
-        ? 'NEWEST'
-        : 'RECOMMENDED';
+    kind === 'NEW_ARRIVALS' ? 'NEWEST' : kind === 'CATEGORY' ? 'NEWEST' : 'RECOMMENDED';
   const filtered =
     hasCatalogFilters(query) ||
     Boolean(

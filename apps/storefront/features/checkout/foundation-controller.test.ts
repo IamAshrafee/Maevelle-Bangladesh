@@ -43,7 +43,12 @@ function fixture() {
   };
   const journal = createReviewJournal(storage);
   const observeInitiated = vi.fn();
-  const controller = createReviewController({ api, journal, resolveOwner: async () => owner, observeInitiated });
+  const controller = createReviewController({
+    api,
+    journal,
+    resolveOwner: async () => owner,
+    observeInitiated,
+  });
   return {
     map,
     storage,

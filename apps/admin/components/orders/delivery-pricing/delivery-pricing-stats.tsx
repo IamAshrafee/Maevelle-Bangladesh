@@ -42,7 +42,12 @@ export function DeliveryPricingStats({ rules, loading = false }: DeliveryPricing
             <CheckCircle2 className="size-4" />
           </div>
         </div>
-        <div className={cn("mt-2.5 flex items-baseline gap-2", isRefreshing && "opacity-60 transition-opacity")}>
+        <div
+          className={cn(
+            'mt-2.5 flex items-baseline gap-2',
+            isRefreshing && 'opacity-60 transition-opacity',
+          )}
+        >
           {isInitial ? (
             <StatsValueSkeleton />
           ) : (
@@ -72,7 +77,12 @@ export function DeliveryPricingStats({ rules, loading = false }: DeliveryPricing
             <Globe className="size-4" />
           </div>
         </div>
-        <div className={cn("mt-2.5 flex items-baseline gap-1.5", isRefreshing && "opacity-60 transition-opacity")}>
+        <div
+          className={cn(
+            'mt-2.5 flex items-baseline gap-1.5',
+            isRefreshing && 'opacity-60 transition-opacity',
+          )}
+        >
           {isInitial ? (
             <StatsValueSkeleton />
           ) : nationwideActive ? (
@@ -103,7 +113,12 @@ export function DeliveryPricingStats({ rules, loading = false }: DeliveryPricing
             <MapPin className="size-4" />
           </div>
         </div>
-        <div className={cn("mt-2.5 flex items-baseline gap-2", isRefreshing && "opacity-60 transition-opacity")}>
+        <div
+          className={cn(
+            'mt-2.5 flex items-baseline gap-2',
+            isRefreshing && 'opacity-60 transition-opacity',
+          )}
+        >
           {isInitial ? (
             <StatsValueSkeleton />
           ) : (
@@ -131,7 +146,12 @@ export function DeliveryPricingStats({ rules, loading = false }: DeliveryPricing
             <Truck className="size-4" />
           </div>
         </div>
-        <div className={cn("mt-2.5 flex items-baseline gap-2", isRefreshing && "opacity-60 transition-opacity")}>
+        <div
+          className={cn(
+            'mt-2.5 flex items-baseline gap-2',
+            isRefreshing && 'opacity-60 transition-opacity',
+          )}
+        >
           {isInitial ? (
             <StatsValueSkeleton />
           ) : (

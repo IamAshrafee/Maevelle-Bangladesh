@@ -742,12 +742,29 @@ describe('Checkout Phase 01A on isolated PostgreSQL', () => {
       nodeEnv: 'production',
       checkoutDraftsEnabled: true,
     });
-    const productionRead = await production.server.inject({ method: 'GET', url: payment, headers });
-    expect(productionRead.json().error.code).toBe('CHECKOUT_DISABLED');
-    expect(
-      (await post(claims, { transactionId: 'Synthetic-123' }, headers, production.server))
-        .statusCode,
-    ).toBe(503);
+    const productionHeaders = {
+      ...headers,
+      cookie: g.cookie.replace(
+        checkoutGuestCookieName(g.id, false),
+        checkoutGuestCookieName(g.id, true),
+      ),
+    };
+    const productionRead = await production.server.inject({
+      method: 'GET',
+      url: payment,
+      headers: productionHeaders,
+    });
+    expect(productionRead.statusCode, productionRead.body).toBe(404);
+    expect(productionRead.json().error.code).toBe('NOT_FOUND');
+    expect(productionRead.headers['cache-control']).toBe('private, no-store');
+    const productionClaim = await post(
+      claims,
+      { transactionId: 'Synthetic-123' },
+      productionHeaders,
+      production.server,
+    );
+    expect(productionClaim.statusCode, productionClaim.body).toBe(404);
+    expect(productionClaim.json().error.code).toBe('NOT_FOUND');
     const bucket = createHmac('sha256', config.betterAuthSecret)
       .update(`checkout-rate:v2:${config.storefrontOrganizationCode}:127.0.0.1:claim`)
       .digest('hex');

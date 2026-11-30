@@ -1,9 +1,8 @@
 'use client';
 
-import { ShieldCheck, Server, Key, CheckCircle2, AlertCircle, HelpCircle, Activity } from 'lucide-react';
+import { ShieldCheck, Server, Key, CheckCircle2, AlertCircle, HelpCircle } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { RefreshButton } from '@/components/ui/refresh-button';
 import { type EmailDiagnosticsDto, formatDateTime } from './email-types';
 
@@ -30,11 +29,7 @@ export function EmailDiagnosticsTab({ diagnostic, onRefresh }: EmailDiagnosticsT
             and external DNS setup.
           </p>
         </div>
-        <RefreshButton
-          size="sm"
-          onRefresh={onRefresh}
-          tooltip="Refresh system diagnostics"
-        />
+        <RefreshButton size="sm" onRefresh={onRefresh} tooltip="Refresh system diagnostics" />
       </div>
 
       {/* Production Setup Checklist */}
@@ -74,7 +69,10 @@ export function EmailDiagnosticsTab({ diagnostic, onRefresh }: EmailDiagnosticsT
               </div>
               <div className="shrink-0">
                 {isResendConfigured ? (
-                  <Badge variant="outline" className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-xs">
+                  <Badge
+                    variant="outline"
+                    className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-xs"
+                  >
                     <CheckCircle2 className="size-3 mr-1" aria-hidden="true" /> Configured
                   </Badge>
                 ) : (
@@ -102,7 +100,10 @@ export function EmailDiagnosticsTab({ diagnostic, onRefresh }: EmailDiagnosticsT
                 </p>
               </div>
               <div className="shrink-0">
-                <Badge variant="outline" className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-xs">
+                <Badge
+                  variant="outline"
+                  className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-xs"
+                >
                   <CheckCircle2 className="size-3 mr-1" aria-hidden="true" /> Configured
                 </Badge>
               </div>
@@ -127,7 +128,10 @@ export function EmailDiagnosticsTab({ diagnostic, onRefresh }: EmailDiagnosticsT
                 </p>
               </div>
               <div className="shrink-0">
-                <Badge variant="outline" className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-xs">
+                <Badge
+                  variant="outline"
+                  className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-xs"
+                >
                   <CheckCircle2 className="size-3 mr-1" aria-hidden="true" /> Configured
                 </Badge>
               </div>
@@ -145,13 +149,16 @@ export function EmailDiagnosticsTab({ diagnostic, onRefresh }: EmailDiagnosticsT
                   </Badge>
                 </div>
                 <p className="text-muted-foreground text-[11px]">
-                  Receives raw byte payloads at <code>/webhooks/resend</code> with cryptographic Svix
-                  signature verification.
+                  Receives raw byte payloads at <code>/webhooks/resend</code> with cryptographic
+                  Svix signature verification.
                 </p>
               </div>
               <div className="shrink-0">
                 {isWebhookConfigured ? (
-                  <Badge variant="outline" className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-xs">
+                  <Badge
+                    variant="outline"
+                    className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-xs"
+                  >
                     <CheckCircle2 className="size-3 mr-1" aria-hidden="true" /> Configured
                   </Badge>
                 ) : (
@@ -205,7 +212,8 @@ export function EmailDiagnosticsTab({ diagnostic, onRefresh }: EmailDiagnosticsT
                   </Badge>
                 </div>
                 <p className="text-muted-foreground text-[11px]">
-                  Add TXT and MX records in Namecheap DNS management for verified domain deliverability.
+                  Add TXT and MX records in Namecheap DNS management for verified domain
+                  deliverability.
                 </p>
               </div>
               <div className="shrink-0">
@@ -230,8 +238,8 @@ export function EmailDiagnosticsTab({ diagnostic, onRefresh }: EmailDiagnosticsT
                   </Badge>
                 </div>
                 <p className="text-muted-foreground text-[11px]">
-                  Confirm domain shows <strong>Verified</strong> in Resend Domains tab before sending
-                  live customer emails.
+                  Confirm domain shows <strong>Verified</strong> in Resend Domains tab before
+                  sending live customer emails.
                 </p>
               </div>
               <div className="shrink-0">
@@ -263,7 +271,9 @@ export function EmailDiagnosticsTab({ diagnostic, onRefresh }: EmailDiagnosticsT
             <div className="flex items-center justify-between py-2 border-b">
               <div>
                 <p className="font-semibold text-foreground">RESEND_API_KEY</p>
-                <p className="text-[11px] text-muted-foreground">Outbound HTTP delivery to Resend</p>
+                <p className="text-[11px] text-muted-foreground">
+                  Outbound HTTP delivery to Resend
+                </p>
               </div>
               <Badge
                 variant={diagnostic?.providerConfigured ? 'default' : 'destructive'}
@@ -291,7 +301,9 @@ export function EmailDiagnosticsTab({ diagnostic, onRefresh }: EmailDiagnosticsT
             <div className="flex items-center justify-between py-2">
               <div>
                 <p className="font-semibold text-foreground">EMAIL_TEST_RECIPIENT_OVERRIDE</p>
-                <p className="text-[11px] text-muted-foreground">Non-production redirection target</p>
+                <p className="text-[11px] text-muted-foreground">
+                  Non-production redirection target
+                </p>
               </div>
               <span className="font-mono text-xs text-foreground">
                 {diagnostic?.testRecipientOverride || 'None (Disabled)'}
@@ -338,8 +350,8 @@ export function EmailDiagnosticsTab({ diagnostic, onRefresh }: EmailDiagnosticsT
                   diagnostic?.worker_status === 'HEALTHY'
                     ? 'default'
                     : diagnostic?.worker_status === 'BACKLOG'
-                    ? 'destructive'
-                    : 'secondary'
+                      ? 'destructive'
+                      : 'secondary'
                 }
                 className="text-xs uppercase"
               >
@@ -363,8 +375,8 @@ export function EmailDiagnosticsTab({ diagnostic, onRefresh }: EmailDiagnosticsT
         </CardHeader>
         <CardContent className="space-y-2 text-xs">
           <p className="text-muted-foreground">
-            Complete production DNS records, Resend account configuration, and webhook setup are fully
-            documented in:
+            Complete production DNS records, Resend account configuration, and webhook setup are
+            fully documented in:
           </p>
           <div className="flex flex-wrap gap-2 pt-1">
             <Badge variant="outline" className="font-mono text-[11px] py-1 px-2.5 bg-background">

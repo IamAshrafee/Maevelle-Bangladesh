@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { CheckCircle2, Plus, RefreshCw, ShieldAlert } from 'lucide-react';
+import { CheckCircle2, Plus, RefreshCw } from 'lucide-react';
 import type { CashPolicyViewDto, CashReadPageDto } from '@maevelle/contracts';
 import { useAdminContext } from '../admin-capabilities';
 import { EmptyState } from '@/components/ui/page-shell';
@@ -43,7 +43,8 @@ export function CashPolicyPanel() {
         <div>
           <h3 className="text-base font-semibold text-foreground">Cash Difference Rules</h3>
           <p className="text-xs text-muted-foreground">
-            Manage who can approve small differences between order payable balances and cash collected by couriers.
+            Manage who can approve small differences between order payable balances and cash
+            collected by couriers.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -77,7 +78,8 @@ export function CashPolicyPanel() {
                         {p.definition.revision}
                       </h4>
                       <Badge variant="outline" className="text-[11px] mt-1 font-normal">
-                        {p.definition.scope === 'BUSINESS' ? 'Business policy' : 'Test policy'} · COD only
+                        {p.definition.scope === 'BUSINESS' ? 'Business policy' : 'Test policy'} ·
+                        COD only
                       </Badge>
                     </div>
                     <StatusBadge status={p.status} />
@@ -86,19 +88,27 @@ export function CashPolicyPanel() {
                   {/* 4-Item Metric Grid */}
                   <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted/30 p-3 text-xs">
                     <div>
-                      <span className="block text-[11px] text-muted-foreground">Per Adjustment</span>
+                      <span className="block text-[11px] text-muted-foreground">
+                        Per Adjustment
+                      </span>
                       <PaymentMoney value={p.definition.maximumPerAdjustment} size="sm" />
                     </div>
                     <div>
-                      <span className="block text-[11px] text-muted-foreground">Per Order Gross</span>
+                      <span className="block text-[11px] text-muted-foreground">
+                        Per Order Gross
+                      </span>
                       <PaymentMoney value={p.definition.maximumPerOrder} size="sm" />
                     </div>
                     <div>
-                      <span className="block text-[11px] text-muted-foreground">Per Staff/Day Gross</span>
+                      <span className="block text-[11px] text-muted-foreground">
+                        Per Staff/Day Gross
+                      </span>
                       <PaymentMoney value={p.definition.maximumPerStaffDay} size="sm" />
                     </div>
                     <div>
-                      <span className="block text-[11px] text-muted-foreground">Self-Approval Limit</span>
+                      <span className="block text-[11px] text-muted-foreground">
+                        Self-Approval Limit
+                      </span>
                       <PaymentMoney value={p.definition.selfApprovalLimit} size="sm" />
                     </div>
                   </div>
@@ -107,7 +117,8 @@ export function CashPolicyPanel() {
                     <div className="flex items-center justify-between">
                       <span>Effective window:</span>
                       <span className="font-mono tabular-nums text-foreground">
-                        {formatFinanceDate(p.definition.effectiveFrom)} – {formatFinanceDate(p.definition.expiresAt)}
+                        {formatFinanceDate(p.definition.effectiveFrom)} –{' '}
+                        {formatFinanceDate(p.definition.expiresAt)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">

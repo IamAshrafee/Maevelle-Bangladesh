@@ -19,7 +19,10 @@ type DownloadResponse = {
 };
 
 export class ExternalImageImportError extends Error {
-  public constructor(public readonly code: string, public readonly retryable: boolean) {
+  public constructor(
+    public readonly code: string,
+    public readonly retryable: boolean,
+  ) {
     super(code);
     this.name = 'ExternalImageImportError';
   }
@@ -34,8 +37,8 @@ export function isPublicImportAddress(address: string): boolean {
     if (a === 100 && b >= 64 && b <= 127) return false;
     if (a === 169 && b === 254) return false;
     if (a === 172 && b >= 16 && b <= 31) return false;
-    if (a === 192 && (b === 0 || (b === 88 && c === 99) ||
-      (b === 168) || (b === 0 && c === 2))) return false;
+    if (a === 192 && (b === 0 || (b === 88 && c === 99) || b === 168 || (b === 0 && c === 2)))
+      return false;
     if (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) return false;
     if (a === 203 && b === 0 && c === 113) return false;
     return true;
@@ -47,8 +50,12 @@ export function isPublicImportAddress(address: string): boolean {
     const first = Number.parseInt(normalized.split(':')[0] ?? '', 16);
     if (!Number.isFinite(first) || first < 0x2000 || first > 0x3fff) return false;
     if (normalized.startsWith('2001:db8:') || normalized === '2001:db8::') return false;
-    if (normalized.startsWith('2001:0:') || normalized.startsWith('2001::') ||
-      normalized.startsWith('2002:')) return false;
+    if (
+      normalized.startsWith('2001:0:') ||
+      normalized.startsWith('2001::') ||
+      normalized.startsWith('2002:')
+    )
+      return false;
     return true;
   }
   return false;
@@ -66,11 +73,18 @@ export async function validateExternalImageDestination(
     throw new ExternalImageImportError('UNSAFE_MEDIA_URL', false);
   }
   const hostname = url.hostname.toLowerCase();
-  if (url.protocol !== 'https:' || url.port || url.username || url.password ||
-    isIP(hostname) !== 0 || hostname.length > 253 ||
+  if (
+    url.protocol !== 'https:' ||
+    url.port ||
+    url.username ||
+    url.password ||
+    isIP(hostname) !== 0 ||
+    hostname.length > 253 ||
     !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(hostname) ||
-    hostname.endsWith('.localhost') || hostname.endsWith('.internal') ||
-    value.length > 2048)
+    hostname.endsWith('.localhost') ||
+    hostname.endsWith('.internal') ||
+    value.length > 2048
+  )
     throw new ExternalImageImportError('UNSAFE_MEDIA_URL', false);
   let addresses: readonly Address[];
   try {
@@ -78,58 +92,74 @@ export async function validateExternalImageDestination(
   } catch {
     throw new ExternalImageImportError('MEDIA_DNS_FAILED', true);
   }
-  if (!addresses.length || addresses.some((entry) =>
-    entry.family !== isIP(entry.address) || !isPublicImportAddress(entry.address)))
+  if (
+    !addresses.length ||
+    addresses.some(
+      (entry) => entry.family !== isIP(entry.address) || !isPublicImportAddress(entry.address),
+    )
+  )
     throw new ExternalImageImportError('UNSAFE_MEDIA_HOST', false);
   return { url, pinned: addresses[0]! };
 }
 
 async function requestPinnedImage(url: URL, pinned: Address): Promise<DownloadResponse> {
   return new Promise((resolve, reject) => {
-    const client = request(url, {
-      agent: false,
-      // A pinned family keeps Node's lookup callback in single-address mode.
-      family: pinned.family,
-      headers: { accept: ALLOWED_MIME.join(','), 'user-agent': 'Maevelle image importer/1.0' },
-      lookup: (_hostname, _options, callback) => callback(null, pinned.address, pinned.family),
-    }, (response) => {
-      const status = response.statusCode ?? 0;
-      const location = response.headers.location;
-      if ([301, 302, 303, 307, 308].includes(status)) {
-        response.resume();
-        resolve({ status, ...(typeof location === 'string' ? { location } : {}) });
-        return;
-      }
-      if (status !== 200) {
-        response.resume();
-        resolve({ status });
-        return;
-      }
-      const declaredLength = Number(response.headers['content-length'] ?? 0);
-      if (declaredLength > MAX_BYTES) {
-        response.destroy(new ExternalImageImportError('MEDIA_TOO_LARGE', false));
-        return;
-      }
-      const chunks: Buffer[] = [];
-      let total = 0;
-      response.on('data', (chunk: Buffer) => {
-        total += chunk.length;
-        if (total > MAX_BYTES) {
+    const client = request(
+      url,
+      {
+        agent: false,
+        // A pinned family keeps Node's lookup callback in single-address mode.
+        family: pinned.family,
+        headers: { accept: ALLOWED_MIME.join(','), 'user-agent': 'Maevelle image importer/1.0' },
+        lookup: (_hostname, _options, callback) => callback(null, pinned.address, pinned.family),
+      },
+      (response) => {
+        const status = response.statusCode ?? 0;
+        const location = response.headers.location;
+        if ([301, 302, 303, 307, 308].includes(status)) {
+          response.resume();
+          resolve({ status, ...(typeof location === 'string' ? { location } : {}) });
+          return;
+        }
+        if (status !== 200) {
+          response.resume();
+          resolve({ status });
+          return;
+        }
+        const declaredLength = Number(response.headers['content-length'] ?? 0);
+        if (declaredLength > MAX_BYTES) {
           response.destroy(new ExternalImageImportError('MEDIA_TOO_LARGE', false));
           return;
         }
-        chunks.push(chunk);
-      });
-      response.on('end', () => resolve({
-        status,
-        mimeType: String(response.headers['content-type'] ?? '').split(';', 1)[0]?.trim().toLowerCase() ?? '',
-        declaredLength,
-        content: Buffer.concat(chunks),
-      }));
-      response.on('error', reject);
-    });
-    const timer = setTimeout(() => client.destroy(
-      new ExternalImageImportError('MEDIA_DOWNLOAD_TIMEOUT', true)), 10_000);
+        const chunks: Buffer[] = [];
+        let total = 0;
+        response.on('data', (chunk: Buffer) => {
+          total += chunk.length;
+          if (total > MAX_BYTES) {
+            response.destroy(new ExternalImageImportError('MEDIA_TOO_LARGE', false));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        response.on('end', () =>
+          resolve({
+            status,
+            mimeType:
+              String(response.headers['content-type'] ?? '')
+                .split(';', 1)[0]
+                ?.trim()
+                .toLowerCase() ?? '',
+            declaredLength,
+            content: Buffer.concat(chunks),
+          }),
+        );
+        response.on('error', reject);
+      },
+    );
+    const timer = setTimeout(
+      () => client.destroy(new ExternalImageImportError('MEDIA_DOWNLOAD_TIMEOUT', true)),
+      10_000,
+    );
     client.on('error', reject);
     client.on('close', () => clearTimeout(timer));
     client.end();
@@ -160,12 +190,19 @@ export async function downloadExternalImage(
       continue;
     }
     if (response.status !== 200)
-      throw new ExternalImageImportError('MEDIA_DOWNLOAD_FAILED', response.status >= 500 || response.status === 429);
+      throw new ExternalImageImportError(
+        'MEDIA_DOWNLOAD_FAILED',
+        response.status >= 500 || response.status === 429,
+      );
     const mimeType = response.mimeType as ImageMime;
-    if (!ALLOWED_MIME.includes(mimeType) || !response.content ||
-      response.content.length === 0 || response.content.length > MAX_BYTES ||
+    if (
+      !ALLOWED_MIME.includes(mimeType) ||
+      !response.content ||
+      response.content.length === 0 ||
+      response.content.length > MAX_BYTES ||
       (response.declaredLength && response.declaredLength !== response.content.length) ||
-      !validateMediaSignature(response.content, mimeType))
+      !validateMediaSignature(response.content, mimeType)
+    )
       throw new ExternalImageImportError('MEDIA_CONTENT_INVALID', false);
     return { content: response.content, mimeType };
   }

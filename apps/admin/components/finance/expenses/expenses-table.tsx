@@ -78,8 +78,7 @@ export function ExpensesTable({
   );
 
   const allPayableSelected =
-    payableExpenses.length > 0 &&
-    payableExpenses.every((e) => selectedIds.includes(e.id));
+    payableExpenses.length > 0 && payableExpenses.every((e) => selectedIds.includes(e.id));
 
   const somePayableSelected =
     payableExpenses.some((e) => selectedIds.includes(e.id)) && !allPayableSelected;
@@ -129,10 +128,7 @@ export function ExpensesTable({
               <span className="text-xs text-muted-foreground">·</span>
               <span className="text-sm font-semibold font-mono tabular-nums text-primary">
                 Total:{' '}
-                {formatMoney(
-                  selectedTotalOutstanding,
-                  selectedExpenses[0]?.currency_code || 'BDT',
-                )}
+                {formatMoney(selectedTotalOutstanding, selectedExpenses[0]?.currency_code || 'BDT')}
               </span>
             </div>
 
@@ -205,10 +201,7 @@ export function ExpensesTable({
                   <TableRow
                     key={expense.id}
                     data-state={isSelected ? 'selected' : undefined}
-                    className={cn(
-                      'transition-colors',
-                      isSelected && 'bg-primary/5',
-                    )}
+                    className={cn('transition-colors', isSelected && 'bg-primary/5')}
                   >
                     {/* Checkbox column */}
                     {canPay ? (
@@ -343,7 +336,9 @@ export function ExpensesTable({
                             }
                           />
                           <DropdownMenuContent align="end" className="w-44">
-                            <DropdownMenuItem render={<Link href={`/finance/expenses/${expense.id}`} />}>
+                            <DropdownMenuItem
+                              render={<Link href={`/finance/expenses/${expense.id}`} />}
+                            >
                               <ExternalLink className="size-3.5 mr-2" />
                               <span>View Details</span>
                             </DropdownMenuItem>
@@ -392,8 +387,7 @@ export function ExpensesTable({
           {expenses.map((expense) => {
             const effectiveStatus = getEffectiveStatus(expense);
             const isSelected = selectedIds.includes(expense.id);
-            const hasOutstanding =
-              expense.status === 'RECORDED' && Number(expense.outstanding) > 0;
+            const hasOutstanding = expense.status === 'RECORDED' && Number(expense.outstanding) > 0;
 
             return (
               <div
@@ -507,7 +501,9 @@ export function ExpensesTable({
                         }
                       />
                       <DropdownMenuContent align="end" className="w-48">
-                        <DropdownMenuItem render={<Link href={`/finance/expenses/${expense.id}`} />}>
+                        <DropdownMenuItem
+                          render={<Link href={`/finance/expenses/${expense.id}`} />}
+                        >
                           <ExternalLink className="size-3.5 mr-2" />
                           <span>View Details</span>
                         </DropdownMenuItem>
@@ -552,7 +548,8 @@ export function ExpensesTable({
         {/* Pagination Controls */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-border pt-3 text-xs text-muted-foreground">
           <span className="font-mono tabular-nums">
-            Showing {expenses.length} of {pagination.totalItems} expenses · Page {pagination.page} of{' '}
+            Showing {expenses.length} of {pagination.totalItems} expenses · Page {pagination.page}
+            {' of '}
             {Math.max(1, pagination.totalPages)}
           </span>
           <div className="flex items-center gap-2">

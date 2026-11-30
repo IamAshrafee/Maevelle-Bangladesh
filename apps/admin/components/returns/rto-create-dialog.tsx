@@ -132,7 +132,8 @@ export function RtoCreateDialog({ onSuccess }: RtoCreateDialogProps) {
               <RotateCcw className="size-5 text-destructive" /> Initiate Return to Origin (RTO)
             </SheetTitle>
             <SheetDescription>
-              Begin reverse courier transport and warehouse receiving for a failed delivery shipment.
+              Begin reverse courier transport and warehouse receiving for a failed delivery
+              shipment.
             </SheetDescription>
           </SheetHeader>
 

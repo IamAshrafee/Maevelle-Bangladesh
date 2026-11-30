@@ -164,7 +164,10 @@ export function DeliveryStatusBadge({
       return (
         <Badge
           variant="secondary"
-          className={cn('gap-1 bg-primary/10 text-primary border-primary/30 font-semibold', className)}
+          className={cn(
+            'gap-1 bg-primary/10 text-primary border-primary/30 font-semibold',
+            className,
+          )}
         >
           <Truck className="size-3" /> Out for delivery
         </Badge>
@@ -173,7 +176,10 @@ export function DeliveryStatusBadge({
       return (
         <Badge
           variant="secondary"
-          className={cn('gap-1 bg-success/10 text-success border-success/30 font-semibold', className)}
+          className={cn(
+            'gap-1 bg-success/10 text-success border-success/30 font-semibold',
+            className,
+          )}
         >
           <CheckCircle2 className="size-3" /> Delivered
         </Badge>
@@ -194,7 +200,10 @@ export function DeliveryStatusBadge({
       return (
         <Badge
           variant="secondary"
-          className={cn('gap-1 bg-destructive/10 text-destructive border-destructive/30 font-semibold', className)}
+          className={cn(
+            'gap-1 bg-destructive/10 text-destructive border-destructive/30 font-semibold',
+            className,
+          )}
         >
           <RotateCcw className="size-3" /> RTO initiated
         </Badge>
@@ -255,7 +264,10 @@ export function DeliveryOutcomeBadge({
       return (
         <Badge
           variant="secondary"
-          className={cn('gap-1 bg-success/10 text-success border-success/30 text-[10px]', className)}
+          className={cn(
+            'gap-1 bg-success/10 text-success border-success/30 text-[10px]',
+            className,
+          )}
         >
           <CheckCircle2 className="size-2.5" /> Outcome: Delivered
         </Badge>
@@ -268,7 +280,10 @@ export function DeliveryOutcomeBadge({
       );
     case 'CANCELLED_BEFORE_HANDOVER':
       return (
-        <Badge variant="outline" className={cn('gap-1 text-muted-foreground text-[10px]', className)}>
+        <Badge
+          variant="outline"
+          className={cn('gap-1 text-muted-foreground text-[10px]', className)}
+        >
           Cancelled before handover
         </Badge>
       );
@@ -276,7 +291,10 @@ export function DeliveryOutcomeBadge({
       return (
         <Badge
           variant="secondary"
-          className={cn('gap-1 bg-warning/10 text-warning border-warning/30 text-[10px]', className)}
+          className={cn(
+            'gap-1 bg-warning/10 text-warning border-warning/30 text-[10px]',
+            className,
+          )}
         >
           <RotateCcw className="size-2.5" /> Outcome: Returned
         </Badge>
@@ -330,7 +348,10 @@ export function AttemptOutcomeBadge({
       return (
         <Badge
           variant="secondary"
-          className={cn('gap-1 bg-destructive/10 text-destructive border-destructive/30', className)}
+          className={cn(
+            'gap-1 bg-destructive/10 text-destructive border-destructive/30',
+            className,
+          )}
         >
           <AlertTriangle className="size-3" /> Address not found
         </Badge>
@@ -399,7 +420,11 @@ export function ReturnCaseStatusBadge({
         </Badge>
       );
     default:
-      return <Badge variant="outline" className={className}>{status}</Badge>;
+      return (
+        <Badge variant="outline" className={className}>
+          {status}
+        </Badge>
+      );
   }
 }
 
@@ -451,7 +476,11 @@ export function ReturnAuthStatusBadge({
         </Badge>
       );
     default:
-      return <Badge variant="outline" className={className}>{status.replaceAll('_', ' ')}</Badge>;
+      return (
+        <Badge variant="outline" className={className}>
+          {status.replaceAll('_', ' ')}
+        </Badge>
+      );
   }
 }
 
@@ -482,7 +511,10 @@ export function ReturnTransportStatusBadge({
       return (
         <Badge
           variant="secondary"
-          className={cn('gap-1 bg-success/10 text-success border-success/30 font-semibold', className)}
+          className={cn(
+            'gap-1 bg-success/10 text-success border-success/30 font-semibold',
+            className,
+          )}
         >
           <PackageCheck className="size-3" /> Arrived at warehouse
         </Badge>
@@ -494,7 +526,11 @@ export function ReturnTransportStatusBadge({
         </Badge>
       );
     default:
-      return <Badge variant="outline" className={className}>{status.replaceAll('_', ' ')}</Badge>;
+      return (
+        <Badge variant="outline" className={className}>
+          {status.replaceAll('_', ' ')}
+        </Badge>
+      );
   }
 }
 
@@ -537,7 +573,11 @@ export function ReturnReceiptStatusBadge({
         </Badge>
       );
     default:
-      return <Badge variant="outline" className={className}>{status.replaceAll('_', ' ')}</Badge>;
+      return (
+        <Badge variant="outline" className={className}>
+          {status.replaceAll('_', ' ')}
+        </Badge>
+      );
   }
 }
 
@@ -577,7 +617,11 @@ export function ReturnInspectionStatusBadge({
         </Badge>
       );
     default:
-      return <Badge variant="outline" className={className}>{status.replaceAll('_', ' ')}</Badge>;
+      return (
+        <Badge variant="outline" className={className}>
+          {status.replaceAll('_', ' ')}
+        </Badge>
+      );
   }
 }
 
@@ -602,7 +646,10 @@ export function InventoryDispositionBadge({
       return (
         <Badge
           variant="secondary"
-          className={cn('gap-1 bg-destructive/10 text-destructive border-destructive/30', className)}
+          className={cn(
+            'gap-1 bg-destructive/10 text-destructive border-destructive/30',
+            className,
+          )}
         >
           <AlertTriangle className="size-3" /> Restocked (Damaged)
         </Badge>
@@ -623,7 +670,11 @@ export function InventoryDispositionBadge({
         </Badge>
       );
     default:
-      return <Badge variant="outline" className={className}>{outcome.replaceAll('_', ' ')}</Badge>;
+      return (
+        <Badge variant="outline" className={className}>
+          {outcome.replaceAll('_', ' ')}
+        </Badge>
+      );
   }
 }
 

@@ -113,7 +113,8 @@ export function EmailDetailDrawer({
   const isRedirected =
     notification.effective_recipient &&
     notification.intended_recipient &&
-    notification.effective_recipient.toLowerCase() !== notification.intended_recipient.toLowerCase();
+    notification.effective_recipient.toLowerCase() !==
+      notification.intended_recipient.toLowerCase();
 
   return (
     <>
@@ -184,7 +185,10 @@ export function EmailDetailDrawer({
             {/* Recipient Suppression Warning */}
             {notification.recipientSuppressed ? (
               <div className="flex items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
-                <ShieldAlert className="size-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" aria-hidden="true" />
+                <ShieldAlert
+                  className="size-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5"
+                  aria-hidden="true"
+                />
                 <div>
                   <p className="font-semibold">Recipient Currently Suppressed</p>
                   <p className="mt-0.5 text-muted-foreground leading-snug">
@@ -198,7 +202,10 @@ export function EmailDetailDrawer({
             {/* Development Override Redirection Notice */}
             {isRedirected ? (
               <div className="flex items-start gap-3 rounded-lg border border-blue-500/40 bg-blue-500/10 p-3 text-xs text-blue-900 dark:text-blue-200">
-                <Info className="size-4 shrink-0 text-blue-600 dark:text-blue-400 mt-0.5" aria-hidden="true" />
+                <Info
+                  className="size-4 shrink-0 text-blue-600 dark:text-blue-400 mt-0.5"
+                  aria-hidden="true"
+                />
                 <div>
                   <p className="font-semibold">Development Override Redirect Active</p>
                   <p className="mt-0.5 leading-snug">
@@ -206,7 +213,9 @@ export function EmailDetailDrawer({
                     <span className="font-mono font-medium">{notification.intended_recipient}</span>
                     <br />
                     Delivered to allow-listed test recipient:{' '}
-                    <span className="font-mono font-medium">{notification.effective_recipient}</span>
+                    <span className="font-mono font-medium">
+                      {notification.effective_recipient}
+                    </span>
                   </p>
                 </div>
               </div>
@@ -361,7 +370,10 @@ export function EmailDetailDrawer({
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    copyToClipboard(notification.provider_message_id!, 'provider_id')
+                                    copyToClipboard(
+                                      notification.provider_message_id!,
+                                      'provider_id',
+                                    )
                                   }
                                   className="text-muted-foreground hover:text-foreground p-0.5"
                                   aria-label="Copy Provider Message ID"
@@ -403,7 +415,8 @@ export function EmailDetailDrawer({
             {/* Delivery Timeline */}
             <section className="rounded-xl border bg-card p-4 text-xs shadow-2xs">
               <h3 className="mb-3 font-semibold text-sm text-foreground flex items-center gap-2">
-                <Clock className="size-4 text-primary" aria-hidden="true" /> Delivery Lifecycle Timeline
+                <Clock className="size-4 text-primary" aria-hidden="true" /> Delivery Lifecycle
+                Timeline
               </h3>
               <ol className="relative border-l border-muted pl-4 space-y-4">
                 {(notification.timeline ?? []).map((event) => (
@@ -428,7 +441,7 @@ export function EmailDetailDrawer({
                     </div>
                   </li>
                 ))}
-                {(!notification.timeline || notification.timeline.length === 0) ? (
+                {!notification.timeline || notification.timeline.length === 0 ? (
                   <li className="text-muted-foreground">No chronological events logged yet.</li>
                 ) : null}
               </ol>
@@ -465,7 +478,7 @@ export function EmailDetailDrawer({
                     <EmailStatusBadge status={attempt.status} showTooltip={false} size="sm" />
                   </div>
                 ))}
-                {(!notification.attempts || notification.attempts.length === 0) ? (
+                {!notification.attempts || notification.attempts.length === 0 ? (
                   <p className="text-muted-foreground">
                     No individual attempts logged by worker yet.
                   </p>

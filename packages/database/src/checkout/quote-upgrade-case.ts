@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { sql } from 'kysely';
 import type { UpgradeCase } from '../upgrade-cases.js';
-import { cartFixture } from '../testing/cart-fixture.js';
+import { legacyCartFixture } from '../testing/cart-fixture.js';
 import { checkoutDeliveryUpgradeCase } from './delivery-upgrade-case.js';
 import { createGuestCart, addGuestCartLine } from '../cart.js';
 import { createPromotion, createCouponCode } from '../promotions.js';
 
-let f: Awaited<ReturnType<typeof cartFixture>>,
+let f: Awaited<ReturnType<typeof legacyCartFixture>>,
   cartId = '',
   snapshot = '';
 const preserved = async (db: Parameters<UpgradeCase['before']>[0]) =>
@@ -29,34 +29,7 @@ const preserved = async (db: Parameters<UpgradeCase['before']>[0]) =>
 /** All before records are legitimate 3220 data; no quote or placement table exists yet. */
 export const checkoutQuoteUpgradeCase: UpgradeCase = {
   async before(db) {
-    // This fixture runs on schema 3220. Seed its ledger and projections using
-    // the historical shape rather than invoking the latest Inventory writer.
-    f = await cartFixture({ db }, async (db, stock) => {
-      await sql`
-        with item as (
-          insert into inventory.inventory_items (organization_id, variant_id)
-          values (${stock.organizationId}, ${stock.variantId}) returning id
-        ), opening as (
-          insert into inventory.inventory_transactions (organization_id, transaction_type, reason_code, created_by_actor_id)
-          values (${stock.organizationId}, 'OPENING_BALANCE', 'OPENING_BALANCE', ${stock.actorId}) returning id
-        ), level as (
-          insert into inventory.inventory_levels (organization_id, inventory_item_id, location_id, sellable_quantity)
-          select ${stock.organizationId}, item.id, ${stock.locationId}, ${stock.quantityDelta}::numeric from item
-        ), condition as (
-          insert into inventory.inventory_level_conditions (organization_id, inventory_item_id, location_id, condition_code, quantity)
-          select ${stock.organizationId}, item.id, ${stock.locationId}, ${stock.condition}, ${stock.quantityDelta}::numeric from item
-        ), movement as (
-          insert into inventory.inventory_movement_lines
-            (organization_id, inventory_transaction_id, inventory_item_id, location_id, condition_code, quantity_delta)
-          select ${stock.organizationId}, opening.id, item.id, ${stock.locationId}, ${stock.condition}, ${stock.quantityDelta}::numeric
-          from item cross join opening
-        )
-        insert into costing.unvalued_inventory_additions
-          (organization_id, inventory_transaction_id, inventory_item_id, location_id, condition_code, quantity, reason_code)
-        select ${stock.organizationId}, opening.id, item.id, ${stock.locationId}, ${stock.condition}, ${stock.quantityDelta}::numeric, 'OPENING_BALANCE'
-        from item cross join opening
-      `.execute(db);
-    });
+    f = await legacyCartFixture({ db });
     await checkoutDeliveryUpgradeCase.before(db, f.organizationId);
     const guest = await createGuestCart(db, { organizationId: f.organizationId, currency: 'BDT' });
     const cart = await addGuestCartLine(db, {

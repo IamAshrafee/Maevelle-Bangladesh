@@ -496,97 +496,97 @@ export function WishlistView({
           ) : (
             <div className="space-y-4">
               <Table density="comfortable">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-12 text-center">#</TableHead>
-                      <TableHead>Product</TableHead>
-                      <TableHead>Availability</TableHead>
-                      <TableHead className="text-right">Current Saves</TableHead>
-                      <TableHead className="text-right">Recent Saves</TableHead>
-                      <TableHead className="text-right">Recent Removals</TableHead>
-                      <TableHead className="w-16 text-center">Action</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {productsPage.items.map((prod, idx) => {
-                      const rank = (productsPage.page - 1) * productsPage.pageSize + idx + 1;
-                      return (
-                        <TableRow key={prod.productId}>
-                          <TableCell className="text-center font-mono text-xs text-muted-foreground">
-                            {rank}
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex flex-col">
-                              <span className="font-medium text-foreground text-sm line-clamp-1">
-                                {prod.title}
-                              </span>
-                              <span className="text-[11px] font-mono text-muted-foreground/80">
-                                {prod.productId}
-                              </span>
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            {prod.available === true ? (
-                              <StatusBadge status="ACTIVE" tone="success" />
-                            ) : prod.available === false ? (
-                              <StatusBadge status="OUT_OF_STOCK" tone="warning" />
-                            ) : (
-                              <StatusBadge status="ARCHIVED" tone="neutral" />
-                            )}
-                          </TableCell>
-                          <TableCell className="text-right font-mono tabular-nums font-semibold text-foreground">
-                            {formatAnalyticsCount(prod.saved)}
-                          </TableCell>
-                          <TableCell className="text-right font-mono tabular-nums">
-                            {prod.recentSaves === null ? (
-                              <Tooltip>
-                                <TooltipTrigger
-                                  render={
-                                    <span className="text-muted-foreground/50 cursor-help select-none">
-                                      —
-                                    </span>
-                                  }
-                                />
-                                <TooltipContent side="top" className="text-xs">
-                                  Suppressed: fewer than 3 events in period
-                                </TooltipContent>
-                              </Tooltip>
-                            ) : (
-                              <span className="text-primary">+{prod.recentSaves}</span>
-                            )}
-                          </TableCell>
-                          <TableCell className="text-right font-mono tabular-nums">
-                            {prod.recentRemovals === null ? (
-                              <Tooltip>
-                                <TooltipTrigger
-                                  render={
-                                    <span className="text-muted-foreground/50 cursor-help select-none">
-                                      —
-                                    </span>
-                                  }
-                                />
-                                <TooltipContent side="top" className="text-xs">
-                                  Suppressed: fewer than 3 events in period
-                                </TooltipContent>
-                              </Tooltip>
-                            ) : (
-                              <span className="text-destructive">-{prod.recentRemovals}</span>
-                            )}
-                          </TableCell>
-                          <TableCell className="text-center">
-                            <Link
-                              href={`/products/${prod.productId}`}
-                              className="inline-flex items-center justify-center size-8 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
-                              title="View product in catalog"
-                            >
-                              <ExternalLink className="size-3.5" />
-                            </Link>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-12 text-center">#</TableHead>
+                    <TableHead>Product</TableHead>
+                    <TableHead>Availability</TableHead>
+                    <TableHead className="text-right">Current Saves</TableHead>
+                    <TableHead className="text-right">Recent Saves</TableHead>
+                    <TableHead className="text-right">Recent Removals</TableHead>
+                    <TableHead className="w-16 text-center">Action</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {productsPage.items.map((prod, idx) => {
+                    const rank = (productsPage.page - 1) * productsPage.pageSize + idx + 1;
+                    return (
+                      <TableRow key={prod.productId}>
+                        <TableCell className="text-center font-mono text-xs text-muted-foreground">
+                          {rank}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-col">
+                            <span className="font-medium text-foreground text-sm line-clamp-1">
+                              {prod.title}
+                            </span>
+                            <span className="text-[11px] font-mono text-muted-foreground/80">
+                              {prod.productId}
+                            </span>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          {prod.available === true ? (
+                            <StatusBadge status="ACTIVE" tone="success" />
+                          ) : prod.available === false ? (
+                            <StatusBadge status="OUT_OF_STOCK" tone="warning" />
+                          ) : (
+                            <StatusBadge status="ARCHIVED" tone="neutral" />
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right font-mono tabular-nums font-semibold text-foreground">
+                          {formatAnalyticsCount(prod.saved)}
+                        </TableCell>
+                        <TableCell className="text-right font-mono tabular-nums">
+                          {prod.recentSaves === null ? (
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <span className="text-muted-foreground/50 cursor-help select-none">
+                                    —
+                                  </span>
+                                }
+                              />
+                              <TooltipContent side="top" className="text-xs">
+                                Suppressed: fewer than 3 events in period
+                              </TooltipContent>
+                            </Tooltip>
+                          ) : (
+                            <span className="text-primary">+{prod.recentSaves}</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right font-mono tabular-nums">
+                          {prod.recentRemovals === null ? (
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <span className="text-muted-foreground/50 cursor-help select-none">
+                                    —
+                                  </span>
+                                }
+                              />
+                              <TooltipContent side="top" className="text-xs">
+                                Suppressed: fewer than 3 events in period
+                              </TooltipContent>
+                            </Tooltip>
+                          ) : (
+                            <span className="text-destructive">-{prod.recentRemovals}</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-center">
+                          <Link
+                            href={`/products/${prod.productId}`}
+                            className="inline-flex items-center justify-center size-8 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                            title="View product in catalog"
+                          >
+                            <ExternalLink className="size-3.5" />
+                          </Link>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
 
               {/* Server-Side Pagination Bar */}
               <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-border/70 text-xs text-muted-foreground">

@@ -170,7 +170,7 @@ export const migrations = {
   '3236_exact_return_cost': exactReturnCost,
   '3237_finance_write_guards': financeWriteGuards,
   '3238_historical_cost_posting': historicalCostPosting,
-  '3239_reviewed_cost_posting_authorization':reviewedCostPostingAuthorization,
+  '3239_reviewed_cost_posting_authorization': reviewedCostPostingAuthorization,
   '3240_statement_date': statementDate,
   '3241_transfer_reversal': transferReversal,
   '3242_bank_statements': bankStatements,

@@ -16,7 +16,6 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { StatusBadge } from '@/components/status-badge';
 import { EmptyState, PagePanel } from '@/components/ui/page-shell';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   Table,
   TableBody,

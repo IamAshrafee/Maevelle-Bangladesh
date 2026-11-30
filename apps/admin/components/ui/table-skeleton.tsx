@@ -13,11 +13,7 @@ export interface TableSkeletonRowsProps {
  * Standard table body skeleton rows for data tables during initial loading.
  * Preserves column alignment without shifting layout.
  */
-export function TableSkeletonRows({
-  columns = 6,
-  rows = 5,
-  columnWidths,
-}: TableSkeletonRowsProps) {
+export function TableSkeletonRows({ columns = 6, rows = 5, columnWidths }: TableSkeletonRowsProps) {
   return (
     <>
       {Array.from({ length: rows }).map((_, rowIndex) => (

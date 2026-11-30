@@ -177,7 +177,11 @@ export function FulfillmentConsole() {
                     }
                   }}
                 />
-                <Button render={<Link href="/deliveries" />} variant="outline" className="gap-1.5 shadow-2xs">
+                <Button
+                  render={<Link href="/deliveries" />}
+                  variant="outline"
+                  className="gap-1.5 shadow-2xs"
+                >
                   <Truck className="size-4 text-muted-foreground" />
                   <span>Open Deliveries</span>
                 </Button>
@@ -242,7 +246,9 @@ export function FulfillmentConsole() {
             selectedId={selectedId}
             onSelectFulfillment={handleSelectFulfillment}
             onPrintPicklist={handlePrintPicklist}
-            hasActiveFilters={query.trim() !== '' || statusFilter !== 'ALL' || locationFilter !== 'ALL'}
+            hasActiveFilters={
+              query.trim() !== '' || statusFilter !== 'ALL' || locationFilter !== 'ALL'
+            }
             onResetFilters={handleResetFilters}
             page={page}
             onPageChange={setPage}

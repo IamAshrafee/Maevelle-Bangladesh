@@ -27,12 +27,7 @@ describe('Storefront SEO foundation', () => {
   });
 
   it('marks public merchandising routes indexable and eligible for sitemap', () => {
-    for (const route of [
-      'COLLECTION_INDEX',
-      'COLLECTION',
-      'NEW_ARRIVALS',
-      'SALE',
-    ] as const) {
+    for (const route of ['COLLECTION_INDEX', 'COLLECTION', 'NEW_ARRIVALS', 'SALE'] as const) {
       expect(storefrontSeoPolicy[route]).toMatchObject({
         index: true,
         follow: true,

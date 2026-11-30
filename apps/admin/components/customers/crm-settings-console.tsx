@@ -96,15 +96,23 @@ export function CrmSettingsConsole() {
             <div>
               {reconciliation ? (
                 <p className="text-sm">
-                  <span className="font-mono tabular-nums font-semibold">{reconciliation.created}</span> created ·{' '}
-                  <span className="font-mono tabular-nums font-semibold">{reconciliation.alreadyReconciled}</span>{' '}
+                  <span className="font-mono tabular-nums font-semibold">
+                    {reconciliation.created}
+                  </span>{' '}
+                  created ·{' '}
+                  <span className="font-mono tabular-nums font-semibold">
+                    {reconciliation.alreadyReconciled}
+                  </span>{' '}
                   already reconciled ·{' '}
-                  <span className="font-mono tabular-nums font-semibold">{reconciliation.withoutIdentity}</span>{' '}
+                  <span className="font-mono tabular-nums font-semibold">
+                    {reconciliation.withoutIdentity}
+                  </span>{' '}
                   without a provider identity
                 </p>
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  Run after importing legacy database records that predate the CRM identity authority.
+                  Run after importing legacy database records that predate the CRM identity
+                  authority.
                 </p>
               )}
             </div>
@@ -142,11 +150,21 @@ export function CrmSettingsConsole() {
               <TableBody>
                 {[1, 2, 3].map((i) => (
                   <TableRow key={i}>
-                    <TableCell><Skeleton className="h-4 w-32" /></TableCell>
-                    <TableCell><Skeleton className="h-4 w-28" /></TableCell>
-                    <TableCell><Skeleton className="h-4 w-16" /></TableCell>
-                    <TableCell><Skeleton className="h-4 w-24" /></TableCell>
-                    <TableCell className="text-right"><Skeleton className="h-4 w-14 ml-auto" /></TableCell>
+                    <TableCell>
+                      <Skeleton className="h-4 w-32" />
+                    </TableCell>
+                    <TableCell>
+                      <Skeleton className="h-4 w-28" />
+                    </TableCell>
+                    <TableCell>
+                      <Skeleton className="h-4 w-16" />
+                    </TableCell>
+                    <TableCell>
+                      <Skeleton className="h-4 w-24" />
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Skeleton className="h-4 w-14 ml-auto" />
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -174,9 +192,7 @@ export function CrmSettingsConsole() {
               <TableBody>
                 {fields.map((field) => (
                   <TableRow key={field.id} className="hover:bg-muted/40 transition-colors">
-                    <TableCell className="font-semibold text-foreground">
-                      {field.label}
-                    </TableCell>
+                    <TableCell className="font-semibold text-foreground">{field.label}</TableCell>
                     <TableCell className="font-mono text-xs text-muted-foreground">
                       {field.key} · v{field.schemaVersion}
                     </TableCell>

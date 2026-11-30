@@ -55,15 +55,20 @@ export function CustomerDeliveryRiskCard({
         <div className="flex items-center gap-2">
           <CustomerRiskBadge level={risk.level} />
           <span className="text-muted-foreground font-mono tabular-nums">
-            {deliveredCount} delivered · {rtoCount} RTO · {failedDeliveryCount} failed ({eligibleDeliveries} total)
+            {deliveredCount} delivered · {rtoCount} RTO · {failedDeliveryCount} failed (
+            {eligibleDeliveries} total)
           </span>
         </div>
         <div className="flex items-center gap-3">
           <span>
-            Success: <strong className="text-foreground font-mono tabular-nums">{successRate ?? '—'}%</strong>
+            Success:{' '}
+            <strong className="text-foreground font-mono tabular-nums">
+              {successRate ?? '—'}%
+            </strong>
           </span>
           <span>
-            RTO: <strong className="text-foreground font-mono tabular-nums">{rtoRate ?? '—'}%</strong>
+            RTO:{' '}
+            <strong className="text-foreground font-mono tabular-nums">{rtoRate ?? '—'}%</strong>
           </span>
           {phone ? (
             <Link
@@ -88,7 +93,8 @@ export function CustomerDeliveryRiskCard({
               <CustomerRiskBadge level={risk.level} />
             </CardTitle>
             <CardDescription className="text-xs">
-              Cross-order delivery outcomes for {customerName ? `"${customerName}"` : 'this customer'}
+              Cross-order delivery outcomes for{' '}
+              {customerName ? `"${customerName}"` : 'this customer'}
               {phone ? ` (${phone})` : ''}
             </CardDescription>
           </div>
@@ -153,7 +159,10 @@ export function CustomerDeliveryRiskCard({
         ) : (
           <div className="rounded-lg border border-success/30 bg-success/10 p-2.5 text-xs text-success flex items-center gap-2">
             <ShieldCheck className="size-4 text-success shrink-0" />
-            <span>Customer has clean delivery history without recorded delivery exceptions or abnormal RTO.</span>
+            <span>
+              Customer has clean delivery history without recorded delivery exceptions or abnormal
+              RTO.
+            </span>
           </div>
         )}
       </CardContent>

@@ -61,9 +61,7 @@ export function CancelOrderDialog({
   const [reasonText, setReasonText] = useState('');
 
   const isDirty =
-    reasonText.trim().length > 0 ||
-    reasonCode !== 'CUSTOMER_REQUEST' ||
-    initiatedBy !== 'CUSTOMER';
+    reasonText.trim().length > 0 || reasonCode !== 'CUSTOMER_REQUEST' || initiatedBy !== 'CUSTOMER';
 
   const lifecycle = useFormDialogLifecycle({
     open,
@@ -124,9 +122,12 @@ export function CancelOrderDialog({
           <div className="mx-auto mb-2 flex size-12 items-center justify-center rounded-full bg-rose-100 text-rose-600 dark:bg-rose-950 dark:text-rose-400">
             <AlertTriangle className="size-6" />
           </div>
-          <DialogTitle className="text-center">Cancel Order {orderNumber ? `(${orderNumber})` : ''}</DialogTitle>
+          <DialogTitle className="text-center">
+            Cancel Order {orderNumber ? `(${orderNumber})` : ''}
+          </DialogTitle>
           <DialogDescription className="text-center text-xs">
-            Cancelling an order releases all reserved inventory items immediately and halts pending fulfillment.
+            Cancelling an order releases all reserved inventory items immediately and halts pending
+            fulfillment.
           </DialogDescription>
         </DialogHeader>
 
@@ -134,7 +135,10 @@ export function CancelOrderDialog({
           <p className="font-medium">Operational consequences:</p>
           <ul className="mt-1 list-disc pl-4 space-y-0.5">
             <li>Inventory reservations are released back to available stock.</li>
-            <li>If payments have already been collected, a linked Refund Obligation is created for Finance settlement.</li>
+            <li>
+              If payments have already been collected, a linked Refund Obligation is created for
+              Finance settlement.
+            </li>
             <li>This action cannot be undone once confirmed.</li>
           </ul>
         </div>

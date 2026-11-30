@@ -2,10 +2,7 @@ import type { Metadata } from 'next';
 import { Suspense } from 'react';
 
 import { CatalogBrowser } from '@/features/catalog/components/catalog-browser';
-import {
-  ListingLoading,
-  ListingPageFrame,
-} from '@/features/catalog/components/listing-layout';
+import { ListingLoading, ListingPageFrame } from '@/features/catalog/components/listing-layout';
 import { listingMetadata } from '@/features/catalog/listing-metadata';
 import {
   parseCatalogSearchParams,

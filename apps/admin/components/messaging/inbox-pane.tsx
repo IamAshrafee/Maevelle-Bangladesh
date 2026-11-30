@@ -181,7 +181,10 @@ export function InboxPane() {
           </Tooltip>
         </div>
 
-        <div className="flex gap-1 overflow-x-auto overscroll-x-contain pb-1" aria-label="Inbox scope">
+        <div
+          className="flex gap-1 overflow-x-auto overscroll-x-contain pb-1"
+          aria-label="Inbox scope"
+        >
           {scopeOptions.map((option) => {
             if (option.value === 'all' && !canViewAll) return null;
             const count = messaging.counts?.[option.countKey];
@@ -309,7 +312,9 @@ export function InboxPane() {
         <div
           role="list"
           aria-label="Conversations"
-          className={messaging.inboxState === 'loading' ? 'opacity-60 transition-opacity' : undefined}
+          className={
+            messaging.inboxState === 'loading' ? 'opacity-60 transition-opacity' : undefined
+          }
         >
           {messaging.conversations.map((item) => {
             const active = item.id === messaging.selectedConversationId;

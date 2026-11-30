@@ -730,9 +730,7 @@ export function OrdersList() {
             </TableRow>
           </TableHeader>
           <TableBody
-            className={cn(
-              state === 'loading' && orders && 'opacity-60 transition-opacity',
-            )}
+            className={cn(state === 'loading' && orders && 'opacity-60 transition-opacity')}
           >
             {state === 'loading' && !orders ? (
               <TableSkeletonRows

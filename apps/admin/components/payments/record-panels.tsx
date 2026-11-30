@@ -24,7 +24,6 @@ import { useAdminContext } from '../admin-capabilities';
 import { PaymentsTable, RefundsTable } from './payment-record-tables';
 import { CodCollectionQueue } from './payment-queue-tables';
 import {
-  CodCollectionDialog,
   FinancePostingDialog,
   RefundCompletionDialog,
   RefundDialog,
@@ -251,7 +250,9 @@ export function PaymentRecords({ kind }: { kind: 'payments' | 'refunds' }) {
           )
         ) : (
           <EmptyState
-            title={kind === 'payments' ? 'No payments match this view' : 'No customer refunds match'}
+            title={
+              kind === 'payments' ? 'No payments match this view' : 'No customer refunds match'
+            }
             description={
               query || status !== 'ALL' || method !== 'ALL' || posting !== 'ALL' || from || to
                 ? 'Try a different search query or clear the active filters to see all records.'

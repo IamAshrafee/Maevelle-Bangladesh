@@ -29,7 +29,12 @@ export function StorefrontChat() {
   return (
     <>
       {loaded && (
-        <ChatPanel context={context} onClose={closeChat} onUnreadChange={onUnreadChange} open={open} />
+        <ChatPanel
+          context={context}
+          onClose={closeChat}
+          onUnreadChange={onUnreadChange}
+          open={open}
+        />
       )}
       <button
         aria-expanded={open}
@@ -44,7 +49,9 @@ export function StorefrontChat() {
         type="button"
       >
         <ChatCheckIcon size={22} />
-        <span className="[@media(max-height:26rem)_and_(orientation:landscape)]:sr-only">Chat with us</span>
+        <span className="[@media(max-height:26rem)_and_(orientation:landscape)]:sr-only">
+          Chat with us
+        </span>
         {unread ? (
           <span
             aria-hidden="true"

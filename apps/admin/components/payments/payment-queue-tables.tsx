@@ -1,7 +1,7 @@
 'use client';
 
 import { paymentMoney as formatMoney } from '@/lib/payments/transport';
-import { Banknote, CheckCircle2, Copy, XCircle } from 'lucide-react';
+import { Banknote, CheckCircle2, XCircle } from 'lucide-react';
 import Link from 'next/link';
 
 import { Badge } from '@/components/ui/badge';
@@ -267,7 +267,9 @@ export function CodCollectionQueue({ collections, busy, onCollect }: CodCollecti
 
                 <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted/30 p-2.5 text-center">
                   <div>
-                    <span className="block text-[11px] text-muted-foreground">Expected Collectible</span>
+                    <span className="block text-[11px] text-muted-foreground">
+                      Expected Collectible
+                    </span>
                     <span className="font-mono text-xs font-bold tabular-nums text-foreground">
                       {formatMoney(item.expectedAmount, item.currency)}
                     </span>

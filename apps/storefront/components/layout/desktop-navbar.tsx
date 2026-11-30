@@ -566,7 +566,9 @@ export function DesktopNavbar({
                       }`}
                       href={item.path}
                       prefetch={false}
-                      onClick={() => setActiveMenu((prev) => (hasDropdown && prev !== item.id ? item.id : null))}
+                      onClick={() =>
+                        setActiveMenu((prev) => (hasDropdown && prev !== item.id ? item.id : null))
+                      }
                     >
                       <span className="truncate">{item.label}</span>
 

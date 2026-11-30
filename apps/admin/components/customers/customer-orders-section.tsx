@@ -2,15 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import {
-  ExternalLink,
-  Plus,
-  RefreshCw,
-  RotateCcw,
-  ShoppingBag,
-  Star,
-  Undo2,
-} from 'lucide-react';
+import { ExternalLink, Plus, RefreshCw, RotateCcw, ShoppingBag, Star, Undo2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -69,8 +61,13 @@ interface CustomerOrdersSectionProps {
   readonly isReadOnly?: boolean;
 }
 
-export function CustomerOrdersSection({ customerId, isReadOnly = false }: CustomerOrdersSectionProps) {
-  const [activeTab, setActiveTab] = useState<'orders' | 'returns' | 'refunds' | 'reviews'>('orders');
+export function CustomerOrdersSection({
+  customerId,
+  isReadOnly = false,
+}: CustomerOrdersSectionProps) {
+  const [activeTab, setActiveTab] = useState<'orders' | 'returns' | 'refunds' | 'reviews'>(
+    'orders',
+  );
   const [orders, setOrders] = useState<readonly CustomerOrderRow[]>([]);
   const [returns, setReturns] = useState<readonly CustomerReturnRow[]>([]);
   const [refunds, setRefunds] = useState<readonly CustomerRefundRow[]>([]);
@@ -83,11 +80,21 @@ export function CustomerOrdersSection({ customerId, isReadOnly = false }: Custom
     try {
       const [ordersRes, returnsRes, refundsRes, reviewsRes] = await Promise.all([
         fetchApiData<readonly CustomerOrderRow[]>(`/admin/customers/${customerId}/orders?limit=25`),
-        fetchApiData<readonly CustomerReturnRow[]>(`/admin/customers/${customerId}/returns?limit=25`),
-        fetchApiData<readonly CustomerRefundRow[]>(`/admin/customers/${customerId}/refunds?limit=25`),
-        fetchApiData<{ items?: readonly CustomerReviewRow[]; reviews?: readonly CustomerReviewRow[]; metrics?: CustomerReviewMetrics }>(
-          `/admin/customers/${customerId}/reviews?pageSize=25`,
-        ).catch(() => ({ items: [], reviews: [], metrics: undefined })),
+        fetchApiData<readonly CustomerReturnRow[]>(
+          `/admin/customers/${customerId}/returns?limit=25`,
+        ),
+        fetchApiData<readonly CustomerRefundRow[]>(
+          `/admin/customers/${customerId}/refunds?limit=25`,
+        ),
+        fetchApiData<{
+          items?: readonly CustomerReviewRow[];
+          reviews?: readonly CustomerReviewRow[];
+          metrics?: CustomerReviewMetrics;
+        }>(`/admin/customers/${customerId}/reviews?pageSize=25`).catch(() => ({
+          items: [],
+          reviews: [],
+          metrics: undefined,
+        })),
       ]);
       setOrders(ordersRes);
       setReturns(returnsRes);
@@ -295,13 +302,14 @@ export function CustomerOrdersSection({ customerId, isReadOnly = false }: Custom
                     <span className="font-bold text-sm text-rose-700 dark:text-rose-400 font-mono tabular-nums">
                       {formatBdt(ref.amount)}
                     </span>
-                    <Badge variant="outline" className="text-[10px] capitalize border-emerald-300 text-emerald-700">
+                    <Badge
+                      variant="outline"
+                      className="text-[10px] capitalize border-emerald-300 text-emerald-700"
+                    >
                       {ref.status.toLowerCase()}
                     </Badge>
                   </div>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Order #{ref.orderNumber}
-                  </p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Order #{ref.orderNumber}</p>
                 </div>
                 <div className="text-right text-xs text-muted-foreground font-mono tabular-nums">
                   {new Intl.DateTimeFormat('en-BD', { dateStyle: 'medium' }).format(
@@ -317,20 +325,30 @@ export function CustomerOrdersSection({ customerId, isReadOnly = false }: Custom
               <div className="mx-6 mt-4 p-3 rounded-lg border border-border/70 bg-muted/20 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                 <div>
                   <span className="text-muted-foreground block text-[11px]">Submitted</span>
-                  <strong className="text-foreground font-mono tabular-nums">{reviewMetrics.totalSubmitted}</strong>
+                  <strong className="text-foreground font-mono tabular-nums">
+                    {reviewMetrics.totalSubmitted}
+                  </strong>
                 </div>
                 <div>
                   <span className="text-muted-foreground block text-[11px]">Approved</span>
-                  <strong className="text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">{reviewMetrics.totalApproved}</strong>
+                  <strong className="text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
+                    {reviewMetrics.totalApproved}
+                  </strong>
                 </div>
                 <div>
-                  <span className="text-muted-foreground block text-[11px]">Awaiting Moderation</span>
-                  <strong className="text-amber-600 dark:text-amber-400 font-mono tabular-nums">{reviewMetrics.totalPending}</strong>
+                  <span className="text-muted-foreground block text-[11px]">
+                    Awaiting Moderation
+                  </span>
+                  <strong className="text-amber-600 dark:text-amber-400 font-mono tabular-nums">
+                    {reviewMetrics.totalPending}
+                  </strong>
                 </div>
                 <div>
                   <span className="text-muted-foreground block text-[11px]">Avg Rating Given</span>
                   <strong className="text-foreground font-mono tabular-nums">
-                    {reviewMetrics.averageRatingGiven ? `★ ${reviewMetrics.averageRatingGiven}` : '—'}
+                    {reviewMetrics.averageRatingGiven
+                      ? `★ ${reviewMetrics.averageRatingGiven}`
+                      : '—'}
                   </strong>
                 </div>
               </div>
@@ -379,7 +397,8 @@ export function CustomerOrdersSection({ customerId, isReadOnly = false }: Custom
                     </div>
                     {rev.purchasedVariantLabel ? (
                       <p className="text-xs text-muted-foreground">
-                        Variant: <strong className="text-foreground/80">{rev.purchasedVariantLabel}</strong>
+                        Variant:{' '}
+                        <strong className="text-foreground/80">{rev.purchasedVariantLabel}</strong>
                       </p>
                     ) : null}
                     {rev.title || rev.body ? (

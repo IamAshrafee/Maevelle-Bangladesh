@@ -16,11 +16,14 @@ it('upgrades populated 3224 consent without backfilling browser authority', asyn
     if (prior.error) throw prior.error;
     const f = await manualPaymentFixture(db);
     await privacyPreferencesUpgradeCase.before(db, f.organizationId);
-    expect((await runMigrations(db)).executed).toEqual([
+    const expectedMigrations = [
       '3225_privacy_preferences',
       '3226_retail_money_settlement',
       '3227_checkout_delivery_areas',
-    ]);
+    ];
+    expect((await runMigrations(db)).executed.slice(0, expectedMigrations.length)).toEqual(
+      expectedMigrations,
+    );
     await privacyPreferencesUpgradeCase.after(db, f.organizationId);
     expect((await runMigrations(db)).executed).toEqual([]);
   } finally {

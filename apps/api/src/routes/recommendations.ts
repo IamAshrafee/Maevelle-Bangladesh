@@ -584,14 +584,12 @@ export function registerRecommendationRoutes(
         (body.enabled === undefined && !body.action) ||
         Boolean(body.action) !== Boolean(body.targetProductId)
       )
-        return reply
-          .code(422)
-          .send({
-            error: {
-              code: 'VALIDATION_FAILED',
-              message: 'Choose an enablement change or a target Product action.',
-            },
-          });
+        return reply.code(422).send({
+          error: {
+            code: 'VALIDATION_FAILED',
+            message: 'Choose an enablement change or a target Product action.',
+          },
+        });
       if (body.targetProductId) {
         const target = await sql<{
           id: string;
@@ -599,14 +597,12 @@ export function registerRecommendationRoutes(
           database.db,
         );
         if (!target.rows[0])
-          return reply
-            .code(422)
-            .send({
-              error: {
-                code: 'VALIDATION_FAILED',
-                message: 'Target Product is outside this organization.',
-              },
-            });
+          return reply.code(422).send({
+            error: {
+              code: 'VALIDATION_FAILED',
+              message: 'Target Product is outside this organization.',
+            },
+          });
       }
       const outcomes = [];
       for (const productId of body.productIds) {

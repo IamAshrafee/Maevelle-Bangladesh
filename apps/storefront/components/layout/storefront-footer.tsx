@@ -13,4 +13,3 @@ export function StorefrontFooter({ storeName = 'Maevelle' }: StorefrontFooterPro
     </>
   );
 }
-

@@ -100,7 +100,9 @@ export function FinanceCommandDialog({
   >('UNPAID');
   const [paymentMethod, setPaymentMethod] = useState<'ACCOUNT' | 'OWNER_CAPITAL'>('ACCOUNT');
   const [adjustmentAccount, setAdjustmentAccount] = useState<FinancialAccountDto | null>(null);
-  useEffect(() => { if (state?.kind !== 'cash-adjustment') setAdjustmentAccount(null); }, [state?.kind]);
+  useEffect(() => {
+    if (state?.kind !== 'cash-adjustment') setAdjustmentAccount(null);
+  }, [state?.kind]);
 
   useEffect(() => {
     if (!canViewCapital) return;
@@ -532,8 +534,13 @@ export function FinanceCommandDialog({
               <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
                 <div className="grid gap-1 text-sm">
                   <label htmlFor="cash-adjustment-account">Account</label>
-                  <AccountPicker id="cash-adjustment-account" label="Account"
-                    selected={adjustmentAccount} onSelect={setAdjustmentAccount} disabled={busy} />
+                  <AccountPicker
+                    id="cash-adjustment-account"
+                    label="Account"
+                    selected={adjustmentAccount}
+                    onSelect={setAdjustmentAccount}
+                    disabled={busy}
+                  />
                 </div>
                 <Field label="Signed amount">
                   <Input name="amount" inputMode="decimal" placeholder="1000 or -1000" required />

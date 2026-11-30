@@ -82,7 +82,8 @@ export function PaymentSettingsHub({
   if (availableSubtabs.length === 0) {
     return (
       <PaymentNotice>
-        You do not have permission to view or manage payment methods, receiving accounts, or policies.
+        You do not have permission to view or manage payment methods, receiving accounts, or
+        policies.
       </PaymentNotice>
     );
   }
@@ -115,9 +116,7 @@ export function PaymentSettingsHub({
           </TabsList>
         </Tabs>
 
-        <p className="hidden text-xs text-muted-foreground lg:block">
-          {currentInfo?.desc}
-        </p>
+        <p className="hidden text-xs text-muted-foreground lg:block">{currentInfo?.desc}</p>
       </div>
 
       {/* Contextual Explanatory Banner */}

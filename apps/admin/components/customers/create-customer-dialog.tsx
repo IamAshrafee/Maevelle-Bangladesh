@@ -55,7 +55,8 @@ export function CreateCustomerDialog({
             Add New Customer
           </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
-            Register a verified customer profile with contact information and optional delivery address.
+            Register a verified customer profile with contact information and optional delivery
+            address.
           </DialogDescription>
         </DialogHeader>
 

@@ -53,7 +53,9 @@ export function CustomerCustomFieldsDialog({
   }, [fields, open]);
 
   const initial = initialValuesMap(fields);
-  const isDirty = fields.some((f) => (values[f.definition.id] ?? '') !== (initial[f.definition.id] ?? ''));
+  const isDirty = fields.some(
+    (f) => (values[f.definition.id] ?? '') !== (initial[f.definition.id] ?? ''),
+  );
 
   const { handleOpenChange, discardConfirmDialog } = useFormDialogLifecycle({
     open,

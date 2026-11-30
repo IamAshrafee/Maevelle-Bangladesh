@@ -28,11 +28,7 @@ import {
 } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { EmailStatusBadge } from './email-status-badge';
-import {
-  type EmailNotificationRowDto,
-  formatDateTime,
-  eventDisplayLabels,
-} from './email-types';
+import { type EmailNotificationRowDto, formatDateTime, eventDisplayLabels } from './email-types';
 
 interface EmailActivityTabProps {
   readonly emails: readonly EmailNotificationRowDto[];
@@ -115,7 +111,8 @@ export function EmailActivityTab({
           <div>
             <CardTitle className="text-lg">Email Activity & Stream</CardTitle>
             <CardDescription className="text-xs">
-              Chronological transactional communication stream with deliverability lifecycles and webhook verification
+              Chronological transactional communication stream with deliverability lifecycles and
+              webhook verification
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">
@@ -296,8 +293,8 @@ export function EmailActivityTab({
                         row.trigger_type === 'TEST'
                           ? 'outline'
                           : row.trigger_type === 'MANUAL'
-                          ? 'secondary'
-                          : 'default'
+                            ? 'secondary'
+                            : 'default'
                       }
                       className="text-[10px] font-mono uppercase"
                     >

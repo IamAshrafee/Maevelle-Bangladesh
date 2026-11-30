@@ -21,7 +21,9 @@ import type { PromotionItem, PromotionStatus } from './types';
 export function PromotionsWorkspace() {
   const [promotions, setPromotions] = React.useState<readonly PromotionItem[]>([]);
   const [loading, setLoading] = React.useState(true);
-  const [message, setMessage] = React.useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  const [message, setMessage] = React.useState<{ text: string; type: 'success' | 'error' } | null>(
+    null,
+  );
 
   // Dialog & Drawer States
   const [createSheetOpen, setCreateSheetOpen] = React.useState(false);
@@ -95,14 +97,8 @@ export function PromotionsWorkspace() {
         description="Create server-evaluated discounts, manage coupon codes, and review committed commercial order usage."
         actions={
           <PageActions>
-            <RefreshButton
-              onRefresh={() => void loadPromotions()}
-              tooltip="Refresh campaigns"
-            />
-            <Button
-              onClick={() => setCreateSheetOpen(true)}
-              className="gap-1.5 shadow-xs"
-            >
+            <RefreshButton onRefresh={() => void loadPromotions()} tooltip="Refresh campaigns" />
+            <Button onClick={() => setCreateSheetOpen(true)} className="gap-1.5 shadow-xs">
               <Plus className="size-4" />
               New Promotion
             </Button>
@@ -218,4 +214,3 @@ export function PromotionsWorkspace() {
     </AdminPage>
   );
 }
-

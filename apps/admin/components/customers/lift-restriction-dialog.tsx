@@ -46,7 +46,8 @@ export function LiftRestrictionDialog({
       setLiftReason('');
     },
     confirmTitle: 'Discard lift restriction reason?',
-    confirmDescription: 'You have entered a reason for lifting this restriction. Closing now will discard it.',
+    confirmDescription:
+      'You have entered a reason for lifting this restriction. Closing now will discard it.',
   });
 
   async function submit(e: React.FormEvent) {

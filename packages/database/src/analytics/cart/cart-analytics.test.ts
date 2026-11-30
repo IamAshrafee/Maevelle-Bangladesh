@@ -3,7 +3,7 @@ import { Migrator } from 'kysely/migration';
 import { sql } from '../../index.js';
 import { migrationProvider } from '../../migrations/index.js';
 import { runMigrations } from '../../migrate.js';
-import { cartFixture, isolatedCartDatabase } from '../../testing/cart-fixture.js';
+import { isolatedCartDatabase, legacyCartFixture } from '../../testing/cart-fixture.js';
 import {
   addCartLine,
   clearCart,
@@ -59,7 +59,7 @@ it('upgrades a populated database and projects only committed revisions under co
     '3216_account_cart',
   );
   if (prior.error) throw prior.error;
-  const fixture = await cartFixture(database);
+  const fixture = await legacyCartFixture(database);
   const { organizationId, variantId } = fixture;
   const { token, cart } = await createGuestCart(db, { organizationId, currency: 'BDT' });
   await sql`
@@ -67,7 +67,10 @@ it('upgrades a populated database and projects only committed revisions under co
       (organization_id,event_type,event_version,aggregate_type,aggregate_id,aggregate_version,payload,occurred_at)
     values (${organizationId},'cart.intent.mutated',1,'cart',${cart.id},1,'{}',now())
   `.execute(db);
-  expect((await runMigrations(db)).executed).toEqual(['3217_cart_analytics', '3218_cart_observations']);
+  expect((await runMigrations(db)).executed.slice(0, 2)).toEqual([
+    '3217_cart_analytics',
+    '3218_cart_observations',
+  ]);
 
   const input = {
     token,

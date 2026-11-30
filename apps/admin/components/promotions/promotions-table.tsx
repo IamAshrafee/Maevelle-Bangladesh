@@ -239,9 +239,7 @@ export function PromotionsTable({
               </TableRow>
             </TableHeader>
             <TableBody
-              className={cn(
-                loading && promotions.length > 0 && 'opacity-60 transition-opacity',
-              )}
+              className={cn(loading && promotions.length > 0 && 'opacity-60 transition-opacity')}
             >
               {loading && filteredPromotions.length === 0 ? (
                 <TableSkeletonRows
@@ -260,205 +258,206 @@ export function PromotionsTable({
                 />
               ) : (
                 filteredPromotions.map((promo) => {
-                const isPercentage = promo.benefitType === 'PERCENTAGE_DISCOUNT';
-                const benefitValueFormatted = isPercentage
-                  ? `${parseFloat(promo.benefitValue)}% OFF`
-                  : `৳ ${parseFloat(promo.benefitValue).toFixed(0)} OFF`;
+                  const isPercentage = promo.benefitType === 'PERCENTAGE_DISCOUNT';
+                  const benefitValueFormatted = isPercentage
+                    ? `${parseFloat(promo.benefitValue)}% OFF`
+                    : `৳ ${parseFloat(promo.benefitValue).toFixed(0)} OFF`;
 
-                const targetLabel =
-                  promo.targetCategoryCount || promo.targetProductCount
-                    ? `${(promo.targetCategoryCount ?? 0) + (promo.targetProductCount ?? 0)} targets`
-                    : 'Storewide';
+                  const targetLabel =
+                    promo.targetCategoryCount || promo.targetProductCount
+                      ? `${(promo.targetCategoryCount ?? 0) + (promo.targetProductCount ?? 0)} targets`
+                      : 'Storewide';
 
-                return (
-                  <TableRow
-                    key={promo.id}
-                    className="cursor-pointer hover:bg-muted/40 transition-colors duration-150"
-                    onClick={() => onSelectPromotion(promo)}
-                  >
-                    {/* Campaign Identity */}
-                    <TableCell className="font-medium">
-                      <div className="flex flex-col">
-                        <strong className="text-sm font-semibold text-foreground hover:text-primary transition-colors">
-                          {promo.name}
-                        </strong>
-                        <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                          <span className="text-[0.65rem] text-muted-foreground uppercase font-semibold">
-                            {promo.promotionType}
-                          </span>
-                          <span className="text-muted-foreground/40">·</span>
-                          <span
-                            className={`text-[0.65rem] px-1.5 py-0.2 rounded font-medium ${
-                              promo.combinability === 'EXCLUSIVE'
-                                ? 'bg-muted text-muted-foreground'
-                                : 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
-                            }`}
-                          >
-                            {promo.combinability}
-                          </span>
-                          <span className="text-muted-foreground/40">·</span>
-                          <span className="text-[0.65rem] text-muted-foreground">
-                            {targetLabel}
-                          </span>
+                  return (
+                    <TableRow
+                      key={promo.id}
+                      className="cursor-pointer hover:bg-muted/40 transition-colors duration-150"
+                      onClick={() => onSelectPromotion(promo)}
+                    >
+                      {/* Campaign Identity */}
+                      <TableCell className="font-medium">
+                        <div className="flex flex-col">
+                          <strong className="text-sm font-semibold text-foreground hover:text-primary transition-colors">
+                            {promo.name}
+                          </strong>
+                          <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                            <span className="text-[0.65rem] text-muted-foreground uppercase font-semibold">
+                              {promo.promotionType}
+                            </span>
+                            <span className="text-muted-foreground/40">·</span>
+                            <span
+                              className={`text-[0.65rem] px-1.5 py-0.2 rounded font-medium ${
+                                promo.combinability === 'EXCLUSIVE'
+                                  ? 'bg-muted text-muted-foreground'
+                                  : 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
+                              }`}
+                            >
+                              {promo.combinability}
+                            </span>
+                            <span className="text-muted-foreground/40">·</span>
+                            <span className="text-[0.65rem] text-muted-foreground">
+                              {targetLabel}
+                            </span>
+                          </div>
                         </div>
-                      </div>
-                    </TableCell>
+                      </TableCell>
 
-                    {/* Status Badge */}
-                    <TableCell>
-                      <StatusBadge status={promo.status} />
-                    </TableCell>
+                      {/* Status Badge */}
+                      <TableCell>
+                        <StatusBadge status={promo.status} />
+                      </TableCell>
 
-                    {/* Benefit */}
-                    <TableCell>
-                      <div className="flex flex-col">
-                        <strong className="font-mono text-xs font-bold text-foreground">
-                          {benefitValueFormatted}
-                        </strong>
-                        {promo.minimumMerchandiseSubtotal ? (
-                          <span className="text-[0.68rem] text-muted-foreground font-mono">
-                            Min ৳ {parseFloat(promo.minimumMerchandiseSubtotal).toFixed(0)}
-                          </span>
-                        ) : (
-                          <span className="text-[0.65rem] text-muted-foreground/70">
-                            No min spend
-                          </span>
-                        )}
-                      </div>
-                    </TableCell>
-
-                    {/* Coupon Codes */}
-                    <TableCell onClick={(e) => e.stopPropagation()}>
-                      {promo.coupons.length === 0 ? (
-                        <span className="text-xs text-muted-foreground italic">Automatic</span>
-                      ) : (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {promo.coupons.slice(0, 2).map((c) => {
-                            const isCopied = copiedCode === c.code;
-                            return (
-                              <TooltipProvider key={c.id} delay={100}>
-                                <Tooltip>
-                                  <TooltipTrigger
-                                    render={
-                                      <button
-                                        type="button"
-                                        onClick={(e) => copyCode(c.code, e)}
-                                        className="inline-flex items-center gap-1 rounded bg-muted/80 hover:bg-muted px-2 py-0.5 text-xs font-mono font-medium tracking-wide text-foreground border border-border/50 group"
-                                      />
-                                    }
-                                  >
-                                    <span>{c.code}</span>
-                                    {isCopied ? (
-                                      <Check className="size-3 text-emerald-600" />
-                                    ) : (
-                                      <Copy className="size-3 text-muted-foreground opacity-60 group-hover:opacity-100" />
-                                    )}
-                                  </TooltipTrigger>
-                                  <TooltipContent>
-                                    {isCopied ? 'Copied code!' : 'Click to copy coupon code'}
-                                  </TooltipContent>
-                                </Tooltip>
-                              </TooltipProvider>
-                            );
-                          })}
-
-                          {promo.coupons.length > 2 && (
+                      {/* Benefit */}
+                      <TableCell>
+                        <div className="flex flex-col">
+                          <strong className="font-mono text-xs font-bold text-foreground">
+                            {benefitValueFormatted}
+                          </strong>
+                          {promo.minimumMerchandiseSubtotal ? (
                             <span className="text-[0.68rem] text-muted-foreground font-mono">
-                              +{promo.coupons.length - 2} more
+                              Min ৳ {parseFloat(promo.minimumMerchandiseSubtotal).toFixed(0)}
+                            </span>
+                          ) : (
+                            <span className="text-[0.65rem] text-muted-foreground/70">
+                              No min spend
                             </span>
                           )}
                         </div>
-                      )}
-                    </TableCell>
+                      </TableCell>
 
-                    {/* Schedule */}
-                    <TableCell className="text-xs text-muted-foreground font-mono">
-                      <div>
-                        {promo.startsAt
-                          ? new Date(promo.startsAt).toLocaleDateString()
-                          : 'Immediate'}
-                      </div>
-                      <div className="text-[0.68rem] text-muted-foreground/80">
-                        {promo.endsAt
-                          ? `until ${new Date(promo.endsAt).toLocaleDateString()}`
-                          : 'Ongoing'}
-                      </div>
-                    </TableCell>
+                      {/* Coupon Codes */}
+                      <TableCell onClick={(e) => e.stopPropagation()}>
+                        {promo.coupons.length === 0 ? (
+                          <span className="text-xs text-muted-foreground italic">Automatic</span>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {promo.coupons.slice(0, 2).map((c) => {
+                              const isCopied = copiedCode === c.code;
+                              return (
+                                <TooltipProvider key={c.id} delay={100}>
+                                  <Tooltip>
+                                    <TooltipTrigger
+                                      render={
+                                        <button
+                                          type="button"
+                                          onClick={(e) => copyCode(c.code, e)}
+                                          className="inline-flex items-center gap-1 rounded bg-muted/80 hover:bg-muted px-2 py-0.5 text-xs font-mono font-medium tracking-wide text-foreground border border-border/50 group"
+                                        />
+                                      }
+                                    >
+                                      <span>{c.code}</span>
+                                      {isCopied ? (
+                                        <Check className="size-3 text-emerald-600" />
+                                      ) : (
+                                        <Copy className="size-3 text-muted-foreground opacity-60 group-hover:opacity-100" />
+                                      )}
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                      {isCopied ? 'Copied code!' : 'Click to copy coupon code'}
+                                    </TooltipContent>
+                                  </Tooltip>
+                                </TooltipProvider>
+                              );
+                            })}
 
-                    {/* Committed Uses */}
-                    <TableCell className="text-right font-mono tabular-nums text-xs font-semibold text-foreground">
-                      {promo.committedUsageCount}
-                    </TableCell>
+                            {promo.coupons.length > 2 && (
+                              <span className="text-[0.68rem] text-muted-foreground font-mono">
+                                +{promo.coupons.length - 2} more
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </TableCell>
 
-                    {/* Discount Total */}
-                    <TableCell className="text-right font-mono tabular-nums text-xs font-bold text-foreground">
-                      ৳ {parseFloat(promo.committedDiscount || '0').toFixed(2)}
-                    </TableCell>
+                      {/* Schedule */}
+                      <TableCell className="text-xs text-muted-foreground font-mono">
+                        <div>
+                          {promo.startsAt
+                            ? new Date(promo.startsAt).toLocaleDateString()
+                            : 'Immediate'}
+                        </div>
+                        <div className="text-[0.68rem] text-muted-foreground/80">
+                          {promo.endsAt
+                            ? `until ${new Date(promo.endsAt).toLocaleDateString()}`
+                            : 'Ongoing'}
+                        </div>
+                      </TableCell>
 
-                    {/* Row Action Dropdown */}
-                    <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger
-                          render={
-                            <Button variant="ghost" size="icon-sm" className="size-7">
-                              <MoreHorizontal className="size-4" />
-                              <span className="sr-only">Actions</span>
-                            </Button>
-                          }
-                        />
-                        <DropdownMenuContent align="end" className="w-44">
-                          <DropdownMenuItem onClick={() => onSelectPromotion(promo)}>
-                            <Eye className="size-3.5 mr-2 text-muted-foreground" />
-                            View Details
-                          </DropdownMenuItem>
+                      {/* Committed Uses */}
+                      <TableCell className="text-right font-mono tabular-nums text-xs font-semibold text-foreground">
+                        {promo.committedUsageCount}
+                      </TableCell>
 
-                          <DropdownMenuItem onClick={() => onEditPromotion(promo)}>
-                            <Edit3 className="size-3.5 mr-2 text-muted-foreground" />
-                            Edit Campaign
-                          </DropdownMenuItem>
+                      {/* Discount Total */}
+                      <TableCell className="text-right font-mono tabular-nums text-xs font-bold text-foreground">
+                        ৳ {parseFloat(promo.committedDiscount || '0').toFixed(2)}
+                      </TableCell>
 
-                          {promo.promotionType === 'COUPON' && (
-                            <DropdownMenuItem onClick={() => onAddCoupon(promo)}>
-                              <Ticket className="size-3.5 mr-2 text-muted-foreground" />
-                              Add Coupon Code
+                      {/* Row Action Dropdown */}
+                      <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            render={
+                              <Button variant="ghost" size="icon-sm" className="size-7">
+                                <MoreHorizontal className="size-4" />
+                                <span className="sr-only">Actions</span>
+                              </Button>
+                            }
+                          />
+                          <DropdownMenuContent align="end" className="w-44">
+                            <DropdownMenuItem onClick={() => onSelectPromotion(promo)}>
+                              <Eye className="size-3.5 mr-2 text-muted-foreground" />
+                              View Details
                             </DropdownMenuItem>
-                          )}
 
-                          <DropdownMenuSeparator />
+                            <DropdownMenuItem onClick={() => onEditPromotion(promo)}>
+                              <Edit3 className="size-3.5 mr-2 text-muted-foreground" />
+                              Edit Campaign
+                            </DropdownMenuItem>
 
-                          {promo.status === 'ACTIVE' ? (
-                            <DropdownMenuItem
-                              onClick={() => onStatusChange(promo, 'INACTIVE')}
-                              className="text-amber-600 dark:text-amber-400"
-                            >
-                              <PauseCircle className="size-3.5 mr-2" />
-                              Pause Campaign
-                            </DropdownMenuItem>
-                          ) : promo.status === 'INACTIVE' || promo.status === 'DRAFT' ? (
-                            <DropdownMenuItem
-                              onClick={() => onStatusChange(promo, 'ACTIVE')}
-                              className="text-emerald-600 dark:text-emerald-400"
-                            >
-                              <PlayCircle className="size-3.5 mr-2" />
-                              Activate Campaign
-                            </DropdownMenuItem>
-                          ) : null}
+                            {promo.promotionType === 'COUPON' && (
+                              <DropdownMenuItem onClick={() => onAddCoupon(promo)}>
+                                <Ticket className="size-3.5 mr-2 text-muted-foreground" />
+                                Add Coupon Code
+                              </DropdownMenuItem>
+                            )}
 
-                          {promo.status !== 'ARCHIVED' && (
-                            <DropdownMenuItem
-                              onClick={() => onStatusChange(promo, 'ARCHIVED')}
-                              className="text-destructive"
-                            >
-                              <Archive className="size-3.5 mr-2" />
-                              Archive
-                            </DropdownMenuItem>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </TableCell>
-                  </TableRow>
-                );
-              }))}
+                            <DropdownMenuSeparator />
+
+                            {promo.status === 'ACTIVE' ? (
+                              <DropdownMenuItem
+                                onClick={() => onStatusChange(promo, 'INACTIVE')}
+                                className="text-amber-600 dark:text-amber-400"
+                              >
+                                <PauseCircle className="size-3.5 mr-2" />
+                                Pause Campaign
+                              </DropdownMenuItem>
+                            ) : promo.status === 'INACTIVE' || promo.status === 'DRAFT' ? (
+                              <DropdownMenuItem
+                                onClick={() => onStatusChange(promo, 'ACTIVE')}
+                                className="text-emerald-600 dark:text-emerald-400"
+                              >
+                                <PlayCircle className="size-3.5 mr-2" />
+                                Activate Campaign
+                              </DropdownMenuItem>
+                            ) : null}
+
+                            {promo.status !== 'ARCHIVED' && (
+                              <DropdownMenuItem
+                                onClick={() => onStatusChange(promo, 'ARCHIVED')}
+                                className="text-destructive"
+                              >
+                                <Archive className="size-3.5 mr-2" />
+                                Archive
+                              </DropdownMenuItem>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
+              )}
             </TableBody>
           </Table>
         </div>
