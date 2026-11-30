@@ -11,8 +11,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from staging.execute import apply_release, reconcile_release, state_directory
-from staging.host import CONTAINERS, Host, LedgerError, ReadinessError
+from staging.execute import apply_release, cutover_release, reconcile_release, state_directory
+from staging.host import CONTAINERS, UNITS, Host, LedgerError, ReadinessError
 from staging.manifest import SERVICES, load, validate
 from staging.plan import build_plan
 from staging.quadlet import inspect
@@ -90,10 +90,13 @@ class FakeHost(Host):
             name = args[3].removeprefix("maevelle-").removesuffix(".service")
             self.refs[name] = self.quadlet_refs()[name]
         elif args[:3] == ("systemctl", "--user", "stop"):
-            self.states["worker"] = "inactive"
+            name = args[3].removeprefix("maevelle-").removesuffix(".service")
+            self.states[name] = "inactive"
         elif args[:3] == ("systemctl", "--user", "start"):
-            self.states["worker"] = "active"
-            self.refs["worker"] = self.quadlet_refs()["worker"]
+            name = args[3].removeprefix("maevelle-").removesuffix(".service")
+            self.states[name] = "active"
+            if name in SERVICES:
+                self.refs[name] = self.quadlet_refs()[name]
         return "active"
 
     def verify_service(self, name, ref, seconds=90):
@@ -487,6 +490,29 @@ class DeploymentTests(unittest.TestCase):
         self.assertEqual(latest["workerRecovery"], "worker restarted and verified")
         self.assertEqual(self.host.states["worker"], "active")
 
+    def test_cutover_starts_upstreams_and_caddy_before_http_checks(self):
+        target = release(SERVICES, pending=("5100_next",))
+        directory = state_directory(self.host)
+        directory.mkdir(parents=True)
+        (directory / "current.json").write_text(json.dumps({"outcome": "verified", "manifest": release()}))
+
+        def migrate(manifest, host, applied):
+            self.assertEqual(tuple(MIGRATIONS), applied)
+            host.applied = manifest["schema"]["migrationNames"]
+            host.states.update({name: "inactive" for name in (*SERVICES, "caddy")})
+
+        with patch("staging.execute._migrate_quiesced", side_effect=migrate):
+            result = cutover_release(target, self.host, target["commitSha"])
+
+        calls = self.host.calls
+        caddy_start = calls.index(("systemctl", "--user", "start", UNITS["caddy"]))
+        for name in ("api", "admin", "storefront"):
+            self.assertLess(calls.index(("systemctl", "--user", "start", UNITS[name])), caddy_start)
+            self.assertLess(caddy_start, calls.index(("ready", name)))
+            self.assertLess(calls.index(("ready", name)),
+                            calls.index(("systemctl", "--user", "start", UNITS["worker"])))
+        self.assertEqual(result["outcome"], "verified")
+
 
 class CutoverTests(unittest.TestCase):
     def test_migration_job_requires_timer_hold_and_quiesces_before_apply(self):
@@ -498,14 +524,19 @@ class CutoverTests(unittest.TestCase):
             calls = []
             timer = "enabled"
             residual = ""
+            main_pid = "0"
+            stop_status = "143"
 
             def run(*args, **kwargs):
                 calls.append(args)
                 if args[:3] == ("systemctl", "--user", "show"):
+                    if "--property=MainPID,Result,ExecMainCode,ExecMainStatus" in args:
+                        return f"MainPID={main_pid}\nResult=exit-code\nExecMainCode=1\nExecMainStatus={stop_status}"
                     return timer if "--property=UnitFileState" in args else "inactive"
                 if args[:3] == ("systemctl", "--user", "stop"):
                     name = args[3].removeprefix("maevelle-").removesuffix(".service")
-                    host.states[name] = "inactive"
+                    host.states[name] = "failed" if name in ("admin", "storefront") else "inactive"
+                    host.states["caddy"] = "inactive"
                 if args[:2] == ("podman", "ps"):
                     return residual
                 if args[-1] == "--status":
@@ -514,7 +545,7 @@ class CutoverTests(unittest.TestCase):
                         for name in manifest["schema"]["migrationNames"]
                     )
                 if args[-1].endswith("/migrate-cli.js"):
-                    self.assertTrue(all(host.states[name] == "inactive" for name in SERVICES))
+                    self.assertTrue(all(host.states[name] in ("inactive", "failed") for name in SERVICES))
                     host.applied.append("5100_next")
                 return ""
 
@@ -523,7 +554,15 @@ class CutoverTests(unittest.TestCase):
                 _migrate_quiesced(manifest, host, tuple(host.applied))
             self.assertFalse(any("stop" in call for call in calls))
             timer = "disabled"
-            residual = CONTAINERS["api"]
+            main_pid = "123"
+            with self.assertRaisesRegex(RuntimeError, "still has a main process"):
+                _migrate_quiesced(manifest, host, tuple(host.applied))
+            main_pid = "0"
+            stop_status = "137"
+            with self.assertRaisesRegex(RuntimeError, "unexpected result"):
+                _migrate_quiesced(manifest, host, tuple(host.applied))
+            stop_status = "143"
+            residual = CONTAINERS["admin"]
             with self.assertRaisesRegex(RuntimeError, "still running"):
                 _migrate_quiesced(manifest, host, tuple(host.applied))
             self.assertEqual(host.applied, MIGRATIONS)
@@ -531,7 +570,7 @@ class CutoverTests(unittest.TestCase):
             _migrate_quiesced(manifest, host, tuple(host.applied))
             self.assertEqual(host.applied[-1], "5100_next")
             self.assertEqual(host.states["postgres"], "active")
-            self.assertEqual(host.states["caddy"], "active")
+            self.assertEqual(host.states["caddy"], "inactive")
 
 
 if __name__ == "__main__":

@@ -98,6 +98,32 @@ def cutover_release(manifest: dict, host: Host, confirmation: str) -> dict:
         return _apply_locked(manifest, host, cutover=True)
 
 
+def _verify_stopped_apps(host: Host) -> None:
+    states = host.service_states()
+    unsettled = [f"{name}={states.get(name, 'unknown')}" for name in SERVICES
+                 if states.get(name) not in ("inactive", "failed")]
+    if unsettled:
+        raise RuntimeError(f"Maevelle application units failed to quiesce: {', '.join(unsettled)}")
+    if states.get("postgres") != "active":
+        raise RuntimeError("Maevelle PostgreSQL must remain active during cutover")
+    if states.get("caddy") not in ("active", "inactive"):
+        raise RuntimeError(f"Maevelle Caddy has an unexpected cutover state: {states.get('caddy', 'unknown')}")
+    for name in SERVICES:
+        output = host.run("systemctl", "--user", "show",
+                          "--property=MainPID,Result,ExecMainCode,ExecMainStatus", UNITS[name])
+        properties = dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
+        if properties.get("MainPID") != "0":
+            raise RuntimeError(f"{name} shutdown still has a main process")
+        # The Next.js wrapper can exit with 128 + SIGTERM on an explicit stop.
+        if states[name] == "failed" and (
+            properties.get("Result"), properties.get("ExecMainCode"), properties.get("ExecMainStatus")
+        ) != ("exit-code", "1", "143"):
+            raise RuntimeError(f"{name} shutdown failed with an unexpected result")
+    running = host.run("podman", "ps", "--format", "{{.Names}}").splitlines()
+    if any(CONTAINERS[name] in running for name in SERVICES):
+        raise RuntimeError("A Maevelle application container is still running")
+
+
 def _migrate_quiesced(manifest: dict, host: Host, applied: tuple[str, ...]) -> None:
     timer = host.run("systemctl", "--user", "show", "--property=UnitFileState", "--value",
                      "maevelle-auto-deploy.timer")
@@ -133,14 +159,7 @@ def _migrate_quiesced(manifest: dict, host: Host, applied: tuple[str, ...]) -> N
     verify_ledger(applied)
     for name in ("worker", "storefront", "admin", "api"):
         host.run("systemctl", "--user", "stop", UNITS[name], timeout=120)
-    states = host.service_states()
-    if any(states.get(name) != "inactive" for name in SERVICES) or any(
-        states.get(name) != "active" for name in ("postgres", "caddy")
-    ):
-        raise RuntimeError("Maevelle application units failed to quiesce")
-    running = host.run("podman", "ps", "--format", "{{.Names}}").splitlines()
-    if any(CONTAINERS[name] in running for name in SERVICES):
-        raise RuntimeError("A Maevelle application container is still running")
+    _verify_stopped_apps(host)
     verify_ledger(applied)
     host.run(*command, cli, timeout=900)
     verify_ledger(tuple(expected))
@@ -231,11 +250,18 @@ def _apply_locked(manifest: dict, host: Host, *, cutover: bool = False) -> dict:
             if "worker" in plan.selected and not cutover:
                 worker_needs_recovery = True
                 host.run("systemctl", "--user", "stop", UNITS["worker"])
-            for name in plan.selected:
-                if name == "worker":
-                    continue
+            front = [name for name in plan.selected if name != "worker"]
+            for name in front:
                 host.run("systemctl", "--user", "start" if cutover else "restart", UNITS[name], timeout=120)
-                host.verify_service(name, plan.new_refs[name])
+                if not cutover:
+                    host.verify_service(name, plan.new_refs[name])
+            if cutover:
+                # systemd may stop Caddy with its upstreams. Bring it back
+                # before probing the new application services over HTTP.
+                if host.service_states().get("caddy") != "active":
+                    host.run("systemctl", "--user", "start", UNITS["caddy"], timeout=120)
+                for name in front:
+                    host.verify_service(name, plan.new_refs[name])
             if "worker" in plan.selected:
                 host.run("systemctl", "--user", "start", UNITS["worker"], timeout=120)
                 host.verify_service("worker", plan.new_refs["worker"])
