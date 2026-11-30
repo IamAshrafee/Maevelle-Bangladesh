@@ -240,13 +240,23 @@ async function readDiscovery(
       ) || array_remove(array[
         case when (${minimumPrice}::numeric is not null and (candidate.amount is null or candidate.amount < ${minimumPrice}::numeric))
           or (${maximumPrice}::numeric is not null and (candidate.amount is null or candidate.amount > ${maximumPrice}::numeric))
-          then 'price' end,
-        case when (${availability}::text = 'IN_STOCK' and not candidate.available)
-          or (${availability}::text = 'OUT_OF_STOCK' and candidate.available) then 'availability' end
+          then 'price' end
       ], null) missing
       from candidates candidate
+    ), scoped_availability as (
+      select product_id, bool_or(available) available
+      from evaluated
+      where cardinality(missing) = 0
+      group by product_id
     ), matched as materialized (
-      select * from evaluated where cardinality(missing) = 0
+      select evaluated.*
+      from evaluated join scoped_availability scope using (product_id)
+      where cardinality(missing) = 0
+        and case ${availability}::text
+          when 'IN_STOCK' then evaluated.available
+          when 'OUT_OF_STOCK' then not scope.available
+          else true
+        end
     ), families as materialized (
       select distinct on (product_id) product_id, variant_id, amount, currency_code, compare_at_amount,
         published_at, rank, editorial_position, matched.available,
@@ -293,7 +303,13 @@ async function readDiscovery(
       left join lateral (${storefrontCardMediaSql(organizationId, facets.length > 0)}) media on true
       left join reviews.product_rating_summary rating on rating.organization_id = ${organizationId}
         and rating.product_id = page_rows.product_id
-    ), facet_counts as (${storefrontFacetSummarySql}),
+    ), price_bounds as (
+      select min(amount) minimum_price, max(amount) maximum_price, bool_or(available) available
+      from evaluated
+      where missing <@ array['price']
+        and (${availability}::text is distinct from 'IN_STOCK' or available)
+      group by product_id
+    ), facet_counts as (${storefrontFacetSummarySql(availability)}),
     facet_options as (
       select *, row_number() over (partition by facet_key order by count desc, value) option_order
       from facet_counts
@@ -311,13 +327,14 @@ async function readDiscovery(
       limit 16
     )
     select (select count(*)::int from families) total,
-      min(amount) filter (where missing <@ array['price'])::text minimum_price,
-      max(amount) filter (where missing <@ array['price'])::text maximum_price,
-      count(distinct product_id) filter (where available and missing <@ array['availability'])::int in_stock_count,
-      count(distinct product_id) filter (where not available and missing <@ array['availability'])::int out_of_stock_count,
+      (select min(minimum_price)::text from price_bounds
+        where ${availability}::text is distinct from 'OUT_OF_STOCK' or not available) minimum_price,
+      (select max(maximum_price)::text from price_bounds
+        where ${availability}::text is distinct from 'OUT_OF_STOCK' or not available) maximum_price,
+      (select count(*)::int from scoped_availability where available) in_stock_count,
+      (select count(*)::int from scoped_availability where not available) out_of_stock_count,
       coalesce((select jsonb_agg(to_jsonb(facet_groups)) from facet_groups), '[]') facets,
       coalesce((select jsonb_agg(card order by position) from cards), '[]') items
-    from evaluated
   `.execute(db);
   return result.rows[0];
 }

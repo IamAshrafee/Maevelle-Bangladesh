@@ -582,6 +582,28 @@ describe('public Storefront projection', () => {
         options: [{ value: 'geometric', count: 1 }],
       },
     ]);
+    await expect(
+      searchStorefront(database.db, {
+        organizationId: owner.id,
+        availability: 'OUT_OF_STOCK',
+      }),
+    ).resolves.toMatchObject({
+      total: 0,
+      filters: { availabilityCounts: { IN_STOCK: 1, OUT_OF_STOCK: 0 } },
+    });
+    await expect(
+      searchStorefront(database.db, {
+        organizationId: owner.id,
+        availability: 'OUT_OF_STOCK',
+        facets: [{ key: 'option:pattern', values: ['floral'] }],
+      }),
+    ).resolves.toMatchObject({
+      total: 1,
+      items: [
+        { available: false, minimumPrice: '450.0000', representative: { variantId: variant1.id } },
+      ],
+      filters: { availabilityCounts: { IN_STOCK: 0, OUT_OF_STOCK: 1 } },
+    });
 
     const {
       rows: [material],

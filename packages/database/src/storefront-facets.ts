@@ -69,10 +69,21 @@ export function storefrontFacetChoicesSql(organizationId: string) {
   `;
 }
 
-export const storefrontFacetSummarySql = sql`
-  select choice.facet_key, min(choice.label) label, choice.value,
-    min(choice.value_label) value_label, count(distinct evaluated.product_id)::int count
-  from evaluated join choices choice on choice.variant_id = evaluated.variant_id
-  where evaluated.missing <@ array[choice.facet_key]
-  group by choice.facet_key, choice.value
-`;
+export function storefrontFacetSummarySql(availability: 'IN_STOCK' | 'OUT_OF_STOCK' | null) {
+  return sql`
+    select facet_key, min(label) label, value, min(value_label) value_label, count(*)::int count
+    from (
+      select choice.facet_key, min(choice.label) label, choice.value,
+        min(choice.value_label) value_label, bool_or(evaluated.available) available
+      from evaluated join choices choice on choice.variant_id = evaluated.variant_id
+      where evaluated.missing <@ array[choice.facet_key]
+      group by choice.facet_key, choice.value, evaluated.product_id
+    ) product_options
+    where case ${availability}::text
+      when 'IN_STOCK' then available
+      when 'OUT_OF_STOCK' then not available
+      else true
+    end
+    group by facet_key, value
+  `;
+}
