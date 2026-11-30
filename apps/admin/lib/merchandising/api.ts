@@ -12,6 +12,7 @@ import type {
   MerchandisingPageDto,
   MerchandisingPreviewDto,
   MerchandisingProductsInput,
+  ShopRankingComparisonDto,
 } from '@maevelle/contracts';
 import { catalogData } from '@/lib/catalog/api';
 import { loadCompleteMembership } from './membership';
@@ -120,6 +121,9 @@ export function merchandisingApi(organizationId: string) {
         withQuery(prefix + '/ranking/preview', { categoryId, page, pageSize: 12 }),
         signal,
       );
+    },
+    compareShopRanking(signal: AbortSignal) {
+      return get<ShopRankingComparisonDto>(prefix + '/ranking/shop-comparison', signal);
     },
     homepage(signal?: AbortSignal) {
       return get<HomepageMerchandisingDto>(prefix + '/homepage', signal);

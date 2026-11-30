@@ -13,6 +13,7 @@ import {
   changeCollectionPublication,
   changeHomepagePublication,
   changeRankingPublication,
+  compareShopRanking,
   createMerchandisingCollection,
   getFeaturedRanking,
   getHomepageMerchandising,
@@ -219,6 +220,10 @@ export function registerMerchandisingAdminRoutes(
     operation('catalog.view', ({ organizationId }, { query: { categoryId, ...page } }) =>
       previewRanking(db, organizationId, categoryId?.toLowerCase() ?? null, page),
     ),
+  );
+  app.get(
+    `${prefix}/ranking/shop-comparison`,
+    operation('catalog.view', ({ organizationId }) => compareShopRanking(db, organizationId)),
   );
   for (const action of ['publish', 'unpublish'] as const) {
     app.post<{ Querystring: RankingQuery; Body: MerchandisingVersionInput }>(

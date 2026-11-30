@@ -31,6 +31,7 @@ export interface StorefrontDiscoveryQuery {
   page?: number;
   pageSize?: number;
   orderedProductIds?: readonly string[];
+  featuredProductIds?: readonly string[];
   automaticSource?: AutomaticMerchandisingSource;
 }
 
@@ -147,7 +148,7 @@ export async function searchStorefront(
 
 async function readDiscovery(
   db: Kysely<DatabaseSchema>,
-  { organizationId, orderedProductIds, automaticSource }: StorefrontDiscoveryQuery,
+  { organizationId, orderedProductIds, featuredProductIds, automaticSource }: StorefrontDiscoveryQuery,
   applied: StorefrontDiscoveryResultDto['applied'],
   category: StorefrontDiscoveryResultDto['category'],
   page: number,
@@ -164,11 +165,11 @@ async function readDiscovery(
     where tree.visible and ${category.category.id}::uuid = any(tree.lineage)
   `
     : sql`select null::uuid product_id where false`;
-  const browsePriority =
-    orderedProductIds === undefined && !query && sort === 'RECOMMENDED' && !automaticSource;
+  const explicitProductOrder = orderedProductIds ?? featuredProductIds;
+  const browsePriority = !query && sort === 'RECOMMENDED' && !automaticSource;
   const priority =
-    orderedProductIds !== undefined
-      ? sql`select id product_id, ordinality position from unnest(${orderedProductIds}::uuid[]) with ordinality item(id, ordinality)`
+    explicitProductOrder !== undefined
+      ? sql`select id product_id, ordinality position from unnest(${explicitProductOrder}::uuid[]) with ordinality item(id, ordinality)`
       : browsePriority
         ? sql`
       select item.product_id, item.position::bigint

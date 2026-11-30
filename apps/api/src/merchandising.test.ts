@@ -357,6 +357,25 @@ it('uses released Shop and exact category rankings before pagination while respe
   expect(ids(await listing('/search?sort=RECOMMENDED&pageSize=1&page=2'))).toEqual([low.id]);
   expect(ids(await listing('/search?sort=PRICE_ASC'))).toEqual([low.id, high.id]);
   expect(ids(await listing('/merchandising/featured'))).toEqual([high.id]);
+  expect((await admin('/ranking', 'PUT', {
+    version: 2,
+    productIds: [low.id, draft.id],
+  })).statusCode).toBe(200);
+  const comparison = await admin('/ranking/shop-comparison', 'GET', undefined, editor);
+  expect(comparison.statusCode, comparison.body).toBe(200);
+  expect(comparison.headers['cache-control']).toContain('private, no-store');
+  expect(comparison.json().data).toMatchObject({
+    version: 3,
+    publication: { version: 2 },
+    live: [{ id: high.id }, { id: low.id }],
+    draft: [{ id: low.id }, { id: high.id }],
+    issues: [{ id: draft.id, code: 'INELIGIBLE_PRODUCT' }],
+  });
+  expect(ids(await listing('/search?sort=RECOMMENDED'))).toEqual([high.id, low.id]);
+  expect((await app.inject(`${base}/ranking/shop-comparison`)).statusCode).toBe(401);
+  const foreignComparison = await admin('/ranking/shop-comparison', 'GET', undefined, foreignOwner);
+  expect(foreignComparison.statusCode).toBe(200);
+  expect(foreignComparison.body).not.toContain(high.id);
 
   const query = `?categoryId=${parentId}`;
   const unassigned = await admin(`/ranking?categoryId=${childId}`, 'PUT', {

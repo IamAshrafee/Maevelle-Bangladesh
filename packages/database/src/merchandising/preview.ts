@@ -1,4 +1,8 @@
-import type { MerchandisingPreviewDto } from '@maevelle/contracts';
+import type {
+  MerchandisingPreviewDto,
+  ShopRankingComparisonDto,
+  StorefrontDiscoveryResultDto,
+} from '@maevelle/contracts';
 import { CatalogDomainError } from '../catalog.js';
 import { searchStorefront } from '../storefront-discovery.js';
 import { getMerchandisingCollection } from './collections.js';
@@ -37,6 +41,41 @@ export function previewCollection(
       publication,
       issues: await productIssues(tx, organizationId, ids),
       products: await searchStorefront(tx, { organizationId, orderedProductIds: ids, ...page }),
+    };
+  });
+}
+
+function shopPreviewItems({ items }: StorefrontDiscoveryResultDto) {
+  return items.map(({ id, title, primaryMediaAssetId, pricing, available }) => ({
+    id,
+    title,
+    primaryMediaAssetId,
+    pricing,
+    available,
+  }));
+}
+
+export function compareShopRanking(
+  db: MerchandisingDb,
+  organizationId: string,
+): Promise<ShopRankingComparisonDto> {
+  return merchandisingRead(db, async (tx) => {
+    const { version, publication, productIds } = await getFeaturedRanking(tx, {
+      organizationId,
+      categoryId: null,
+    });
+    const live = await searchStorefront(tx, { organizationId, sort: 'RECOMMENDED' });
+    const draft = await searchStorefront(tx, {
+      organizationId,
+      sort: 'RECOMMENDED',
+      featuredProductIds: productIds,
+    });
+    return {
+      version,
+      publication,
+      issues: await productIssues(tx, organizationId, productIds),
+      live: shopPreviewItems(live),
+      draft: shopPreviewItems(draft),
     };
   });
 }

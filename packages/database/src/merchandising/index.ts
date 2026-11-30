@@ -12,7 +12,12 @@ export {
   getHomepageMerchandising,
   saveHomepageMerchandising,
 } from './homepage.js';
-export { previewCollection, previewHomepageSection, previewRanking } from './preview.js';
+export {
+  compareShopRanking,
+  previewCollection,
+  previewHomepageSection,
+  previewRanking,
+} from './preview.js';
 export {
   getPublicHomepage,
   listPublicCollections,

@@ -138,6 +138,17 @@ export interface PublicHomepageProductsDto {
   readonly items: readonly StorefrontDiscoveryCardDto[];
 }
 
+export type ShopPreviewProductDto = Pick<
+  StorefrontDiscoveryCardDto,
+  'id' | 'title' | 'primaryMediaAssetId' | 'pricing' | 'available'
+>;
+
+export interface ShopRankingComparisonDto extends MerchandisingDraftDto {
+  readonly issues: MerchandisingPreviewDto['issues'];
+  readonly live: readonly ShopPreviewProductDto[];
+  readonly draft: readonly ShopPreviewProductDto[];
+}
+
 export interface MerchandisingPreviewDto extends MerchandisingDraftDto {
   readonly sectionId?: string;
   readonly issues: readonly {

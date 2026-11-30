@@ -49,7 +49,7 @@ const discoveryQuery = Type.Object(
 
 type DiscoveryParameters = Omit<
   StorefrontDiscoveryQuery,
-  'organizationId' | 'query' | 'facets' | 'orderedProductIds' | 'automaticSource'
+  'organizationId' | 'query' | 'facets' | 'orderedProductIds' | 'featuredProductIds' | 'automaticSource'
 > & {
   organizationId?: string;
   q?: string;

@@ -4,10 +4,13 @@ Browse availability now classifies each product within its matching variant
 scope. Shop renders its initial grid before streaming, uses the published
 Recommended order by default, returns 404 for invalid pages, and provides
 browser recovery with a server error during catalog outages. The mobile filter
-sheet supports searchable option groups and Bangla price digits. Local
-qualification used an isolated populated catalog. Continue with variant cards
-and a live Shop readiness and preview workflow in Admin. Verify the actual
-published assortment and checkout on the intended environment before release.
+sheet supports searchable option groups and Bangla price digits. Filtered cards
+show the matching variant and public image descriptions. Admin can compare the
+live and saved draft first pages, including automatically placed products and
+first-page price, stock, and media issues. Continue with catalog-wide readiness,
+category shortcut publication, crawl and sitemap behavior, and measurement.
+Verify the actual published assortment and checkout on the intended environment
+before release. Populated local checks used an isolated catalog.
 
 ## Storefront Announcement Bar
 

@@ -13,6 +13,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
 import { publicationIssues, sameOrder } from '@/lib/merchandising/draft';
 import { DraftPreview } from './draft-preview';
+import { ShopRankingComparison } from './shop-ranking-comparison';
 import {
   DraftFeedback,
   EditorSkeleton,
@@ -268,6 +269,7 @@ function RankingEditor({
             disabled={pending}
             resolve={resolve}
           />
+          {!scope && <ShopRankingComparison api={api} dirty={dirty} disabled={pending} />}
           {canPublish ? (
             <PublicationActions
               name="featured order"
