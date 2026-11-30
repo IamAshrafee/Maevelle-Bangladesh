@@ -3,9 +3,11 @@ import { sql } from 'kysely';
 /** Called only for the bounded result page; never selects media for an unrelated variant. */
 export function storefrontCardMediaSql(organizationId: string, preferSelection: boolean) {
   return sql`
-    select array_agg(cover.asset_id order by cover.priority, cover.position, cover.id) assets
+    select array_agg(cover.asset_id order by cover.priority, cover.position, cover.id) assets,
+      array_agg(cover.alt_text order by cover.priority, cover.position, cover.id) alt_texts
     from (
       select link.asset_id, link.position, link.id,
+        coalesce(nullif(btrim(link.alt_text_override), ''), nullif(btrim(asset.alt_text), '')) alt_text,
         case
           when link.variant_id = page_rows.variant_id then 0
           when ${preferSelection} and value.id is not null then 1

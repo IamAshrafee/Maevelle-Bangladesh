@@ -154,6 +154,8 @@ async function readDiscovery(
   pageSize: number,
 ) {
   const { query, sort, minimumPrice, maximumPrice, availability, facets } = applied;
+  const preferSelection =
+    facets.length > 0 || minimumPrice !== null || maximumPrice !== null || availability !== null;
   const categoryScope = category
     ? sql`
     select distinct link.product_id from category_tree tree
@@ -283,9 +285,13 @@ async function readDiscovery(
         'id', page_rows.product_id, 'handle', product.handle, 'title', product.title, 'description', left(product.description, 240),
         'minimumPrice', amount::text, 'currency', currency_code, 'available', available, 'rank', rank,
         'primaryMediaAssetId', media.assets[1], 'secondaryMediaAssetId', media.assets[2],
+        'primaryMediaAlt', media.alt_texts[1],
         'averageRating', (rating.rating_sum::numeric / nullif(rating.rating_count, 0))::text,
         'reviewCount', coalesce(rating.rating_count, 0),
-        'representative', jsonb_build_object('variantId', variant_id, 'optionValueIds', selection.option_ids),
+        'representative', jsonb_build_object(
+          'variantId', variant_id, 'optionValueIds', selection.option_ids,
+          'matchingOptions', selection.matching_options
+        ),
         'pricing', case when amount is not null then jsonb_build_object(
           'amount', amount::text, 'compareAtAmount', case when compare_at_amount > amount then compare_at_amount::text end,
           'rangeMinimum', low::text, 'rangeMaximum', high::text, 'currency', currency_code,
@@ -296,11 +302,18 @@ async function readDiscovery(
       join catalog.products product on product.organization_id = ${organizationId}
         and product.id = page_rows.product_id
       cross join lateral (
-        select array(select link.option_value_id from catalog.variant_option_values link
-          where link.organization_id = ${organizationId} and link.variant_id = page_rows.variant_id
-          order by link.option_axis_id) option_ids
+        select
+          coalesce(array_agg(link.option_value_id order by link.option_axis_id), '{}'::uuid[]) option_ids,
+          coalesce(jsonb_agg(jsonb_build_object('name', axis.name, 'value', value.display_value)
+            order by axis.position, axis.id) filter (where ${preferSelection}), '[]'::jsonb) matching_options
+        from catalog.variant_option_values link
+        join catalog.product_option_axes axis on axis.organization_id = link.organization_id
+          and axis.id = link.option_axis_id
+        join catalog.product_option_values value on value.organization_id = link.organization_id
+          and value.id = link.option_value_id
+        where link.organization_id = ${organizationId} and link.variant_id = page_rows.variant_id
       ) selection
-      left join lateral (${storefrontCardMediaSql(organizationId, facets.length > 0)}) media on true
+      left join lateral (${storefrontCardMediaSql(organizationId, preferSelection)}) media on true
       left join reviews.product_rating_summary rating on rating.organization_id = ${organizationId}
         and rating.product_id = page_rows.product_id
     ), price_bounds as (

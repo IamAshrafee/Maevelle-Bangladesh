@@ -500,6 +500,7 @@ describe('public Storefront projection', () => {
           role: 'GALLERY',
           position: 0,
           isPrimary: true,
+          altTextOverride: 'Folded bandana with both prints',
         },
       ],
     });
@@ -512,6 +513,8 @@ describe('public Storefront projection', () => {
     expect(searchResult.items[0]).toBeDefined();
     // Primary media MUST be the shared cover asset (Photo 3)
     expect(searchResult.items[0]?.primaryMediaAssetId).toBe(sharedCoverAsset!.id);
+    expect(searchResult.items[0]?.primaryMediaAlt).toBe('Folded bandana with both prints');
+    expect(searchResult.items[0]?.representative.matchingOptions).toEqual([]);
     // Secondary media (for hover flip) MUST be Pattern 1 asset
     expect(searchResult.items[0]?.secondaryMediaAssetId).toBe(pattern1Asset!.id);
 
@@ -572,7 +575,11 @@ describe('public Storefront projection', () => {
       {
         minimumPrice: '800.0000',
         available: true,
-        representative: { variantId: variant2.id, optionValueIds: [pattern2.id] },
+        representative: {
+          variantId: variant2.id,
+          optionValueIds: [pattern2.id],
+          matchingOptions: [{ name: 'Pattern', value: 'Geometric Pattern' }],
+        },
         primaryMediaAssetId: pattern2Asset!.id,
       },
     ]);

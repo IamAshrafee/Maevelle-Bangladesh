@@ -33,6 +33,7 @@ export function ProductCard({
         item.representative.optionValueIds.length ? item.representative.variantId : undefined,
       )}
       id={item.id}
+      imageAlt={item.primaryMediaAlt ?? undefined}
       imageUrl={imageUrl}
       imageSourceSet={
         item.primaryMediaAssetId
@@ -57,6 +58,9 @@ export function ProductCard({
       rating={rating}
       secondaryImageUrl={secondaryImageUrl}
       title={item.title}
+      variantLabel={item.representative.matchingOptions
+        ?.map(({ name, value }) => `${name} ${value}`)
+        .join(' · ')}
     />
   );
 }

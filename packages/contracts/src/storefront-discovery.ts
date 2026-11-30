@@ -61,7 +61,9 @@ export interface StorefrontDiscoveryCardDto extends StorefrontSearchItemDto {
   readonly representative: {
     readonly variantId: string;
     readonly optionValueIds: readonly string[];
+    readonly matchingOptions?: readonly { name: string; value: string }[];
   };
+  readonly primaryMediaAlt?: string | null;
   readonly pricing: {
     readonly amount: string;
     readonly compareAtAmount: string | null;

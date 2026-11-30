@@ -89,6 +89,8 @@ export interface ProductCardProps {
   subtitle?: string | undefined;
   /** Product display title */
   title: string;
+  /** Product options for the variant shown in the listing. */
+  variantLabel?: string | undefined;
   /** Card layout variant: auto (responsive), mobile (mobile/tablet), desktop (expanded with desktop hover) */
   variant?: 'auto' | 'mobile' | 'desktop' | undefined;
 }
@@ -162,6 +164,7 @@ export function ProductCard({
   soldOutLabel = 'Sold Out',
   subtitle,
   title,
+  variantLabel,
   variant = 'auto',
 }: ProductCardProps) {
   const router = useRouter();
@@ -271,8 +274,7 @@ export function ProductCard({
         failedImage !== currentImage &&
         !isSoldOut ? (
           <img
-            alt={imageAlt || title}
-            aria-hidden="true"
+            alt=""
             className={cx(
               'absolute inset-0 size-full object-cover opacity-0 transition-opacity duration-300 motion-reduce:transition-none pointer-events-none',
               readyAlternate === secondaryImageUrl && 'group-hover:opacity-100',
@@ -475,6 +477,10 @@ export function ProductCard({
             title
           )}
         </h3>
+
+        {variantLabel && (
+          <p className="text-body-sm text-on-surface-variant wrap-anywhere">{variantLabel}</p>
+        )}
 
         {/* Row 3: Editorial Subtitle (Visible on desktop or when expanded) */}
         {subtitle ? (
