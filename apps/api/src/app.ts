@@ -41,7 +41,7 @@ const shopperAuthPrefix = '/shopper-auth/';
 // Include bare namespaces and query variants, not only registered slash routes.
 // Authentication callbacks/reset links and invitations may contain bearer tokens.
 const sensitiveRequestPath = (url: string) =>
-  /^\/(?:auth|shopper-auth|invitations|storefront\/v1\/(?:analytics|checkout|checkouts|orders))(?:[/?]|$)/.test(
+  /^\/(?:auth|shopper-auth|invitations|storefront\/v1\/(?:account\/orders|analytics|checkout|checkouts|orders))(?:[/?]|$)/.test(
     url,
   ) || /^\/storefront\/v1\/(?:search|products)(?:\?|$)/.test(url);
 
@@ -144,9 +144,11 @@ export function buildApi(options: BuildApiOptions) {
           .send({ error: { code: 'ORIGIN_REJECTED', message: 'Request origin is not trusted.' } });
     }
     const shopperAuth = path.startsWith(shopperAuthPrefix);
-    if (shopperAuth) reply.header('cache-control', 'private, no-store');
+    const shopperOrders = /^\/storefront\/v1\/account\/orders(?:\/|$)/.test(path);
+    if (shopperOrders) reply.header('referrer-policy', 'no-referrer').header('vary', 'Cookie, X-Shopper-Partition, Origin');
+    if (shopperAuth || shopperOrders) reply.header('cache-control', 'private, no-store');
     const shopperPrivate =
-      shopperAuth ||
+      shopperAuth || shopperOrders ||
       path === '/storefront/v1/wishlist' ||
       path === '/storefront/v1/wishlist/saved-state' ||
       path === '/storefront/v1/wishlist/merges' ||

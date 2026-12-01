@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef } from 'react';
+import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { Money } from '@/components/commerce/price';
@@ -80,6 +81,14 @@ export function PlacementConfirmation({
           <p className="break-words font-semibold" translate="no">
             Order {receipt.orderNumber}
           </p>
+          {review.draft?.ownerKind === 'ACCOUNT' && (
+            <Link
+              href={`/account/orders/${receipt.orderId}`}
+              className="inline-flex min-h-12 items-center font-semibold text-primary underline"
+            >
+              View in My Orders
+            </Link>
+          )}
           <FinalTermsSummary terms={receipt.terms} committed />
           {status ? (
             <dl

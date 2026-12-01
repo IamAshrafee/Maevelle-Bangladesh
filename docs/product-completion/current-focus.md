@@ -1,3 +1,10 @@
+## Storefront My Orders
+
+The signed-in order list and detail use committed Checkout ownership and the existing payment
+and delivery authorities. The Storefront supports search, status filters, cursor pagination,
+sign-in return, and a link from account checkout confirmation. Guest access continues through
+the existing confirmation and tracking paths. Guest-order claims require independent proof.
+
 ## Storefront shopper account access
 
 Registration, verification, sign-in, reset, and sign-out now have separate shopper credential

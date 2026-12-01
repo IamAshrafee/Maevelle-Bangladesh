@@ -1,0 +1,237 @@
+'use client';
+
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import type { ShopperOrderPage } from '@maevelle/contracts';
+import { Money } from '@/components/commerce/price';
+import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/select';
+import { Input } from '@/components/ui/input';
+import { orderStatusLabel, paymentStatusLabel } from '@/features/checkout/placement-labels';
+import { OrderAccess } from './order-access';
+import {
+  formatOrderDate,
+  isOrderSessionError,
+  ordersApi,
+  ordersPath,
+  readShopperOrders,
+} from './order-api';
+import { deliveryLabels } from './order-labels';
+
+export function OrderList({ reference, status }: { reference: string; status: string }) {
+  const params = new URLSearchParams();
+  if (reference) params.set('reference', reference);
+  if (status) params.set('status', status);
+  const query = params.toString();
+  return (
+    <OrderAccess title="My Orders" path={`${ordersPath}${query ? `?${query}` : ''}`}>
+      {(partition, recheck) => (
+        <Orders key={query} {...{ partition, recheck, reference, status, query }} />
+      )}
+    </OrderAccess>
+  );
+}
+
+function Orders({
+  partition,
+  recheck,
+  reference,
+  status,
+  query,
+}: {
+  partition: string;
+  recheck: () => void;
+  reference: string;
+  status: string;
+  query: string;
+}) {
+  const router = useRouter();
+  const [page, setPage] = useState<ShopperOrderPage>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(true);
+  const controller = useRef<AbortController | null>(null);
+  const recheckRef = useRef(recheck);
+
+  useEffect(() => {
+    recheckRef.current = recheck;
+  }, [recheck]);
+  useEffect(() => {
+    const abort = new AbortController();
+    controller.current = abort;
+    void readShopperOrders<ShopperOrderPage>(`${ordersApi}?${query}`, partition, abort.signal)
+      .then((data) => {
+        if (!abort.signal.aborted) setPage(data);
+      })
+      .catch((failure: unknown) => {
+        if (abort.signal.aborted) return;
+        if (isOrderSessionError(failure)) recheckRef.current();
+        else setError('Your orders could not be loaded.');
+      })
+      .finally(() => {
+        if (!abort.signal.aborted) {
+          setBusy(false);
+          controller.current = null;
+        }
+      });
+    return () => {
+      abort.abort();
+      controller.current?.abort();
+    };
+  }, [partition, query]);
+
+  async function load(cursor?: string) {
+    if (controller.current) return;
+    const abort = new AbortController();
+    controller.current = abort;
+    const params = new URLSearchParams(query);
+    if (cursor) params.set('cursor', cursor);
+    setError('');
+    setBusy(true);
+    try {
+      const data = await readShopperOrders<ShopperOrderPage>(
+        `${ordersApi}?${params}`,
+        partition,
+        abort.signal,
+      );
+      if (!abort.signal.aborted)
+        setPage((current) =>
+          cursor && current ? { ...data, orders: [...current.orders, ...data.orders] } : data,
+        );
+    } catch (failure) {
+      if (abort.signal.aborted) return;
+      if (isOrderSessionError(failure)) {
+        setPage(undefined);
+        recheck();
+      } else
+        setError(cursor ? 'More orders could not be loaded.' : 'Your orders could not be loaded.');
+    } finally {
+      if (!abort.signal.aborted) {
+        controller.current = null;
+        setBusy(false);
+      }
+    }
+  }
+
+  function filter(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const params = new URLSearchParams();
+    const ref = String(form.get('reference') ?? '').trim();
+    const kind = String(form.get('status') ?? '');
+    if (ref) params.set('reference', ref);
+    if (kind) params.set('status', kind);
+    router.push(`${ordersPath}${params.size ? `?${params}` : ''}`);
+  }
+
+  return (
+    <>
+      <Link href="/account" className="inline-flex min-h-12 items-center text-primary underline">
+        Your account
+      </Link>
+      <h1 className="mt-4 font-serif text-4xl font-semibold">My Orders</h1>
+      <form
+        className="mt-6 grid gap-3 sm:grid-cols-[1fr_13rem_auto] sm:items-end"
+        onSubmit={filter}
+      >
+        <label className="grid gap-1 text-sm font-medium">
+          Order reference
+          <Input name="reference" type="search" defaultValue={reference} maxLength={64} />
+        </label>
+        <label className="grid gap-1 text-sm font-medium">
+          Order status
+          <Select
+            name="status"
+            defaultValue={status}
+            sizeVariant="lg"
+          >
+            <option value="">All statuses</option>
+            {Object.entries(orderStatusLabel).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <Button type="submit" variant="outline">
+          Search orders
+        </Button>
+      </form>
+      <div className="mt-6 grid gap-3">
+        {page?.orders.map((order) => (
+          <article
+            key={order.id}
+            className="grid min-w-0 gap-3 rounded-xl border border-border bg-surface-container-lowest p-4 sm:grid-cols-[1.2fr_1fr_auto] sm:items-center sm:gap-5"
+          >
+            <div className="min-w-0">
+              <h2 className="break-words font-semibold">Order {order.number}</h2>
+              <p className="text-sm text-on-surface-variant">
+                {formatOrderDate(order.placedAt)} · {order.itemCount}{' '}
+                {order.itemCount === 1 ? 'item' : 'items'}
+              </p>
+            </div>
+            <div className="text-sm">
+              <p className="font-medium">{orderStatusLabel[order.status]}</p>
+              <p className="text-on-surface-variant">
+                {paymentStatusLabel(order.paymentStatus)} · {deliveryLabels[order.deliveryStatus]}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
+              <Money amount={order.total} currency={order.currency} className="font-semibold" />
+              <Link
+                href={`${ordersPath}/${order.id}`}
+                prefetch={false}
+                className="inline-flex min-h-12 items-center font-semibold text-primary underline"
+                aria-label={`View order ${order.number}`}
+              >
+                View order
+              </Link>
+            </div>
+          </article>
+        ))}
+        {busy && <p role="status">{page ? 'Loading more orders…' : 'Loading your orders…'}</p>}
+        {error && (
+          <div role="alert" className="space-y-2">
+            <p>{error}</p>
+            <Button variant="outline" onClick={() => void load(page?.nextCursor ?? undefined)}>
+              Try again
+            </Button>
+          </div>
+        )}
+        {page?.orders.length === 0 && (
+          <div className="rounded-xl border border-border p-6">
+            <h2 className="font-semibold">
+              {query ? 'No orders match your search' : 'No orders yet'}
+            </h2>
+            {query ? (
+              <Link
+                href={ordersPath}
+                className="inline-flex min-h-12 items-center text-primary underline"
+              >
+                Clear filters
+              </Link>
+            ) : (
+              <Link
+                href="/shop"
+                className="inline-flex min-h-12 items-center text-primary underline"
+              >
+                Browse the shop
+              </Link>
+            )}
+          </div>
+        )}
+        {page?.nextCursor && !error && (
+          <div>
+            <Button
+              disabled={busy}
+              variant="outline"
+              onClick={() => void load(page.nextCursor ?? undefined)}
+            >
+              Load more
+            </Button>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}

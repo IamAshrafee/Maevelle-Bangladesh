@@ -68,6 +68,19 @@ Task 2 established the first production primitive set under `components/ui`, `co
 For storefront architecture changes run focused Vitest files, `tsc` for the Storefront/contracts graph, focused ESLint, `git diff --check`, and `pnpm --filter @maevelle/storefront build`. Browser/mobile and owner visual review remain separate evidence.
 
 
+## My Orders
+
+The account order list and detail routes read orders through the immutable Checkout placement
+and the committed account owner. List cursors preserve PostgreSQL timestamp precision and order
+by placed time and ID. Each read checks the current shopper session and organization. Client
+state is scoped to the shopper partition and removed when that account session changes.
+
+Purchased items, prices, and delivery details come from the order record. Payment, delivery,
+return, and refund updates come from their owning domains. The detail page uses the existing
+Checkout payment workflow for wallet instructions and transaction references. Guest tracking
+remains available through its existing access path. Guest-order ownership requires a separate
+verified claim.
+
 ## Shopper account access
 
 The Storefront uses Better Auth with separate shopper users, credentials, verification storage,

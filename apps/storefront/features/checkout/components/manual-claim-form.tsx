@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import type { CheckoutOrderPaymentDto } from '@maevelle/contracts';
+import type { CheckoutOrderPaymentDto, SubmitCheckoutPaymentClaimDto } from '@maevelle/contracts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Notice } from '@/components/ui/notice';
@@ -11,9 +11,14 @@ import type { OrderPaymentProjection } from '../order-payment-types';
 
 export function ManualClaimForm({
   projection,
+  actions,
 }: {
   payment: CheckoutOrderPaymentDto;
   projection: OrderPaymentProjection;
+  actions?: {
+    submit: (input: SubmitCheckoutPaymentClaimDto) => Promise<unknown>;
+    retry: () => Promise<unknown>;
+  };
 }) {
   const [transactionId, setTransactionId] = useState('');
   const [sendingMobile, setSendingMobile] = useState('');
@@ -48,8 +53,7 @@ export function ManualClaimForm({
       return;
     }
 
-    void reviewActions
-      .orderPayment()
+    void (actions ?? reviewActions.orderPayment())
       .submit({
         transactionId: trimmedTrx,
         ...(trimmedMobile ? { sendingMobile: trimmedMobile } : {}),
@@ -59,10 +63,7 @@ export function ManualClaimForm({
 
   function handleRetry() {
     setValidationError('');
-    void reviewActions
-      .orderPayment()
-      .retry()
-      .catch(() => undefined);
+    void (actions ?? reviewActions.orderPayment()).retry().catch(() => undefined);
   }
 
   return (
@@ -181,7 +182,7 @@ export function ManualClaimForm({
       <Button
         type="submit"
         size="lg"
-        disabled={isSubmitting || !transactionId.trim()}
+        disabled={isSubmitting || Boolean(pendingIntent) || !transactionId.trim()}
         className="w-full sm:w-auto"
       >
         {isSubmitting ? (

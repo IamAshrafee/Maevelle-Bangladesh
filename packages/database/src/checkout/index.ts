@@ -28,6 +28,7 @@ export type { PlacementPolicy } from './final-terms.js';
 export { approvedCheckoutTax } from './approved-tax.js';
 export { checkoutPaymentConfiguration } from '../payments/checkout-obligation.js';
 export type { CheckoutCollectionAuthorization } from '../payments/checkout-order-payment.js';
+export { getShopperOrder, listShopperOrders } from './shopper-order-history.js';
 export { getCommittedCheckoutOrder } from './placement-status.js';
 export { changeCheckoutOrderPause } from './operational-control.js';
 export { checkoutGuestOrderCredential } from './guest-order-credential.js';

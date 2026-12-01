@@ -2,6 +2,7 @@
 
 import { useState, useSyncExternalStore, type FormEvent } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { PrivacyChoices } from '@/components/layout/privacy-choices';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -35,7 +36,14 @@ const copy = {
   },
 };
 
-export function ShopperAccount({ initialMode }: { initialMode: Mode }) {
+export function ShopperAccount({
+  initialMode,
+  returnTo,
+}: {
+  initialMode: Mode;
+  returnTo?: string | undefined;
+}) {
+  const router = useRouter();
   const wishlist = useSyncExternalStore(
     wishlistStore.subscribe,
     wishlistStore.getSnapshot,
@@ -85,6 +93,7 @@ export function ShopperAccount({ initialMode }: { initialMode: Mode }) {
         if ((await check()).status !== 'account')
           throw new Error('Sign-in could not be confirmed. Try again.');
         await wishlistStore.afterSignIn();
+        if (returnTo) router.replace(returnTo);
         setMessage('You are signed in.');
       }
       setPassword('');
@@ -144,6 +153,12 @@ export function ShopperAccount({ initialMode }: { initialMode: Mode }) {
         ) : scope.status === 'account' ? (
           <>
             <div className="mt-6 flex flex-wrap items-center gap-4">
+              <Link
+                href={returnTo ?? '/account/orders'}
+                className="inline-flex min-h-12 items-center font-semibold text-primary underline"
+              >
+                {returnTo ? 'Return to orders' : 'My Orders'}
+              </Link>
               <Link
                 className="inline-flex min-h-12 items-center font-semibold text-primary underline"
                 href="/wishlist"

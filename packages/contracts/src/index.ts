@@ -2949,6 +2949,8 @@ export interface FinanceOverviewDto {
   readonly recentActivity: readonly FinanceLedgerEntryDto[];
 }
 
+export type { ShopperOrderDetail, ShopperOrderPage, ShopperOrderSummary } from './shopper-orders.js';
+
 export type OrderStatusDto = 'PENDING' | 'CONFIRMED' | 'ON_HOLD' | 'COMPLETED' | 'CANCELLED';
 export type OrderSourceDto = 'STOREFRONT' | 'MANUAL';
 export type OrderSalesChannelDto =

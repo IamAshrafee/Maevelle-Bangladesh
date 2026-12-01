@@ -16,6 +16,7 @@ import {
   placeReviewedCheckout,
   reviewCheckoutFinalTerms,
 } from './placement.js';
+import { getShopperOrder, listShopperOrders } from './shopper-order-history.js';
 import { getCommittedCheckoutOrder } from './placement-status.js';
 import {
   checkoutOrderPaymentEngine,
@@ -221,8 +222,9 @@ async function ready(
   owner: CheckoutAuthority,
   cart?: Awaited<ReturnType<typeof sourceCart>>,
   couponCodes?: string[],
+  buyNowQuantity = '1',
 ) {
-  const { cmd, review } = await draft(owner, cart, couponCodes);
+  const { cmd, review } = await draft(owner, cart, couponCodes, 'COD', buyNowQuantity);
   const terms = await engine.review(db(), cmd, review);
   return { cmd, input: { ...review, finalTermsFingerprint: terms.fingerprint }, key: key() };
 }
@@ -573,6 +575,71 @@ describe('Checkout atomic placement on disposable PostgreSQL', () => {
       }
     },
   );
+
+  it('reads only account-owned order history and pages equal timestamps without overlap', async () => {
+    const owner = await account();
+    const other = await account();
+    const receipts = [];
+    for (let i = 0; i < 13; i++) {
+      const result = await place(await ready(owner, undefined, undefined, i === 0 ? '2' : '1'));
+      if (result.kind !== 'COMMITTED') throw new Error('Expected an account order');
+      receipts.push(result.receipt);
+    }
+    const guestOrder = await place(await ready(await guest()));
+    if (guestOrder.kind !== 'COMMITTED') throw new Error('Expected a guest order');
+    const orderId = receipts[0]!.orderId;
+    await sql`update orders.orders set created_at='2026-10-01T10:20:30.123456Z' where organization_id=${owner.organizationId}`.execute(db());
+    const first = await listShopperOrders(db(), owner, {});
+    expect(first.orders).toHaveLength(12);
+    expect(first.orders[0]?.placedAt).toBe('2026-10-01T10:20:30.123456Z');
+    const second = await listShopperOrders(db(), owner, { cursor: first.nextCursor! });
+    expect(second.orders).toHaveLength(1);
+    expect(second.nextCursor).toBeNull();
+    expect(new Set([...first.orders, ...second.orders].map((order) => order.id))).toEqual(new Set(receipts.map((receipt) => receipt.orderId)));
+    expect((await listShopperOrders(db(), owner, { reference: receipts[0]!.orderNumber, status: 'PENDING' })).orders).toHaveLength(1);
+    expect((await listShopperOrders(db(), owner, { status: 'CANCELLED' })).orders).toHaveLength(0);
+    expect((await listShopperOrders(db(), other, {})).orders).toHaveLength(0);
+    await expect(getShopperOrder(db(), other, orderId)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(getShopperOrder(db(), owner, guestOrder.receipt.orderId)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    const owned = await getShopperOrder(db(), owner, orderId);
+    expect(owned).toMatchObject({ originalTotal: '200.0000', paymentStatus: 'UNPAID', deliveryStatus: 'PREPARING',
+      deliveryAddress: { line1: 'Synthetic delivery' }, lines: [{ quantity: '2.000000' }], refunds: [] });
+    const line = owned.lines[0]!;
+    const location = await sql<{ id: string }>`select id from warehouse.locations
+      where organization_id=${owner.organizationId} and code='TEST'`.execute(db());
+    for (const delivered of [true, false]) {
+      const status = delivered ? 'DELIVERED' : 'IN_TRANSIT';
+      await sql`with fulfillment as (
+        insert into fulfillment.fulfillments(organization_id,fulfillment_number,order_id,location_id,status)
+        values(${owner.organizationId},${key()},${orderId},${location.rows[0]!.id},'DISPATCHED') returning id
+      ), item as (
+        insert into fulfillment.fulfillment_lines(organization_id,fulfillment_id,order_line_id,quantity)
+        select ${owner.organizationId},id,${line.id}::uuid,1 from fulfillment returning *
+      ), shipment as (
+        insert into delivery.deliveries(organization_id,delivery_number,order_id,fulfillment_id,delivery_method_id,
+          operational_status,outcome_status,recipient_name,recipient_phone,address_snapshot,currency_code)
+        select ${owner.organizationId},${key()},${orderId}::uuid,fulfillment.id,method.id,
+          ${status},${delivered ? 'DELIVERED' : 'PENDING'},'Fixture','01700000000','{}','BDT'
+        from fulfillment cross join delivery.delivery_methods method where method.organization_id=${owner.organizationId}
+        returning id
+      )
+      insert into delivery.delivery_lines(organization_id,delivery_id,fulfillment_line_id,order_line_id,quantity,delivered_quantity)
+      select ${owner.organizationId},shipment.id,item.id,item.order_line_id,1,${delivered ? 1 : 0} from shipment cross join item`.execute(db());
+    }
+    await sql`insert into returns.return_cases(organization_id,return_number,case_type,order_id,reason_code,reason_text)
+      values(${owner.organizationId},'RETURN-FIXTURE','CUSTOMER_RETURN',${orderId},'OTHER','private operator reasoning')`.execute(db());
+    const split = await getShopperOrder(db(), owner, orderId);
+    expect(split.deliveryStatus).toBe('PARTIALLY_DELIVERED');
+    expect(split.shipments.map(({status,items}) => ({status,items}))).toEqual([
+      {status:'DELIVERED',items:[{lineId:line.id,quantity:'1.000000',deliveredQuantity:'1.000000'}]},
+      {status:'IN_TRANSIT',items:[{lineId:line.id,quantity:'1.000000',deliveredQuantity:'0.000000'}]},
+    ]);
+    expect(split.returns).toMatchObject([{number:'RETURN-FIXTURE',status:'OPEN'}]);
+    expect(JSON.stringify(split)).not.toContain('private operator reasoning');
+    expect(() => listShopperOrders(db(), owner, { cursor: Buffer.from(`2026-02-31T00:00:00.000000Z|${orderId}`).toString('base64url') })).toThrow('This order page is invalid');
+    await revokeShopperStorageValue(db(), owner.sessionKeyHash);
+    await expect(getShopperOrder(db(), owner, orderId)).rejects.toMatchObject({ code: 'SESSION_EXPIRED' });
+  }, 30000);
 
   it('replays a lost response and serializes same-key and different-key submissions', async () => {
     const owner = await guest();

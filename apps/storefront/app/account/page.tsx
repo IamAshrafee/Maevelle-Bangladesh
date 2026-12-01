@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { safeOrdersReturn } from '@/features/account/orders/order-api';
 import { storefrontSeoPolicy } from '@/lib/seo/route-policy';
 import { ShopperAccount } from '@/features/account/shopper-account';
 
@@ -15,10 +16,13 @@ export const metadata: Metadata = {
 export default async function AccountPage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string }>;
+  searchParams: Promise<{ view?: string; returnTo?: string }>;
 }) {
-  const { view } = await searchParams;
+  const { view, returnTo } = await searchParams;
   return (
-    <ShopperAccount initialMode={view === 'forgot' || view === 'verification' ? view : 'sign-in'} />
+    <ShopperAccount
+      returnTo={safeOrdersReturn(returnTo)}
+      initialMode={view === 'forgot' || view === 'verification' ? view : 'sign-in'}
+    />
   );
 }

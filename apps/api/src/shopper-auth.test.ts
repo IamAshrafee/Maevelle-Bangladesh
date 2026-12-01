@@ -240,6 +240,15 @@ describe('shopper realm and private Wishlist', () => {
     });
     expect(session.statusCode).toBe(200);
     expect(session.json().data.partition).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const orderHistory = '/storefront/v1/account/orders';
+    const orderHeaders = { cookie: shopperCookie, 'x-shopper-partition': session.json().data.partition };
+    const orderList = await app.inject({ url: orderHistory, headers: orderHeaders });
+    expect(orderList.statusCode, orderList.body).toBe(200);
+    expect(orderList.json()).toEqual({ data: { orders: [], nextCursor: null } });
+    expect(orderList.headers['cache-control']).toBe('private, no-store');
+    expect((await app.inject({ url: orderHistory })).statusCode).toBe(401);
+    expect((await app.inject({ url: orderHistory, headers: { ...orderHeaders, 'x-shopper-partition': 'wrong' } })).statusCode).toBe(409);
+    expect((await app.inject({ url: `${orderHistory}/${crypto.randomUUID()}`, headers: orderHeaders })).statusCode).toBe(404);
     for (const report of [
       'summary',
       'activity',
@@ -1116,7 +1125,7 @@ describe('shopper realm and private Wishlist', () => {
     const detail = await getEmailNotification(database.db, organizationId, notification.id);
     expect(detail.status).toBe('SENT');
     expect(JSON.stringify(detail)).not.toContain(token);
-    expect(detail.availableActions.canResend).toBe(false);
+    expect(detail).toMatchObject({ availableActions: { canResend: false } });
   });
 
   it('allows sign-in and sign-out with hosted email disabled', async () => {

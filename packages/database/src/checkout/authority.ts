@@ -8,7 +8,7 @@ import { CheckoutError, type CheckoutAuthority, type CheckoutContext } from './t
 export async function lockCheckoutAuthority(
   tx: Kysely<DatabaseSchema>,
   owner: CheckoutAuthority,
-  options: { customerWrite?: boolean } = {},
+  options: { customerWrite?: boolean; accountRead?: boolean } = {},
 ): Promise<void> {
   if (!tx.isTransaction)
     throw new Error('Checkout authority must be checked inside its transaction.');
@@ -39,7 +39,7 @@ export async function lockCheckoutAuthority(
     );
   const account =
     await sql`select id from customers.customer_accounts where organization_id=${owner.organizationId}
-    and id=${owner.accountId} and customer_id=${owner.customerId} and user_id=${owner.userId} and status='ACTIVE' for update`.execute(
+    and id=${owner.accountId} and customer_id=${owner.customerId} and user_id=${owner.userId} and status='ACTIVE' ${options.accountRead ? sql`for share` : sql`for update`}`.execute(
       tx,
     );
   const user =

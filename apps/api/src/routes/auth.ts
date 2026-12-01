@@ -1,4 +1,5 @@
 import { registerPrivacyPreferencesRoutes } from './privacy-preferences.js';
+import { registerShopperOrders } from './shopper-orders.js';
 import { registerCheckoutRoutes } from './checkout.js';
 import type { CheckoutCommerce } from './checkout-commerce.js';
 import { assertShareRecoveryKeysAvailable } from '@maevelle/database/wishlist-share-lifecycle';
@@ -198,6 +199,7 @@ export function registerAuthRoutes(
   registerAnnouncementRoutes(app, database, auth);
   registerCartRoutes(app, database, config, resolveShopper);
   registerCheckoutRoutes(app, database, config, resolveShopper, testCheckoutCommerce);
+  registerShopperOrders(app, database, config.betterAuthSecret, resolveShopper);
   registerOrderRoutes(app, database, auth, config, resolveShopper);
   registerPaymentRoutes(app, database, auth, config);
   registerFulfillmentDeliveryRoutes(app, database, auth, config);
