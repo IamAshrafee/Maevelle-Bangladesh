@@ -12,16 +12,32 @@ export type PrivacyClientState = {
   phase: 'unresolved' | 'loading' | 'ready' | 'saving' | 'conflict' | 'unavailable';
   snapshot?: PrivacyPreferencesDto;
   message?: string;
+  locallyPaused?: boolean;
 };
 const initial: PrivacyClientState = { phase: 'unresolved' };
 let state = initial;
 let epoch = 0;
 let paused = true;
+let localSavePause = false;
 let request: AbortController | undefined;
 let loading: Promise<void> | undefined;
 const listeners = new Set<() => void>();
 const denyKey = 'maevelle_privacy_paused_v1';
 export const privacySignalKey = 'maevelle_privacy_signal_v1';
+export function privacySnapshotKey(snapshot: PrivacyPreferencesDto) {
+  const { ANALYTICS, ADVERTISING } = snapshot.purposes;
+  return [
+    snapshot.context,
+    snapshot.policyVersion,
+    snapshot.externalDispatchEnabled,
+    ANALYTICS.effectiveDecision,
+    ANALYTICS.revision,
+    ANALYTICS.browserRevision,
+    ADVERTISING.effectiveDecision,
+    ADVERTISING.revision,
+    ADVERTISING.browserRevision,
+  ].join(':');
+}
 export function subscribePrivacy(listener: () => void) {
   listeners.add(listener);
   return () => {
@@ -52,6 +68,7 @@ function broadcast() {
 export function pauseCommerceConsent(persist = false) {
   paused = true;
   if (persist) {
+    localSavePause = true;
     try {
       window.localStorage.setItem(denyKey, '1');
     } catch {
@@ -67,7 +84,11 @@ export function invalidatePrivacyPreferences() {
   pauseCommerceConsent();
   publish({ phase: 'unresolved' });
 }
-export function acceptPrivacySnapshot(snapshot: PrivacyPreferencesDto, confirmedSave = false) {
+export function acceptPrivacySnapshot(
+  snapshot: PrivacyPreferencesDto,
+  confirmedSave = false,
+  conflict?: string,
+) {
   if (typeof window === 'undefined') return;
   if (
     snapshot.schemaVersion !== 1 ||
@@ -76,22 +97,35 @@ export function acceptPrivacySnapshot(snapshot: PrivacyPreferencesDto, confirmed
   )
     throw new Error('Invalid privacy response');
   if (confirmedSave) {
+    localSavePause = false;
     try {
       window.localStorage.removeItem(denyKey);
     } catch {
       /* Never rely on storage to grant consent. */
     }
   }
-  paused = guardPresent();
-  publish({ phase: 'ready', snapshot });
+  const locallyPaused = localSavePause || guardPresent();
+  paused = locallyPaused || (typeof document !== 'undefined' && document.hidden);
+  publish({
+    phase: conflict ? 'conflict' : 'ready',
+    snapshot,
+    locallyPaused,
+    ...(conflict ? { message: conflict } : {}),
+  });
 }
-export async function loadPrivacyPreferences(notice?: string): Promise<void> {
-  if (loading) return loading;
+export async function loadPrivacyPreferences({
+  background = false,
+  restart = false,
+  conflict,
+}: { background?: boolean; restart?: boolean; conflict?: string } = {}): Promise<void> {
+  if (loading && !restart) return loading;
+  if (state.phase === 'saving' && !conflict) return;
+  const previous = background ? state : undefined;
   const generation = ++epoch;
   request?.abort();
   request = new AbortController();
   pauseCommerceConsent();
-  publish({ phase: 'loading' });
+  if (!previous?.snapshot) publish({ phase: 'loading' });
   const signal = request.signal;
   loading = (async () => {
     try {
@@ -105,15 +139,22 @@ export async function loadPrivacyPreferences(notice?: string): Promise<void> {
         },
       );
       if (generation === epoch) {
-        acceptPrivacySnapshot(snapshot);
-        if (notice) publish({ phase: 'conflict', snapshot, message: notice });
+        const changed =
+          previous?.snapshot &&
+          privacySnapshotKey(previous.snapshot) !== privacySnapshotKey(snapshot);
+        const notice = changed
+          ? 'Your privacy choices changed. Review the current settings before saving.'
+          : previous?.phase === 'conflict'
+            ? previous.message
+            : conflict;
+        acceptPrivacySnapshot(snapshot, false, notice);
       }
     } catch {
       if (generation === epoch)
         publish({
           phase: 'unavailable',
           message:
-            'Privacy choices could not be loaded. Optional measurement is paused. You can keep shopping and try again here.',
+            'We couldn’t load your privacy choices. Optional measurement is off on this page. Try again when you’re ready.',
         });
     } finally {
       if (generation === epoch) loading = undefined;
@@ -129,6 +170,7 @@ export async function savePrivacyChoices(
   if (!snapshot || state.phase === 'saving') return false;
   const generation = ++epoch;
   request?.abort();
+  loading = undefined;
   request = new AbortController();
   pauseCommerceConsent(true);
   broadcast();
@@ -162,28 +204,21 @@ export async function savePrivacyChoices(
     if (generation !== epoch) return false;
     acceptPrivacySnapshot(saved, true);
     broadcast();
-    publish({
-      phase: 'ready',
-      snapshot: saved,
-      message: 'Privacy choices saved.',
-    });
     return true;
   } catch (error) {
     if (generation !== epoch) return false;
     if (error instanceof StorefrontClientApiError && [401, 409].includes(error.status)) {
-      await loadPrivacyPreferences();
-      if (state.snapshot)
-        publish({
-          phase: 'conflict',
-          snapshot: state.snapshot,
-          message:
-            'Your session or choices changed. Review the current choices before saving again.',
-        });
+      await loadPrivacyPreferences({
+        conflict:
+          error.status === 401 || error.code === 'PRIVACY_CONTEXT_CHANGED'
+            ? 'Your privacy session changed. Review your choices and try again. If it keeps happening, check that your browser allows cookies for Maevelle.'
+            : 'Your privacy choices changed. Review the current settings before saving again.',
+      });
     } else
       publish({
         phase: 'unavailable',
         message:
-          'We could not confirm the save. Optional measurement is paused here. Reload your choices before trying again.',
+          'We couldn’t confirm your changes. Optional measurement is off on this page. Reload your choices to check what was saved.',
       });
     return false;
   }

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react';
 import Link from 'next/link';
+import { PrivacyChoices } from '@/components/layout/privacy-choices';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cartStore } from '@/features/cart/browser-runtime';
@@ -178,6 +179,18 @@ export function ShopperAccount() {
                 Sign out
               </Button>
             </div>
+            <section
+              aria-labelledby="account-privacy-title"
+              className="mt-6 border-t border-border-subtle pt-5"
+            >
+              <h2 className="text-body-md font-semibold" id="account-privacy-title">
+                Privacy
+              </h2>
+              <p className="mt-1 text-body-sm text-on-surface-variant">
+                Manage optional measurement for your account and this browser.
+              </p>
+              <PrivacyChoices />
+            </section>
           </>
         ) : (
           <>

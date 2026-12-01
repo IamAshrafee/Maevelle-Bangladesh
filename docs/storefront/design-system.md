@@ -146,6 +146,13 @@ Glass is allowed only for sticky global chrome, a sticky mobile purchase bar, or
 | `DesktopFooter` | Viewport `lg+` luxury noir footer with VIP atelier newsletter dispatch, 4-column atelier architecture, white glove trust standards, and verified payment badges. |
 | `StorefrontFooter` | Master footer component automatically rendering `MobileFooter` on mobile/tablet and `DesktopFooter` on desktop. |
 
+### Storefront privacy choices
+
+- The first-visit notice sits above the mobile navigation and leaves the store interactive. A filled Customize button opens the panel. The two quick choices have equal visual weight. The close icon dismisses the notice for the tab and current policy version without submitting a choice. Optional measurement needs an affirmative, server-confirmed choice.
+- The labeled chat launcher is a vertical tab attached to the right edge across Storefront pages. Its position accounts for safe areas and the measured bottom controls.
+- The footer, privacy policy, and signed-in account all open the same preferences panel. Show essential features as always on. Explain each optional purpose next to its control. Show advertising measurement as unavailable while external dispatch is inactive. Review the privacy notice and consent version before activating advertising.
+- The choices panel uses a bottom-aligned native dialog on phones and a centered dialog on wider screens. Return keyboard focus to the trigger, or to the main content if the trigger was removed. A confirmed save closes the panel and briefly confirms the save at the dock. Failed saves offer a fresh read and a deliberate retry. New browser or account choices and withdrawal follow the server’s preference authority.
+
 
 ### Quarantined Legacy CSS Neutralization
 To prevent legacy MVP styles (`styles/legacy.css`) from contaminating production components—specifically the legacy rule forcing buttons to 44px min-height, border radius, and dark hover—`styles/base.css` explicitly resets button `min-height: 0`, `min-width: 0`, `border-radius: 0`, and `button:hover:not(:disabled)`. All buttons, icon buttons, and circular controls now render with true geometric dimensions.

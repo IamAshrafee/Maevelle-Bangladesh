@@ -1,9 +1,11 @@
 'use client';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
-import { Button } from './button';
+import { CloseIcon } from './icons';
+import { IconButton } from './icon-button';
 
 /** Native modality and focus restoration for multi-control workflows at every width. */
 export function ModalDialog({
+  id,
   open,
   title,
   description,
@@ -11,6 +13,7 @@ export function ModalDialog({
   onClose,
   fallbackFocusSelector,
 }: {
+  id?: string | undefined;
   open: boolean;
   title: string;
   description?: ReactNode;
@@ -19,6 +22,7 @@ export function ModalDialog({
   fallbackFocusSelector?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const titleId = useId(),
     descriptionId = useId();
   useEffect(() => {
@@ -26,31 +30,35 @@ export function ModalDialog({
     const element = dialog.current;
     if (!element) return;
     const previous = document.activeElement;
+    element.scrollTop = 0;
     element.showModal();
+    heading.current?.focus({ preventScroll: true });
     return () => {
       element.close();
       queueMicrotask(() => {
+        if (document.querySelector('dialog[open]')) return;
         if (
-          !document.querySelector('dialog[open]') &&
           previous instanceof HTMLElement &&
           previous !== document.body &&
           previous !== document.documentElement &&
-          previous.isConnected
+          previous.isConnected &&
+          previous.getClientRects().length
         )
           previous.focus({ preventScroll: true });
-        else if (!document.querySelector('dialog[open]') && fallbackFocusSelector)
+        else if (fallbackFocusSelector)
           [...document.querySelectorAll<HTMLElement>(fallbackFocusSelector)]
             .find((e) => e.getClientRects().length)
-            ?.focus();
+            ?.focus({ preventScroll: true });
       });
     };
   }, [open, fallbackFocusSelector]);
   return (
     <dialog
       ref={dialog}
+      id={id}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
-      className="pointer-events-auto fixed inset-0 m-auto max-h-dvh w-full max-w-lg overflow-y-auto wrap-anywhere rounded-2xl border border-border bg-surface-container-lowest p-4 text-on-surface shadow-modal backdrop:bg-scrim sm:w-11/12 sm:p-6"
+      className="pointer-events-auto fixed inset-x-0 top-auto bottom-0 m-0 max-h-[calc(100dvh-max(1rem,env(safe-area-inset-top)))] w-full max-w-none overflow-y-auto overscroll-contain wrap-anywhere rounded-t-2xl border border-border bg-surface-container-lowest px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-on-surface shadow-modal backdrop:bg-scrim sm:inset-0 sm:m-auto sm:w-11/12 sm:max-w-lg sm:rounded-2xl sm:p-6"
       onCancel={(event) => {
         event.preventDefault();
         onClose();
@@ -73,25 +81,21 @@ export function ModalDialog({
         }
       }}
     >
-      <header className="flex flex-wrap items-start justify-between gap-3">
+      <header className="flex items-center justify-between gap-3">
         <h2
           id={titleId}
-          className="min-w-[min(100%,12rem)] flex-1 break-words text-heading-sm font-semibold"
+          ref={heading}
+          tabIndex={-1}
+          className="min-w-0 flex-1 font-sans text-xl font-semibold text-balance"
         >
           {title}
         </h2>
-        <Button
-          className="min-w-0 max-w-full"
-          size="sm"
-          variant="ghost"
-          onClick={onClose}
-          aria-label={`Close ${title}`}
-        >
-          Close
-        </Button>
+        <IconButton aria-label={`Close ${title.toLowerCase()}`} variant="ghost" onClick={onClose}>
+          <CloseIcon />
+        </IconButton>
       </header>
       {description ? (
-        <div id={descriptionId} className="mt-3 text-body-sm text-on-surface-variant">
+        <div id={descriptionId} className="text-body-sm text-on-surface-variant">
           {description}
         </div>
       ) : null}

@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 
+import { Button } from '@/components/ui/button';
 import { ChatCheckIcon } from '@/components/ui/icons';
 
 import { currentChatPageContext, subscribeToChatContext } from './page-context';
@@ -36,31 +37,29 @@ export function StorefrontChat() {
           open={open}
         />
       )}
-      <button
+      {/* On phones, keep the tab above the bottom dock when vertical space is tight. */}
+      <Button
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-label={unread ? `Open support chat, ${unread} unread messages` : 'Open support chat'}
-        className="pointer-events-auto relative flex min-h-12 items-center gap-2 rounded-full bg-primary px-4 text-label-md font-semibold text-on-primary shadow-floating transition-[background-color,transform,box-shadow] duration-150 hover:bg-primary-hover active:scale-98 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 min-[35rem]:col-start-2 min-[35rem]:row-start-1 min-[35rem]:justify-self-end [@media(max-height:26rem)_and_(orientation:landscape)]:size-12 [@media(max-height:26rem)_and_(orientation:landscape)]:justify-center [@media(max-height:26rem)_and_(orientation:landscape)]:px-0"
+        className="fixed right-[env(safe-area-inset-right,0px)] top-[clamp(max(0.75rem,env(safe-area-inset-top)),calc(50dvh-3.75rem),calc(100dvh-var(--storefront-bottom-clearance,0px)-8rem))] z-30 w-12 flex-col gap-1.5 rounded-r-none px-0 py-3 shadow-floating sm:top-[max(4rem,calc(50dvh-3.75rem),env(safe-area-inset-top))]"
         onClick={(event) => {
           event.currentTarget.focus({ preventScroll: true });
           setLoaded(true);
           setOpen(true);
         }}
-        type="button"
       >
-        <ChatCheckIcon size={22} />
-        <span className="[@media(max-height:26rem)_and_(orientation:landscape)]:sr-only">
-          Chat with us
-        </span>
+        <ChatCheckIcon size={20} />
+        <span className="[writing-mode:vertical-rl]">Chat with us</span>
         {unread ? (
           <span
             aria-hidden="true"
-            className="grid size-6 place-items-center rounded-full bg-white font-mono text-label-sm font-bold text-primary tabular-nums shadow-xs [@media(max-height:26rem)_and_(orientation:landscape)]:absolute [@media(max-height:26rem)_and_(orientation:landscape)]:-top-1 [@media(max-height:26rem)_and_(orientation:landscape)]:-right-1"
+            className="absolute -start-1 -top-1 grid min-h-5 min-w-5 place-items-center rounded-full bg-surface-container-lowest px-1 font-mono text-label-sm font-bold text-primary tabular-nums ring-1 ring-primary"
           >
             {unread > 9 ? '9+' : unread}
           </span>
         ) : null}
-      </button>
+      </Button>
     </>
   );
 }

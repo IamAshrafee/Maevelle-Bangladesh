@@ -6,6 +6,7 @@ import {
   privacyServerState,
   loadPrivacyPreferences,
   invalidatePrivacyPreferences,
+  pauseCommerceConsent,
   privacySignalKey,
 } from '@/lib/analytics/consent';
 import {
@@ -20,19 +21,17 @@ export function usePrivacyPreferences() {
     void loadPrivacyPreferences();
     let transitioning = false;
     const refresh = () => {
-      invalidatePrivacyPreferences();
-      if (!transitioning) void loadPrivacyPreferences();
+      if (!transitioning && !document.hidden) void loadPrivacyPreferences({ background: true });
     };
     const storage = (event: StorageEvent) => {
-      if (
-        !event.key ||
-        [privacySignalKey, SHOPPER_TRANSITION_STORAGE, SHOPPER_AUTH_STORAGE].includes(event.key)
-      ) {
+      if (!event.key || [SHOPPER_TRANSITION_STORAGE, SHOPPER_AUTH_STORAGE].includes(event.key)) {
         invalidatePrivacyPreferences();
-        if (!transitioning)
-          void loadPrivacyPreferences(
-            'Privacy choices changed in another tab. Review the current choices before saving.',
-          );
+        refresh();
+      } else if (event.key === privacySignalKey) {
+        pauseCommerceConsent();
+        if (!transitioning && !document.hidden) {
+          void loadPrivacyPreferences({ background: true, restart: true });
+        }
       }
     };
     const identity = (event: Event) => {
@@ -42,7 +41,7 @@ export function usePrivacyPreferences() {
     };
     const visibility = () => {
       if (document.visibilityState === 'visible') refresh();
-      else invalidatePrivacyPreferences();
+      else pauseCommerceConsent();
     };
     window.addEventListener('storage', storage);
     window.addEventListener('focus', refresh);

@@ -67,21 +67,21 @@ export function StorefrontBottomControls() {
   }, [pathname]);
 
   return (
-    <div
-      className={cx(
-        'pointer-events-none fixed inset-x-0 z-40 flex flex-col gap-2 lg:bottom-6',
-        productPage
-          ? 'bottom-[calc(5rem+env(safe-area-inset-bottom))]'
-          : 'bottom-[max(0.75rem,env(safe-area-inset-bottom))]',
-      )}
-      data-storefront-bottom-controls
-      ref={controls}
-    >
-      <div className="flex flex-col items-end gap-2 px-3 min-[35rem]:grid min-[35rem]:grid-cols-[minmax(0,1fr)_auto] min-[35rem]:items-end min-[35rem]:gap-x-3 lg:px-6">
+    <>
+      <div
+        className={cx(
+          'pointer-events-none fixed inset-x-0 z-40 flex flex-col gap-2 lg:bottom-6',
+          productPage
+            ? 'bottom-[calc(5rem+env(safe-area-inset-bottom))]'
+            : 'bottom-[max(0.75rem,env(safe-area-inset-bottom))]',
+        )}
+        data-storefront-bottom-controls
+        ref={controls}
+      >
         <AnalyticsConsent />
-        <StorefrontChat />
+        <BottomNav />
       </div>
-      <BottomNav />
-    </div>
+      <StorefrontChat />
+    </>
   );
 }

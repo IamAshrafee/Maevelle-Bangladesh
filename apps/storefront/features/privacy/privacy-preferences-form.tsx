@@ -1,109 +1,138 @@
 'use client';
-import { useState } from 'react';
+
+import { useId, useState } from 'react';
 import type { PrivacyPreferencesDto } from '@maevelle/contracts';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/selection-control';
-import { savePrivacyChoices } from '@/lib/analytics/consent';
+
+const expiryFormat = new Intl.DateTimeFormat('en-BD', { dateStyle: 'medium' });
 
 export function PrivacyPreferencesForm({
   snapshot,
-  busy,
+  saving,
+  onSave,
 }: {
   snapshot: PrivacyPreferencesDto;
-  busy: boolean;
+  saving: boolean;
+  onSave(analytics: boolean, advertising: boolean): void;
 }) {
-  const [analytics, setAnalytics] = useState(
-    snapshot.purposes.ANALYTICS.effectiveDecision === 'GRANTED',
-  );
-  const [advertising, setAdvertising] = useState(
-    snapshot.purposes.ADVERTISING.effectiveDecision === 'GRANTED',
-  );
-  const changed =
-    analytics !== (snapshot.purposes.ANALYTICS.effectiveDecision === 'GRANTED') ||
-    advertising !== (snapshot.purposes.ADVERTISING.effectiveDecision === 'GRANTED');
+  const detailsId = useId();
+  const advertisingAvailable = snapshot.externalDispatchEnabled;
+  const savedAnalytics = snapshot.purposes.ANALYTICS.effectiveDecision === 'GRANTED';
+  const savedAdvertising =
+    advertisingAvailable && snapshot.purposes.ADVERTISING.effectiveDecision === 'GRANTED';
+  const [analytics, setAnalytics] = useState(savedAnalytics);
+  const [advertising, setAdvertising] = useState(savedAdvertising);
+  const changed = analytics !== savedAnalytics || advertising !== savedAdvertising;
+
   return (
     <form
+      className="space-y-4"
       onSubmit={(event) => {
         event.preventDefault();
-        void savePrivacyChoices(analytics, advertising);
+        if (!saving) onSave(analytics, advertising);
       }}
-      className="space-y-4"
-      aria-busy={busy}
     >
-      <div className="rounded-xl border border-border bg-surface-container-low p-3 text-body-sm">
-        <p className="font-semibold">Essential operations — always available</p>
-        <p className="mt-1 text-on-surface-variant">
-          Security, your shopping bag, Checkout and Order support need some information. These are
-          separate from optional measurement.
+      <div className="rounded-xl bg-surface-container-low px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <p className="text-body-sm font-semibold">Essential features</p>
+          <Badge variant="neutral">Always on</Badge>
+        </div>
+        <p className="mt-1 text-body-sm text-on-surface-variant">
+          Keep the store secure and make your bag, checkout, and order support work.
         </p>
       </div>
-      <fieldset disabled={busy} className="space-y-3">
-        <legend className="mb-2 text-body-sm font-semibold">Optional purposes</legend>
-        <Checkbox
-          className="min-h-12"
-          label="Analytics"
-          description="Count permitted site interactions to understand and improve your experience."
-          checked={analytics}
-          onChange={(event) => setAnalytics(event.target.checked)}
-        />
-        <Checkbox
-          className="min-h-12"
-          label="Advertising"
-          description={
-            snapshot.externalDispatchEnabled
-              ? 'Allow optional advertising measurement in this browser.'
-              : 'Remember your choice for optional advertising measurement. External delivery is inactive.'
-          }
-          checked={advertising}
-          onChange={(event) => setAdvertising(event.target.checked)}
-        />
+
+      <fieldset className="min-w-0" disabled={saving}>
+        <legend className="mb-2 text-body-sm font-semibold">Optional measurement</legend>
+        <div className="divide-y divide-border-subtle rounded-xl border border-border-subtle">
+          <Checkbox
+            aria-describedby={`${detailsId}-analytics`}
+            aria-label="Store analytics"
+            checked={analytics}
+            className="min-h-12 px-4 py-3 has-[:focus-visible]:z-10 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus"
+            description={
+              <span id={`${detailsId}-analytics`}>
+                Help Maevelle understand how shoppers use the store and what to improve.
+              </span>
+            }
+            label="Store analytics"
+            name="analytics"
+            onChange={(event) => setAnalytics(event.target.checked)}
+          />
+          {advertisingAvailable ? (
+            <Checkbox
+              aria-describedby={`${detailsId}-advertising`}
+              aria-label="Advertising measurement"
+              checked={advertising}
+              className="min-h-12 px-4 py-3 has-[:focus-visible]:z-10 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus"
+              description={
+                <span id={`${detailsId}-advertising`}>
+                  Help measure how Maevelle’s ads perform.
+                </span>
+              }
+              label="Advertising measurement"
+              name="advertising"
+              onChange={(event) => setAdvertising(event.target.checked)}
+            />
+          ) : (
+            <div className="px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <p className="text-body-sm font-semibold">Advertising measurement</p>
+                <Badge variant="neutral">Currently off</Badge>
+              </div>
+              <p className="mt-1 text-body-sm text-on-surface-variant">
+                Maevelle hasn’t enabled this feature.
+              </p>
+            </div>
+          )}
+        </div>
       </fieldset>
+
       <p className="text-body-sm text-on-surface-variant">
         {snapshot.scope === 'ACCOUNT'
-          ? 'Your account and this browser both control optional measurement. A new browser or account asks you to confirm choices.'
-          : 'These choices belong to this browser preference session. Anonymous choices do not carry across devices.'}
+          ? 'Choices apply to your account and this browser. Other browsers may ask you to confirm.'
+          : 'Choices apply to this browser.'}
       </p>
-      {snapshot.purposes.ANALYTICS.expiresAt ? (
-        <p className="text-caption text-on-surface-variant">
-          Current analytics preference expires{' '}
-          {new Date(snapshot.purposes.ANALYTICS.expiresAt).toLocaleDateString('en-BD')}.
-        </p>
-      ) : null}
       {changed ? (
-        <p className="text-body-sm" role="status">
-          Unsaved changes. They are not saved until the server confirms.
-        </p>
+        <p className="text-body-sm font-semibold text-on-surface">Save to apply your changes.</p>
       ) : null}
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="flex flex-wrap gap-2">
         <Button
-          variant="outline"
-          className="w-full"
-          disabled={busy}
+          aria-disabled={saving || undefined}
+          className="min-w-0 flex-1 whitespace-normal aria-disabled:opacity-55"
           onClick={() => {
-            setAnalytics(false);
-            setAdvertising(false);
-            void savePrivacyChoices(false, false);
+            if (!saving) onSave(false, false);
           }}
+          variant="outline"
         >
-          Decline optional purposes
+          Use essentials only
         </Button>
         <Button
-          variant="outline"
-          className="w-full"
+          aria-disabled={saving || undefined}
+          className="min-w-0 flex-1 whitespace-normal aria-disabled:opacity-55"
           type="submit"
-          loading={busy}
-          loadingLabel="Saving choices"
         >
-          Save selected purposes
+          Save choices
         </Button>
       </div>
-      <p className="text-caption text-on-surface-variant">
-        Declining does not prevent shopping. You can reopen Privacy choices in the footer.{' '}
-        <a href="/policies/privacy" className="underline underline-offset-4">
-          Read our privacy information
-        </a>
-        .
-      </p>
+
+      {Object.entries(snapshot.purposes).map(([purpose, { effectiveDecision, expiresAt }]) => {
+        if (
+          (purpose === 'ADVERTISING' && !advertisingAvailable) ||
+          effectiveDecision === 'UNKNOWN' ||
+          !expiresAt ||
+          Date.parse(expiresAt) <= Date.now()
+        )
+          return null;
+        return (
+          <p className="text-caption text-on-surface-variant" key={purpose}>
+            {purpose === 'ANALYTICS' ? 'Analytics' : 'Advertising'} choice expires{' '}
+            <time dateTime={expiresAt}>{expiryFormat.format(new Date(expiresAt))}</time>.
+          </p>
+        );
+      })}
     </form>
   );
 }

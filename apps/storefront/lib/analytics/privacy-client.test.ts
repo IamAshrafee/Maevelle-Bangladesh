@@ -34,6 +34,7 @@ beforeEach(() => {
       sessionStorage: new MemoryStorage(),
     }),
   );
+  acceptPrivacySnapshot(syntheticPrivacySnapshot('DENIED'), true);
   invalidatePrivacyPreferences();
 });
 afterEach(() => {
@@ -96,6 +97,74 @@ it('pauses immediately on offline withdrawal and does not claim successful persi
   expect(storage.getItem('maevelle_privacy_paused_v1')).toBe('1');
   acceptPrivacySnapshot(syntheticPrivacySnapshot());
   expect(currentObservationAuthority()).toBeUndefined();
+});
+it('keeps current controls through a background read and lets a save supersede that read', async () => {
+  const original = syntheticPrivacySnapshot('DENIED');
+  acceptPrivacySnapshot(original);
+  let finishRead!: (value: Response) => void;
+  let finishSave!: (value: Response) => void;
+  const fetch = vi
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finishRead = resolve;
+        }),
+    )
+    .mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finishSave = resolve;
+        }),
+    );
+  vi.stubGlobal('fetch', fetch);
+
+  const background = loadPrivacyPreferences({ background: true });
+  expect(privacyClientState().snapshot).toBe(original);
+  const saving = savePrivacyChoices(true, false);
+  await loadPrivacyPreferences({ background: true, restart: true });
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(privacyClientState().phase).toBe('saving');
+  finishRead(response(original));
+  await background;
+  expect(privacyClientState().phase).toBe('saving');
+  finishSave(response(syntheticPrivacySnapshot()));
+  expect(await saving).toBe(true);
+  expect(privacyClientState().snapshot?.purposes.ANALYTICS.effectiveDecision).toBe('GRANTED');
+});
+it('keeps an unconfirmed withdrawal paused through a fresh read with browser storage blocked', async () => {
+  const deniedStorage = () => {
+    throw new Error('Browser storage blocked');
+  };
+  Object.assign(storage, {
+    getItem: deniedStorage,
+    setItem: deniedStorage,
+    removeItem: deniedStorage,
+  });
+  acceptPrivacySnapshot(syntheticPrivacySnapshot());
+  const fetch = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('Offline'))
+    .mockResolvedValueOnce(response(syntheticPrivacySnapshot()))
+    .mockResolvedValueOnce(response(syntheticPrivacySnapshot('DENIED')));
+  vi.stubGlobal('fetch', fetch);
+
+  expect(await savePrivacyChoices(false, false)).toBe(false);
+  await loadPrivacyPreferences();
+  expect(privacyClientState().locallyPaused).toBe(true);
+  expect(currentObservationAuthority()).toBeUndefined();
+  expect(await savePrivacyChoices(false, false)).toBe(true);
+  expect(privacyClientState().locallyPaused).toBe(false);
+  expect(currentCommerceConsent().analytics).toBe('DENIED');
+});
+it('flags a changed authoritative snapshot after a background read', async () => {
+  acceptPrivacySnapshot(syntheticPrivacySnapshot());
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(syntheticPrivacySnapshot('DENIED'))));
+  await loadPrivacyPreferences({ background: true });
+  expect(privacyClientState()).toMatchObject({
+    phase: 'conflict',
+    snapshot: { purposes: { ANALYTICS: { effectiveDecision: 'DENIED' } } },
+  });
 });
 it('reconciles stale revisions without automatically repeating a grant', async () => {
   acceptPrivacySnapshot(syntheticPrivacySnapshot());

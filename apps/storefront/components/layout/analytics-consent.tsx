@@ -1,120 +1,205 @@
 'use client';
-import { useEffect, useState } from 'react';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
+import { StorefrontMeasurement } from '@/components/analytics/storefront-measurement';
 import { Button } from '@/components/ui/button';
+import { CheckIcon } from '@/components/ui/icons';
 import { ModalDialog } from '@/components/ui/modal-dialog';
+import { Notice } from '@/components/ui/notice';
+import { Spinner } from '@/components/ui/spinner';
+import { Surface } from '@/components/ui/surface';
+import {
+  PrivacyChoiceNotice,
+  privacyDockPlacement,
+} from '@/features/privacy/privacy-choice-notice';
 import { PrivacyPreferencesForm } from '@/features/privacy/privacy-preferences-form';
 import { usePrivacyPreferences } from '@/features/privacy/use-privacy-preferences';
 import {
   loadPrivacyPreferences,
-  currentObservationAuthority,
+  privacySnapshotKey,
   savePrivacyChoices,
 } from '@/lib/analytics/consent';
-import { StorefrontMeasurement } from '@/components/analytics/storefront-measurement';
+import { openPrivacyChoicesEvent, privacyDialogId } from './privacy-choices';
+
+const deferralKey = 'maevelle_privacy_notice_deferred_v1';
+const privacyPolicyPath = '/policies/privacy';
+
+function previousDeferral() {
+  try {
+    return window.sessionStorage.getItem(deferralKey);
+  } catch {
+    return null;
+  }
+}
 
 export function AnalyticsConsent() {
+  const pathname = usePathname();
   const state = usePrivacyPreferences();
-  const [open, setOpen] = useState(false),
-    [dismissed, setDismissed] = useState(false);
+  const notice = useRef<HTMLDivElement>(null);
+  const feedback = useRef<HTMLDivElement>(null);
+  const dismissedDuringSave = useRef(false);
+  const [open, setOpen] = useState(false);
+  const [quickPolicy, setQuickPolicy] = useState<string | null>(null);
+  const [deferred, setDeferred] = useState(previousDeferral);
+  const [saved, setSaved] = useState(false);
+
   useEffect(() => {
-    const reopen = () => {
-      setOpen(true);
-      void loadPrivacyPreferences();
-    };
-    window.addEventListener('maevelle:open-consent', reopen);
-    return () => window.removeEventListener('maevelle:open-consent', reopen);
+    const reopen = () => setOpen(true);
+    window.addEventListener(openPrivacyChoicesEvent, reopen);
+    return () => window.removeEventListener(openPrivacyChoicesEvent, reopen);
   }, []);
+
+  useEffect(() => {
+    if (!saved) return;
+    const timer = window.setTimeout(() => setSaved(false), 5500);
+    return () => window.clearTimeout(timer);
+  }, [saved]);
+
+  const { snapshot, message, phase } = state;
+  const saving = phase === 'saving';
+  const pendingRead = phase === 'loading' || phase === 'unresolved';
+  const status = saving ? 'Saving your choices…' : pendingRead ? 'Loading your choices…' : '';
+  const problem = phase === 'conflict' || phase === 'unavailable' ? message : undefined;
+  const quickProblem = quickPolicy && problem ? problem : undefined;
+  const policy = snapshot?.policyVersion ?? quickPolicy;
   const undecided =
-    state.snapshot &&
-    Object.values(state.snapshot.purposes).some((v) => v.effectiveDecision === 'UNKNOWN');
-  const key = state.snapshot
-    ? `${state.snapshot.context}:${state.snapshot.purposes.ANALYTICS.revision}:${state.snapshot.purposes.ANALYTICS.browserRevision}:${state.snapshot.purposes.ADVERTISING.revision}:${state.snapshot.purposes.ADVERTISING.browserRevision}`
-    : 'loading';
+    snapshot &&
+    Object.values(snapshot.purposes).some(
+      ({ effectiveDecision }) => effectiveDecision === 'UNKNOWN',
+    );
+  const showNotice =
+    policy && deferred !== policy && (undecided || quickProblem || (quickPolicy && status));
+
+  useEffect(() => {
+    if (open && problem && document.activeElement === document.body) {
+      feedback.current?.focus({ preventScroll: true });
+    }
+  }, [open, problem]);
+
+  function releaseNoticeFocus() {
+    if (notice.current?.contains(document.activeElement)) {
+      document.getElementById('main-content')?.focus({ preventScroll: true });
+    }
+  }
+
+  function defer() {
+    if (!policy) return;
+    dismissedDuringSave.current = true;
+    releaseNoticeFocus();
+    setDeferred(policy);
+    setQuickPolicy(null);
+    try {
+      window.sessionStorage.setItem(deferralKey, policy);
+    } catch {
+      // The current page still remembers the deferral.
+    }
+  }
+
+  async function save(analytics: boolean, advertising: boolean) {
+    dismissedDuringSave.current = false;
+    setSaved(false);
+    if (!(await savePrivacyChoices(analytics, advertising))) return;
+    releaseNoticeFocus();
+    setOpen(false);
+    setQuickPolicy(null);
+    if (!dismissedDuringSave.current) setSaved(true);
+  }
+
   return (
     <>
       <StorefrontMeasurement />
-      {!open && (
-        <span className="sr-only" role="status" aria-live="polite">
-          {state.message}
-        </span>
-      )}
-      {!open && !dismissed && undecided ? (
-        <aside
-          aria-label="Privacy choices"
-          className="pointer-events-auto max-h-[42dvh] w-full max-w-lg self-center overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface-container-lowest p-3 shadow-lg min-[35rem]:col-start-1 min-[35rem]:row-start-1 min-[35rem]:justify-self-center"
-        >
-          <p className="text-body-md font-semibold">Your privacy choices</p>
-          <p className="mt-0.5 text-body-sm text-on-surface-variant">
-            Optional measurement stays off until you choose.
-          </p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <Button
-              className="min-h-12"
-              size="sm"
-              variant="outline"
-              onClick={() => void savePrivacyChoices(false, false)}
-            >
-              Decline optional purposes
-            </Button>
-            <Button className="min-h-12" size="sm" variant="outline" onClick={() => setOpen(true)}>
-              Choose preferences
-            </Button>
-            <Button
-              className="min-h-12"
-              size="sm"
-              variant="ghost"
-              onClick={() => setDismissed(true)}
-            >
-              Not now
-            </Button>
-          </div>
-        </aside>
+      <div
+        aria-atomic="true"
+        className={saved && !open && !showNotice ? privacyDockPlacement : 'sr-only'}
+        role="status"
+      >
+        {saved && !open && !showNotice ? (
+          <Surface
+            className="flex w-fit items-center gap-2 px-3 py-2 text-body-sm"
+            variant="raised"
+          >
+            <CheckIcon className="text-primary" size={18} />
+            Privacy choices saved.
+          </Surface>
+        ) : !open && quickPolicy && status ? (
+          status
+        ) : null}
+      </div>
+      {showNotice ? (
+        <PrivacyChoiceNotice
+          advertisingAvailable={snapshot?.externalDispatchEnabled === true}
+          pending={status}
+          issue={quickProblem}
+          onCustomize={() => {
+            setOpen(true);
+            if (phase === 'unavailable') void loadPrivacyPreferences();
+          }}
+          onDefer={defer}
+          onSave={(analytics, advertising) => {
+            setQuickPolicy(policy);
+            void save(analytics, advertising);
+          }}
+          surfaceRef={notice}
+        />
       ) : null}
       <ModalDialog
+        description="Choose what Maevelle can measure. Your choices won’t affect shopping or checkout."
+        fallbackFocusSelector="#main-content"
+        id={privacyDialogId}
+        onClose={() => setOpen(false)}
         open={open}
-        fallbackFocusSelector="[data-privacy-entry]"
-        title="Privacy preferences"
-        onClose={() => {
-          setOpen(false);
-          setDismissed(true);
-        }}
-        description="Choose analytics and advertising independently. Unknown choices keep optional measurement off."
+        title="Privacy choices"
       >
-        <div className="space-y-4">
-          {state.message ? (
+        {open ? (
+          <div className="space-y-4">
+            {problem ? (
+              <Notice
+                className="focus:outline-none"
+                ref={feedback}
+                role="status"
+                tabIndex={-1}
+                variant="warning"
+              >
+                {problem}
+              </Notice>
+            ) : state.locallyPaused && snapshot ? (
+              <Notice icon={null} variant="neutral">
+                Optional measurement is paused on this page. Save your choices to apply them.
+              </Notice>
+            ) : null}
             <p
+              className={status ? 'flex items-center gap-2 text-body-sm' : 'sr-only'}
               role="status"
-              aria-live="polite"
-              className="rounded-xl border border-border bg-surface-container-low p-3 text-body-sm"
             >
-              {state.message}
+              {status ? <Spinner aria-hidden="true" size="sm" /> : null}
+              {status}
             </p>
-          ) : null}
-          {state.phase === 'loading' || state.phase === 'unresolved' ? (
-            <p role="status">Loading your current choices…</p>
-          ) : null}
-          {state.phase === 'unavailable' ? (
-            <Button variant="outline" onClick={() => void loadPrivacyPreferences()}>
-              Reload privacy choices
-            </Button>
-          ) : null}
-          {state.snapshot ? (
-            <PrivacyPreferencesForm
-              key={key}
-              snapshot={state.snapshot}
-              busy={state.phase === 'saving'}
-            />
-          ) : null}
-          {state.snapshot ? (
-            <p className="text-caption text-on-surface-variant">
-              {currentObservationAuthority()
-                ? 'Optional first-party analytics is permitted for this session.'
-                : 'Optional analytics is paused or not permitted here.'}{' '}
-              {state.snapshot.externalDispatchEnabled
-                ? 'Browser provider measurement follows your choices.'
-                : 'Third-party measurement is inactive.'}
-            </p>
-          ) : null}
-        </div>
+            {phase === 'unavailable' ? (
+              <Button onClick={() => void loadPrivacyPreferences()} variant="outline">
+                Reload privacy choices
+              </Button>
+            ) : null}
+            {snapshot ? (
+              <PrivacyPreferencesForm
+                key={privacySnapshotKey(snapshot)}
+                onSave={(analytics, advertising) => void save(analytics, advertising)}
+                saving={saving}
+                snapshot={snapshot}
+              />
+            ) : null}
+            {pathname !== privacyPolicyPath ? (
+              <Link
+                className="inline-flex min-h-12 items-center rounded-sm text-body-sm text-primary underline underline-offset-4 transition-colors hover:text-primary-hover"
+                href={privacyPolicyPath}
+                onNavigate={() => setOpen(false)}
+              >
+                Read our privacy policy
+              </Link>
+            ) : null}
+          </div>
+        ) : null}
       </ModalDialog>
     </>
   );
