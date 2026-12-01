@@ -1,5 +1,8 @@
 import {
   storefrontDiscoveryLimits,
+  normalizeStorefrontSearchTerm,
+  storefrontSuggestionLimit,
+  type StorefrontSearchSuggestionDto,
   type AutomaticMerchandisingSource,
   type StorefrontDiscoveryCardDto,
   type StorefrontDiscoveryFacetDto,
@@ -75,11 +78,33 @@ function matchingTextSql(organizationId: string, query: string) {
   `;
 }
 
+export async function searchStorefrontSuggestions(
+  db: Kysely<DatabaseSchema>,
+  organizationId: string,
+  query: string,
+): Promise<readonly StorefrontSearchSuggestionDto[]> {
+  return merchandisingRead(db, async (tx) => {
+    const result = await sql<StorefrontSearchSuggestionDto>`
+      with text_matches as (${matchingTextSql(organizationId, query)})
+      select product.id::text as id, product.handle, product.title
+      from catalog.products product
+      left join text_matches hit on hit.product_id = product.id
+      where product.organization_id = ${organizationId}
+        and (hit.product_id is not null or starts_with(lower(product.title), lower(${query})))
+        and ${publicProductEligibility}
+      order by coalesce(hit.rank, 0) desc,
+        starts_with(lower(product.title), lower(${query})) desc, product.title, product.id
+      limit ${storefrontSuggestionLimit}
+    `.execute(tx);
+    return result.rows;
+  });
+}
+
 export async function searchStorefront(
   db: Kysely<DatabaseSchema>,
   input: StorefrontDiscoveryQuery,
 ): Promise<StorefrontDiscoveryResultDto> {
-  const query = input.query?.normalize('NFC').trim().replace(/\s+/gu, ' ') || null;
+  const query = input.query ? normalizeStorefrontSearchTerm(input.query) || null : null;
   const page = input.page ?? 1;
   const pageSize = input.pageSize ?? storefrontDiscoveryLimits.defaultPageSize;
   if (

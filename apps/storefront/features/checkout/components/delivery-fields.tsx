@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   checkoutDeliveryAreas,
   type CheckoutDeliveryInput,
@@ -10,7 +10,6 @@ import { Textarea } from '@/components/ui/textarea';
 import { Field } from '@/components/ui/field';
 import { Select } from '@/components/ui/select';
 import { formatMoney } from '@/lib/format/money';
-import { getCheckoutDeliveryRates } from '../delivery-api';
 
 export const blankDelivery: CheckoutDeliveryInput = {
   recipientName: '',
@@ -46,6 +45,7 @@ export function DeliveryFields({
   errors = {},
   disabled = false,
   showDeliveryEstimate = false,
+  deliveryRates,
 }: {
   prefix: string;
   value: CheckoutDeliveryInput;
@@ -53,20 +53,9 @@ export function DeliveryFields({
   errors?: DeliveryErrors;
   disabled?: boolean;
   showDeliveryEstimate?: boolean;
+  deliveryRates?: CheckoutDeliveryRatesDto | undefined;
 }) {
   const [expanded, setExpanded] = useState(Boolean(value.addressLine2 || value.instructions));
-  const [rates, setRates] = useState<CheckoutDeliveryRatesDto | null>(null);
-  useEffect(() => {
-    if (!showDeliveryEstimate) return;
-    const controller = new AbortController();
-    void getCheckoutDeliveryRates(controller.signal).then(
-      (result) => {
-        if (!controller.signal.aborted) setRates(result);
-      },
-      () => undefined,
-    );
-    return () => controller.abort();
-  }, [showDeliveryEstimate]);
   const areas = Object.entries(checkoutDeliveryAreas) as [
     keyof CheckoutDeliveryRatesDto,
     (typeof checkoutDeliveryAreas)[keyof CheckoutDeliveryRatesDto],
@@ -130,7 +119,7 @@ export function DeliveryFields({
           <option value="">Select a delivery area</option>
           {hasLegacyArea && <option value={value.geographyNodeId}>Previously saved area</option>}
           {areas.map(([key, area]) => {
-            const rate = rates?.[key];
+            const rate = deliveryRates?.[key];
             return (
               <option key={area.id} value={area.id}>
                 {area.label}

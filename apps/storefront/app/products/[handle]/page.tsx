@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { notFound, permanentRedirect } from 'next/navigation';
 
+import { ProductReviews } from '@/components/product-reviews';
+import { StorefrontQueryProvider } from '@/lib/query/provider';
 import { ProductPageClient } from '@/components/product-page-client';
 import { publicMediaPath } from '@/lib/media/url';
 import { absoluteStorefrontUrl } from '@/lib/seo/url';
@@ -68,14 +70,14 @@ export default async function ProductPage({ params, searchParams }: ProductRoute
   if (product.handle !== handle) permanentRedirect(productHref(product.handle, initialVariant?.id));
 
   const [reviewsData, sizeGuide, categories] = await Promise.all([
-    loadPublicProductReviews(product.id, context.organizationId, 5),
+    loadPublicProductReviews(product.id, context.organizationId),
     loadPublicSizeGuide(product.handle, context.organizationId),
     loadPublicCategories().catch(() => []),
   ]);
 
   const canonical = absoluteStorefrontUrl(`/products/${encodeURIComponent(product.handle)}`);
 
-  const publishedReviewsForSeo = reviewsData?.reviews.map((r) => ({
+  const publishedReviewsForSeo = reviewsData?.page.reviews.map((r) => ({
     authorName: r.publicDisplayName,
     rating: r.rating,
     title: r.title,
@@ -119,10 +121,7 @@ export default async function ProductPage({ params, searchParams }: ProductRoute
         initialProduct={product}
         initialVariantId={initialVariant?.id}
         initialGuide={sizeGuide}
-        organizationId={context.organizationId}
         currency={context.currency}
-        initialReviews={reviewsData?.reviews}
-        initialSummary={reviewsData?.summary ?? product?.ratingSummary ?? undefined}
         breadcrumbs={breadcrumbItems}
       />
       {viewVariant && (
@@ -138,6 +137,14 @@ export default async function ProductPage({ params, searchParams }: ProductRoute
           }}
         />
       )}
+      <StorefrontQueryProvider key={`${context.organizationId}:${product.id}`}>
+        <ProductReviews
+          productId={product.id}
+          organizationId={context.organizationId}
+          seed={reviewsData}
+          fallbackSummary={product.ratingSummary}
+        />
+      </StorefrontQueryProvider>
       <Suspense fallback={null}>
         <PdpRecommendations
           handle={product.handle}

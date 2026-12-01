@@ -126,7 +126,9 @@ export function buildApi(options: BuildApiOptions) {
       /^\/storefront\/v1\/(?:collections(?:\/:handle(?:\/products)?)?|merchandising\/(?:featured|sources\/:source|homepage(?:\/sections\/:id\/products)?))$/u.test(
         merchandisingPath,
       );
+    const publicSuggestions = path === '/storefront/v1/search/suggestions';
     const publicDiscovery =
+      publicSuggestions ||
       publicMerchandising ||
       /^\/storefront\/v1\/(?:search|products|categories(?:\/resolve)?)$/.test(path);
     if (publicDiscovery) reply.header('cache-control', 'no-store');
@@ -192,7 +194,7 @@ export function buildApi(options: BuildApiOptions) {
             ? { maximum: 5, seconds: 3600 }
             : sharePath
               ? { maximum: path.endsWith('/open') ? 120 : 30, seconds: 3600 }
-              : { maximum: publicDiscovery ? 600 : 120, seconds: 60 };
+              : { maximum: publicSuggestions ? 180 : publicDiscovery ? 600 : 120, seconds: 60 };
       // A bearer in the reset URL must not create a separate rate bucket.
       const ratePath = path.startsWith('/shopper-auth/reset-password/')
         ? '/shopper-auth/reset-password/:token'

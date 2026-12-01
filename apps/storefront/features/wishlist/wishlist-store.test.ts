@@ -4,6 +4,8 @@ import { measureWishlistAddition } from '@/lib/analytics/confirmed-commerce';
 
 vi.mock('@/lib/analytics/confirmed-commerce', () => ({ measureWishlistAddition: vi.fn() }));
 
+const accountA = 'a'.repeat(43);
+const accountB = 'b'.repeat(43);
 const productId = '11111111-1111-4111-8111-111111111111';
 const product: WishlistItem = {
   id: productId,
@@ -73,7 +75,7 @@ describe('shared Wishlist controller', () => {
       'fetch',
       vi.fn(async (path: string) => {
         if (path.endsWith('/shopper/session'))
-          return ok({ authenticated: true, partition: 'account-a' });
+          return ok({ authenticated: true, partition: accountA });
         if (path.includes('/wishlist?'))
           return ok({ items: [], count: 0, version: 1, nextCursor: null });
         if (path.endsWith('/wishlist/saved-state'))
@@ -100,7 +102,7 @@ describe('shared Wishlist controller', () => {
       'fetch',
       vi.fn(async (path: string) => {
         if (path.endsWith('/shopper/session'))
-          return ok({ authenticated: true, partition: 'account-a' });
+          return ok({ authenticated: true, partition: accountA });
         if (path.includes('/wishlist?'))
           return online
             ? ok({ items: [], count: 0, version: 1, nextCursor: null })
@@ -137,7 +139,7 @@ describe('shared Wishlist controller', () => {
     });
     const fetch = vi.fn(async (path: string) => {
       if (path.endsWith('/shopper/session'))
-        return ok({ authenticated: true, partition: 'account-a' });
+        return ok({ authenticated: true, partition: accountA });
       if (path.includes('/wishlist?'))
         return path.includes('cursor=older')
           ? ok({
@@ -208,7 +210,7 @@ describe('shared Wishlist controller', () => {
       'fetch',
       vi.fn(async (path: string) => {
         if (path.endsWith('/shopper/session'))
-          return ok({ authenticated: true, partition: 'account-a' });
+          return ok({ authenticated: true, partition: accountA });
         if (path.includes('/wishlist?'))
           return ok({ items: [], count: 0, version: 1, nextCursor: null });
         if (path.includes('/wishlist/items/')) {
@@ -239,7 +241,7 @@ describe('shared Wishlist controller', () => {
       'fetch',
       vi.fn(async (path: string) => {
         if (path.endsWith('/shopper/session'))
-          return ok({ authenticated: true, partition: 'account-a' });
+          return ok({ authenticated: true, partition: accountA });
         if (path.includes('/wishlist?'))
           return ok({ items: [], count: 0, version: 1, nextCursor: null });
         if (path.includes('/wishlist/items/')) {
@@ -257,7 +259,7 @@ describe('shared Wishlist controller', () => {
     first.save(product);
     await vi.waitFor(() => expect(saveCalls).toBe(1));
     expect(sessionStorage.length).toBe(1);
-    expect(sessionStorage.key(0)).toBe('maevelle_wishlist_account_pending_v1:account-a');
+    expect(sessionStorage.key(0)).toBe('maevelle_wishlist_account_pending_v1:' + accountA);
     expect(JSON.parse(sessionStorage.getItem(sessionStorage.key(0)!)!)).toEqual([
       [productId, { kind: 'save', attempts: 0 }],
     ]);
@@ -268,7 +270,7 @@ describe('shared Wishlist controller', () => {
     const stop = refreshed.subscribe(() => {});
     await refreshed.revalidateSession(true);
     await vi.waitFor(() => expect(refreshed.getSnapshot().mode).toBe('account'));
-    expect(sessionStorage.getItem('maevelle_wishlist_account_pending_v1:account-a')).not.toBeNull();
+    expect(sessionStorage.getItem('maevelle_wishlist_account_pending_v1:' + accountA)).not.toBeNull();
     expect(refreshed.getSnapshot().pendingIds).toEqual([productId]);
     await vi.waitFor(() => expect(refreshed.getSnapshot().sync).toBe('conflicted'));
     expect(refreshed.getSnapshot().items).toHaveLength(0);
@@ -286,7 +288,7 @@ describe('shared Wishlist controller', () => {
       'fetch',
       vi.fn(async (path: string) => {
         if (path.endsWith('/shopper/session'))
-          return signedIn ? ok({ authenticated: true, partition: 'account-a' }) : noSession();
+          return signedIn ? ok({ authenticated: true, partition: accountA }) : noSession();
         if (path.includes('/wishlist?'))
           return ok({ items: [], count: 0, version: serverVersion, nextCursor: null });
         if (path.endsWith('/wishlist/merges')) {
@@ -335,7 +337,7 @@ describe('shared Wishlist controller', () => {
       'fetch',
       vi.fn(async (path: string) => {
         if (path.endsWith('/shopper/session'))
-          return signedIn ? ok({ authenticated: true, partition: 'account-a' }) : noSession();
+          return signedIn ? ok({ authenticated: true, partition: accountA }) : noSession();
         if (path.includes('/wishlist?'))
           return ok({
             items: accountHasProduct
@@ -397,7 +399,7 @@ describe('shared Wishlist controller', () => {
 
   it('ignores an account mutation response after switching accounts', async () => {
     let resolveSave: ((response: Response) => void) | undefined;
-    let activePartition = 'account-a';
+    let activePartition = accountA;
     vi.stubGlobal(
       'fetch',
       vi.fn(async (path: string) => {
@@ -418,7 +420,7 @@ describe('shared Wishlist controller', () => {
     wishlistStore.save(product);
     await vi.waitFor(() => expect(resolveSave).toBeDefined());
     wishlistStore.signOut();
-    activePartition = 'account-b';
+    activePartition = accountB;
     await wishlistStore.afterSignIn();
     resolveSave!(ok({ version: 2, preferredVariantId: null }));
     await vi.waitFor(() => expect(wishlistStore.getSnapshot().mode).toBe('account'));
@@ -436,7 +438,7 @@ it('reconciles a confirmed Cart Move after a concurrent Wishlist write is rate l
   });
   const fetch = vi.fn(async (path: string) => {
     if (path.endsWith('/shopper/session'))
-      return ok({ authenticated: true, partition: 'account-a' });
+      return ok({ authenticated: true, partition: accountA });
     if (path.includes('/wishlist?'))
       return ok({
         items: moved
@@ -475,7 +477,7 @@ it('reconciles a confirmed Cart Move after a concurrent Wishlist write is rate l
     );
 
     moved = true;
-    wishlistStore.reconcileCartTransfer('account-a');
+    wishlistStore.reconcileCartTransfer(accountA);
     expect(wishlistStore.getSnapshot().listVersion).toBe(1);
     finishWrite(
       Response.json(

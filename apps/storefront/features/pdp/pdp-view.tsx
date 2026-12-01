@@ -8,12 +8,9 @@ import { initialVariantOptions } from './variant-selection';
 import Link from 'next/link';
 import { QuantityStepper } from '@/components/commerce/quantity-stepper';
 import type {
-  ProductRatingSummaryDto,
-  PublicReviewDto,
   PublicSizeGuideDto,
   StorefrontProductDto,
 } from '@maevelle/contracts';
-import { ProductReviews } from '@/components/product-reviews';
 import { SizeGuideDialog } from '@/components/size-guide-dialog';
 import { StarIcon } from '@/components/ui/icons';
 import { Breadcrumb, type BreadcrumbItemDef } from '@/components/ui/breadcrumb';
@@ -32,10 +29,8 @@ export interface PdpViewProps {
   readonly initialVariantId?: string | undefined;
   readonly product: StorefrontProductDto;
   readonly guide: PublicSizeGuideDto | null;
-  readonly organizationId: string;
+
   readonly currency: string;
-  readonly initialReviews?: readonly PublicReviewDto[] | undefined;
-  readonly initialSummary?: ProductRatingSummaryDto | undefined;
   readonly breadcrumbs?: readonly BreadcrumbItemDef[] | undefined;
   readonly wishlisted?: boolean | null;
   readonly wishlistPending?: boolean;
@@ -50,10 +45,7 @@ export function PdpView({
   initialVariantId,
   product,
   guide,
-  organizationId,
   currency,
-  initialReviews,
-  initialSummary,
   breadcrumbs,
   wishlisted = false,
   wishlistPending = false,
@@ -300,7 +292,7 @@ export function PdpView({
         variantId={selectedVariant?.id ?? null}
       />
       {/* ═══════════════ MOBILE LAYOUT (< lg) ═══════════════ */}
-      <div className="lg:hidden flex flex-col w-full pb-32 bg-[#fff8f5] min-h-screen">
+      <div className="lg:hidden flex flex-col w-full bg-[#fff8f5]">
         {/* Mobile breadcrumb */}
         <div className="px-4 pt-3 pb-2 bg-[#fff8f5]">
           <Breadcrumb items={effectiveBreadcrumbs} />
@@ -428,32 +420,6 @@ export function PdpView({
           className="px-4 pt-6"
         />
 
-        {/* Reviews */}
-        <section id="reviews-mobile" className="px-4 pt-8 flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-widest text-[#9e2a4b] mb-0.5">
-                Verified Customer Feedback
-              </p>
-              <h2 className="text-[20px] font-serif font-semibold text-[#1e1b19]">
-                Customer Reviews
-              </h2>
-              {ratingCount > 0 && (
-                <p className="text-[12px] text-[#574144] mt-0.5">
-                  {avg} stars from {ratingCount} verified orders
-                </p>
-              )}
-            </div>
-          </div>
-          <ProductReviews
-            productId={product.id}
-            organizationId={organizationId}
-            initialReviews={initialReviews}
-            initialSummary={initialSummary}
-            hideHeader={true}
-          />
-        </section>
-
         {/* Sticky bottom bar */}
         <PdpStickyBar
           quantity={quantity}
@@ -468,8 +434,8 @@ export function PdpView({
       </div>
 
       {/* ═══════════════ DESKTOP LAYOUT (lg+) ═══════════════ */}
-      <div className="hidden lg:block w-full bg-[#fff8f5] min-h-screen">
-        <div className="max-w-[1240px] mx-auto px-6 lg:px-8 pt-6 pb-16">
+      <div className="hidden lg:block w-full bg-[#fff8f5]">
+        <div className="max-w-[1240px] mx-auto px-6 lg:px-8 pt-6">
           {/* Top Breadcrumb */}
           <div className="mb-6">
             <Breadcrumb items={effectiveBreadcrumbs} />
@@ -665,34 +631,6 @@ export function PdpView({
               </div>
             </div>
           </div>
-          {/* Here the two column layout ends! */}
-
-          {/* ─── CENTER CONTENT LAYOUT: REVIEWS SECTION ─── */}
-          <section
-            id="reviews"
-            className="w-full max-w-4xl mx-auto pt-20 pb-16 border-t border-border/40 mt-16"
-          >
-            <div className="text-center mb-10">
-              <p className="text-[11px] font-semibold uppercase tracking-widest text-primary mb-1.5">
-                Verified Customer Feedback
-              </p>
-              <h2 className="text-[28px] sm:text-[32px] font-serif font-semibold text-[#1e1b19] tracking-tight">
-                Customer Reviews
-              </h2>
-              <p className="text-[13px] text-[#574144] mt-2 max-w-md mx-auto">
-                Real ratings and experiences from verified buyers across Bangladesh
-              </p>
-            </div>
-
-            <ProductReviews
-              productId={product.id}
-              organizationId={organizationId}
-              initialReviews={initialReviews}
-              initialSummary={initialSummary}
-              hideHeader={true}
-            />
-          </section>
-          {/* Core of the product details page ends here */}
         </div>
       </div>
 

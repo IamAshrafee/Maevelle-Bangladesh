@@ -178,7 +178,7 @@ export function registerAuthRoutes(
   const resolveShopper = registerShopperAuthRoutes(app, config, database, shopperSender);
   if (shopperSender) {
     registerAccountWishlistRoutes(app, database, resolveShopper);
-    registerAccountWishlistShareRoutes(app, database, resolveShopper, wishlistKey);
+    registerAccountWishlistShareRoutes(app, database, resolveShopper, wishlistKey, config.betterAuthSecret);
   }
   registerMediaRoutes(app, database, auth, objectStorage, {
     maxUploadBytes: config.mediaMaxUploadBytes,

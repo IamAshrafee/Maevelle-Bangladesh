@@ -15,11 +15,13 @@ export type HeaderClientShellProps = {
   announcements: readonly PublicAnnouncementDto[];
   categories?: readonly StorefrontCategoryDto[] | undefined;
   storeName?: string | undefined;
+  organizationId?: string | undefined;
 };
 
 export function HeaderClientShell({
   announcements,
   categories,
+  organizationId,
   storeName = 'Maevelle',
 }: HeaderClientShellProps) {
   const [bagOpen, setBagOpen] = useState(false);
@@ -28,9 +30,14 @@ export function HeaderClientShell({
     <>
       {announcements.length > 0 && <AnnouncementBar messages={announcements} recheckOnReturn />}
       <div className="lg:hidden">
-        <MobileNavbar storeName={storeName} onOpenCart={openBag} />
+        <MobileNavbar organizationId={organizationId} storeName={storeName} onOpenCart={openBag} />
       </div>
-      <DesktopNavbar categories={categories} storeName={storeName} onOpenCart={openBag} />
+      <DesktopNavbar
+        organizationId={organizationId}
+        categories={categories}
+        storeName={storeName}
+        onOpenCart={openBag}
+      />
       {bagOpen && <CartDrawer isOpen onClose={() => setBagOpen(false)} />}
     </>
   );

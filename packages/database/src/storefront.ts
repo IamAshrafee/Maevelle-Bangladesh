@@ -4,6 +4,7 @@ import type { PublicAnnouncementDto, StorefrontContextDto } from '@maevelle/cont
 import { publicAnnouncements } from './announcement-reads.js';
 import { catalogProductHasCoherentActiveVariants } from './catalog-variant-integrity.js';
 import type { DatabaseSchema } from './index.js';
+import { merchandisingRead } from './merchandising/shared.js';
 import { categoryTreeSql } from './storefront-categories.js';
 
 export type {
@@ -12,7 +13,7 @@ export type {
   StorefrontSearchResultDto as StorefrontSearchResult,
 } from '@maevelle/contracts';
 export { listPublicCategories, resolvePublicCategory } from './storefront-categories.js';
-export { searchStorefront, type StorefrontDiscoveryQuery } from './storefront-discovery.js';
+export { searchStorefront, searchStorefrontSuggestions, type StorefrontDiscoveryQuery } from './storefront-discovery.js';
 
 export async function resolveStorefrontContext(
   db: Kysely<DatabaseSchema>,
@@ -121,16 +122,7 @@ export async function resolveProductRedirect(
   return result.rows[0]?.handle;
 }
 
-/** Incremental worker consumption is idempotent; rebuilding remains the recovery path. */
-export async function processStorefrontSearchOutbox(
-  db: Kysely<DatabaseSchema>,
-  limit = 25,
-): Promise<number> {
-  const pending = await sql<{ id: string; organization_id: string }>`
-    select event.id::text,event.organization_id::text
-    from platform.outbox_events event
-    left join search.projection_receipts receipt on receipt.source_event_id=event.id
-    where receipt.source_event_id is null and (
+const projectionEvents = sql`(
       event.event_type like 'catalog.product.%'
       or event.event_type = 'catalog.category.updated'
       or event.event_type like 'pricing.price_definition.%'
@@ -141,7 +133,40 @@ export async function processStorefrontSearchOutbox(
         'warehouse.transfer.received', 'receiving.inbound_receipt.posted',
         'fulfillment.dispatched', 'returns.received'
       )
-    )
+    )`;
+
+export async function readStorefrontSearchBacklog(db: Kysely<DatabaseSchema>) {
+  const sampleLimit = 250;
+  return merchandisingRead(db, async (tx) => {
+    const { rows: [sample] } = await sql<{ count: number; oldest: number }>`
+      select count(*)::int count,
+        coalesce(greatest(0, extract(epoch from statement_timestamp() - min(occurred_at))), 0)::float8 oldest
+      from (
+        select event.occurred_at
+        from platform.outbox_events event
+        left join search.projection_receipts receipt on receipt.source_event_id=event.id
+        where receipt.source_event_id is null and ${projectionEvents}
+        order by event.occurred_at,event.id limit ${sampleLimit + 1}
+      ) pending
+    `.execute(tx);
+    return {
+      pendingInSample: Math.min(sample?.count ?? 0, sampleLimit),
+      hasMore: (sample?.count ?? 0) > sampleLimit,
+      oldestAgeSeconds: Math.floor(sample?.oldest ?? 0),
+    };
+  });
+}
+
+/** Incremental worker consumption is idempotent; rebuilding remains the recovery path. */
+export async function processStorefrontSearchOutbox(
+  db: Kysely<DatabaseSchema>,
+  limit = 25,
+): Promise<number> {
+  const pending = await sql<{ id: string; organization_id: string }>`
+    select event.id::text,event.organization_id::text
+    from platform.outbox_events event
+    left join search.projection_receipts receipt on receipt.source_event_id=event.id
+    where receipt.source_event_id is null and ${projectionEvents}
     order by event.occurred_at,event.id limit ${limit}
   `.execute(db);
   let processed = 0;

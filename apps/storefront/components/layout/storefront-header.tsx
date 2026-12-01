@@ -12,6 +12,7 @@ export async function StorefrontHeader() {
     <HeaderClientShell
       announcements={readPublishedAnnouncements(context?.announcements)}
       categories={categories}
+      organizationId={context?.organizationId}
       storeName={context?.storeName ?? 'Maevelle'}
     />
   );

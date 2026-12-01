@@ -8,10 +8,12 @@ export function ReviewItems({
   draft,
   handles,
   products,
+  loadingDetails = false,
 }: {
   draft: CheckoutDraftDto;
   handles: CatalogReferences;
   products: Readonly<Record<string, StorefrontProductDto>>;
+  loadingDetails?: boolean;
 }) {
   return (
     <ul className="divide-y divide-border-subtle" aria-label="Selected items">
@@ -30,7 +32,12 @@ export function ReviewItems({
                   {product.title}
                 </Link>
               ) : (
-                <p className="font-semibold">Item {index + 1} · Product details unavailable</p>
+                <p className="font-semibold">
+                  Item {index + 1} ·{' '}
+                  {loadingDetails && handle
+                    ? 'Loading product details…'
+                    : 'Product details unavailable'}
+                </p>
               )}
               {variant && (
                 <p className="mt-1 text-sm text-on-surface-variant">SKU: {variant.sku}</p>

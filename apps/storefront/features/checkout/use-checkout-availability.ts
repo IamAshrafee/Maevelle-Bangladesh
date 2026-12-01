@@ -8,7 +8,7 @@ import { availableCheckoutMethods } from './availability';
 const unavailable: CheckoutAvailabilityDto = { methods: [] };
 let pending: Promise<CheckoutAvailabilityDto> | undefined;
 
-function readAvailability() {
+export function readCheckoutAvailability() {
   return (pending ??= requestStorefrontClient<CheckoutAvailabilityDto>(
     '/api/storefront/v1/checkout/availability',
     { cache: 'no-store', signal: AbortSignal.timeout(5000) },
@@ -22,7 +22,8 @@ export function useCheckoutAvailability() {
   useEffect(() => {
     let current = true;
     const refresh = () => {
-      void readAvailability().then(
+      setAvailability(undefined);
+      void readCheckoutAvailability().then(
         (data) => {
           if (current) setAvailability({ methods: availableCheckoutMethods(data?.methods) });
         },

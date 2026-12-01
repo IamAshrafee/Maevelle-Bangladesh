@@ -3,7 +3,8 @@ import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { CheckoutSourceDto } from '@maevelle/contracts';
 import { Button } from '@/components/ui/button';
-import { useCheckoutAvailability } from '../use-checkout-availability';
+import { readCheckoutAvailability, useCheckoutAvailability } from '../use-checkout-availability';
+import { availableCheckoutMethods } from '../availability';
 import { reviewIssue } from '../foundation-errors';
 
 export function CheckoutEntry({
@@ -34,6 +35,11 @@ export function CheckoutEntry({
     onPendingChange?.(true);
     setMessage('');
     try {
+      const currentAvailability = await readCheckoutAvailability().catch(() => null);
+      if (!availableCheckoutMethods(currentAvailability?.methods).length) {
+        setMessage('Checkout is temporarily unavailable. Your bag is saved.');
+        return;
+      }
       const { startReview } = await import('../foundation-runtime');
       await startReview(source, handles);
       onContinue?.();

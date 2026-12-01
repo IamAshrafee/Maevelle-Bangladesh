@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { cx } from '@/components/ui/classnames';
-import { requestStorefrontClient } from '@/lib/api/client/http';
+import { StorefrontQueryProvider } from '@/lib/query/provider';
+import { useWishlistCatalog } from '../use-wishlist-catalog';
 import { useWishlist } from '@/features/wishlist/use-wishlist';
 import { emitWishlistObservation } from '@/lib/analytics/wishlist-telemetry';
 import { WishlistDesktopView } from './wishlist-desktop-view';
@@ -16,7 +17,6 @@ import { WishlistBagDialog, type WishlistBagSelection } from './wishlist-bag-dia
 import { WishlistBagFeedback } from './wishlist-bag-feedback';
 import { WishlistSharingPanel } from './wishlist-sharing-panel';
 import type {
-  WishlistCatalogProduct,
   WishlistDisplayItem,
   WishlistSort,
   WishlistViewProps,
@@ -29,7 +29,15 @@ export interface WishlistPageShellProps {
   onNavigate?: () => void;
 }
 
-export function WishlistPageShell({
+export function WishlistPageShell(props: WishlistPageShellProps) {
+  return (
+    <StorefrontQueryProvider>
+      <WishlistPageContent {...props} />
+    </StorefrontQueryProvider>
+  );
+}
+
+function WishlistPageContent({
   className,
   mode: viewMode = 'auto',
   inDrawer = false,
@@ -58,12 +66,11 @@ export function WishlistPageShell({
     ownerPartition,
     listVersion,
   } = useWishlist();
-  const [catalog, setCatalog] = useState<Map<string, WishlistCatalogProduct> | null>(null);
-  const catalogCache = useRef(new Map<string, WishlistCatalogProduct>());
+  const { catalog, loadingCatalog, loadError, retryCatalog } = useWishlistCatalog(
+    mode === 'guest' || mode === 'account' ? items.map((item) => item.id) : [],
+    ownerGeneration,
+  );
   const sharingRef = useRef<HTMLDivElement>(null);
-  const [loadingCatalog, setLoadingCatalog] = useState(false);
-  const [loadError, setLoadError] = useState(false);
-  const [retryKey, setRetryKey] = useState(0);
   const [sort, setSort] = useState<WishlistSort>('recent');
   const [activeCategory, setActiveCategory] = useState('all');
   const [sharingOpen, setSharingOpen] = useState(false);
@@ -139,7 +146,6 @@ export function WishlistPageShell({
     }
   }
 
-  const ids = items.map((item) => item.id).join(',');
   useEffect(() => {
     setSharingOpen(false);
   }, [ownerGeneration]);
@@ -151,59 +157,6 @@ export function WishlistPageShell({
       mode: mode === 'account' ? 'ACCOUNT' : 'GUEST',
     });
   }, [mode]);
-
-  useEffect(() => {
-    if (!ids) {
-      catalogCache.current.clear();
-      setCatalog(new Map());
-      setLoadError(false);
-      setLoadingCatalog(false);
-      return;
-    }
-    const controller = new AbortController();
-    const requested = ids.split(',');
-    const visible = new Set(requested);
-    for (const id of catalogCache.current.keys())
-      if (!visible.has(id)) catalogCache.current.delete(id);
-    const missing = requested.filter((id) => !catalogCache.current.has(id));
-    if (!missing.length) {
-      setCatalog(new Map(catalogCache.current));
-      setLoadError(false);
-      setLoadingCatalog(false);
-      return;
-    }
-    setLoadingCatalog(true);
-    setLoadError(false);
-    const batches = missing.reduce<string[][]>((result, id, index) => {
-      if (index % 100 === 0) result.push([]);
-      result.at(-1)!.push(id);
-      return result;
-    }, []);
-    Promise.all(
-      batches.map((productIds) =>
-        requestStorefrontClient<WishlistCatalogProduct[]>('/api/storefront/v1/wishlist/products', {
-          method: 'POST',
-          signal: controller.signal,
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ productIds }),
-        }),
-      ),
-    )
-      .then((pages) => {
-        if (!controller.signal.aborted) {
-          for (const product of pages.flat()) catalogCache.current.set(product.id, product);
-          setCatalog(new Map(catalogCache.current));
-          setLoadingCatalog(false);
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setLoadError(true);
-          setLoadingCatalog(false);
-        }
-      });
-    return () => controller.abort();
-  }, [ids, retryKey]);
 
   const categories = useMemo(
     () =>
@@ -430,7 +383,7 @@ export function WishlistPageShell({
                 Current product details could not be loaded.{' '}
                 <Button
                   className="ml-2"
-                  onClick={() => setRetryKey((value) => value + 1)}
+                  onClick={retryCatalog}
                   variant="outline"
                 >
                   Retry
@@ -438,7 +391,7 @@ export function WishlistPageShell({
               </div>
             </div>
           ) : null}
-          {loadingCatalog || (!catalog && !loadError) ? (
+          {loadingCatalog ? (
             <div
               aria-label="Loading current product details"
               className="mx-auto max-w-7xl space-y-3 px-4 py-5 sm:px-6"
@@ -455,7 +408,7 @@ export function WishlistPageShell({
               ))}
             </div>
           ) : null}
-          {!loadingCatalog && !loadError && catalog && !(inDrawer && sharingOpen) ? (
+          {!loadingCatalog && !loadError && !(inDrawer && sharingOpen) ? (
             <>
               <div
                 className={

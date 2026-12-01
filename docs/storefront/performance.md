@@ -7,7 +7,7 @@ Core Web Vitals are evaluated at p75 on realistic mobile traffic. The external g
 Budgets for page work:
 
 - Critical catalog/product text and navigation render on the server and work before hydration.
-- Add no route-wide Client Component/provider for local interaction. Pass the smallest serializable projection to islands.
+- Keep providers scoped to the consumers that share their observations. Pass the smallest serializable projection to islands.
 - A new third-party script needs an owner, consent category, loading point after critical content, measured payload/main-thread cost, and a failure-isolation path.
 - Product images always reserve dimensions/aspect ratio. Only the real above-the-fold LCP candidate is eager/preloaded; card and below-fold gallery media are lazy.
 - Use Suspense only around independently useful slow regions; do not replace one blocking tree with decorative skeletons.
@@ -15,20 +15,20 @@ Budgets for page work:
 
 ## Freshness matrix
 
-| Data | Current policy | Intended invalidation |
+| Data | Runtime behavior | Browser observation or invalidation |
 | --- | --- | --- |
-| Store context/announcement | 5 minute cache | `storefront:context` tag after settings publication |
-| Category navigation | 5 minute cache | organization catalog tag after category change |
-| Search/catalog projection | 60 second cache | organization catalog tag after projection update |
-| Product content + current price/availability | `no-store` composite read | split content and volatile commerce facts only when API contracts support it |
-| Size guide | 5 minute cache | catalog/sizing publication event |
-| Reviews/rating | `no-store` today | short cache plus review projection tag later |
-| Policies | route/static output | deploy or content publication |
-| Cart, checkout, order, tokens | private `no-store` browser workflows | never shared-cache |
+| Store context/announcement | `no-store`; the database resolves scheduled windows | Recheck visible messages on return and preserve expiry |
+| Category navigation and merchandising | `no-store` public reads and request-level reuse where loaders use React `cache()` | Fresh requests read released state |
+| Search/catalog projection | `no-store`; text relevance also depends on the worker projection | Live suggestions reuse a result for 25 seconds; full listings follow URL navigation |
+| Product content, price and availability | `no-store` composite read | Cart and checkout independently validate price and stock |
+| Size guide | Fetch requests a 300-second window and an organization catalog tag | Verify effective cross-request reuse under the deployed dynamic layout |
+| Reviews | `no-store` server seed and browser GET | Review filter pages stay fresh for 60 seconds in the PDP boundary |
+| Checkout display and Wishlist cards | Bounded observational reads | Presentation data can be reused for 30 seconds. Commands read authoritative state |
+| Policy routes | Next route output | Deploy content changes |
+| Private account share history | Protected `private, no-store` | Short-lived, in-memory owner-scoped pages only while authority is verified |
+| Cart, checkout transactions, orders, and tokens | Protected `no-store` workflows | Domain controllers own refresh and recovery |
 
-The project does not enable Next Cache Components. It uses the documented previous-model `fetch` cache options and tags deliberately. Catalog cache entries are discovery hints only: Cart and Checkout revalidate authoritative price and stock.
-
-Routes are request-rendered because the Fastify service exists at runtime, not during the standalone Storefront image build. This is deliberate SSR, not client rendering; explicit context/catalog fetch caches remain active. Revisit partial prerendering only after runtime API availability and invalidation are proven in the deployment topology.
+The root layout renders at runtime because Fastify is a separate service that is unavailable during the image build. The Storefront does not enable Next Cache Components. The [API data management plan](api-data-management.md) describes publication freshness, search projection lag, and the qualification required before adding durable public caching.
 
 ## Media ownership
 

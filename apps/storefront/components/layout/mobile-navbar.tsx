@@ -15,6 +15,7 @@ export type MobileNavbarProps = {
   cartCount?: number | undefined;
   className?: string | undefined;
   onOpenCart?: (() => void) | undefined;
+  organizationId?: string | undefined;
   responsive?: boolean | undefined;
   storeName?: string | undefined;
 };
@@ -23,6 +24,7 @@ export function MobileNavbar({
   cartCount: initialCartCount,
   className,
   onOpenCart,
+  organizationId,
   responsive = true,
   storeName = 'Maevelle',
 }: MobileNavbarProps) {
@@ -219,6 +221,7 @@ export function MobileNavbar({
             {isTabletSearchFocused && (
               <div className="absolute left-0 right-0 top-full mt-2 z-50 animate-in fade-in-0 zoom-in-95 slide-in-from-top-2 duration-150">
                 <SearchDropdownPanel
+                  organizationId={organizationId}
                   onClose={() => setIsTabletSearchFocused(false)}
                   onSelectTerm={handleSelectSuggestion}
                   query={searchQuery}
@@ -336,6 +339,7 @@ export function MobileNavbar({
 
             <div className="mt-3">
               <SearchDropdownPanel
+                organizationId={organizationId}
                 isMobile
                 onClose={() => setIsMobileSearchOpen(false)}
                 onSelectTerm={handleSelectSuggestion}

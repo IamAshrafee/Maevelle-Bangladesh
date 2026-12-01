@@ -26,7 +26,8 @@ export function CheckoutReview() {
     state.placement.committedConflict ||
     state.draft?.status === 'COMMITTED',
   );
-  const products = useReviewCatalog(orderStage ? noCatalogReferences : state.handles);
+  const catalog = useReviewCatalog(orderStage ? noCatalogReferences : state.handles);
+  const products = catalog.products;
   const [clock, setClock] = useState(Date.now),
     [actionError, setActionError] = useState('');
   useEffect(() => {
@@ -256,7 +257,10 @@ export function CheckoutReview() {
                       : 'Active review'}
                 </p>
               </div>
-              <ReviewItems draft={draft} handles={state.handles} products={products} />
+              <ReviewItems draft={draft} handles={state.handles} products={products} loadingDetails={catalog.loading} />
+              {catalog.unavailable && (
+                <Button variant="ghost" onClick={catalog.retry}>Retry product details</Button>
+              )}
               <p className="text-sm text-on-surface-variant">
                 Review expires{' '}
                 <time dateTime={draft.expiresAt}>{new Date(draft.expiresAt).toLocaleString()}</time>

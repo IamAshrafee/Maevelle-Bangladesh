@@ -3,8 +3,7 @@ import 'server-only';
 import { cache } from 'react';
 
 import type {
-  ProductRatingSummaryDto,
-  PublicReviewDto,
+  PublicProductReviewsResponseDto,
   PublicSizeGuideDto,
   StorefrontCategoryDto,
   StorefrontContextDto,
@@ -14,6 +13,11 @@ import type {
 } from '@maevelle/contracts';
 
 import { catalogParameters, type CatalogQuery } from '@/features/catalog/search-params';
+import {
+  defaultPublicReviewFilters,
+  publicReviewsPath,
+  type PublicReviewSeed,
+} from '@/features/reviews/public-reviews';
 import { requestStorefrontApi, StorefrontApiError } from '@/lib/api/server/http';
 
 export const loadPublicStorefrontContext = cache(() =>
@@ -83,23 +87,15 @@ export const loadPublicSizeGuide = cache(
 );
 
 export const loadPublicProductReviews = cache(
-  async (
-    productId: string,
-    organizationId: string,
-    pageSize = 5,
-  ): Promise<
-    { reviews: readonly PublicReviewDto[]; summary?: ProductRatingSummaryDto } | undefined
-  > => {
+  async (productId: string, organizationId: string): Promise<PublicReviewSeed | undefined> => {
     try {
-      return await requestStorefrontApi<{
-        reviews: readonly PublicReviewDto[];
-        summary?: ProductRatingSummaryDto;
-      }>(
-        `/products/${encodeURIComponent(productId)}/reviews?organizationId=${encodeURIComponent(organizationId)}&pageSize=${pageSize}&sort=NEWEST`,
+      const page = await requestStorefrontApi<PublicProductReviewsResponseDto>(
+        publicReviewsPath(organizationId, productId, defaultPublicReviewFilters, 1),
         { cache: 'no-store' },
       );
+      return { page, updatedAt: Date.now() };
     } catch {
-      // Reviews are an optional enhancement and must not make the product route unavailable.
+      // A review outage leaves the product available and the panel can retry independently.
       return undefined;
     }
   },

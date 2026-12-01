@@ -1,17 +1,68 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import type { WishlistShareMetadataDto, WishlistSharePageDto } from '@maevelle/contracts';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { requestStorefrontClient, StorefrontClientApiError } from '@/lib/api/client/http';
+import { StorefrontQueryProvider } from '@/lib/query/provider';
+import { wishlistStore } from '../wishlist-store';
 import { copyPublicLink, nativeShare, shareError, shareUrl } from '../share-client';
 
 const BASE = '/api/storefront/v1/wishlist/account-shares';
 type LinkResult = { viewToken: string };
+
+function scopeLost(error: unknown) {
+  return (
+    error instanceof StorefrontClientApiError &&
+    (error.status === 401 || error.status === 403 || error.code === 'SHOPPER_SCOPE_CHANGED')
+  );
+}
 export function AccountShareHistory({ owner, revision = 0 }: { owner: string; revision?: number }) {
-  const [items, setItems] = useState<WishlistShareMetadataDto[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  return (
+    <StorefrontQueryProvider key={String(revision) + ':' + owner}>
+      <AccountSharePages
+        owner={owner}
+        onCheckSession={() => void wishlistStore.revalidateSession(true)}
+      />
+    </StorefrontQueryProvider>
+  );
+}
+
+function AccountSharePages({ owner, onCheckSession }: { owner: string; onCheckSession(): void }) {
+  const client = useQueryClient();
+  const queryKey = ['storefront', 'private', owner, 'wishlist', 'share-history'] as const;
+  const [accessLost, setAccessLost] = useState(false);
+  const partition = { 'x-shopper-partition': owner };
+  const history = useInfiniteQuery({
+    queryKey,
+    enabled: !accessLost,
+    initialPageParam: null as string | null,
+    queryFn: async ({ pageParam, signal }) => {
+      const params = new URLSearchParams({ limit: '20' });
+      if (pageParam) params.set('cursor', pageParam);
+      const page = await requestStorefrontClient<WishlistSharePageDto & { partition?: string }>(
+        BASE + '?' + params,
+        {
+          headers: partition,
+          signal,
+          cache: 'no-store',
+        },
+      );
+      if (page.partition !== owner)
+        throw new StorefrontClientApiError(
+          409,
+          'SHOPPER_SCOPE_CHANGED',
+          'Your account session changed.',
+        );
+      return page;
+    },
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    staleTime: 15_000,
+    gcTime: 0,
+    refetchOnReconnect: false,
+  });
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [confirm, setConfirm] = useState<{ id: string; action: 'revoke' | 'rotate' } | null>(null);
@@ -19,42 +70,36 @@ export function AccountShareHistory({ owner, revision = 0 }: { owner: string; re
   const [links, setLinks] = useState<Record<string, string>>({});
   const epoch = useRef(0);
   const expiryIntent = useRef(new Map<string, string>());
-  const load = useCallback(async (cursor?: string) => {
-    const current = epoch.current;
-    setBusy('load');
-    try {
-      const query = new URLSearchParams({ limit: '20' });
-      if (cursor) query.set('cursor', cursor);
-      const page = await requestStorefrontClient<WishlistSharePageDto>(`${BASE}?${query}`);
-      if (current !== epoch.current) return;
-      setItems((previous) =>
-        cursor
-          ? [
-              ...previous,
-              ...page.items.filter((item) => !previous.some((old) => old.id === item.id)),
-            ]
-          : [...page.items],
-      );
-      setNextCursor(page.nextCursor);
-    } catch (error) {
-      if (current === epoch.current) setMessage(shareError(error));
-    } finally {
-      if (current === epoch.current) setBusy(null);
-    }
-  }, []);
-  useEffect(() => {
-    epoch.current++;
-    setItems([]);
-    setLinks({});
-    setNextCursor(null);
-    setConfirm(null);
-    setMessage('');
-    expiryIntent.current.clear();
-    void load();
-    return () => {
+  useEffect(
+    () => () => {
       epoch.current++;
-    };
-  }, [owner, revision, load]);
+    },
+    [],
+  );
+
+  const blocked = accessLost || scopeLost(history.error);
+  useEffect(() => {
+    if (!blocked) return;
+    setAccessLost(true);
+    epoch.current++;
+    setLinks({});
+    setConfirm(null);
+    client.removeQueries({
+      queryKey: ['storefront', 'private', owner, 'wishlist', 'share-history'],
+      exact: true,
+    });
+  }, [blocked, client, owner]);
+
+  const items = blocked
+    ? []
+    : Array.from(
+        new Map(
+          history.data?.pages.flatMap((page) => page.items.map((item) => [item.id, item])),
+        ).values(),
+      );
+
+  const reload = () => client.resetQueries({ queryKey, exact: true });
+
   async function act(
     item: WishlistShareMetadataDto,
     action: 'link' | 'expiry' | 'revoke' | 'rotate',
@@ -67,7 +112,7 @@ export function AccountShareHistory({ owner, revision = 0 }: { owner: string; re
       if (action === 'link') {
         const result = await requestStorefrontClient<LinkResult>(`${path}/link`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: { ...partition, 'content-type': 'application/json' },
           body: '{}',
         });
         if (current === epoch.current) setLinks((old) => ({ ...old, [item.id]: result.viewToken }));
@@ -75,26 +120,28 @@ export function AccountShareHistory({ owner, revision = 0 }: { owner: string; re
         try {
           const result = await requestStorefrontClient<LinkResult>(`${path}/rotate-link`, {
             method: 'POST',
-            headers: { 'content-type': 'application/json' },
+            headers: { ...partition, 'content-type': 'application/json' },
             body: JSON.stringify({ expectedVersion: item.version }),
           });
           if (current === epoch.current)
             setLinks((old) => ({ ...old, [item.id]: result.viewToken }));
         } catch (error) {
+          if (scopeLost(error)) throw error;
           // A lost response may mean rotation succeeded. Reconcile before offering another attempt.
           if (current === epoch.current) {
-            await load();
+            await reload();
             try {
               const recovered = await requestStorefrontClient<LinkResult>(`${path}/link`, {
                 method: 'POST',
-                headers: { 'content-type': 'application/json' },
+                headers: { ...partition, 'content-type': 'application/json' },
                 body: '{}',
               });
               if (current === epoch.current) {
                 setLinks((old) => ({ ...old, [item.id]: recovered.viewToken }));
                 setMessage('Current link recovered. Earlier links may have stopped working.');
               }
-            } catch {
+            } catch (recoveryError) {
+              if (scopeLost(recoveryError)) throw recoveryError;
               if (current === epoch.current)
                 setMessage(
                   `The result could not be confirmed. Review this link before rotating again. ${shareError(error)}`,
@@ -111,14 +158,14 @@ export function AccountShareHistory({ owner, revision = 0 }: { owner: string; re
         expiryIntent.current.set(item.id, expiresAt);
         await requestStorefrontClient(`${path}`, {
           method: 'PATCH',
-          headers: { 'content-type': 'application/json' },
+          headers: { ...partition, 'content-type': 'application/json' },
           body: JSON.stringify({ expiresAt }),
         });
         expiryIntent.current.delete(item.id);
       } else
         await requestStorefrontClient(path, {
           method: 'DELETE',
-          headers: { 'content-type': 'application/json' },
+          headers: { ...partition, 'content-type': 'application/json' },
           body: '{}',
         });
       if (current !== epoch.current) return;
@@ -138,8 +185,12 @@ export function AccountShareHistory({ owner, revision = 0 }: { owner: string; re
               ? 'Expiration updated.'
               : 'Link revoked.',
       );
-      if (action !== 'link') await load();
+      if (action !== 'link') await reload();
     } catch (error) {
+      if (current === epoch.current && scopeLost(error)) {
+        setAccessLost(true);
+        return;
+      }
       if (current === epoch.current)
         setMessage(
           action === 'link' && error instanceof StorefrontClientApiError && error.status === 409
@@ -150,6 +201,18 @@ export function AccountShareHistory({ owner, revision = 0 }: { owner: string; re
       if (current === epoch.current) setBusy(null);
     }
   }
+  if (blocked)
+    return (
+      <div className="mt-4 space-y-2">
+        <p role="status" className="text-sm">
+          Your session changed. Check your account before viewing links.
+        </p>
+        <Button variant="outline" onClick={onCheckSession}>
+          Check account session
+        </Button>
+      </div>
+    );
+
   return (
     <section
       aria-labelledby="account-share-history"
@@ -166,12 +229,12 @@ export function AccountShareHistory({ owner, revision = 0 }: { owner: string; re
           {message}
         </p>
       ) : null}
-      {busy === 'load' && !items.length ? (
+      {history.isPending && history.fetchStatus !== 'paused' ? (
         <p role="status" className="mt-4 text-sm">
           Loading links…
         </p>
       ) : null}
-      {!items.length && busy !== 'load' ? (
+      {!items.length && history.isSuccess ? (
         <p className="mt-4 text-sm text-on-surface-variant">No account links yet.</p>
       ) : null}
       <ul className="mt-4 space-y-3">
@@ -318,20 +381,33 @@ export function AccountShareHistory({ owner, revision = 0 }: { owner: string; re
           );
         })}
       </ul>
-      {nextCursor ? (
+      {history.hasNextPage && !history.isFetchNextPageError ? (
         <Button
           className="mt-4"
-          disabled={busy !== null}
-          onClick={() => void load(nextCursor)}
+          disabled={busy !== null || history.isFetching}
+          onClick={() => void history.fetchNextPage({ cancelRefetch: false })}
           variant="outline"
         >
           Load more links
         </Button>
       ) : null}
-      {message && !items.length ? (
-        <Button className="mt-3" onClick={() => void load()} variant="outline">
-          Retry loading
-        </Button>
+      {history.isError || history.fetchStatus === 'paused' ? (
+        <div className="mt-4 space-y-2">
+          <p role="status" className="text-sm">
+            Account links could not be loaded.
+          </p>
+          <Button
+            disabled={history.isFetching || history.fetchStatus === 'paused'}
+            onClick={() => {
+              if (history.isFetchNextPageError)
+                void history.fetchNextPage({ cancelRefetch: false });
+              else void history.refetch();
+            }}
+            variant="outline"
+          >
+            Retry loading links
+          </Button>
+        </div>
       ) : null}
     </section>
   );

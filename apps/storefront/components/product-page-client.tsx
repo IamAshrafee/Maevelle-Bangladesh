@@ -1,8 +1,6 @@
 'use client';
 
 import type {
-  ProductRatingSummaryDto,
-  PublicReviewDto,
   PublicSizeGuideDto,
   StorefrontProductDto,
 } from '@maevelle/contracts';
@@ -18,10 +16,8 @@ export interface ProductPageClientProps {
   readonly initialProduct: StorefrontProductDto;
   readonly initialVariantId?: string | undefined;
   readonly initialGuide: PublicSizeGuideDto | null;
-  readonly organizationId: string;
+
   readonly currency: string;
-  readonly initialReviews?: readonly PublicReviewDto[] | undefined;
-  readonly initialSummary?: ProductRatingSummaryDto | undefined;
   readonly breadcrumbs?: readonly BreadcrumbItemDef[] | undefined;
 }
 
@@ -29,10 +25,7 @@ export function ProductPageClient({
   initialProduct,
   initialVariantId,
   initialGuide,
-  organizationId,
   currency,
-  initialReviews,
-  initialSummary,
   breadcrumbs,
 }: ProductPageClientProps) {
   const busy = useCartBusy();
@@ -73,10 +66,7 @@ export function ProductPageClient({
       product={initialProduct}
       initialVariantId={initialVariantId}
       guide={initialGuide}
-      organizationId={organizationId}
       currency={currency}
-      initialReviews={initialReviews}
-      initialSummary={initialSummary}
       breadcrumbs={breadcrumbs}
       wishlisted={wishlisted}
       wishlistPending={pendingIds.includes(initialProduct.id)}

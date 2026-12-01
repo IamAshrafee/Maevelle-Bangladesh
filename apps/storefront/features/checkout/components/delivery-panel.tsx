@@ -1,4 +1,6 @@
 'use client';
+import { useQuery } from '@tanstack/react-query';
+import { getCheckoutDeliveryRates } from '../delivery-api';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { CheckoutDeliveryInput } from '@maevelle/contracts';
 import { Button } from '@/components/ui/button';
@@ -90,6 +92,14 @@ export function DeliveryPanel({ review, clock }: { review: ReviewSnapshot; clock
       reviewActions.deliveryEditing(false);
     });
   }
+  const deliveryRates = useQuery({
+    queryKey: ['storefront', 'public', 'checkout-delivery-rates'],
+    enabled: !expired && !review.suspended,
+    queryFn: ({ signal }) => getCheckoutDeliveryRates(signal),
+    staleTime: 30_000,
+    gcTime: 60_000,
+  });
+
   return (
     <section
       aria-labelledby="delivery-heading"
@@ -306,6 +316,7 @@ export function DeliveryPanel({ review, clock }: { review: ReviewSnapshot; clock
             value={value}
             errors={errors}
             showDeliveryEstimate
+            deliveryRates={deliveryRates.data}
             disabled={busy || pending || expired}
             onChange={(next) => {
               setValue(next);

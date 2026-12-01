@@ -1,273 +1,180 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type {
-  ApiEnvelope,
-  ProductRatingSummaryDto,
-  PublicProductReviewsResponseDto,
-  PublicReviewDto,
-} from '@maevelle/contracts';
+import { useState } from 'react';
+import type { ProductRatingSummaryDto, PublicReviewDto } from '@maevelle/contracts';
+
+import {
+  defaultPublicReviewFilters,
+  type PublicReviewFilters,
+  type PublicReviewSeed,
+} from '@/features/reviews/public-reviews';
+import { usePublicReviews } from '@/features/reviews/use-public-reviews';
 import { ProductRatingSummary } from './reviews/product-rating-summary';
 import { ReviewFilters } from './reviews/review-filters';
 import { ReviewCard } from './reviews/review-card';
 import { ReviewMediaLightbox } from './reviews/review-media-lightbox';
 import { ReviewEligibilityCta } from './reviews/review-eligibility-cta';
 
-export interface ProductReviewsProps {
+interface ProductReviewsProps {
   readonly productId: string;
   readonly organizationId: string;
-  readonly initialReviews?: readonly PublicReviewDto[] | undefined;
-  readonly initialSummary?: ProductRatingSummaryDto | null | undefined;
-  readonly hideHeader?: boolean | undefined;
+  readonly seed?: PublicReviewSeed | undefined;
+  readonly fallbackSummary?: ProductRatingSummaryDto | null | undefined;
 }
 
 export function ProductReviews({
   productId,
   organizationId,
-  initialReviews,
-  initialSummary,
-  hideHeader = false,
+  seed,
+  fallbackSummary,
 }: ProductReviewsProps) {
-  const [reviews, setReviews] = useState<readonly PublicReviewDto[]>(initialReviews ?? []);
-  const [summary, setSummary] = useState<ProductRatingSummaryDto | null | undefined>(initialSummary);
-  const [selectedRating, setSelectedRating] = useState<number | null>(null);
-  const [withMedia, setWithMedia] = useState(false);
-  const [verifiedOnly, setVerifiedOnly] = useState(false);
-  const [sort, setSort] = useState<'NEWEST' | 'RATING_DESC' | 'RATING_ASC' | 'WITH_PHOTOS'>('NEWEST');
-
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [totalItems, setTotalItems] = useState(initialReviews?.length ?? 0);
-  const [loading, setLoading] = useState(!initialReviews);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // Lightbox state
-  const [lightbox, setLightbox] = useState<{
-    readonly index: number;
-    readonly review: PublicReviewDto;
-  } | null>(null);
-
-  const isFirstMount = useRef(true);
-
-  const fetchReviews = useCallback(
-    async (
-      targetPage: number,
-      append: boolean = false,
-      ratingFilter: number | null = selectedRating,
-      mediaFilter: boolean = withMedia,
-      verifiedFilter: boolean = verifiedOnly,
-      sortOption: 'NEWEST' | 'RATING_DESC' | 'RATING_ASC' | 'WITH_PHOTOS' = sort,
-    ) => {
-      if (append) {
-        setLoadingMore(true);
-      } else {
-        setLoading(true);
-      }
-      setError(null);
-
-      try {
-        const query = new URLSearchParams({
-          organizationId,
-          page: String(targetPage),
-          pageSize: '10',
-          sort: sortOption,
-        });
-
-        if (ratingFilter) query.set('rating', String(ratingFilter));
-        if (mediaFilter) query.set('withMedia', 'true');
-        if (verifiedFilter) query.set('verifiedOnly', 'true');
-
-        const response = await fetch(
-          `/api/products/${encodeURIComponent(productId)}/reviews?${query}`,
-          { credentials: 'include' },
-        );
-
-        if (!response.ok) {
-          throw new Error('Reviews could not be loaded at this time.');
-        }
-
-        const result = (await response.json()) as ApiEnvelope<PublicProductReviewsResponseDto>;
-        const data = result.data;
-
-        if (append) {
-          setReviews((prev) => [...prev, ...data.reviews]);
-        } else {
-          setReviews(data.reviews);
-        }
-
-        if (data.summary) {
-          setSummary(data.summary);
-        }
-
-        setPage(data.pagination.page);
-        setTotalPages(data.pagination.totalPages);
-        setTotalItems(data.pagination.totalItems);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Unable to load reviews.');
-      } finally {
-        setLoading(false);
-        setLoadingMore(false);
-      }
-    },
-    [organizationId, productId, selectedRating, withMedia, verifiedOnly, sort],
+  const [filters, setFilters] = useState(defaultPublicReviewFilters);
+  const [lightbox, setLightbox] = useState<{ index: number; review: PublicReviewDto } | null>(null);
+  const query = usePublicReviews(organizationId, productId, filters, seed);
+  const lastPage = query.data?.pages.at(-1);
+  // Numbered pages can overlap when a review is published while a shopper is paging.
+  const reviews = Array.from(
+    new Map(
+      query.data?.pages.flatMap((page) => page.reviews.map((review) => [review.id, review])),
+    ).values(),
   );
+  const summary = lastPage ? lastPage.summary : (seed?.page.summary ?? fallbackSummary);
+  const hasActiveFilters = filters.rating !== null || filters.withMedia || filters.verifiedOnly;
+  const loading = query.isPending && query.fetchStatus !== 'paused';
+  const unavailable = !query.data && query.fetchStatus === 'paused';
 
-  // Effect to re-fetch when filters or sort change
-  useEffect(() => {
-    // If we have initialReviews and this is the initial mount with default filters, skip re-fetching
-    if (
-      isFirstMount.current &&
-      initialReviews &&
-      selectedRating === null &&
-      !withMedia &&
-      !verifiedOnly &&
-      sort === 'NEWEST'
-    ) {
-      isFirstMount.current = false;
-      return;
-    }
-    isFirstMount.current = false;
-
-    void fetchReviews(1, false, selectedRating, withMedia, verifiedOnly, sort);
-  }, [selectedRating, withMedia, verifiedOnly, sort, fetchReviews, initialReviews]);
-
-  function handleResetFilters() {
-    setSelectedRating(null);
-    setWithMedia(false);
-    setVerifiedOnly(false);
-    setSort('NEWEST');
+  function updateFilters(change: Partial<PublicReviewFilters>) {
+    setFilters((current) => ({ ...current, ...change }));
   }
-
-  function handleOpenMedia(index: number, review: PublicReviewDto) {
-    setLightbox({ index, review });
-  }
-
-  const hasFilterActive = Boolean(selectedRating || withMedia || verifiedOnly);
 
   return (
-    <section className="product-reviews-section" aria-labelledby="product-reviews-heading">
-      {!hideHeader && (
-        <div className="reviews-section-header">
-          <div className="section-title-wrap">
-            <p className="section-eyebrow">Real Customer Feedback</p>
-            <h2 id="product-reviews-heading" className="section-heading">
-              Verified Reviews & Ratings
-            </h2>
-          </div>
-        </div>
-      )}
-
-      {/* Trust & Eligibility Policy CTA */}
-      <ReviewEligibilityCta productId={productId} organizationId={organizationId} />
-
-      {/* Rating Summary & Star Distribution */}
-      <ProductRatingSummary
-        summary={summary}
-        selectedRating={selectedRating}
-        onSelectRating={(r) => setSelectedRating(r)}
-      />
-
-      {/* Filter and Sorting Bar */}
-      {summary && summary.ratingCount > 0 ? (
-        <ReviewFilters
-          selectedRating={selectedRating}
-          onSelectRating={(r) => setSelectedRating(r)}
-          withMedia={withMedia}
-          onToggleWithMedia={(m) => setWithMedia(m)}
-          verifiedOnly={verifiedOnly}
-          onToggleVerifiedOnly={(v) => setVerifiedOnly(v)}
-          sort={sort}
-          onSelectSort={(s) => setSort(s)}
-          totalMatching={totalItems}
-          onResetFilters={handleResetFilters}
-        />
-      ) : null}
-
-      {/* Error Notice */}
-      {error ? (
-        <div className="reviews-error-notice" role="alert">
-          <p>{error}</p>
-          <button
-            type="button"
-            className="reviews-retry-btn"
-            onClick={() => void fetchReviews(page, false)}
+    <>
+      {/* Retain links to the former mobile review section. */}
+      <span id="reviews-mobile" aria-hidden="true" />
+      <section
+        id="reviews"
+        className="scroll-mt-32 bg-surface px-4 pt-8 pb-32 sm:px-6 lg:pt-16 lg:pb-16"
+        aria-labelledby="product-reviews-heading"
+      >
+        <div className="mx-auto flex max-w-4xl flex-col gap-3 lg:gap-8 lg:border-t lg:border-border lg:pt-12">
+          <h2
+            id="product-reviews-heading"
+            className="text-headline-md font-semibold lg:text-center lg:text-headline-lg"
           >
-            Try again
-          </button>
-        </div>
-      ) : null}
+            Customer Reviews
+          </h2>
+          <ReviewEligibilityCta productId={productId} organizationId={organizationId} />
 
-      {/* Loading Skeletons */}
-      {loading && !loadingMore ? (
-        <div className="reviews-skeleton-list" aria-label="Loading reviews">
-          {[1, 2, 3].map((n) => (
-            <div key={n} className="review-card-skeleton">
-              <div className="skeleton-line skeleton-stars" />
-              <div className="skeleton-line skeleton-title" />
-              <div className="skeleton-line skeleton-body" />
-              <div className="skeleton-line skeleton-meta" />
-            </div>
-          ))}
-        </div>
-      ) : null}
-
-      {/* Reviews List */}
-      {!loading && reviews.length > 0 ? (
-        <div className="reviews-cards-stream">
-          {reviews.map((review) => (
-            <ReviewCard
-              key={review.id}
-              review={review}
-              onOpenMedia={handleOpenMedia}
+          {(!loading && !unavailable && !query.isLoadingError) || summary ? (
+            <ProductRatingSummary
+              summary={summary}
+              selectedRating={filters.rating}
+              onSelectRating={(rating) => updateFilters({ rating })}
             />
-          ))}
+          ) : null}
+
+          {summary && summary.ratingCount > 0 ? (
+            <ReviewFilters
+              selectedRating={filters.rating}
+              onSelectRating={(rating) => updateFilters({ rating })}
+              withMedia={filters.withMedia}
+              onToggleWithMedia={(withMedia) => updateFilters({ withMedia })}
+              verifiedOnly={filters.verifiedOnly}
+              onToggleVerifiedOnly={(verifiedOnly) => updateFilters({ verifiedOnly })}
+              sort={filters.sort}
+              onSelectSort={(sort) => updateFilters({ sort })}
+              {...(lastPage ? { totalMatching: lastPage.pagination.totalItems } : {})}
+              onResetFilters={() => setFilters(defaultPublicReviewFilters)}
+            />
+          ) : null}
+
+          {query.isLoadingError || query.isRefetchError || unavailable ? (
+            <div className="reviews-error-notice" role="alert">
+              <p>
+                {unavailable
+                  ? 'Connect to the internet to load reviews.'
+                  : 'Reviews could not be loaded.'}
+              </p>
+              <button
+                type="button"
+                className="reviews-retry-btn"
+                disabled={query.isFetching || unavailable}
+                onClick={() => void query.refetch()}
+              >
+                Try again
+              </button>
+            </div>
+          ) : null}
+
+          {loading ? (
+            <div className="reviews-skeleton-list" aria-label="Loading reviews" role="status">
+              {[1, 2, 3].map((n) => (
+                <div key={n} className="review-card-skeleton" aria-hidden="true">
+                  <div className="skeleton-line skeleton-stars" />
+                  <div className="skeleton-line skeleton-title" />
+                  <div className="skeleton-line skeleton-body" />
+                  <div className="skeleton-line skeleton-meta" />
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {reviews.length > 0 ? (
+            <div className="reviews-cards-stream">
+              {reviews.map((review) => (
+                <ReviewCard
+                  key={review.id}
+                  review={review}
+                  onOpenMedia={(index, selected) => setLightbox({ index, review: selected })}
+                />
+              ))}
+            </div>
+          ) : null}
+
+          {lastPage && reviews.length === 0 && hasActiveFilters ? (
+            <div className="reviews-filtered-empty">
+              <p className="filtered-empty-message">No reviews match the selected filters.</p>
+              <button
+                type="button"
+                className="clear-filters-action-btn"
+                onClick={() => setFilters(defaultPublicReviewFilters)}
+              >
+                Clear all filters
+              </button>
+            </div>
+          ) : null}
+
+          {query.hasNextPage ? (
+            <div className="reviews-pagination-footer">
+              {query.isFetchNextPageError ? (
+                <p role="alert">More reviews could not be loaded.</p>
+              ) : null}
+              <button
+                type="button"
+                disabled={query.isFetching || query.fetchStatus === 'paused'}
+                className="load-more-reviews-btn"
+                onClick={() => void query.fetchNextPage({ cancelRefetch: false })}
+              >
+                {query.isFetchingNextPage
+                  ? 'Loading more reviews…'
+                  : query.isFetchNextPageError
+                    ? 'Retry loading more reviews'
+                    : 'Load more reviews'}
+              </button>
+            </div>
+          ) : null}
+
+          <ReviewMediaLightbox
+            isOpen={Boolean(lightbox)}
+            onClose={() => setLightbox(null)}
+            activeIndex={lightbox?.index ?? 0}
+            onIndexChange={(index) =>
+              setLightbox((current) => (current ? { ...current, index } : null))
+            }
+            review={lightbox?.review ?? null}
+          />
         </div>
-      ) : null}
-
-
-      {/* Empty State when filters yield 0 results */}
-      {!loading && reviews.length === 0 && hasFilterActive ? (
-        <div className="reviews-filtered-empty">
-          <p className="filtered-empty-message">
-            No reviews match the selected filter criteria.
-          </p>
-          <button
-            type="button"
-            className="clear-filters-action-btn"
-            onClick={handleResetFilters}
-          >
-            Clear all filters
-          </button>
-        </div>
-      ) : null}
-
-      {/* Load More Pagination */}
-      {!loading && page < totalPages ? (
-        <div className="reviews-pagination-footer">
-          <button
-            type="button"
-            disabled={loadingMore}
-            className="load-more-reviews-btn"
-            onClick={() => void fetchReviews(page + 1, true)}
-          >
-            {loadingMore ? 'Loading more reviews…' : `Load more reviews (${reviews.length} of ${totalItems})`}
-          </button>
-        </div>
-      ) : null}
-
-      {/* Media Lightbox */}
-      <ReviewMediaLightbox
-        isOpen={Boolean(lightbox)}
-        onClose={() => setLightbox(null)}
-        activeIndex={lightbox?.index ?? 0}
-        onIndexChange={(newIdx) => {
-          if (lightbox) {
-            setLightbox({ index: newIdx, review: lightbox.review });
-          }
-        }}
-        review={lightbox?.review ?? null}
-      />
-    </section>
+      </section>
+    </>
   );
 }

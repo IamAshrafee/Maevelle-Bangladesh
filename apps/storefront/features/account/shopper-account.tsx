@@ -7,6 +7,8 @@ import { Input } from '@/components/ui/input';
 import { cartStore } from '@/features/cart/browser-runtime';
 import { wishlistStore } from '@/features/wishlist/wishlist-store';
 
+import { useShopperAuthority } from '@/lib/auth/use-shopper-authority';
+
 type Mode = 'sign-in' | 'register' | 'forgot' | 'reset';
 
 async function authRequest(path: string, body: Record<string, unknown>): Promise<unknown> {
@@ -37,8 +39,7 @@ export function ShopperAccount() {
     wishlistStore.getServerSnapshot,
   );
   const [mode, setMode] = useState<Mode>('sign-in');
-  const [signedIn, setSignedIn] = useState(false);
-  const [checking, setChecking] = useState(true);
+  const { scope, check } = useShopperAuthority();
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -46,15 +47,6 @@ export function ShopperAccount() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [token, setToken] = useState('');
-
-  async function loadSession() {
-    const response = await fetch('/api/storefront/v1/shopper/session', {
-      credentials: 'include',
-      cache: 'no-store',
-    });
-    setSignedIn(response.ok);
-    setChecking(false);
-  }
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -64,10 +56,6 @@ export function ShopperAccount() {
     const resetToken = params.get('token');
     setToken(resetToken ?? '');
     if (resetToken) window.history.replaceState(null, '', '/account?view=reset');
-    void loadSession().catch(() => {
-      setSignedIn(false);
-      setChecking(false);
-    });
   }, []);
 
   function changeMode(next: Mode) {
@@ -100,7 +88,8 @@ export function ShopperAccount() {
         } finally {
           cartStore.ownerTransition('settled');
         }
-        await loadSession();
+        if ((await check()).status !== 'account')
+          throw new Error('Your sign-in could not be confirmed. Check your session and try again.');
         await wishlistStore.afterSignIn();
         setMessage('You are signed in. Your saved products are synchronizing.');
       } else if (mode === 'forgot') {
@@ -144,7 +133,6 @@ export function ShopperAccount() {
         cartStore.ownerTransition('settled', signedOut);
       }
       wishlistStore.signOut();
-      setSignedIn(false);
       setPassword('');
       setMessage('You are signed out.');
     } catch (caught) {
@@ -159,11 +147,16 @@ export function ShopperAccount() {
       <div className="rounded-2xl border border-border bg-surface-container-lowest p-5 shadow-sm sm:p-8">
         <p className="text-sm font-semibold uppercase tracking-widest text-primary">Maevelle</p>
         <h1 className="mt-2 text-3xl font-semibold text-on-surface">Your account</h1>
-        {checking ? (
+        {scope.status === 'checking' ? (
           <p role="status" className="mt-6 text-on-surface-variant">
             Checking your session…
           </p>
-        ) : signedIn ? (
+        ) : scope.status === 'unavailable' && mode !== 'reset' ? (
+          <div className="mt-6 space-y-3">
+            <p role="status" className="text-on-surface-variant">Your account session could not be checked.</p>
+            <Button variant="outline" onClick={() => void check()}>Retry session check</Button>
+          </div>
+        ) : scope.status === 'account' ? (
           <>
             <p className="mt-5 text-on-surface-variant">
               You are signed in. Your saved products are private to your account.
@@ -304,13 +297,16 @@ export function ShopperAccount() {
             {message}
           </p>
         ) : null}
-        {signedIn && wishlist.message ? (
+        {scope.status === 'account' && wishlist.ownerPartition === scope.partition && wishlist.message ? (
           <p
             role={wishlist.sync === 'error' || wishlist.sync === 'conflicted' ? 'alert' : 'status'}
             className="mt-4 rounded-lg border border-border p-3 text-sm text-on-surface"
           >
             {wishlist.message}
           </p>
+        ) : null}
+        {scope.status === 'expired' && !error ? (
+          <p role="status" className="mt-5 text-sm text-on-surface-variant">Your session expired. Sign in to continue.</p>
         ) : null}
         {error ? (
           <p

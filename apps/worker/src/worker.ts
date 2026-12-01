@@ -25,7 +25,7 @@ import {
 import { processCatalogImports } from '@maevelle/database/admin-operations';
 import { processIntegrityRuns, scheduleDueIntegrityRuns } from '@maevelle/database/integrity';
 import { deliverPendingInvitationEmails } from '@maevelle/database/iam';
-import { processStorefrontSearchOutbox } from '@maevelle/database/storefront';
+import { processStorefrontSearchOutbox, readStorefrontSearchBacklog } from '@maevelle/database/storefront';
 import { cleanupWishlistShares } from '@maevelle/database/wishlist-share-lifecycle';
 import { processExpiredPaymentOrders, processOrderOutbox } from '@maevelle/database/orders';
 import { processPaymentReviewAging } from '@maevelle/database/payments';
@@ -169,6 +169,7 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
     },
   };
 
+  let nextSearchBacklogCheck = 0;
   const runTick = async (): Promise<void> => {
     if (tickRunning) return;
     tickRunning = true;
@@ -299,6 +300,15 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
               { processed, durationMs: Math.round(performance.now() - startedAt) },
               'Storefront search projection refreshed.',
             );
+          if (logger && Date.now() >= nextSearchBacklogCheck) {
+            nextSearchBacklogCheck = Date.now() + 60_000;
+            try {
+              const backlog = await readStorefrontSearchBacklog(options.database.db);
+              if (backlog.pendingInSample) logger.info(backlog, 'Storefront search projection backlog.');
+            } catch {
+              logger.debug({}, 'Storefront search projection backlog could not be sampled.');
+            }
+          }
           return processed;
         }).catch(() => {
           logger?.info(

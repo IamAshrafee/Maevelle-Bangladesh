@@ -48,6 +48,18 @@ export const storefrontDiscoveryLimits = {
   pathLength: 2048,
 } as const;
 
+export interface StorefrontSearchSuggestionDto {
+  readonly id: string;
+  readonly handle: string;
+  readonly title: string;
+}
+
+export const storefrontSuggestionLimit = 6;
+
+export function normalizeStorefrontSearchTerm(value: string) {
+  return value.normalize('NFC').trim().replace(/\s+/gu, ' ');
+}
+
 export type StorefrontDiscoverySortDto = StorefrontSearchSortDto | 'RECOMMENDED';
 
 export interface StorefrontCategoryResolutionDto {

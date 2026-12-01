@@ -190,6 +190,28 @@ function ids(data: { items: { id: string }[] }) {
   return data.items.map(({ id }) => id);
 }
 
+it('returns a bounded public suggestion projection for prefixes and exact SKUs', async () => {
+  const prefix = await app.inject(`${publicBase}/search/suggestions?q=tail`);
+  expect(prefix.statusCode, prefix.body).toBe(200);
+  expect(prefix.headers['cache-control']).toBe('no-store');
+  expect(prefix.json()).toEqual({
+    data: [{ id: high.id, handle: 'tailored-shirt', title: 'tailored-shirt' }],
+  });
+
+  const sku = await app.inject(`${publicBase}/search/suggestions?q=EVERYDAY-SHIRT`);
+  expect(sku.json().data).toEqual([{ id: low.id, handle: 'everyday-shirt', title: 'everyday-shirt' }]);
+
+  for (const term of ['future', 'private']) {
+    const hidden = await app.inject(`${publicBase}/search/suggestions?q=${term}`);
+    expect(hidden.json()).toEqual({ data: [] });
+  }
+  const foreignScope = await app.inject(
+    `${publicBase}/search/suggestions?q=private&organizationId=${foreignOrganizationId}`,
+  );
+  expect(foreignScope.statusCode).toBe(404);
+  expect((await app.inject(`${publicBase}/search/suggestions?q=%20%20`)).statusCode).toBe(400);
+});
+
 it('keeps edits private, publishes a coherent ordered release, resolves aliases and withdraws immediately', async () => {
   const { id, version } = await createCollection('favourites');
   const path = `/collections/${id}`;

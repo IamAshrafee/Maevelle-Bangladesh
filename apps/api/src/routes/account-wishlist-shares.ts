@@ -3,6 +3,7 @@ import { Type } from 'typebox';
 import type { DatabaseClient } from '@maevelle/database';
 import { createShare, getAccountShares, getAccountShareLink, rotateAccountShareLink, manageAccountShare, claimGuestShare, ShareError } from '@maevelle/database/wishlist-share-lifecycle';
 import { type ShareEncryptionKey, ShareRecoveryError, shareKey } from '@maevelle/database/wishlist-share-crypto';
+import { shopperPartition } from '../auth/shopper-partition.js';
 import type { WishlistOwner } from '@maevelle/database/wishlist-account';
 
 const uuid = Type.String({ format: 'uuid' });
@@ -17,11 +18,19 @@ const body = Type.Object({
 }, { additionalProperties: false });
 
 export function registerAccountWishlistShareRoutes(app: FastifyInstance, database: DatabaseClient,
-  resolveShopper: (request: FastifyRequest) => Promise<WishlistOwner | null>, encryptionKey: string | ShareEncryptionKey): void {
+  resolveShopper: (request: FastifyRequest) => Promise<WishlistOwner | null>, encryptionKey: string | ShareEncryptionKey, authSecret: string): void {
   const key = typeof encryptionKey === 'string' ? shareKey(encryptionKey) : encryptionKey;
   async function owner(request: FastifyRequest, reply: { code(status: number): { send(value: unknown): unknown } }) {
     const principal = await resolveShopper(request);
-    if (!principal) reply.code(401).send({ error: { code: 'UNAUTHENTICATED', message: 'Sign in to manage shares.' } });
+    if (!principal) {
+      reply.code(401).send({ error: { code: 'UNAUTHENTICATED', message: 'Sign in to manage shares.' } });
+      return null;
+    }
+    const expected = request.headers['x-shopper-partition'];
+    if (expected !== undefined && expected !== shopperPartition(authSecret, principal)) {
+      reply.code(409).send({ error: { code: 'SHOPPER_SCOPE_CHANGED', message: 'Your account session changed.' } });
+      return null;
+    }
     return principal;
   }
   function fail(reply: { code(status: number): { send(value: unknown): unknown } }, error: unknown) {
@@ -44,7 +53,9 @@ export function registerAccountWishlistShareRoutes(app: FastifyInstance, databas
     reply.header('cache-control', 'private, no-store');
     const principal = await owner(request, reply); if (!principal) return;
     const query = request.query as { limit?: number; cursor?: string };
-    return { data: await getAccountShares(database.db, principal, query.limit ?? 30, query.cursor) };
+    const page = await getAccountShares(database.db, principal, query.limit ?? 30, query.cursor);
+    const partition = request.headers['x-shopper-partition'];
+    return { data: partition ? { ...page, partition } : page };
   });
   app.get('/storefront/v1/wishlist/account-shares/:id', { schema: { params } }, async (request, reply) => {
     reply.header('cache-control', 'private, no-store');

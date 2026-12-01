@@ -61,7 +61,6 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 const json = { 'content-type': 'application/json' };
 
 export const accountWishlistApi = {
-  session: () => request<{ authenticated: true; partition: string }>('shopper/session'),
   page: (cursor?: string) =>
     request<WishlistPageDto>(
       `wishlist?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,

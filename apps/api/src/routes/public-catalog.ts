@@ -1,6 +1,9 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { Type } from 'typebox';
-import { storefrontDiscoveryLimits as limits } from '@maevelle/contracts';
+import {
+  normalizeStorefrontSearchTerm,
+  storefrontDiscoveryLimits as limits,
+} from '@maevelle/contracts';
 import type { DatabaseClient } from '@maevelle/database';
 import {
   getStorefrontCatalogProduct,
@@ -14,6 +17,7 @@ import {
   resolvePublicCategory,
   resolveStorefrontContext,
   searchStorefront,
+  searchStorefrontSuggestions,
 } from '@maevelle/database/storefront';
 
 import { registerStorefrontMerchandisingRoutes } from './merchandising-public.js';
@@ -97,6 +101,33 @@ export function registerPublicCatalogRoutes(
     contextFor,
     (input) => searchStorefront(db, input),
     { legacySort: true },
+  );
+  app.get(
+    '/storefront/v1/search/suggestions',
+    {
+      schema: {
+        querystring: Type.Object(
+          {
+            organizationId,
+            q: Type.String({ minLength: 2, maxLength: limits.queryLength, pattern: queryPattern }),
+          },
+          { additionalProperties: false },
+        ),
+      },
+    },
+    async (request, reply) => {
+      const input = request.query as { organizationId?: string; q: string };
+      const query = normalizeStorefrontSearchTerm(input.q);
+      if ([...query].length < 2)
+        return reply
+          .code(400)
+          .send({
+            error: { code: 'VALIDATION_FAILED', message: 'Enter at least two search characters.' },
+          });
+      const context = await contextFor(reply, input.organizationId);
+      if (!context) return reply;
+      return { data: await searchStorefrontSuggestions(db, context.organizationId, query) };
+    },
   );
   registerStorefrontMerchandisingRoutes(app, db, contextFor);
   app.get(

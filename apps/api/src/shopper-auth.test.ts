@@ -700,6 +700,30 @@ describe('shopper realm and private Wishlist', () => {
       listed.json().data.items.some((share: { id: string }) => share.id === accountShare.id),
     ).toBe(true);
     expect(JSON.stringify(listed.json())).not.toContain(accountShare.viewToken);
+    const session = await app.inject({
+      method: 'GET',
+      url: '/storefront/v1/shopper/session',
+      headers: { cookie: shopperCookie },
+    });
+    const partition = session.json().data.partition as string;
+    const scopedHistory = '/storefront/v1/wishlist/account-shares';
+    const scoped = await app.inject({
+      method: 'GET',
+      url: scopedHistory,
+      headers: { cookie: shopperCookie, 'x-shopper-partition': partition },
+    });
+    expect(scoped.statusCode).toBe(200);
+    expect(scoped.json().data.partition).toBe(partition);
+    const switched = await app.inject({
+      method: 'GET',
+      url: scopedHistory,
+      headers: { cookie: otherCookie, 'x-shopper-partition': partition },
+    });
+    expect(switched.statusCode).toBe(409);
+    expect(switched.json()).toEqual({
+      error: { code: 'SHOPPER_SCOPE_CHANGED', message: 'Your account session changed.' },
+    });
+    expect(switched.headers['cache-control']).toBe('private, no-store');
     const detail = await app.inject({
       method: 'GET',
       url: `/storefront/v1/wishlist/account-shares/${accountShare.id}`,

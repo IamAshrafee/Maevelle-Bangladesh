@@ -1,4 +1,7 @@
 import type { WishlistItemDto, WishlistMergeRequestDto } from '@maevelle/contracts';
+import { StorefrontClientApiError } from '@/lib/api/client/http';
+import { resolveShopperPartition } from '@/lib/auth/shopper-session';
+import { SHOPPER_AUTH_STORAGE, subscribeShopperTransitions } from '@/lib/auth/shopper-transitions';
 import type { WishlistItem } from './types';
 import { WISHLIST_CHANGED_EVENT } from './wishlist-events';
 import {
@@ -57,7 +60,8 @@ const MERGE_PREFIX = 'maevelle_wishlist_pending_merge_v1:';
 const REJECTED_PREFIX = 'maevelle_wishlist_rejected_merge_v1:';
 const ACCOUNT_PENDING_PREFIX = 'maevelle_wishlist_account_pending_v1:';
 const ACCOUNT_SHARE_PENDING_PREFIX = 'maevelle_wishlist_account_share_create_v1:';
-const AUTH_SIGNAL = 'maevelle_shopper_auth_signal';
+let identityChanging = false;
+let sessionAbort: AbortController | undefined;
 const listeners = new Set<() => void>();
 let snapshot = EMPTY;
 let started = false;
@@ -231,7 +235,7 @@ function flushMemoryGuest(): boolean {
 }
 function signalAuth() {
   try {
-    localStorage.setItem(AUTH_SIGNAL, crypto.randomUUID());
+    localStorage.setItem(SHOPPER_AUTH_STORAGE, crypto.randomUUID());
   } catch {
     /* Focus revalidates. */
   }
@@ -654,7 +658,16 @@ function start() {
   window.addEventListener('storage', (event) => {
     if (event.key?.startsWith(GUEST_OP_PREFIX)) {
       if (readGuest() && snapshot.mode === 'guest') publish();
-    } else if (event.key === AUTH_SIGNAL) void wishlistStore.revalidateSession();
+    }
+  });
+  subscribeShopperTransitions((phase) => {
+    identityChanging = phase === 'begin';
+    if (identityChanging) {
+      sessionAbort?.abort();
+      generation += 1;
+      ownerGeneration += 1;
+      publish({ mode: 'resolving', sync: 'loading', message: null });
+    } else void wishlistStore.revalidateSession(true);
   });
   window.addEventListener('focus', () => void wishlistStore.revalidateSession());
   window.addEventListener('online', () => void wishlistStore.revalidateSession());
@@ -677,37 +690,38 @@ export const wishlistStore = {
   },
   async revalidateSession(force = false) {
     if (typeof window === 'undefined') return;
-    if (!force && (mergeInFlight || draining)) return;
+    if (identityChanging || (!force && (mergeInFlight || draining))) return;
     const epoch = ++generation;
     const oldPartition = partition;
     if (force || !oldPartition) publish({ mode: 'resolving', sync: 'loading', message: null });
-    let session: { authenticated: true; partition: string };
+    sessionAbort?.abort();
+    const abort = new AbortController();
+    sessionAbort = abort;
+    let nextPartition: string | null;
     try {
-      session = await accountWishlistApi.session();
+      nextPartition = await resolveShopperPartition(abort.signal);
     } catch (error) {
       if (epoch !== generation) return;
-      if (oldPartition) {
-        if (error instanceof WishlistApiError && error.status === 401)
-          expire('Your session expired. Sign in to access your account wishlist.');
-        else unavailable('Account session could not be checked. Retry before saving.');
-      } else {
+      if (error instanceof StorefrontClientApiError && error.code === 'SESSION_EXPIRED')
+        expire('Your session expired. Sign in to access your account wishlist.');
+      else unavailable('Account session could not be checked. Retry before saving.');
+      return;
+    } finally {
+      if (sessionAbort === abort) sessionAbort = undefined;
+    }
+    if (epoch !== generation) return;
+    if (!nextPartition) {
+      if (oldPartition) expire('Your session ended. Sign in to access your account wishlist.');
+      else {
         readGuest();
-        publish({
-          mode: 'guest',
-          sync: error instanceof WishlistApiError && error.status === 401 ? 'synced' : 'error',
-          message:
-            error instanceof WishlistApiError && error.status === 401
-              ? null
-              : 'Account sign-in is unavailable. Guest changes stay in this browser.',
-        });
+        publish({ mode: 'guest', sync: 'synced', message: null });
       }
       return;
     }
-    if (epoch !== generation) return;
     try {
-      if (!session.partition || session.partition !== oldPartition) {
+      if (nextPartition !== oldPartition) {
         ownerGeneration += 1;
-        if (oldPartition && oldPartition !== session.partition) {
+        if (oldPartition && oldPartition !== nextPartition) {
           try {
             sessionStorage.removeItem(pendingAccountKey(oldPartition));
             sessionStorage.removeItem(`${ACCOUNT_SHARE_PENDING_PREFIX}${oldPartition}`);
@@ -725,12 +739,12 @@ export const wishlistStore = {
         version = 1;
         snapshot = { ...snapshot, mergeReviewed: false, mergeConflict: false };
       }
-      partition = session.partition;
-      discardOtherAccountIntents(session.partition);
+      partition = nextPartition;
+      discardOtherAccountIntents(nextPartition);
       await loadAccount(epoch);
       if (epoch === generation) {
         readGuest();
-        const restored = recoverAccountIntents(session.partition);
+        const restored = recoverAccountIntents(nextPartition);
         if (restored || desired.size) {
           if (recoveredAccountIntent)
             publish({
@@ -744,7 +758,7 @@ export const wishlistStore = {
               message: 'An account change is waiting for the server retry window.',
             });
         } else {
-          await processMerge(epoch, session.partition);
+          await processMerge(epoch, nextPartition);
           void drain();
         }
       }

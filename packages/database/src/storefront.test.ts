@@ -6,6 +6,7 @@ import { createOrganization } from './platform.js';
 import {
   listPublicCategories,
   processStorefrontSearchOutbox,
+  readStorefrontSearchBacklog,
   rebuildStorefrontSearch,
   resolveStorefrontContext,
   resolvePublicCategory,
@@ -296,7 +297,9 @@ describe('public Storefront projection', () => {
     await sql`insert into platform.outbox_events(organization_id,event_type,event_version,aggregate_type,aggregate_id,aggregate_version,payload,occurred_at) values(${value.organizationId},'catalog.product.updated',1,'catalog.product',${value.productId},1,'{}',now())`.execute(
       database.db,
     );
+    expect((await readStorefrontSearchBacklog(database.db)).pendingInSample).toBeGreaterThan(0);
     expect(await processStorefrontSearchOutbox(database.db, 10_000)).toBeGreaterThan(0);
+    expect(await readStorefrontSearchBacklog(database.db)).toEqual({ pendingInSample: 0, hasMore: false, oldestAgeSeconds: 0 });
     expect(await processStorefrontSearchOutbox(database.db, 10_000)).toBe(0);
   });
 

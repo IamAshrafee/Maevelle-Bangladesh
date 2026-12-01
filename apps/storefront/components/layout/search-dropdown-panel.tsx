@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
+import { normalizeStorefrontSearchTerm } from '@maevelle/contracts';
 
 import { cx } from '@/components/ui/classnames';
 import {
@@ -13,11 +15,15 @@ import {
 import {
   POPULAR_CATEGORY_SHORTCUTS,
   TRENDING_SEARCH_SUGGESTIONS,
-  filterSearchSuggestions,
 } from './search-constants';
 import { useRecentSearches } from './use-recent-searches';
 
+const SearchProductSuggestions = dynamic(() =>
+  import('./search-product-suggestions').then((module) => module.SearchProductSuggestions),
+);
+
 export interface SearchDropdownPanelProps {
+  readonly organizationId?: string | undefined;
   readonly className?: string | undefined;
   readonly isMobile?: boolean | undefined;
   readonly onClose?: (() => void) | undefined;
@@ -27,6 +33,7 @@ export interface SearchDropdownPanelProps {
 
 export function SearchDropdownPanel({
   className,
+  organizationId,
   isMobile = false,
   onClose,
   onSelectTerm,
@@ -35,12 +42,12 @@ export function SearchDropdownPanel({
   const { recentSearches, removeRecentSearch, clearRecentSearches } = useRecentSearches();
   const trimmedQuery = query.trim();
   const hasQuery = trimmedQuery.length > 0;
-  const filteredSuggestions = hasQuery ? filterSearchSuggestions(trimmedQuery) : [];
+  const suggestionTerm = normalizeStorefrontSearchTerm(query);
 
   return (
     <div
       className={cx(
-        'w-full rounded-2xl border border-border/70 bg-surface-container-lowest/98 shadow-xl backdrop-blur-2xl transition-all duration-200',
+        'w-full rounded-2xl border border-border/70 bg-surface-container-lowest/98 shadow-xl backdrop-blur-2xl transition-colors duration-150',
         isMobile ? 'p-3.5' : 'p-4',
         className,
       )}
@@ -50,7 +57,7 @@ export function SearchDropdownPanel({
         <div className="space-y-3">
           {/* Direct Search Action Row */}
           <button
-            className="group flex w-full items-center justify-between rounded-xl bg-primary-fixed/20 px-3.5 py-2.5 text-left text-on-surface transition-all duration-150 hover:bg-primary-fixed/35 active:scale-[0.99] cursor-pointer border border-primary-fixed/40"
+            className="group flex w-full items-center justify-between rounded-xl bg-primary-fixed/20 px-3.5 py-2.5 text-left text-on-surface transition-colors duration-150 hover:bg-primary-fixed/35 active:scale-[0.99] cursor-pointer border border-primary-fixed/40"
             onClick={() => onSelectTerm(trimmedQuery)}
             onMouseDown={(e) => e.preventDefault()}
             type="button"
@@ -73,51 +80,13 @@ export function SearchDropdownPanel({
             />
           </button>
 
-          {/* Filtered suggestions matching the typed text */}
-          {filteredSuggestions.length > 0 ? (
-            <div>
-              <div className="mb-2 flex items-center justify-between px-1">
-                <span className="font-label-sm text-[11px] font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
-                  <SparklesIcon size={12} />
-                  Matching Collections
-                </span>
-                <span className="text-[10px] text-on-surface-variant/70 font-mono">
-                  {filteredSuggestions.length} found
-                </span>
-              </div>
-              <ul className="space-y-1">
-                {filteredSuggestions.map((item) => (
-                  <li key={item.term}>
-                    <button
-                      className="group flex w-full items-center justify-between rounded-xl px-3 py-2 text-left transition-colors duration-150 hover:bg-surface-container-low active:scale-[0.99] cursor-pointer"
-                      onClick={() => onSelectTerm(item.term)}
-                      onMouseDown={(e) => e.preventDefault()}
-                      type="button"
-                    >
-                      <div className="flex items-center gap-2.5 truncate">
-                        <SearchIcon
-                          className="text-on-surface-variant/60 group-hover:text-primary transition-colors shrink-0"
-                          size={14}
-                        />
-                        <span className="font-body-md text-xs font-medium text-on-surface group-hover:text-primary transition-colors truncate">
-                          {item.term}
-                        </span>
-                      </div>
-                      <span className="rounded-full bg-surface-container px-2.5 py-0.5 font-label-sm text-[10px] font-medium text-on-surface-variant shrink-0 group-hover:bg-primary-fixed group-hover:text-on-primary-fixed transition-colors">
-                        {item.category}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : (
-            <div className="rounded-xl bg-surface-container-low/60 px-3.5 py-2.5 text-center text-on-surface-variant">
-              <p className="font-body-sm text-xs">
-                Press <span className="font-semibold text-primary font-mono">Enter</span> or tap Search to explore all items matching &ldquo;{trimmedQuery}&rdquo;
-              </p>
-            </div>
-          )}
+          {organizationId && [...suggestionTerm].length >= 2 ? (
+            <SearchProductSuggestions
+              organizationId={organizationId}
+              term={suggestionTerm}
+              onNavigate={onClose}
+            />
+          ) : null}
         </div>
       ) : (
         /* 2. IDLE / EMPTY QUERY MODE: Recent Searches, Trending, Popular Shortcuts */
@@ -133,7 +102,7 @@ export function SearchDropdownPanel({
                   </span>
                 </div>
                 <button
-                  className="font-label-sm text-[11px] text-outline hover:text-primary active:scale-95 transition-all cursor-pointer underline underline-offset-2"
+                  className="font-label-sm text-[11px] text-outline hover:text-primary active:scale-95 transition-colors duration-150 cursor-pointer underline underline-offset-2"
                   onClick={clearRecentSearches}
                   onMouseDown={(e) => e.preventDefault()}
                   type="button"
@@ -144,7 +113,7 @@ export function SearchDropdownPanel({
               <div className="flex flex-wrap gap-1.5">
                 {recentSearches.map((term) => (
                   <div
-                    className="group inline-flex items-center gap-1 rounded-full bg-surface-container px-3 py-1 font-label-sm text-xs text-on-surface transition-all duration-150 hover:bg-surface-container-high"
+                    className="group inline-flex items-center gap-1 rounded-full bg-surface-container px-3 py-1 font-label-sm text-xs text-on-surface transition-colors duration-150 hover:bg-surface-container-high"
                     key={term}
                   >
                     <button
@@ -157,7 +126,7 @@ export function SearchDropdownPanel({
                     </button>
                     <button
                       aria-label={`Remove ${term} from recent searches`}
-                      className="flex h-4 w-4 items-center justify-center rounded-full text-on-surface-variant/70 hover:bg-surface-variant hover:text-primary active:scale-90 transition-all cursor-pointer"
+                      className="flex h-4 w-4 items-center justify-center rounded-full text-on-surface-variant/70 hover:bg-surface-variant hover:text-primary active:scale-90 transition-colors duration-150 cursor-pointer"
                       onClick={() => removeRecentSearch(term)}
                       onMouseDown={(e) => e.preventDefault()}
                       type="button"
@@ -190,7 +159,7 @@ export function SearchDropdownPanel({
             <div className="flex flex-wrap gap-1.5">
               {TRENDING_SEARCH_SUGGESTIONS.map((item) => (
                 <button
-                  className="group inline-flex items-center gap-1.5 rounded-full bg-surface-container px-3.5 py-1.5 font-label-sm text-xs text-on-surface transition-all duration-150 hover:scale-[1.02] hover:bg-primary-fixed hover:text-on-primary-fixed active:scale-95 cursor-pointer border border-transparent hover:border-primary-fixed-dim"
+                  className="group inline-flex items-center gap-1.5 rounded-full bg-surface-container px-3.5 py-1.5 font-label-sm text-xs text-on-surface transition-colors duration-150 hover:scale-[1.02] hover:bg-primary-fixed hover:text-on-primary-fixed active:scale-95 cursor-pointer border border-transparent hover:border-primary-fixed-dim"
                   key={item.term}
                   onClick={() => onSelectTerm(item.term)}
                   onMouseDown={(e) => e.preventDefault()}

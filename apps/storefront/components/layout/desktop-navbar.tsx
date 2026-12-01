@@ -27,6 +27,7 @@ export type DesktopNavbarProps = {
   categories?: readonly StorefrontCategoryDto[] | undefined;
   className?: string | undefined;
   onOpenCart?: (() => void) | undefined;
+  organizationId?: string | undefined;
   responsive?: boolean | undefined;
   storeName?: string | undefined;
   wishlistCount?: number | undefined;
@@ -194,6 +195,7 @@ export function DesktopNavbar({
   cartCount: initialCartCount,
   className,
   onOpenCart,
+  organizationId,
   responsive = true,
   storeName = 'Maevelle',
 }: DesktopNavbarProps) {
@@ -458,6 +460,7 @@ export function DesktopNavbar({
               {isSearchFocused && (
                 <div className="absolute left-0 right-0 top-full mt-2.5 z-50 animate-in fade-in-0 zoom-in-95 slide-in-from-top-2 duration-150">
                   <SearchDropdownPanel
+                    organizationId={organizationId}
                     onClose={() => setIsSearchFocused(false)}
                     onSelectTerm={handleSelectSearchSuggestion}
                     query={searchQuery}

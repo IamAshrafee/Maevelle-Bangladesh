@@ -8,7 +8,7 @@
 - `apps/storefront/components/navigation`: narrow interactive navigation islands.
 - `apps/storefront/features/<domain>`: domain-specific components, state, and helpers. Feature code stays local until reuse is demonstrated.
 - `apps/storefront/lib/api/server`: server-only reads of Fastify APIs, API-envelope validation, errors, and cache policy.
-- `apps/storefront/lib/api/client`: browser request/error normalization for interactive mutations.
+- `apps/storefront/lib/api/client`: browser request and error normalization for API reads and writes.
 - `apps/storefront/lib/seo`: canonical URL, route policy, and safe structured-data construction.
 - `apps/storefront/lib/analytics`: vendor-neutral commerce identity, consent, and browser event hand-off.
 - `apps/storefront/lib/media`, `format`, `env`: focused cross-feature utilities.
@@ -23,13 +23,15 @@ Avoid barrel files on hot client paths. Import implementation files directly so 
 
 Server Components own store context, navigation categories, initial catalog/search results, product content, policy content, metadata, and structured data. React `cache()` deduplicates identical reads during one render. Server code calls Fastify directly through `STOREFRONT_INTERNAL_API_URL`; it does not loop through the public Next/Caddy route.
 
-The root shell is request-rendered because Fastify is a separate runtime service and is not available during the Storefront image build. Explicit `fetch` cache windows still reuse safe public reads across requests. This avoids binding a container image to build-time database/API availability while preserving server-rendered HTML.
+The root shell is request-rendered because Fastify is a separate runtime service and is not available during the Storefront image build. Most public API reads use `no-store`. Compare effective runtime behavior before relying on cross-request cache reuse. This avoids binding a container image to build-time database/API availability while preserving server-rendered HTML.
 
 Client Components are limited to mobile navigation state, cart count, PDP option/gallery/cart interaction, reviews interaction, checkout, order tracking, and other browser workflows. The current PDP, Cart, Checkout, order confirmation/tracking, and review submission clients are retained because they contain real interaction behavior; they should be decomposed during their dedicated page tasks rather than mechanically converted.
 
 The global `StorefrontContextProvider` was removed. It previously forced hydration and a serial browser chain of context, categories, then products. Shared public context is now server data; client mutations receive only the identifiers they need.
 
 ## Data access and errors
+
+[TanStack Query and the Storefront API plan](api-data-management.md) define browser read ownership, publication freshness, shopper scope, and rollout verification.
 
 `requestStorefrontApi` is the server boundary. It resolves the internal origin, requests JSON, verifies the `ApiEnvelope`, and throws `StorefrontApiError` with normalized status/code semantics. Catalog functions own endpoint construction and freshness. `requestStorefrontClient` provides the corresponding browser envelope/error boundary.
 

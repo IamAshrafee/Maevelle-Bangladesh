@@ -49,7 +49,7 @@ export function PdpCommercialHeader({
       <div className="flex items-center gap-2">
         {count > 0 ? (
           <a
-            href="#reviews-mobile"
+            href="#reviews"
             className="inline-flex items-center gap-1.5 bg-[#faf2ee] hover:bg-[#eee7e3] px-2.5 py-1 rounded-full no-underline transition-colors"
             aria-label={`Rated ${avg} out of 5, ${count} reviews`}
           >
@@ -59,7 +59,7 @@ export function PdpCommercialHeader({
           </a>
         ) : (
           <a
-            href="#reviews-mobile"
+            href="#reviews"
             className="inline-flex items-center gap-1.5 bg-[#faf2ee] hover:bg-[#eee7e3] px-2.5 py-1 rounded-full no-underline text-primary text-[11px] font-semibold transition-colors"
           >
             <StarIcon size={13} className="text-[#9e2a4b]" />
