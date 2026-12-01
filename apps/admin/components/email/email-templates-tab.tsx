@@ -200,7 +200,7 @@ export function EmailTemplatesTab({ templates, policies }: EmailTemplatesTabProp
             </div>
 
             {/* Data Source Switcher */}
-            <div className="mt-3 flex flex-wrap items-center gap-3 pt-2 border-t">
+            {!selectedTemplate?.key.startsWith('shopper-') && <div className="mt-3 flex flex-wrap items-center gap-3 pt-2 border-t">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-medium text-muted-foreground">Data source:</span>
                 <div className="flex rounded-md border bg-background p-0.5 text-xs shadow-2xs">
@@ -279,7 +279,7 @@ export function EmailTemplatesTab({ templates, policies }: EmailTemplatesTabProp
                   </Button>
                 </form>
               )}
-            </div>
+            </div>}
           </DialogHeader>
 
           {/* Dialog Body with Preview Frame */}

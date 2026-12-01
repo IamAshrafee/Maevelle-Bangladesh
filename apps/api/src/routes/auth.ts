@@ -52,8 +52,10 @@ import { registerRecommendationRoutes } from './recommendations.js';
 import { registerWishlistRoutes } from './wishlist.js';
 import { registerAccountWishlistRoutes } from './account-wishlist.js';
 import { registerAccountWishlistShareRoutes } from './account-wishlist-shares.js';
+import { registerAdminShopperAccounts } from './admin-shopper-accounts.js';
 import { registerShopperAuthRoutes } from './shopper-auth.js';
-import { createShopperAuthEmailSender, type ShopperAuthEmailSender } from '../auth/shopper-auth.js';
+import type { ShopperAuthEmailSender } from '../auth/shopper-auth.js';
+import { createShopperAuthEmailSender, shopperEmailReady } from '../auth/shopper-email.js';
 import { registerFacebookMessagingRoutes } from './facebook-messaging.js';
 import { registerInstagramMessagingRoutes } from './instagram-messaging.js';
 
@@ -174,12 +176,12 @@ export function registerAuthRoutes(
       await assertShareRecoveryKeysAvailable(database.db, wishlistKey);
     });
   registerWishlistRoutes(app, database, config.storefrontOrganizationCode, wishlistKey);
-  const shopperSender = shopperAuthEmailSender ?? createShopperAuthEmailSender(config);
-  const resolveShopper = registerShopperAuthRoutes(app, config, database, shopperSender);
-  if (shopperSender) {
-    registerAccountWishlistRoutes(app, database, resolveShopper);
-    registerAccountWishlistShareRoutes(app, database, resolveShopper, wishlistKey, config.betterAuthSecret);
-  }
+  const shopperSender = shopperAuthEmailSender ?? createShopperAuthEmailSender(config, database);
+  const resolveShopper = registerShopperAuthRoutes(app, config, database, shopperSender,
+    shopperAuthEmailSender ? async () => true : () => shopperEmailReady(config, database));
+  registerAdminShopperAccounts(app, database, auth, config, shopperAuthEmailSender);
+  registerAccountWishlistRoutes(app, database, resolveShopper);
+  registerAccountWishlistShareRoutes(app, database, resolveShopper, wishlistKey, config.betterAuthSecret);
   registerMediaRoutes(app, database, auth, objectStorage, {
     maxUploadBytes: config.mediaMaxUploadBytes,
     uploadExpirySeconds: config.mediaUploadExpirySeconds,

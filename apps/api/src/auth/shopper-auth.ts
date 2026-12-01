@@ -1,16 +1,23 @@
 import { createHmac } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { hmacSha256 } from '@maevelle/security';
 import { betterAuth } from 'better-auth';
-import { Resend } from 'resend';
+import { APIError } from 'better-auth/api';
+import { verifyJWT } from 'better-auth/crypto';
 
 import type { RuntimeConfig } from '@maevelle/config';
-import type { DatabaseClient } from '@maevelle/database';
+import { sql, type DatabaseClient } from '@maevelle/database';
+import { resolveStorefrontContext } from '@maevelle/database/storefront';
 import { createAuthSecondaryStorage } from './secondary-storage.js';
 
 export interface ShopperAuthEmail {
   readonly to: string;
   readonly subject: string;
   readonly text: string;
+  readonly organizationId: string;
+  readonly userId: string;
+  readonly kind: 'verification' | 'reset';
+  readonly url: string;
 }
 
 export type ShopperAuthEmailSender = (message: ShopperAuthEmail) => Promise<void>;
@@ -24,48 +31,106 @@ export function shopperSessionStorageHash(secret: string, token: string): string
   return hmacSha256(realmSecret(secret), token);
 }
 
-/** Production delivery uses the existing Resend configuration; tests inject a local mailbox. */
-export function createShopperAuthEmailSender(config: RuntimeConfig): ShopperAuthEmailSender | null {
-  if (!config.emailEnabled || config.emailProvider !== 'resend' || !config.resendApiKey)
-    return null;
-  const resend = new Resend(config.resendApiKey);
-  return async ({ to, subject, text }) => {
-    if (
-      config.emailEnvironment !== 'production' &&
-      !config.emailAllowedTestRecipients.includes(to.toLowerCase())
-    )
-      throw new Error('Shopper authentication email recipient is not allowed in this environment.');
-    const result = await resend.emails.send({
-      from: `${config.emailFromName} <${config.emailFromAddress}>`,
-      to,
-      replyTo: config.emailReplyTo,
-      subject,
-      text,
-    });
-    if (result.error) throw new Error('Shopper authentication email delivery failed.');
+export function shopperResetIdentifier(secret: string, raw: string): string {
+  return hmacSha256(realmSecret(secret), raw);
+}
+
+export async function shopperVerificationEmail(
+  secret: string,
+  token: string,
+): Promise<string | null> {
+  const payload = await verifyJWT(token, realmSecret(secret));
+  return typeof payload?.email === 'string' && !payload.updateTo ? payload.email : null;
+}
+
+export interface ShopperLoginObservation {
+  readonly id: string;
+  readonly version: number;
+}
+
+export interface ShopperAuth {
+  handler(request: Request, login?: ShopperLoginObservation | null): Promise<Response>;
+  readonly api: {
+    getSession(input: { headers: Headers }): Promise<{
+      user: { id: string; emailVerified: boolean };
+      session: { token: string; shopperSessionVersion?: number | null | undefined };
+    } | null>;
+    signUpEmail(input: {
+      body: { email: string; password: string; name: string };
+    }): Promise<{ user: { id: string } }>;
+    requestPasswordReset(input: { body: { email: string; redirectTo: string } }): Promise<unknown>;
+    sendVerificationEmail(input: {
+      body: { email: string; callbackURL: string };
+    }): Promise<unknown>;
   };
 }
 
-/**
- * Separate cookie and secondary-storage namespaces prevent a copied Admin
- * session cookie from authenticating in the shopper realm.
- */
 export function createShopperAuth(
   config: RuntimeConfig,
   database: DatabaseClient,
   sendEmail: ShopperAuthEmailSender,
-) {
+): ShopperAuth {
   const secret = realmSecret(config.betterAuthSecret);
-  return betterAuth({
+  const organization = async () =>
+    (await resolveStorefrontContext(database.db, config.storefrontOrganizationCode))
+      ?.organizationId;
+  const identity = async (userId: string) =>
+    (
+      await sql<{
+        shopper_organization_id: string;
+        shopper_session_version: number;
+        status: string;
+      }>`
+      select shopper_organization_id::text,shopper_session_version,status
+      from iam.shopper_login_users where id=${userId}::uuid
+    `.execute(database.db)
+    ).rows[0];
+
+  const requestScope = new AsyncLocalStorage<{
+    pending: Array<() => Promise<void>>;
+    login: ShopperLoginObservation | null | undefined;
+  }>();
+  async function deliver(
+    kind: ShopperAuthEmail['kind'],
+    user: { id: string; email: string },
+    url: string,
+  ) {
+    const queue = requestScope.getStore()?.pending;
+    if (queue) {
+      queue.push(() => deliver(kind, user, url));
+      return;
+    }
+    const [shopper, organizationId] = await Promise.all([identity(user.id), organization()]);
+    if (
+      !organizationId ||
+      shopper?.shopper_organization_id !== organizationId ||
+      shopper.status !== 'ACTIVE'
+    )
+      return;
+    const subject =
+      kind === 'verification' ? 'Verify your Maevelle account' : 'Reset your Maevelle password';
+    await sendEmail({
+      to: user.email,
+      subject,
+      text: `${subject}. This link expires in 15 minutes:\n${url}`,
+      organizationId,
+      userId: user.id,
+      kind,
+      url,
+    });
+  }
+
+  const auth = betterAuth({
     appName: 'Maevelle Storefront',
-    baseURL: config.authBaseUrl,
+    logger: { disabled: true },
+    baseURL: new URL(config.authBaseUrl).origin,
     basePath: '/shopper-auth',
     secret,
     trustedOrigins: [new URL(config.storefrontBaseUrl).origin],
-    database: { db: database.db, type: 'postgres', casing: 'snake' },
+    database: { db: database.db, type: 'postgres', casing: 'snake', transaction: true },
     advanced: { cookiePrefix: 'maevelle-shopper', database: { generateId: false } },
     user: {
-      modelName: 'iam.users',
+      modelName: 'iam.shopper_login_users',
       fields: { emailVerified: 'email_verified', createdAt: 'created_at', updatedAt: 'updated_at' },
       additionalFields: {
         emailNormalized: {
@@ -75,10 +140,24 @@ export function createShopperAuth(
           input: false,
           returned: false,
         },
+        shopperOrganizationId: {
+          type: 'string',
+          fieldName: 'shopper_organization_id',
+          required: false,
+          input: false,
+          returned: false,
+        },
+        shopperVerifiedAt: {
+          type: 'date',
+          fieldName: 'shopper_verified_at',
+          required: false,
+          input: false,
+          returned: false,
+        },
       },
     },
     account: {
-      modelName: 'iam.auth_accounts',
+      modelName: 'iam.shopper_auth_accounts',
       fields: {
         accountId: 'account_id',
         providerId: 'provider_id',
@@ -93,7 +172,11 @@ export function createShopperAuth(
       },
     },
     verification: {
-      modelName: 'iam.auth_verifications',
+      modelName: 'iam.shopper_auth_verifications',
+      storeInDatabase: true,
+      storeIdentifier: {
+        hash: async (identifier) => shopperResetIdentifier(config.betterAuthSecret, identifier),
+      },
       fields: { expiresAt: 'expires_at', createdAt: 'created_at', updatedAt: 'updated_at' },
     },
     session: {
@@ -103,6 +186,41 @@ export function createShopperAuth(
       cookieCache: { enabled: false },
       storeSessionInDatabase: false,
       preserveSessionInDatabase: false,
+      additionalFields: {
+        shopperSessionVersion: { type: 'number', required: false, input: false },
+      },
+    },
+    databaseHooks: {
+      user: {
+        create: {
+          before: async () => {
+            const organizationId = await organization();
+            if (!organizationId) throw new APIError('SERVICE_UNAVAILABLE');
+            return { data: { shopperOrganizationId: organizationId } };
+          },
+        },
+        update: {
+          before: async (user) =>
+            user.emailVerified === true ? { data: { shopperVerifiedAt: new Date() } } : undefined,
+        },
+      },
+      session: {
+        create: {
+          before: async ({ userId }) => {
+            const [shopper, organizationId] = await Promise.all([identity(userId), organization()]);
+            const observed = requestScope.getStore()?.login;
+            if (
+              !organizationId ||
+              shopper?.shopper_organization_id !== organizationId ||
+              shopper.status !== 'ACTIVE' ||
+              (observed !== undefined &&
+                (observed?.id !== userId || observed.version !== shopper.shopper_session_version))
+            )
+              throw new APIError('UNAUTHORIZED', { message: 'Email or password is incorrect.' });
+            return { data: { shopperSessionVersion: shopper.shopper_session_version } };
+          },
+        },
+      },
     },
     secondaryStorage: createAuthSecondaryStorage({
       database,
@@ -115,30 +233,29 @@ export function createShopperAuth(
       sendOnSignIn: false,
       autoSignInAfterVerification: false,
       expiresIn: 900,
-      sendVerificationEmail: async ({ user, url }) => {
-        await sendEmail({
-          to: user.email,
-          subject: 'Verify your Maevelle account',
-          text: `Open this link to verify your Maevelle account. It expires in 15 minutes:\n${url}`,
-        });
-      },
+      sendVerificationEmail: ({ user, url }) => deliver('verification', user, url),
     },
     emailAndPassword: {
       enabled: true,
-      disableSignUp: false,
       requireEmailVerification: true,
       autoSignIn: false,
       minPasswordLength: 12,
       maxPasswordLength: 128,
       resetPasswordTokenExpiresIn: 900,
       revokeSessionsOnPasswordReset: true,
-      sendResetPassword: async ({ user, url }) => {
-        await sendEmail({
-          to: user.email,
-          subject: 'Reset your Maevelle password',
-          text: `Open this link to reset your Maevelle password. It expires in 15 minutes:\n${url}`,
-        });
-      },
+      sendResetPassword: ({ user, url }) => deliver('reset', user, url),
     },
   });
+
+  return {
+    api: auth.api,
+    async handler(request: Request, login?: ShopperLoginObservation | null) {
+      const pending: Array<() => Promise<void>> = [];
+      // Signup invokes the callback inside Better Auth's transaction. The
+      // durable email queue reads that user after the write commits.
+      const response = await requestScope.run({ pending, login }, () => auth.handler(request));
+      if (response.ok) for (const send of pending) await send();
+      return response;
+    },
+  };
 }

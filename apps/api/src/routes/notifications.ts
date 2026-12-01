@@ -3,6 +3,7 @@ import { Type } from 'typebox';
 import type { RuntimeConfig } from '@maevelle/config';
 import type { DatabaseClient } from '@maevelle/database';
 import * as notifications from '@maevelle/database/notifications';
+import { shopperEmailReady } from '../auth/shopper-email.js';
 import { resolveEmailSettings, resolveStorefrontSettings } from '@maevelle/database/settings';
 import { findActiveAdminContext } from '@maevelle/database/platform';
 import type { createAuth } from '../auth/auth.js';
@@ -823,7 +824,7 @@ export function registerNotificationRoutes(
   app.get('/admin/email/templates', async (req, reply) => {
     const a = await admin(database, auth, req.headers, 'notifications.view');
     if (!a) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Forbidden.' } });
-    return { data: notifications.listTransactionalEmailTemplates() };
+    return { data: [...notifications.listTransactionalEmailTemplates(), ...notifications.shopperEmailTemplates] };
   });
   app.post(
     '/admin/email/templates/:notificationType/preview',
@@ -842,6 +843,9 @@ export function registerNotificationRoutes(
       const body = (req.body ?? {}) as { orderId?: string; fixtureKey?: string };
       const reqOrderId = body.orderId?.trim();
       const reqFixtureKey = body.fixtureKey?.trim();
+      const notificationType = (req.params as { notificationType: string }).notificationType;
+      if (notifications.isShopperEmailType(notificationType))
+        return { data: { ...notifications.renderShopperAuthEmail(notificationType), intendedRecipient: null, isSampleFixture: true } };
       try {
         return {
           data: await notifications.previewOrderEmail(database.db, {
@@ -1087,6 +1091,7 @@ export function registerNotificationRoutes(
     return {
       data: {
         provider: emailRes.settings.provider,
+        shopperEmailReady: await shopperEmailReady(config, database, a.organizationId),
         environment: emailRes.readiness.environment,
         enabled: emailRes.settings.enabled,
         from: `${emailRes.settings.fromName} <${emailRes.settings.fromAddress}>`,
@@ -1665,6 +1670,7 @@ export function registerNotificationRoutes(
         .code(400)
         .send({ error: { code: 'INVALID_WEBHOOK', message: 'Webhook signature is invalid.' } });
     }
+    if (event.type === 'email.clicked' || event.type === 'email.opened') return reply.code(204).send();
     try {
       await notifications.ingestResendWebhook(database.db, {
         providerEventId: id,

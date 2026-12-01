@@ -56,7 +56,7 @@ export function createAuth(
     },
     advanced: { database: { generateId: false } },
     user: {
-      modelName: 'iam.users',
+      modelName: 'iam.staff_login_users',
       fields: {
         emailVerified: 'email_verified',
         createdAt: 'created_at',

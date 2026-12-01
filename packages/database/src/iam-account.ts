@@ -673,7 +673,7 @@ export async function requestUserEmailChange(
 
   const collisionResult = await sql<{ id: string }>`
     select id::text from iam.users
-    where email_normalized = ${newEmail}
+    where auth_realm='STAFF' and email_normalized = ${newEmail}
       and id != ${input.userId}::uuid
     limit 1
   `.execute(db);
@@ -780,7 +780,7 @@ export async function confirmUserEmailChange(
   return db.transaction().execute(async (tx) => {
     const collision = await sql<{ id: string }>`
       select id::text from iam.users
-      where email_normalized = ${targetEmail}
+      where auth_realm='STAFF' and email_normalized = ${targetEmail}
         and id != ${input.userId}::uuid
       limit 1
     `.execute(tx);

@@ -19,6 +19,21 @@ export async function lockShopperSession(
     );
 }
 
+export async function shopperSessionIsLive(
+  db: Kysely<DatabaseSchema>,
+  owner: { readonly sessionKeyHash?: string },
+): Promise<boolean> {
+  if (!owner.sessionKeyHash) return true;
+  if (db.isTransaction) await lockShopperSession(db, owner.sessionKeyHash);
+  const active = await sql`select 1 from iam.auth_kv_store session
+    where session.key_hash=${owner.sessionKeyHash} and session.encrypted_value is not null
+      and session.expires_at>clock_timestamp()
+      and not exists(select 1 from iam.shopper_revoked_storage_keys where key_hash=session.key_hash)`.execute(
+    db,
+  );
+  return active.rows.length > 0;
+}
+
 /** A refresh started before logout must never resurrect its revoked capability. */
 export async function setShopperStorageValue(
   db: Kysely<DatabaseSchema>,

@@ -35,6 +35,7 @@ export function EmailOperationsConsole() {
 
   // Active tab state driven by URL or default 'overview'
   const activeTab = (searchParams.get('tab') as EmailTabKey) || 'overview';
+  const shopperSourceId = searchParams.get('sourceId');
 
   // Filters & Pagination for Activity Tab
   const [page, setPage] = useState(1);
@@ -98,6 +99,7 @@ export function EmailOperationsConsole() {
         page: String(page),
         pageSize: String(pageSize),
       });
+      if (shopperSourceId) activityParams.set('sourceId', shopperSourceId);
       if (statusFilter) activityParams.set('status', statusFilter);
       if (eventFilter) activityParams.set('notificationType', eventFilter);
       if (triggerFilter) activityParams.set('triggerType', triggerFilter);
@@ -121,7 +123,7 @@ export function EmailOperationsConsole() {
         setActivityLoading(false);
       }
     }
-  }, [page, pageSize, statusFilter, eventFilter, triggerFilter, searchQuery]);
+  }, [page, pageSize, statusFilter, eventFilter, triggerFilter, searchQuery, shopperSourceId]);
 
   // Comprehensive reload of all metadata and current activity page
   const reloadAll = useCallback(async () => {
@@ -132,6 +134,7 @@ export function EmailOperationsConsole() {
         page: String(page),
         pageSize: String(pageSize),
       });
+      if (shopperSourceId) activityParams.set('sourceId', shopperSourceId);
       if (statusFilter) activityParams.set('status', statusFilter);
       if (eventFilter) activityParams.set('notificationType', eventFilter);
       if (triggerFilter) activityParams.set('triggerType', triggerFilter);
@@ -184,6 +187,7 @@ export function EmailOperationsConsole() {
     eventFilter,
     triggerFilter,
     searchQuery,
+    shopperSourceId,
     searchParams,
     selectedDetail,
     inspectEmail,

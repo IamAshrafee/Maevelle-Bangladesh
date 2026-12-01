@@ -1,3 +1,13 @@
+## Storefront shopper account access
+
+Registration, verification, sign-in, reset, and sign-out now have separate shopper credential
+authority and connect to Admin Shopper Accounts and the existing Email Operations queue.
+Fresh development installations provision the schema without a legacy credential backfill.
+Focused API, commerce, notification, and SEO tests passed on disposable databases. Local browser
+checks covered signup, email confirmation, login, logout, reset-link landing, and Admin access.
+The hosted acceptance checkpoint requires the canonical HTTPS origin, a verified Resend sending
+domain, real test inbox delivery, and signed webhook evidence.
+
 ## Shop All
 
 Browse availability now classifies each product within its matching variant

@@ -426,7 +426,7 @@ export async function acceptMembershipInvitation(
 
     let user = (
       await sql<{ id: string }>`
-        select id::text from iam.users where email_normalized = ${invitation.email_normalized} for update
+        select id::text from iam.users where auth_realm='STAFF' and email_normalized = ${invitation.email_normalized} for update
       `.execute(tx)
     ).rows[0];
     if (!user) {

@@ -278,9 +278,9 @@ it('actual shopper A/B/logout/invalid-session/mapping-failure never attaches or 
     });
     expect(signup.statusCode).toBe(200);
     const link = new URL(mailbox.at(-1)!.text.match(/https?:\/\/\S+/)![0]);
-    expect([200, 302]).toContain(
-      (await real.inject({ method: 'GET', url: link.pathname + link.search })).statusCode,
-    );
+    const verify = await real.inject({ method: 'POST', url: '/shopper-auth/verify-email', headers: headers(''),
+      payload: { token: link.searchParams.get('token') } });
+    expect(verify.statusCode, verify.body).toBe(200);
     const login = await real.inject({
       method: 'POST',
       url: '/shopper-auth/sign-in/email',
@@ -289,7 +289,8 @@ it('actual shopper A/B/logout/invalid-session/mapping-failure never attaches or 
     });
     expect(login.statusCode).toBe(200);
     const cookie = String(login.headers['set-cookie']).split(';')[0]!;
-    identities.push({ cookie, userId: login.json().user.id });
+    const identity = await sql<{ id: string }>`select id::text from iam.shopper_login_users where email=${email}`.execute(isolated.database.db);
+    identities.push({ cookie, userId: identity.rows[0]!.id });
   }
   for (const identity of identities) {
     for (const [method, url] of [

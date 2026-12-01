@@ -1,6 +1,7 @@
 import { sql, type Kysely } from 'kysely';
 import type { AccountCartViewDto } from '@maevelle/contracts';
 import type { DatabaseSchema } from '../index.js';
+import { shopperSessionIsLive } from '../shopper-session-fence.js';
 import { checkedVersion, type ResolvedCart } from './context.js';
 import { CartDomainError } from './errors.js';
 import { evaluateCart } from './queries.js';
@@ -12,6 +13,8 @@ export async function assertActiveCartAccount(
   owner: AccountCartAuthority,
   lock: boolean,
 ): Promise<void> {
+  if (!(await shopperSessionIsLive(db, owner)))
+    throw new CartDomainError('OWNER_CHANGED', 'Account Cart authority is unavailable.');
   // Match CRM's customer-before-account lock order during ownership changes.
   if (lock) {
     const customer = await sql`
@@ -30,7 +33,8 @@ export async function assertActiveCartAccount(
     where account.organization_id=${owner.organizationId} and account.id=${owner.accountId}
       and account.customer_id=${owner.customerId} and account.user_id=${owner.userId} and account.status='ACTIVE'
       and customer.status='ACTIVE' and shopper.status='ACTIVE' and shopper.email_verified
-    ${lock ? sql`for share of account` : sql``}
+      and (${owner.sessionVersion ?? null}::integer is null or shopper.shopper_session_version=${owner.sessionVersion ?? null})
+    ${lock ? sql`for share of account,shopper` : sql``}
   `.execute(db);
   if (!result.rows.length)
     throw new CartDomainError('OWNER_CHANGED', 'Account Cart authority is unavailable.');

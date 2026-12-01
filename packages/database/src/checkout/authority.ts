@@ -43,7 +43,8 @@ export async function lockCheckoutAuthority(
       tx,
     );
   const user =
-    await sql`select id from iam.users where id=${owner.userId} and status='ACTIVE' and email_verified for share`.execute(
+    await sql`select id from iam.users where id=${owner.userId} and status='ACTIVE' and email_verified
+      and (${owner.sessionVersion ?? null}::integer is null or shopper_session_version=${owner.sessionVersion ?? null}) for share`.execute(
       tx,
     );
   if (!customer.rows.length || !account.rows.length || !user.rows.length)

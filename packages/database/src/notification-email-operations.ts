@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isShopperEmailType } from './shopper-auth-email.js';
 import { sql, type Kysely } from 'kysely';
 import type { DatabaseSchema } from './index.js';
 import { appendAuditEvent } from './platform.js';
@@ -922,6 +923,7 @@ export async function retryEmailNotification(
       id: string;
     }>`update notifications.notifications n set status='QUEUED',failure_code=null,failure_message=null,queued_at=now(),updated_at=now()
       where n.organization_id=${input.organizationId} and n.id=${input.notificationId}::uuid and n.channel='EMAIL' and n.status='FAILED'
+        and (n.expires_at is null or n.expires_at>now())
         and exists(select 1 from notifications.delivery_attempts latest where latest.notification_id=n.id and latest.retryable
           and latest.attempt_number=(select max(candidate.attempt_number) from notifications.delivery_attempts candidate where candidate.notification_id=n.id))
       returning id`.execute(tx);
@@ -1035,8 +1037,10 @@ export async function getEmailNotification(
   const latestAttempt = Array.isArray(n.attempts)
     ? (n.attempts.at(-1) as { retryable?: boolean } | undefined)
     : undefined;
-  const canRetry = n.status === 'FAILED' && latestAttempt?.retryable === true;
-  const canResend =
+  const shopperEmail = isShopperEmailType(n.notification_type);
+  const canRetry = n.status === 'FAILED' && latestAttempt?.retryable === true &&
+    (!n.expires_at || new Date(String(n.expires_at)).getTime() > Date.now());
+  const canResend = !shopperEmail &&
     ['DELIVERED', 'SENT', 'FAILED', 'BOUNCED'].includes(n.status) && Boolean(n.intended_recipient);
   const canPreview = Boolean(n.rendered_html);
   return {
@@ -1051,7 +1055,7 @@ export async function getEmailNotification(
         : 'Only failed notifications can be retried.',
       resendReason: canResend
         ? 'Send a new audited copy of this email to the customer.'
-        : 'Resend requires an intended recipient and non-pending status.',
+        : shopperEmail ? 'Request a new link from Shopper Accounts.' : 'Resend requires an intended recipient and non-pending status.',
     },
   };
 }

@@ -2,6 +2,7 @@ import { recordWishlistOutcome } from '../analytics/wishlist/events.js';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import { createHash } from 'node:crypto';
 import type { DatabaseSchema } from '../index.js';
+import { shopperSessionIsLive } from '../shopper-session-fence.js';
 import type {
   WishlistItemDto,
   WishlistPageDto,
@@ -14,6 +15,8 @@ import type {
 export interface WishlistOwner {
   readonly organizationId: string;
   readonly accountId: string;
+  readonly sessionVersion?: number;
+  readonly sessionKeyHash?: string;
 }
 
 export class AccountWishlistError extends Error {
@@ -193,6 +196,8 @@ async function getList(
   owner: WishlistOwner,
   create: boolean,
 ): Promise<ListRow> {
+  if (!(await shopperSessionIsLive(db, owner)))
+    throw new AccountWishlistError('FORBIDDEN', 'Shopper account is unavailable.');
   const account = await sql<{ id: string }>`
     select account.id::text
     from customers.customer_accounts account
@@ -202,6 +207,7 @@ async function getList(
     where account.organization_id=${owner.organizationId} and account.id=${owner.accountId}::uuid
       and account.status='ACTIVE' and customer.status='ACTIVE'
       and user_identity.status='ACTIVE' and user_identity.email_verified=true
+      and (${owner.sessionVersion ?? null}::integer is null or user_identity.shopper_session_version=${owner.sessionVersion ?? null})
     for share of account,customer,user_identity
   `.execute(db);
   if (!account.rows.length)

@@ -188,6 +188,8 @@ export function EmailActivityTab({
               aria-label="Filter by business event"
             >
               <NativeSelectOption value="">All Events</NativeSelectOption>
+              <NativeSelectOption value="SHOPPER_ACCOUNT_VERIFICATION">Shopper account verification</NativeSelectOption>
+              <NativeSelectOption value="SHOPPER_PASSWORD_RESET">Shopper password reset</NativeSelectOption>
               <NativeSelectOption value="ORDER_PLACED">Order Received</NativeSelectOption>
               <NativeSelectOption value="ORDER_CONFIRMED">Order Confirmed</NativeSelectOption>
               <NativeSelectOption value="PAYMENT_VERIFIED">Payment Confirmed</NativeSelectOption>

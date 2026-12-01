@@ -415,6 +415,18 @@ export const ROUTE_REGISTRY: readonly RouteEntry[] = [
     icon: 'users',
   },
   {
+    pattern: '/customers/shopper-accounts',
+    href: '/customers/shopper-accounts',
+    label: 'Shopper Accounts',
+    description: 'Monitor and manage Storefront account access.',
+    pillar: 'customers',
+    pageVariant: 'wide',
+    moduleId: 'customers',
+    capability: 'customers.view',
+    breadcrumbParent: '/customers',
+    icon: 'shield-check',
+  },
+  {
     pattern: '/customers/identities',
     href: '/customers/identities',
     label: 'Identities',
@@ -2151,6 +2163,12 @@ export const MODULE_NAV_CONFIGS: Record<ModuleNavId, readonly ModuleNavItem[]> =
       label: 'Duplicates',
       href: '/customers/duplicates',
       icon: 'users',
+      capability: 'customers.view',
+    },
+    {
+      label: 'Shopper accounts',
+      href: '/customers/shopper-accounts',
+      icon: 'shield-check',
       capability: 'customers.view',
     },
     {

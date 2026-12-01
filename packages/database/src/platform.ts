@@ -133,7 +133,7 @@ export async function findUserIdByEmail(
   email: string,
 ): Promise<string | undefined> {
   const result = await sql<{ id: string }>`
-    select id from iam.users where lower(email) = lower(${email}) limit 1
+    select id from iam.users where auth_realm='STAFF' and lower(email) = lower(${email}) limit 1
   `.execute(db);
   return result.rows[0]?.id;
 }

@@ -96,8 +96,8 @@ async function account() {
   });
   expect(signup.statusCode, signup.body).toBe(200);
   const url = new URL(mailbox.find((m) => m.to === email)!.text.match(/http[^\s]+/)![0]);
-  const verify = await app.inject({ method: 'GET', url: url.pathname + url.search });
-  expect([200, 302]).toContain(verify.statusCode);
+  const verify = await post('/shopper-auth/verify-email', { token: url.searchParams.get('token') });
+  expect(verify.statusCode, verify.body).toBe(200);
   const login = await post('/shopper-auth/sign-in/email', { email, password });
   expect(login.statusCode, login.body).toBe(200);
   const cookies = login.headers['set-cookie'];

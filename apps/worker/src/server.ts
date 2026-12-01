@@ -57,6 +57,7 @@ export async function startWorker(config: RuntimeConfig = loadConfig()): Promise
       ? {
           emailAdapter: createResendEmailProvider({
             apiKey: config.resendApiKey,
+            ...(config.emailEnvironment !== 'production' ? { shopperTestRecipients: config.emailAllowedTestRecipients } : {}),
             fromName: config.emailFromName,
             fromAddress: config.emailFromAddress,
             replyTo: config.emailReplyTo,

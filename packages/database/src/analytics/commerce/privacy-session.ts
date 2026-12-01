@@ -39,6 +39,7 @@ export async function lockPrivacyOwner(tx: Kysely<DatabaseSchema>, owner: Privac
       and a.user_id=${p.userId} and a.customer_id=${p.customerId} and a.status='ACTIVE'
     join customers.customers c on c.organization_id=a.organization_id and c.id=a.customer_id and c.status='ACTIVE'
     join iam.users u on u.id=a.user_id and u.status='ACTIVE' and u.email_verified
+      and (${p.sessionVersion ?? null}::integer is null or u.shopper_session_version=${p.sessionVersion ?? null})
     where s.key_hash=${p.sessionKeyHash} and s.encrypted_value is not null and s.expires_at>clock_timestamp()
       and not exists(select 1 from iam.shopper_revoked_storage_keys where key_hash=s.key_hash)
     for share of s,a,c,u`.execute(tx);

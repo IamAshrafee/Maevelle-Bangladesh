@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
 import type { DatabaseSchema } from '../index.js';
 import type { WishlistOwner } from './account.js';
+import { shopperSessionIsLive } from '../shopper-session-fence.js';
 import { type ShareEncryptionKey, openSealedShare, sealShare, shareToken, tokenDigest } from './share-crypto.js';
 import { appendAuditEvent } from '../platform.js';
 
@@ -11,6 +12,19 @@ export class ShareError extends Error {
   constructor(readonly code: 'INVALID_SELECTION' | 'NOT_FOUND' | 'CONFLICT', message: string) { super(message); }
 }
 export type ShareItem = { productId: string; preferredVariantId?: string | null };
+async function assertShopperShareAuthority(db: Kysely<DatabaseSchema>, owner: WishlistOwner, reserveCapacity = false) {
+  if (!(await shopperSessionIsLive(db, owner))) throw new ShareError('NOT_FOUND', 'Account not found.');
+  const account = await sql`select 1 from customers.customer_accounts account
+    join customers.customers customer on customer.organization_id=account.organization_id and customer.id=account.customer_id
+    join iam.users shopper on shopper.id=account.user_id
+    where account.organization_id=${owner.organizationId}::uuid and account.id=${owner.accountId}::uuid
+      and account.status='ACTIVE' and customer.status='ACTIVE' and shopper.status='ACTIVE' and shopper.email_verified
+      and (${owner.sessionVersion ?? null}::integer is null or shopper.shopper_session_version=${owner.sessionVersion ?? null})
+    ${db.isTransaction ? (reserveCapacity ? sql`for update of account for share of shopper` : sql`for share of account,shopper`) : sql``}
+  `.execute(db);
+  if (!account.rows.length) throw new ShareError('NOT_FOUND', 'Account not found.');
+}
+
 export type CreateOptions = { operationId: string; key: ShareEncryptionKey; expiresAt: string; owner?: WishlistOwner; selection?: 'all' | 'selected'; creationScope?: 'ALL' | 'SELECTED' };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const capability = /^[A-Za-z0-9_-]{43}$/;
@@ -37,6 +51,7 @@ export async function createShare(db: Kysely<DatabaseSchema>, organizationId: st
   const scope = options.owner?.accountId ?? 'guest';
   const requestDigest = hash({ selection, items, expiresAt, ...(options.creationScope ? { creationScope: options.creationScope } : {}) });
   return db.transaction().execute(async (tx) => {
+    if (options.owner) await assertShopperShareAuthority(tx, options.owner, true);
     await sql`select pg_advisory_xact_lock(hashtextextended(${`${organizationId}:${scope}:${options.operationId}`},0))`.execute(tx);
     const prior = await sql<{ request_digest: Buffer; response_ciphertext: Buffer | null; expires_at: Date }>`
       select request_digest,response_ciphertext,expires_at from wishlist.share_create_receipts
@@ -128,6 +143,7 @@ export async function createShare(db: Kysely<DatabaseSchema>, organizationId: st
 }
 
 export async function getAccountShares(db: Kysely<DatabaseSchema>, owner: WishlistOwner, limit = 30, before?: string) {
+  await assertShopperShareAuthority(db, owner);
   const rows = await sql<{ id: string; created_at: Date; expires_at: Date; revoked_at: Date | null; version: string; item_count: number }>`
     select share.id::text,share.created_at,share.expires_at,share.revoked_at,share.version::text,
       (select count(*)::int from wishlist.share_items item where item.organization_id=share.organization_id and item.share_id=share.id) item_count
@@ -141,6 +157,7 @@ export async function getAccountShares(db: Kysely<DatabaseSchema>, owner: Wishli
 }
 
 export async function getAccountShareLink(db: Kysely<DatabaseSchema>, owner: WishlistOwner, id: string, key: ShareEncryptionKey) {
+  await assertShopperShareAuthority(db, owner);
   const row = await sql<{ view_token_ciphertext: Buffer | null }>`select view_token_ciphertext from wishlist.shares
     where organization_id=${owner.organizationId} and owner_account_id=${owner.accountId}::uuid and id=${id}::uuid
       and revoked_at is null and expires_at>now()`.execute(db);
@@ -153,6 +170,7 @@ export async function getAccountShareLink(db: Kysely<DatabaseSchema>, owner: Wis
 export async function rotateAccountShareLink(db: Kysely<DatabaseSchema>, owner: WishlistOwner, id: string, key: ShareEncryptionKey, expectedVersion: number) {
   if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) throw fail('Invalid share version.');
   return db.transaction().execute(async (tx) => {
+    await assertShopperShareAuthority(tx, owner);
     const current = await sql<{ id: string; version: string }>`select id::text,version::text from wishlist.shares
       where organization_id=${owner.organizationId} and owner_account_id=${owner.accountId}::uuid
         and id=${id}::uuid and revoked_at is null and expires_at>now() for update`.execute(tx);
@@ -174,6 +192,7 @@ export async function manageAccountShare(db: Kysely<DatabaseSchema>, owner: Wish
   action: 'inspect' | 'revoke' | 'set-expiry', expiresAt?: string) {
   const desired = action === 'set-expiry' ? expiry(expiresAt ?? '') : null;
   return db.transaction().execute(async (tx) => {
+  await assertShopperShareAuthority(tx, owner);
   const before = await sql<{ version: string }>`select version::text from wishlist.shares where organization_id=${owner.organizationId} and owner_account_id=${owner.accountId}::uuid and id=${id}::uuid for update`.execute(tx);
   const result = await sql<{ id: string; expires_at: Date; revoked_at: Date | null; version: string }>`
     ${action === 'inspect' ? sql`select id::text,expires_at,revoked_at,version::text from wishlist.shares`
@@ -193,6 +212,7 @@ export async function manageAccountShare(db: Kysely<DatabaseSchema>, owner: Wish
 
 export async function claimGuestShare(db: Kysely<DatabaseSchema>, owner: WishlistOwner, id: string, manageToken: string) {
   return db.transaction().execute(async (tx) => {
+    await assertShopperShareAuthority(tx, owner);
     const row = await sql<{ owner_account_id: string | null; manage_token_digest: Buffer | null; claim_token_digest: Buffer | null;
       revoked_at: Date | null; expires_at: Date }>`select owner_account_id::text,manage_token_digest,claim_token_digest,revoked_at,expires_at
       from wishlist.shares where organization_id=${owner.organizationId} and id=${id}::uuid for update`.execute(tx);

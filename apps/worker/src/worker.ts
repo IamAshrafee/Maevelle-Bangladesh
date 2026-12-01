@@ -8,6 +8,7 @@ import {
   deliverPendingEmails,
   purgeExpiredNotificationHistory,
   reconcileUnmatchedEmailProviderEvents,
+  purgeExpiredShopperAuthEmail,
   type EmailAdapter,
   type SmsProvider,
   type SmsRuntimeOptions,
@@ -244,8 +245,11 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
           }),
         ),
         options.emailEnabled !== false
-          ? runJob(() => deliverPendingEmails(options.database.db, emailAdapter))
-          : Promise.resolve(0),
+          ? runJob(() => deliverPendingEmails(options.database.db, emailAdapter, 20, undefined, options.encryptionKey))
+          : runJob(async () => {
+              await purgeExpiredShopperAuthEmail(options.database.db);
+              return 0;
+            }),
         runJob(() => reconcileUnmatchedEmailProviderEvents(options.database.db)),
         smsProvider && smsRuntime
           ? runJob(() =>

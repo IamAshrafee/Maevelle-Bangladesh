@@ -387,8 +387,9 @@ describe('Cart API guest bootstrap and security with PostgreSQL', () => {
     });
     expect(signup.statusCode, signup.body).toBe(200);
     const link = new URL(mailbox.at(-1)!.text.match(/https?:\/\/\S+/)![0]);
-    const verify = await app.inject({ method: 'GET', url: link.pathname + link.search });
-    expect([200, 302]).toContain(verify.statusCode);
+    const verify = await app.inject({ method: 'POST', url: '/shopper-auth/verify-email', headers: headers(),
+      payload: { token: link.searchParams.get('token') } });
+    expect(verify.statusCode, verify.body).toBe(200);
     const login = await app.inject({
       method: 'POST',
       url: '/shopper-auth/sign-in/email',

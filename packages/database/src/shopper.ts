@@ -5,6 +5,7 @@ import { appendAuditEvent } from './platform.js';
 export interface ShopperPrincipal {
   /** Server-only live shopper session proof; never serialize in a DTO. */
   readonly sessionKeyHash?: string;
+  readonly sessionVersion?: number;
   readonly organizationId: string;
   readonly accountId: string;
   readonly customerId: string;
@@ -48,21 +49,39 @@ export async function resolveOrEnrollShopper(
   db: Kysely<DatabaseSchema>,
   organizationId: string,
   userId: string,
+  sessionVersion?: number,
 ): Promise<ShopperPrincipal | null> {
+  const authority =
+    sessionVersion === undefined
+      ? undefined
+      : await sql`select 1 from iam.shopper_login_users
+    where id=${userId}::uuid and shopper_organization_id=${organizationId}::uuid
+    and shopper_session_version=${sessionVersion} and status='ACTIVE' and email_verified`.execute(
+          db,
+        );
+  if (authority && !authority.rows.length) return null;
   // Established sessions are read-only. Holding a user lock while waiting for
   // an account lock inverts the authority locks taken by Wishlist mutations.
   const mapped = await findMappedShopper(db, organizationId, userId);
-  if (mapped !== undefined) return mapped;
+  if (mapped !== undefined)
+    return mapped
+      ? { ...mapped, ...(sessionVersion === undefined ? {} : { sessionVersion }) }
+      : null;
   return db.transaction().execute(async (tx) => {
     const identity = await sql<{ id: string; name: string }>`
       select id::text,name from iam.users
       where id=${userId}::uuid and status='ACTIVE' and email_verified=true
+        and (${sessionVersion ?? null}::integer is null or (auth_realm='SHOPPER'
+          and shopper_organization_id=${organizationId}::uuid and shopper_session_version=${sessionVersion ?? null}))
       for update
     `.execute(tx);
     const user = identity.rows[0];
     if (!user) return null;
     const existing = await findMappedShopper(tx, organizationId, userId);
-    if (existing !== undefined) return existing;
+    if (existing !== undefined)
+      return existing
+        ? { ...existing, ...(sessionVersion === undefined ? {} : { sessionVersion }) }
+        : null;
 
     const customer = await sql<{ id: string }>`
       insert into customers.customers
@@ -95,6 +114,12 @@ export async function resolveOrEnrollShopper(
         'customers.customer',${customerId}::uuid,1,
         ${JSON.stringify({ customerId, userId, linkType: 'GUEST_CONVERSION' })}::jsonb,now())
     `.execute(tx);
-    return { organizationId, accountId: account.rows[0]!.id, customerId, userId };
+    return {
+      organizationId,
+      accountId: account.rows[0]!.id,
+      customerId,
+      userId,
+      ...(sessionVersion === undefined ? {} : { sessionVersion }),
+    };
   });
 }

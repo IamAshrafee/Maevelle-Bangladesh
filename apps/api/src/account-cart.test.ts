@@ -71,7 +71,7 @@ async function shopper() {
   });
   expect(signup.statusCode, signup.body).toBe(200);
   const link = new URL(mailbox.at(-1)!.match(/https?:\/\/\S+/)![0]);
-  expect([200, 302]).toContain((await inject('GET', link.pathname + link.search)).statusCode);
+  expect((await inject('POST', '/shopper-auth/verify-email', '', { token: link.searchParams.get('token') })).statusCode).toBe(200);
   return { email, cookie: await signIn(email) };
 }
 

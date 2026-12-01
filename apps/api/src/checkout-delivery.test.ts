@@ -81,8 +81,8 @@ async function account() {
   });
   expect(signup.statusCode, signup.body).toBe(200);
   const url = new URL(mailbox.find((m) => m.to === email)!.text.match(/http[^\s]+/)![0]);
-  const verify = await app.inject({ method: 'GET', url: url.pathname + url.search });
-  expect([200, 302]).toContain(verify.statusCode);
+  const verify = await post('/shopper-auth/verify-email', { token: url.searchParams.get('token') });
+  expect(verify.statusCode, verify.body).toBe(200);
   const login = await post('/shopper-auth/sign-in/email', { email, password });
   expect(login.statusCode, login.body).toBe(200);
   const cookies = login.headers['set-cookie'];
@@ -954,23 +954,21 @@ describe('Phase 02A delivery API, ownership and real PostgreSQL races', () => {
       url: '/storefront/v1/shopper/session',
       headers: { cookie: a.cookie },
     });
-    const foreignHeaders = {
-      cookie: a.cookie,
-      'x-shopper-partition': session.json().data.partition,
-    };
+    expect(session.statusCode, session.body).toBe(401);
+    const foreignHeaders = a;
     const foreignList = await server.inject({
       method: 'GET',
       url: addresses,
       headers: foreignHeaders,
     });
-    expect(foreignList.json().data.items).toEqual([]);
+    expect(foreignList.statusCode, foreignList.body).toBe(401);
     const guessed = await put(
       `${addresses}/${page1.json().data.items[0].id}`,
       { revision: '1', address: contact() },
       foreignHeaders,
       server,
     );
-    expect(guessed.statusCode, guessed.body).toBe(404);
+    expect(guessed.statusCode, guessed.body).toBe(401);
     const d = await newDraft();
     expect(
       (await put(`${base}/${d.id}/delivery`, { revision: '1', delivery: contact() }, d.headers))

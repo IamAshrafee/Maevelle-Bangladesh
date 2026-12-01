@@ -3,9 +3,16 @@ import type { RuntimeConfig } from '@maevelle/config';
 import { createDatabase, sql, type DatabaseClient } from '@maevelle/database';
 import { runMigrations } from '@maevelle/database/migrate';
 import { createOrganization } from '@maevelle/database/platform';
+import {
+  deliverPendingEmails,
+  getEmailNotification,
+  type EmailDeliveryRequest,
+} from '@maevelle/database/notifications';
+import { createShopperAuthEmailSender } from './auth/shopper-email.js';
 import { anonymizeCustomer } from '@maevelle/database/customers';
 import { createShare } from '@maevelle/database/wishlist-share-lifecycle';
 import type { FastifyInstance } from 'fastify';
+import { createAuth } from './auth/auth.js';
 import { buildApi } from './app.js';
 import type { ShopperAuthEmail } from './auth/shopper-auth.js';
 
@@ -19,6 +26,7 @@ const mailbox: ShopperAuthEmail[] = [];
 const email = `shopper-${crypto.randomUUID()}@example.test`;
 const password = 'correct-horse-battery-staple-123';
 const newPassword = 'new-correct-horse-battery-staple-456';
+const staffPassword = 'staff-credential-stays-independent-789';
 const origin = 'http://localhost:3001';
 let customerId: string;
 let shopperUserId: string;
@@ -181,13 +189,31 @@ describe('shopper realm and private Wishlist', () => {
     const beforeVerification = await post('/shopper-auth/sign-in/email', { email, password });
     expect(beforeVerification.statusCode).toBe(403);
     const verificationUrl = new URL(mailbox[0]!.text.match(/https?:\/\/\S+/)![0]);
-    const verified = await app.inject({
+    const landing = await app.inject({
       method: 'GET',
       url: `${verificationUrl.pathname}${verificationUrl.search}`,
     });
-    expect([200, 302]).toContain(verified.statusCode);
+    expect(landing.statusCode).toBe(303);
+    const landingUrl = new URL(landing.headers.location!);
+    expect(landingUrl.pathname).toBe('/account/verify');
+    expect(landingUrl.searchParams.has('token')).toBe(false);
+    expect((await post('/shopper-auth/sign-in/email', { email, password })).statusCode).toBe(403);
+    const linkCookie = cookie(landing, 'maevelle-shopper-verify-link');
+    expect(
+      (await post('/shopper-auth/verify-email', { request: crypto.randomUUID() }, linkCookie))
+        .statusCode,
+    ).toBe(400);
+    const verified = await post(
+      '/shopper-auth/verify-email',
+      { request: landingUrl.searchParams.get('request') },
+      linkCookie,
+    );
+    expect(verified.statusCode).toBe(200);
 
-    const adminLogin = await post('/auth/sign-in/email', { email, password });
+    const staff = await createAuth(config('unused'), database, true).api.signUpEmail({
+      body: { email, password: staffPassword, name: 'Staff' },
+    });
+    const adminLogin = await post('/auth/sign-in/email', { email, password: staffPassword });
     expect(adminLogin.statusCode).toBe(200);
     const adminCookie = cookie(adminLogin, 'better-auth.session_token');
     const adminOnly = await app.inject({
@@ -227,7 +253,7 @@ describe('shopper realm and private Wishlist', () => {
         url: `/admin/analytics/wishlist/${report}?from=2026-11-01&to=2026-11-01`,
         headers: { cookie: shopperCookie },
       });
-      // A shopper cookie establishes no Admin session, even for a shared IAM user.
+      // Separate shopper and staff credentials can use the same email address.
       expect(denied.statusCode).toBe(401);
       expect(denied.json()).toEqual({
         error: { code: 'AUTH_REQUIRED', message: 'Sign in to continue.' },
@@ -248,7 +274,7 @@ describe('shopper realm and private Wishlist', () => {
     ).toBe(403);
     const membership = await sql<{ id: string }>`insert into iam.organization_memberships
       (organization_id,user_id,membership_type,status,display_name,activated_at)
-      values (${organizationId},${shopperUserId}::uuid,'STANDARD','ACTIVE','Analytics test',now()) returning id::text`.execute(
+      values (${organizationId},${staff.user?.id}::uuid,'STANDARD','ACTIVE','Analytics test',now()) returning id::text`.execute(
       database.db,
     );
     await sql`insert into iam.membership_capability_grants(membership_id,capability_code)
@@ -411,17 +437,20 @@ describe('shopper realm and private Wishlist', () => {
   it('documents provider-idempotent concurrent verification without issuing or transferring sessions', async () => {
     const link = new URL(mailbox[0]!.text.match(/https?:\/\/\S+/)![0]);
     const results = await Promise.all(
-      [1, 2].map(() => app.inject({ method: 'GET', url: `${link.pathname}${link.search}` })),
+      [1, 2].map(() =>
+        post('/shopper-auth/verify-email', { token: link.searchParams.get('token') }),
+      ),
     );
     for (const result of results) {
-      expect(result.statusCode).toBe(302);
-      expect(result.headers.location).not.toContain('error=');
+      expect(result.statusCode).toBe(200);
       expect(JSON.stringify(result.headers['set-cookie'] ?? '')).not.toContain('session_token');
     }
     const token = link.searchParams.get('token')!;
     link.searchParams.set('token', `${token.slice(0, -8)}AAAAAAAA`);
-    const modified = await app.inject({ method: 'GET', url: `${link.pathname}${link.search}` });
-    expect(modified.headers.location).toContain('INVALID_TOKEN');
+    const modified = await post('/shopper-auth/verify-email', {
+      token: link.searchParams.get('token'),
+    });
+    expect(modified.json().error.code).toBe('INVALID_TOKEN');
     expect((await app.inject({ method: 'GET', url: '/storefront/v1/wishlist' })).statusCode).toBe(
       401,
     );
@@ -476,10 +505,22 @@ describe('shopper realm and private Wishlist', () => {
     expect(request.statusCode).toBe(200);
     const link = new URL(mailbox.at(-1)!.text.match(/https?:\/\/\S+/)![0]);
     const token = link.pathname.split('/').at(-1)!;
+    expect((await post('/shopper-auth/request-password-reset', { email })).statusCode).toBe(200);
+    const unusedToken = new URL(mailbox.at(-1)!.url).pathname.split('/').at(-1)!;
+    expect(unusedToken).not.toBe(token);
     const callback = await app.inject({ method: 'GET', url: `${link.pathname}${link.search}` });
-    expect(callback.statusCode).toBe(302);
-    const changed = await post('/shopper-auth/reset-password', { token, newPassword });
+    expect(callback.statusCode).toBe(303);
+    const callbackUrl = new URL(callback.headers.location!);
+    expect(callbackUrl.pathname).toBe('/account/reset-password');
+    const changed = await post(
+      '/shopper-auth/reset-password',
+      { newPassword, request: callbackUrl.searchParams.get('request') },
+      cookie(callback, 'maevelle-shopper-reset-link'),
+    );
     expect(changed.statusCode).toBe(200);
+    expect(
+      (await post('/shopper-auth/reset-password', { token: unusedToken, newPassword })).statusCode,
+    ).toBe(400);
     expect((await post('/shopper-auth/reset-password', { token, newPassword })).statusCode).toBe(
       400,
     );
@@ -492,6 +533,12 @@ describe('shopper realm and private Wishlist', () => {
       headers: { cookie: oldCookie },
     });
     expect(expiredSession.statusCode).toBe(401);
+    expect((await post('/auth/sign-in/email', { email, password: staffPassword })).statusCode).toBe(
+      200,
+    );
+    expect((await post('/auth/sign-in/email', { email, password: newPassword })).statusCode).toBe(
+      401,
+    );
     expect(
       (await post('/shopper-auth/sign-in/email', { email, password: newPassword })).statusCode,
     ).toBe(200);
@@ -509,12 +556,11 @@ describe('shopper realm and private Wishlist', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(Date.now() + 16 * 60 * 1000);
     try {
-      const verification = await app.inject({
-        method: 'GET',
-        url: `${verificationUrl.pathname}${verificationUrl.search}`,
+      const verification = await post('/shopper-auth/verify-email', {
+        token: verificationUrl.searchParams.get('token'),
       });
-      expect(verification.statusCode).toBe(302);
-      expect(verification.headers.location).toContain('TOKEN_EXPIRED');
+      expect(verification.statusCode).toBe(400);
+      expect(verification.json().error.code).toBe('INVALID_TOKEN');
       const reset = await post('/shopper-auth/reset-password', {
         token,
         newPassword: 'Should-never-be-accepted-123!',
@@ -652,14 +698,13 @@ describe('shopper realm and private Wishlist', () => {
       ).statusCode,
     ).toBe(200);
     const verificationUrl = new URL(mailbox.at(-1)!.text.match(/https?:\/\/\S+/)![0]);
-    expect([200, 302]).toContain(
+    expect(
       (
-        await app.inject({
-          method: 'GET',
-          url: `${verificationUrl.pathname}${verificationUrl.search}`,
+        await post('/shopper-auth/verify-email', {
+          token: verificationUrl.searchParams.get('token'),
         })
       ).statusCode,
-    );
+    ).toBe(200);
     const otherLogin = await post('/shopper-auth/sign-in/email', { email: otherEmail, password });
     expect(otherLogin.statusCode).toBe(200);
     const otherCookie = cookie(otherLogin, 'maevelle-shopper.session_token');
@@ -932,6 +977,188 @@ describe('shopper realm and private Wishlist', () => {
     expect(blocked.statusCode).toBe(429);
     expect(blocked.headers['retry-after']).toBeDefined();
   });
+  it('shows pending registrations and enforces audited shopper controls in Admin', async () => {
+    const operatorEmail = 'account-operator@example.test';
+    const operator = await createAuth(config('unused'), database, true).api.signUpEmail({
+      body: { email: operatorEmail, password: staffPassword, name: 'Account operator' },
+    });
+    const operatorId = operator.user?.id;
+    const operatorMembership = await sql<{ id: string }>`insert into iam.organization_memberships
+      (organization_id,user_id,membership_type,status,display_name,activated_at)
+      values (${organizationId},${operatorId}::uuid,'STANDARD','ACTIVE','Account operator',now())
+      returning id::text`.execute(database.db);
+    const membershipId = operatorMembership.rows[0]!.id;
+    await sql`insert into iam.membership_capability_grants(membership_id,capability_code)
+      values (${membershipId}::uuid,'customers.view')`.execute(database.db);
+    const staffSession = cookie(
+      await post('/auth/sign-in/email', { email: operatorEmail, password: staffPassword }),
+      'better-auth.session_token',
+    );
+    const pending = 'pending-admin-review@example.test';
+    expect(
+      (
+        await post('/shopper-auth/sign-up/email', {
+          name: 'Pending review',
+          email: pending,
+          password,
+        })
+      ).statusCode,
+    ).toBe(200);
+    const list = async (email: string) =>
+      app.inject({
+        url: `/admin/shopper-accounts?search=${encodeURIComponent(email)}`,
+        headers: { cookie: staffSession },
+      });
+    const matching = await list(pending);
+    expect(matching.statusCode, matching.body).toBe(200);
+    const shopper = matching.json().data.items[0];
+    expect(shopper).toMatchObject({ status: 'PENDING_VERIFICATION', customerId: null });
+    const action = (account: { id: string; version: string }, name: string) =>
+      post(
+        `/admin/shopper-accounts/${account.id}/actions`,
+        { action: name, version: account.version, reason: 'Support fixture' },
+        staffSession,
+      );
+    expect((await action(shopper, 'SUSPEND')).statusCode).toBe(403);
+    await sql`insert into iam.membership_capability_grants(membership_id,capability_code)
+      values (${membershipId}::uuid,'customers.identity.manage')`.execute(database.db);
+    const resend = await action(shopper, 'SEND_VERIFICATION');
+    expect(resend.statusCode, resend.body).toBe(200);
+    expect((await action(shopper, 'SUSPEND')).statusCode).toBe(200);
+    expect((await action(shopper, 'RESTORE')).statusCode).toBe(409);
+    const suspended = (await list(pending)).json().data.items[0];
+    expect(suspended.status).toBe('SUSPENDED');
+    expect((await action(suspended, 'RESTORE')).statusCode).toBe(200);
+    const link = new URL(mailbox.find((entry) => entry.to === pending)!.url);
+    expect(
+      (await post('/shopper-auth/verify-email', { token: link.searchParams.get('token') }))
+        .statusCode,
+    ).toBe(200);
+    const shopperLogin = await post('/shopper-auth/sign-in/email', { email: pending, password });
+    const shopperSession = cookie(shopperLogin, 'maevelle-shopper.session_token');
+    const verified = (await list(pending)).json().data.items[0];
+    expect(verified.status).toBe('VERIFIED');
+    expect(verified.verifiedAt).toBeTruthy();
+    expect((await action(verified, 'REVOKE_SESSIONS')).statusCode).toBe(200);
+    const stale = await app.inject({
+      url: '/storefront/v1/shopper/session',
+      headers: { cookie: shopperSession },
+    });
+    expect(stale.statusCode).toBe(401);
+    const activity = await sql<{
+      action: string;
+    }>`select action from audit.audit_events where target_id=${shopper.id}`.execute(database.db);
+    expect(activity.rows.map((row) => row.action)).toContain('shopper.account.revoke_sessions');
+    const history = await app.inject({
+      url: `/admin/shopper-accounts/${shopper.id}/activity`,
+      headers: { cookie: staffSession },
+    });
+    expect(history.statusCode, history.body).toBe(200);
+    expect(history.json().data[0]).toMatchObject({
+      action: 'REVOKE_SESSIONS',
+      reason: 'Support fixture',
+    });
+  });
+
+  it('queues a private verification link and delivers it through the existing Worker contract', async () => {
+    const recipient = 'mail-pipeline@example.test';
+    const registration = await post('/shopper-auth/sign-up/email', {
+      name: 'Mail fixture',
+      email: recipient,
+      password,
+    });
+    expect(registration.statusCode, registration.body).toBe(200);
+    const message = mailbox.find((entry) => entry.to === recipient)!;
+    const hosted = {
+      ...config('unused'),
+      storefrontBaseUrl: 'https://shop.example.test',
+      emailEnvironment: 'production' as const,
+    };
+    const enqueue = createShopperAuthEmailSender(hosted, database);
+    await Promise.all([enqueue(message), enqueue(message)]);
+    const key = { id: 'runtime-auth-key', value: Buffer.from(hosted.authEncryptionKey, 'base64') };
+    const queued = await sql<{
+      id: string;
+      rendered_body: string;
+      rendered_html: string;
+      encrypted_link: string;
+    }>`
+      select n.id::text,n.rendered_body,n.rendered_html,p.encrypted_link
+      from notifications.notifications n join notifications.shopper_auth_email_payloads p on p.notification_id=n.id
+      where n.organization_id=${organizationId} and n.intended_recipient=${recipient}`.execute(
+      database.db,
+    );
+    expect(queued.rows).toHaveLength(1);
+    const notification = queued.rows[0]!;
+    const token = new URL(message.url).searchParams.get('token')!;
+    expect(JSON.stringify(notification)).not.toContain(token);
+    const outbound: EmailDeliveryRequest[] = [];
+    expect(
+      await deliverPendingEmails(
+        database.db,
+        {
+          name: 'resend',
+          effectiveRecipient: (email) => email,
+          async send(request) {
+            outbound.push(request);
+            return { status: 'SENT', providerReference: 'email-fixture' };
+          },
+        },
+        20,
+        organizationId,
+        key,
+      ),
+    ).toBe(1);
+    expect(outbound[0]?.text).toContain(
+      'https://shop.example.test/api/shopper-auth/verify-email?token=',
+    );
+    expect(outbound[0]?.text).toContain(token);
+    const detail = await getEmailNotification(database.db, organizationId, notification.id);
+    expect(detail.status).toBe('SENT');
+    expect(JSON.stringify(detail)).not.toContain(token);
+    expect(detail.availableActions.canResend).toBe(false);
+  });
+
+  it('allows sign-in and sign-out with hosted email disabled', async () => {
+    const email = 'email-disabled@example.test';
+    expect(
+      (await post('/shopper-auth/sign-up/email', { name: 'Existing shopper', email, password }))
+        .statusCode,
+    ).toBe(200);
+    const link = new URL(mailbox.find((entry) => entry.to === email)!.url);
+    expect(
+      (await post('/shopper-auth/verify-email', { token: link.searchParams.get('token') }))
+        .statusCode,
+    ).toBe(200);
+    const disabled = buildApi({ database, config: config('unused', true), logger: false });
+    try {
+      const send = (path: string, body: object, session?: string) =>
+        disabled.inject({
+          method: 'POST',
+          url: `/shopper-auth/${path}`,
+          payload: body,
+          headers: {
+            origin,
+            'content-type': 'application/json',
+            ...(session ? { cookie: session } : {}),
+          },
+          remoteAddress: '198.51.100.40',
+        });
+      expect((await send('request-password-reset', { email })).statusCode).toBe(503);
+      const login = await send('sign-in/email', { email, password });
+      expect(login.statusCode, login.body).toBe(200);
+      const session = cookie(login, 'maevelle-shopper.session_token');
+      expect((await send('sign-out', {}, session)).statusCode).toBe(200);
+      const lookup = await disabled.inject({
+        url: '/storefront/v1/shopper/session',
+        headers: { cookie: session },
+      });
+      expect(lookup.statusCode).toBe(401);
+    } finally {
+      await disabled.close();
+    }
+  });
+
   it('fails closed when the guest capability limiter database is unavailable', async () => {
     const unavailableUrl = new URL(testUrl!);
     unavailableUrl.port = '1';

@@ -66,3 +66,37 @@ Task 2 established the first production primitive set under `components/ui`, `co
 ## Quality gate
 
 For storefront architecture changes run focused Vitest files, `tsc` for the Storefront/contracts graph, focused ESLint, `git diff --check`, and `pnpm --filter @maevelle/storefront build`. Browser/mobile and owner visual review remain separate evidence.
+
+
+## Shopper account access
+
+The Storefront uses Better Auth with separate shopper users, credentials, verification storage,
+and session authority. Shopper identities remain linked to the canonical customer through the
+existing customer-account relationship. Only a verified session for the configured organization
+can create that connection. Registering with an email from an older guest order grants no access
+to that order.
+
+A hosted verification or password-reset link opens the public `/api/shopper-auth` route. That
+route moves the token into a short-lived HttpOnly cookie and redirects to the account form.
+Verification requires confirmation. Password reset replaces the credential, invalidates other
+reset requests and prior shopper sessions, and leaves staff credentials separate. The
+Storefront can sign in or sign out existing shoppers when account email is disabled.
+
+Admin **Customers → Shopper accounts** shows verification and access status. Operators with
+customer identity permissions can suspend or restore access, revoke shopper sessions, and request
+an email to the address on file. Actions require a reason and produce an audit event. **Email
+Operations** shows the two security email types and delivery outcomes. Previews and activity use
+redacted content. The Worker resolves the encrypted link only when sending to the original
+recipient and discards it after provider acceptance or expiry.
+
+For hosted activation, align the canonical HTTPS Storefront origin and the API proxy, set
+`EMAIL_ENABLED=true` and `EMAIL_PROVIDER=resend`, supply protected Resend sending and webhook
+credentials, and verify the sending domain. Match the sender and reply-to settings used by Admin
+with those set for API and Worker. Keep recipient redirection disabled for shopper security mail.
+Use approved test recipients on non-production deployments and disable link click tracking on the
+sending domain. Before public activation, verify both messages in a real test inbox, confirm the
+links work on the public origin, and match signed webhook results to the Admin activity records.
+
+The fresh development database creates the auth schema through the normal Kysely bootstrap
+sequence. Existing development shopper credentials are disposable and have no legacy backfill.
+A database reset remains a separately scoped operation.

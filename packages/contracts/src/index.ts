@@ -4738,7 +4738,35 @@ export interface EmailSuppressionDto {
   readonly clear_reason: string | null;
 }
 
+export type ShopperAccountAdminAction =
+  | 'SUSPEND' | 'RESTORE' | 'REVOKE_SESSIONS' | 'SEND_VERIFICATION' | 'SEND_RESET';
+
+export interface ShopperAccountAdminEvent {
+  readonly id: string;
+  readonly action: ShopperAccountAdminAction;
+  readonly actorName: string | null;
+  readonly reason: string | null;
+  readonly createdAt: string;
+}
+
+export interface ShopperAccountAdminPage {
+  readonly items: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly email: string;
+    readonly status: 'PENDING_VERIFICATION' | 'VERIFIED' | 'SUSPENDED';
+    readonly version: string;
+    readonly createdAt: string;
+    readonly verifiedAt: string | null;
+    readonly customerId: string | null;
+  }[];
+  readonly page: number;
+  readonly pageSize: number;
+  readonly totalItems: number;
+}
+
 export interface EmailDiagnosticsDto {
+  readonly shopperEmailReady?: boolean;
   readonly provider: string;
   readonly environment: string;
   readonly enabled: boolean;

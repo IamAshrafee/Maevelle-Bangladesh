@@ -6,6 +6,7 @@ import { faqJsonLd, productJsonLd, safeJsonLd } from './structured-data.js';
 describe('Storefront SEO foundation', () => {
   it('keeps private workflow routes out of the index and sitemap', () => {
     for (const route of [
+      'SHOPPER_ACCOUNT',
       'CHECKOUT',
       'ORDER_CONFIRMATION',
       'ORDER_TRACKING',

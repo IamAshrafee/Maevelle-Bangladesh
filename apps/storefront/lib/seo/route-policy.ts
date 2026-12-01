@@ -10,6 +10,7 @@ export type StorefrontRouteKind =
   | 'PRODUCT'
   | 'SEARCH'
   | 'CART'
+  | 'SHOPPER_ACCOUNT'
   | 'CHECKOUT'
   | 'ORDER_CONFIRMATION'
   | 'ORDER_TRACKING'
@@ -101,6 +102,13 @@ export const storefrontSeoPolicy: Readonly<Record<StorefrontRouteKind, Storefron
     follow: true,
     includeInSitemap: false,
     canonical: 'SELF',
+    structuredData: [],
+  },
+  SHOPPER_ACCOUNT: {
+    index: false,
+    follow: false,
+    includeInSitemap: false,
+    canonical: 'NONE',
     structuredData: [],
   },
   CHECKOUT: {

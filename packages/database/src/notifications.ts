@@ -14,6 +14,7 @@ import type { DatabaseSchema } from './index.js';
 import { appendAuditEvent } from './platform.js';
 import { renderTransactionalEmail, type TransactionalEmailTemplateKey } from './email-templates.js';
 import { reconcileUnmatchedEmailProviderEvents } from './notification-email-operations.js';
+import { isShopperEmailType, purgeExpiredShopperAuthEmail, renderShopperAuthEmail } from './shopper-auth-email.js';
 import { normalizeBangladeshPhone } from './sms.js';
 import { renderTransactionalSms, type TransactionalSmsTemplateKey } from './sms-templates.js';
 import {
@@ -32,6 +33,7 @@ export type {
   NotificationEventDefinition,
 } from './notification-event-catalog.js';
 export * from './notification-email-operations.js';
+export * from './shopper-auth-email.js';
 export * from './notification-sms-operations.js';
 
 export class NotificationDomainError extends Error {
@@ -69,6 +71,7 @@ export interface EmailDeliveryRequest {
   readonly html: string;
   readonly text: string;
   readonly idempotencyKey: string;
+  readonly shopperSecurityMessage?: boolean;
 }
 export type DeliveryResult =
   | { readonly status: 'SENT'; readonly providerReference?: string; readonly metadata?: object }
@@ -1463,7 +1466,9 @@ export async function deliverPendingEmails(
   adapter: EmailAdapter,
   limit = 20,
   organizationId?: string,
+  shopperEmailKey?: EncryptionKey,
 ) {
+  await purgeExpiredShopperAuthEmail(db);
   await sql`update notifications.notifications n set status='CANCELLED',cancelled_at=now(),cancellation_reason='INTENT_CANCELLED',updated_at=now()
     where n.channel='EMAIL' and n.status in ('QUEUED','FAILED','PENDING_MANUAL')
       and exists(select 1 from notifications.notification_intents intent where intent.id=n.intent_id and intent.organization_id=n.organization_id and intent.status='CANCELLED')`.execute(
@@ -1514,6 +1519,8 @@ export async function deliverPendingEmails(
     rendered_html: string | null;
     idempotency_key: string;
     recipient: string;
+    notification_type: string;
+    source_id: string;
   }>`with candidates as (
       select n.id from notifications.notifications n
       where n.channel='EMAIL' and (
@@ -1553,7 +1560,7 @@ export async function deliverPendingEmails(
     )
     update notifications.notifications n set status='PROCESSING',processing_started_at=now(),updated_at=now()
     from candidates where n.id=candidates.id
-    returning n.id,n.organization_id,n.rendered_subject,n.rendered_body,n.rendered_html,n.idempotency_key,n.intended_recipient recipient`.execute(
+    returning n.id,n.organization_id,n.rendered_subject,n.rendered_body,n.rendered_html,n.idempotency_key,n.intended_recipient recipient,n.notification_type,n.source_id`.execute(
     db,
   );
   let processed = 0;
@@ -1581,6 +1588,32 @@ export async function deliverPendingEmails(
         ? emailSettingsRow.rows[0].value_json.trim()
         : undefined;
     const effectiveRecipient = dynamicOverride ?? adapter.effectiveRecipient(item.recipient);
+    const shopperType = isShopperEmailType(item.notification_type) ? item.notification_type : undefined;
+    let rendered: { subject: string; html: string; text: string } | undefined;
+    if (shopperType) {
+      const payload = (await sql<{ encrypted_link: string }>`select p.encrypted_link
+        from notifications.shopper_auth_email_payloads p join iam.users shopper on shopper.id=${item.source_id}::uuid
+        where p.notification_id=${item.id}::uuid and p.expires_at>now()
+          and shopper.shopper_organization_id=${item.organization_id}::uuid and shopper.auth_realm='SHOPPER'
+          and shopper.status='ACTIVE' and shopper.email_normalized=lower(${item.recipient})
+          and shopper.email_verified=${shopperType === 'SHOPPER_PASSWORD_RESET'}`.execute(db)).rows[0];
+      if (payload && shopperEmailKey && adapter.name === 'resend' && effectiveRecipient === item.recipient) {
+        try {
+          rendered = renderShopperAuthEmail(shopperType, decryptSecret(payload.encrypted_link, shopperEmailKey));
+        } catch {
+          // Encryption errors are recorded without including the payload.
+        }
+      }
+      if (!rendered) {
+        await recordNotificationAttempt(db, {
+          organizationId: item.organization_id, notificationId: item.id, provider: adapter.name,
+          outcome: 'FAILED', retryable: false,
+          errorCode: payload ? 'SHOPPER_EMAIL_DELIVERY_UNAVAILABLE' : 'SHOPPER_EMAIL_LINK_UNAVAILABLE',
+        });
+        processed++;
+        continue;
+      }
+    }
     await sql`update notifications.notifications set effective_recipient=${effectiveRecipient},updated_at=now() where id=${item.id}::uuid`.execute(
       db,
     );
@@ -1592,10 +1625,11 @@ export async function deliverPendingEmails(
       result = await adapter.send({
         notificationId: item.id,
         recipient: effectiveRecipient,
-        subject: item.rendered_subject ?? '',
-        html: item.rendered_html ?? `<pre>${escapeHtml(item.rendered_body)}</pre>`,
-        text: item.rendered_body,
+        subject: rendered?.subject ?? item.rendered_subject ?? '',
+        html: rendered?.html ?? item.rendered_html ?? `<pre>${escapeHtml(item.rendered_body)}</pre>`,
+        text: rendered?.text ?? item.rendered_body,
         idempotencyKey: item.idempotency_key,
+        ...(shopperType ? { shopperSecurityMessage: true } : {}),
       });
     } catch {
       result = { status: 'UNKNOWN', errorCode: 'ADAPTER_OUTCOME_UNKNOWN' };
@@ -1608,21 +1642,24 @@ export async function deliverPendingEmails(
       ...(result.status === 'SENT'
         ? {
             ...(result.providerReference ? { providerReference: result.providerReference } : {}),
-            ...(result.metadata ? { responseMetadata: result.metadata } : {}),
+            ...(!shopperType && result.metadata ? { responseMetadata: result.metadata } : {}),
           }
         : result.status === 'FAILED'
           ? {
               errorCode: result.errorCode,
               retryable: result.retryable,
-              ...(result.metadata ? { responseMetadata: result.metadata } : {}),
+              ...(!shopperType && result.metadata ? { responseMetadata: result.metadata } : {}),
             }
           : {
               errorCode: result.errorCode,
               ...(result.providerReference ? { providerReference: result.providerReference } : {}),
-              ...(result.metadata ? { responseMetadata: result.metadata } : {}),
+              ...(!shopperType && result.metadata ? { responseMetadata: result.metadata } : {}),
             }),
     });
-    if (result.status === 'SENT') await reconcileUnmatchedEmailProviderEvents(db, 20);
+    if (result.status === 'SENT') {
+      if (shopperType) await sql`delete from notifications.shopper_auth_email_payloads where notification_id=${item.id}::uuid`.execute(db);
+      await reconcileUnmatchedEmailProviderEvents(db, 20);
+    }
     processed++;
   }
   return processed;

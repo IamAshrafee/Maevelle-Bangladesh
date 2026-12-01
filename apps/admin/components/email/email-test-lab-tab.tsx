@@ -243,7 +243,7 @@ export function EmailTestLabTab({
                 }}
                 className="w-full h-9"
               >
-                {templates.map((tpl) => (
+                {templates.filter((tpl) => !tpl.key.startsWith('shopper-')).map((tpl) => (
                   <NativeSelectOption key={tpl.key} value={tpl.key}>
                     {eventDisplayLabels[templateKeyToEventMap[tpl.key] ?? ''] || tpl.key} ({tpl.key}
                     )

@@ -63,6 +63,8 @@ export interface EmailPreviewResponse {
 }
 
 export const templateKeyToEventMap: Record<string, string> = {
+  'shopper-account-verification': 'SHOPPER_ACCOUNT_VERIFICATION',
+  'shopper-password-reset': 'SHOPPER_PASSWORD_RESET',
   'order-received': 'ORDER_PLACED',
   'order-confirmed': 'ORDER_CONFIRMED',
   'payment-confirmed': 'PAYMENT_VERIFIED',
@@ -83,6 +85,8 @@ export const eventToTemplateKeyMap: Record<string, string> = {
 };
 
 export const eventDisplayLabels: Record<string, string> = {
+  SHOPPER_ACCOUNT_VERIFICATION: 'Shopper account verification',
+  SHOPPER_PASSWORD_RESET: 'Shopper password reset',
   ORDER_PLACED: 'Order Received',
   ORDER_CONFIRMED: 'Order Confirmed',
   PAYMENT_VERIFIED: 'Payment Confirmed',

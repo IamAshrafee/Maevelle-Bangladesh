@@ -1,13 +1,24 @@
 import type { Metadata } from 'next';
+import { storefrontSeoPolicy } from '@/lib/seo/route-policy';
 import { ShopperAccount } from '@/features/account/shopper-account';
 
 export const metadata: Metadata = {
   title: 'Your account',
   description: 'Manage your Maevelle sign-in and account access.',
-  robots: { index: false, follow: false },
+  robots: {
+    index: storefrontSeoPolicy.SHOPPER_ACCOUNT.index,
+    follow: storefrontSeoPolicy.SHOPPER_ACCOUNT.follow,
+  },
   referrer: 'no-referrer',
 };
 
-export default function AccountPage() {
-  return <ShopperAccount />;
+export default async function AccountPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ view?: string }>;
+}) {
+  const { view } = await searchParams;
+  return (
+    <ShopperAccount initialMode={view === 'forgot' || view === 'verification' ? view : 'sign-in'} />
+  );
 }

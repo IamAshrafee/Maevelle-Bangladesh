@@ -32,6 +32,17 @@ export function EmailDiagnosticsTab({ diagnostic, onRefresh }: EmailDiagnosticsT
         <RefreshButton size="sm" onRefresh={onRefresh} tooltip="Refresh system diagnostics" />
       </div>
 
+      {diagnostic?.shopperEmailReady !== undefined && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Shopper account email</CardTitle>
+            <CardDescription>{diagnostic.shopperEmailReady
+              ? 'Hosted Resend settings are ready for verification and password reset requests.'
+              : 'Shopper email requires an HTTPS Storefront and matching Resend deployment and sending settings.'}</CardDescription>
+          </CardHeader>
+        </Card>
+      )}
+
       {/* Production Setup Checklist */}
       <Card className="border-border shadow-2xs">
         <CardHeader className="pb-3 border-b bg-muted/20">
