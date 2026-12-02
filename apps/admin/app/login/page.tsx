@@ -84,7 +84,7 @@ export default function LoginPage() {
         </p>
       </div>
 
-      <form onSubmit={signIn} className="space-y-4">
+      <form method="post" onSubmit={signIn} className="space-y-4">
         <div className="space-y-1.5">
           <Label htmlFor="email">Work email</Label>
           <Input

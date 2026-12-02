@@ -67,6 +67,25 @@ export async function getCustomerTimeline(
 
       union all
 
+      -- Address book activity contains identifiers and actor origin only.
+      select a.event_id::text, 'ADDRESS_BOOK_UPDATED',
+        case a.action
+          when 'customers.customer.address_added' then 'Saved address added'
+          when 'customers.customer.address_updated' then 'Saved address edited'
+          when 'customers.customer.address_removed' then 'Saved address removed'
+          when 'customers.customer.address_default_changed' then 'Default address changed'
+        end,
+        null, a.created_at,
+        case a.metadata->>'source' when 'SHOPPER' then 'SHOPPER' when 'STAFF' then 'STAFF' else a.actor_type end,
+        a.actor_id::text, 'customers.address', a.metadata->>'addressId', null::jsonb
+      from audit.audit_events a
+      where a.organization_id=${organizationId} and a.target_type='customers.customer'
+        and a.target_id in (select id from customer_scope)
+        and a.action in ('customers.customer.address_added','customers.customer.address_updated',
+          'customers.customer.address_removed','customers.customer.address_default_changed')
+
+      union all
+
       -- Orders
       select
         o.id::text as id,

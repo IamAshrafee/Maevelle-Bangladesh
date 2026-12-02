@@ -22,13 +22,7 @@ export interface DeliveryPricingRule {
   readonly updated_at?: string;
 }
 
-export interface GeographyNodeOption {
-  readonly id: string;
-  readonly name: string;
-  readonly localName: string | null;
-  readonly nodeType: string;
-  readonly parentName: string | null;
-}
+export type { GeographyNodeOption } from '@/components/geography/types';
 
 export interface DeliveryQuoteSimulation {
   readonly matched: boolean;

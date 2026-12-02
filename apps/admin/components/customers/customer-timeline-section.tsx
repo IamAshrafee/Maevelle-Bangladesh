@@ -28,9 +28,13 @@ import { fetchApiData } from '@/lib/api';
 
 interface CustomerTimelineSectionProps {
   readonly customerId: string;
+  readonly customerVersion: number;
 }
 
-export function CustomerTimelineSection({ customerId }: CustomerTimelineSectionProps) {
+export function CustomerTimelineSection({
+  customerId,
+  customerVersion,
+}: CustomerTimelineSectionProps) {
   const [events, setEvents] = useState<readonly CustomerTimelineEventDto[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -76,7 +80,7 @@ export function CustomerTimelineSection({ customerId }: CustomerTimelineSectionP
   useEffect(() => {
     setNextCursor(null);
     void loadTimeline(null, false);
-  }, [loadTimeline]);
+  }, [customerVersion, loadTimeline]);
 
   function loadMore() {
     if (nextCursor) void loadTimeline(nextCursor, true);
@@ -264,7 +268,12 @@ export function CustomerTimelineSection({ customerId }: CustomerTimelineSectionP
                             variant="outline"
                             className="text-[9px] py-0 px-1 font-mono uppercase"
                           >
-                            Actor: {event.actorType}
+                            Actor:{' '}
+                            {event.actorType === 'STAFF'
+                              ? 'Staff'
+                              : event.actorType === 'SHOPPER'
+                                ? 'Shopper'
+                                : event.actorType}
                           </Badge>
                         )}
                       </div>
@@ -343,6 +352,7 @@ const TIMELINE_CATEGORIES: Record<
     'TAG_ASSIGNED',
     'CUSTOMER_CREATED',
     'CUSTOMER_UPDATED',
+    'ADDRESS_BOOK_UPDATED',
     'LIFECYCLE_CHANGED',
     'OWNER_CHANGED',
     'FOLLOW_UP_CREATED',

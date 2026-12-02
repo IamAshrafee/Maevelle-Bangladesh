@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { RuntimeConfig } from '@maevelle/config';
+import { checkoutDeliveryAreas } from '@maevelle/contracts';
 import { createDatabase, sql, type DatabaseClient } from '@maevelle/database';
 import { runMigrations } from '@maevelle/database/migrate';
 import { createOrganization } from '@maevelle/database/platform';
@@ -287,7 +288,37 @@ describe('shopper realm and private Wishlist', () => {
       database.db,
     );
     await sql`insert into iam.membership_capability_grants(membership_id,capability_code)
-      values (${membership.rows[0]!.id}::uuid,'analytics.view')`.execute(database.db);
+      values (${membership.rows[0]!.id}::uuid,'analytics.view'),
+        (${membership.rows[0]!.id}::uuid,'customers.view')`.execute(database.db);
+    const savedAddress = await app.inject({
+      method: 'POST',
+      url: '/storefront/v1/account/addresses',
+      headers: { ...orderHeaders, origin, 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() },
+      payload: { address: { recipientName: 'Address Fixture', mobile: '01712345678',
+        geographyNodeId: checkoutDeliveryAreas.dhaka.id, addressLine1: 'Synthetic lane', label: 'Home' } },
+    });
+    expect(savedAddress.statusCode, savedAddress.body).toBe(201);
+    const addressId = savedAddress.json().data.id;
+    const staffCustomer = `/admin/customers/${customerId}`;
+    const viewed = await app.inject({ url: staffCustomer, headers: { cookie: adminCookie } });
+    expect(viewed.statusCode, viewed.body).toBe(200);
+    expect(viewed.json().data.addresses).toMatchObject([{ id: addressId, phone: expect.stringMatching(/^•+5678$/) }]);
+    const addressUpdate = { recipientName: 'Corrected recipient', addressLine1: 'Synthetic lane', countryCode: 'BD' };
+    const staffAddress = `${staffCustomer}/addresses/${addressId}`;
+    const updateAddress = (revision: string) => app.inject({
+      method: 'PUT', url: staffAddress, payload: addressUpdate,
+      headers: { cookie: adminCookie, origin, 'if-match': `"${revision}"` },
+    });
+    expect((await updateAddress('1')).statusCode).toBe(403);
+    expect((await app.inject({ url: '/storefront/v1/account/addresses', headers: { cookie: adminCookie } })).statusCode).toBe(401);
+    await sql`insert into iam.membership_capability_grants(membership_id,capability_code)
+      values (${membership.rows[0]!.id}::uuid,'customers.manage')`.execute(database.db);
+    expect((await updateAddress('1')).statusCode).toBe(200);
+    expect((await updateAddress('1')).statusCode).toBe(409);
+    const updated = await app.inject({ url: `/storefront/v1/account/addresses/${addressId}`, headers: orderHeaders });
+    expect(updated.json().data).toMatchObject({
+      recipientName: addressUpdate.recipientName, mobile: '+8801712345678', geographyNodeId: checkoutDeliveryAreas.dhaka.id,
+    });
     for (const report of [
       'summary',
       'activity',

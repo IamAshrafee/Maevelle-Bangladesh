@@ -9,6 +9,7 @@ import { createGuestCart, addGuestCartLine, getGuestCart } from '@maevelle/datab
 import {
   updateCheckoutDelivery,
   createCheckoutQuote,
+  getShopperOrder,
   type CheckoutAuthority,
 } from '@maevelle/database/checkout';
 import {
@@ -18,6 +19,11 @@ import {
 import { registerCheckoutRoutes } from './routes/checkout.js';
 import type { CheckoutCommerce } from './routes/checkout-commerce.js';
 import { configurePaymentMethod } from '@maevelle/database/payments';
+import {
+  updateCustomerAddress,
+  getCustomerDetail,
+  getCustomerTimeline,
+} from '@maevelle/database/customers';
 import { setOperationalControl } from '@maevelle/database/platform';
 import { registerShopperAuthRoutes } from './routes/shopper-auth.js';
 import type { ShopperAuthEmail } from './auth/shopper-auth.js';
@@ -100,6 +106,7 @@ async function account() {
 
 const areas = '/storefront/v1/checkout/delivery-areas';
 const addresses = '/storefront/v1/checkout/addresses';
+const accountAddresses = '/storefront/v1/account/addresses';
 let areaId: string, districtId: string, countryId: string, ruleId: string;
 const put = (url: string, payload: object, headers: Record<string, string>, server = app) =>
   server.inject({
@@ -629,6 +636,124 @@ describe('Phase 02A delivery API, ownership and real PostgreSQL races', () => {
       ).statusCode,
     ).toBe(401);
     expect((await read(addresses, guestDraft.headers)).statusCode).toBe(401);
+  });
+
+  it('shares one account address book with checkout and staff while keeping a confirmed destination stable', async () => {
+    const a = await account();
+    const b = await account();
+    const intent = { ...a, 'idempotency-key': key() };
+    const body = { address: { ...contact(), label: 'Home' } };
+    const first = await post(accountAddresses, body, intent);
+    expect(first.statusCode, first.body).toBe(201);
+    expect((await post(addresses, body, intent)).json()).toEqual(first.json());
+    const id = first.json().data.id;
+    const url = `${accountAddresses}/${id}`;
+    expect((await read(url, {})).statusCode).toBe(401);
+    expect((await read(url, b)).statusCode).toBe(404);
+    expect((await read(url, { ...a, 'x-shopper-partition': 'stale' })).statusCode).toBe(409);
+    expect(
+      (
+        await put(
+          url,
+          { revision: '1', address: contact() },
+          { ...a, origin: 'https://other.example' },
+        )
+      ).statusCode,
+    ).toBe(403);
+    const closed = (await application({ ...config, checkoutDraftsEnabled: false })).server;
+    const accountPage = await closed.inject({ url: `${accountAddresses}?offset=0`, headers: a });
+    expect(accountPage.statusCode, accountPage.body).toBe(200);
+    expect(accountPage.headers['cache-control']).toBe('private, no-store');
+    expect(accountPage.json().data.items).toMatchObject([{ id, isDefault: true, revision: '1' }]);
+    expect(
+      (await post(accountAddresses, { address: { ...contact(), geographyNodeId: countryId } }, a))
+        .statusCode,
+    ).toBe(422);
+
+    const created = await post(base, { source: source() }, a);
+    expect(created.statusCode, created.body).toBe(201);
+    const destination = `${base}/${created.json().data.id}/delivery`;
+    expect(
+      (await put(destination, { revision: '1', savedAddressId: id, savedAddressRevision: '1' }, a))
+        .statusCode,
+    ).toBe(200);
+    expect(
+      (await put(url, { revision: '1', address: { ...contact(), label: 'Apartment' } }, a))
+        .statusCode,
+    ).toBe(200);
+    const second = await post(accountAddresses, { address: { ...contact(), label: 'Work' } }, a);
+    expect(second.statusCode, second.body).toBe(201);
+    const work = second.json().data.id;
+    const makeDefault = await put(`${accountAddresses}/${work}/default`, { revision: '1' }, a);
+    expect(makeDefault.statusCode, makeDefault.body).toBe(200);
+    expect((await read(addresses, a)).json().data.items).toMatchObject([
+      { id: work, revision: '2', isDefault: true },
+      { id, revision: '3', isDefault: false },
+    ]);
+    expect((await read(destination, a)).json().data).toMatchObject({
+      savedAddress: { status: 'CURRENT' },
+      reviewRequired: false,
+    });
+
+    await read('/test-checkout-proof', a);
+    const owner = observedProof!;
+    const admin = await getCustomerDetail(db(), f.organizationId, owner.customerId);
+    expect(admin?.addresses).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id, geographyNodeId: areaId })]),
+    );
+    await expect(
+      updateCustomerAddress(db(), {
+        organizationId: f.organizationId,
+        customerId: owner.customerId,
+        actorId: f.actorId,
+        addressId: id,
+        expectedRevision: '2',
+        recipientName: 'Staff edit',
+        addressLine1: 'Staff correction',
+        countryCode: 'BD',
+      }),
+    ).rejects.toMatchObject({ code: 'STALE_VERSION' });
+    await updateCustomerAddress(db(), {
+      organizationId: f.organizationId,
+      customerId: owner.customerId,
+      actorId: f.actorId,
+      addressId: id,
+      expectedRevision: '3',
+      recipientName: 'Staff edit',
+      addressLine1: 'Staff correction',
+      countryCode: 'BD',
+    });
+    expect((await read(url, a)).json().data).toMatchObject({
+      recipientName: 'Staff edit',
+      geographyNodeId: areaId,
+      revision: '4',
+    });
+    expect((await read(destination, a)).json().data.savedAddress.status).toBe('CHANGED');
+    const remove = await app.inject({
+      method: 'DELETE',
+      url: `${accountAddresses}/${work}`,
+      remoteAddress: testIp,
+      payload: { revision: '2' },
+      headers: { origin, 'content-type': 'application/json', 'idempotency-key': key(), ...a },
+    });
+    expect(remove.statusCode, remove.body).toBe(200);
+    expect((await read(accountAddresses, a)).json().data.items).toMatchObject([
+      { id, isDefault: false },
+    ]);
+    const timeline = await getCustomerTimeline(db(), f.organizationId, owner.customerId, {
+      eventTypes: ['ADDRESS_BOOK_UPDATED'],
+    });
+    expect(timeline.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ title: 'Saved address added', actorType: 'SHOPPER' }),
+        expect.objectContaining({ title: 'Saved address edited', actorType: 'STAFF' }),
+        expect.objectContaining({ title: 'Default address changed', actorType: 'SHOPPER' }),
+        expect.objectContaining({ title: 'Saved address removed', actorType: 'SHOPPER' }),
+      ]),
+    );
+    expect(JSON.stringify(timeline)).not.toContain('Staff correction');
+    await revokeShopperStorageValue(db(), owner.sessionKeyHash);
+    expect((await read(accountAddresses, a)).statusCode).toBe(401);
   });
 
   it('fences revoked account sessions and denies stale partition/admin credentials', async () => {
@@ -1171,7 +1296,115 @@ describe('Phase 02A delivery API, ownership and real PostgreSQL races', () => {
     });
   });
 
+  it('places a COD order with an account address and keeps its snapshot after removal', async () => {
+    await configurePaymentMethod(db(), {
+      organizationId: f.organizationId,
+      actorId: f.actorId,
+      code: 'COD',
+      name: 'Synthetic COD',
+      status: 'ACTIVE',
+      displayOrder: 1,
+    });
+    const live = (
+      await application(config, {
+        reviewEnabled: () => true,
+        methods: () => ['COD'],
+        collection: false,
+        placementPolicy: async () => ({
+          revision: 'fixture-cod-address',
+          taxTreatment: 'SYNTHETIC',
+          tax: '0',
+          paymentFees: '0',
+          rounding: 'EXACT_BDT_2',
+          payment: { method: 'COD' },
+        }),
+      })
+    ).server;
+    const shopper = await account();
+    const saved = await post(accountAddresses, { address: contact() }, shopper, live);
+    expect(saved.statusCode, saved.body).toBe(201);
+    const addressId = saved.json().data.id;
+    const draft = await post(base, { source: source() }, shopper, live);
+    expect(draft.statusCode, draft.body).toBe(201);
+    const checkout = `${base}/${draft.json().data.id}`;
+    const delivery = await put(
+      `${checkout}/delivery`,
+      {
+        revision: '1',
+        savedAddressId: addressId,
+        savedAddressRevision: '1',
+      },
+      shopper,
+      live,
+    );
+    expect(delivery.statusCode, delivery.body).toBe(200);
+    const quote = await post(`${checkout}/quotes`, { revision: '2' }, shopper, live);
+    expect(quote.statusCode, quote.body).toBe(201);
+    const q = quote.json().data;
+    const ack = await post(
+      `${checkout}/quotes/${q.id}/acknowledgements`,
+      {
+        revision: q.draftRevision,
+        fingerprint: q.fingerprint,
+      },
+      shopper,
+      live,
+    );
+    expect(ack.statusCode, ack.body).toBe(200);
+    const review = {
+      revision: q.draftRevision,
+      quoteId: q.id,
+      quoteFingerprint: q.fingerprint,
+      method: 'COD',
+    };
+    const final = await post(`${checkout}/final-terms`, review, shopper, live);
+    expect(final.statusCode, final.body).toBe(200);
+    const placed = await post(
+      `${checkout}/placement`,
+      {
+        ...review,
+        finalTermsFingerprint: final.json().data.fingerprint,
+      },
+      shopper,
+      live,
+    );
+    expect(placed.statusCode, placed.body).toBe(200);
+    const orderId = placed.json().data.receipt.orderId;
+    const url = `${accountAddresses}/${addressId}`;
+    expect(
+      (
+        await put(
+          url,
+          {
+            revision: '1',
+            address: { ...contact(), addressLine1: 'Address after placement' },
+          },
+          shopper,
+          live,
+        )
+      ).statusCode,
+    ).toBe(200);
+    const removed = await live.inject({
+      method: 'DELETE',
+      url,
+      remoteAddress: testIp,
+      payload: { revision: '2' },
+      headers: { origin, 'content-type': 'application/json', 'idempotency-key': key(), ...shopper },
+    });
+    expect(removed.statusCode, removed.body).toBe(200);
+    await read('/test-checkout-proof', shopper);
+    expect((await getShopperOrder(db(), observedProof!, orderId)).deliveryAddress).toMatchObject({
+      line1: contact().addressLine1.normalize('NFC'),
+    });
+  });
+
   it('places through isolated HTTP, then recovers one receipt with purchasing disabled', async () => {
+    const before = (
+      await sql<{ orders: number; obligations: number; receipts: number }>`select
+      (select count(*)::int from orders.orders) orders,
+      (select count(*)::int from payments.payment_intents) obligations,
+      (select count(*)::int from payments.payments) receipts`.execute(db())
+    ).rows[0]!;
     await configurePaymentMethod(db(), {
       organizationId: f.organizationId,
       actorId: f.actorId,
@@ -1289,6 +1522,10 @@ describe('Phase 02A delivery API, ownership and real PostgreSQL races', () => {
       (select count(*)::int from orders.orders) orders,
       (select count(*)::int from payments.payment_intents) obligations,
       (select count(*)::int from payments.payments) receipts`.execute(db());
-    expect(effects.rows[0]).toEqual({ orders: 1, obligations: 1, receipts: 0 });
+    expect(effects.rows[0]).toEqual({
+      orders: before.orders + 1,
+      obligations: before.obligations + 1,
+      receipts: before.receipts,
+    });
   });
 });

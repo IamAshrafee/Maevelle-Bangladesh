@@ -5,12 +5,14 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { useShopperAuthority } from '@/lib/auth/use-shopper-authority';
 
-export function OrderAccess({
+export function ShopperAccountAccess({
   title,
+  purpose,
   path,
   children,
 }: {
   title: string;
+  purpose: string;
   path: string;
   children: (partition: string, recheck: () => void) => ReactNode;
 }) {
@@ -41,8 +43,8 @@ export function OrderAccess({
             <div className="mt-5 space-y-3">
               <p>
                 {scope.status === 'expired'
-                  ? 'Your session expired. Sign in again to see your orders.'
-                  : 'Sign in to see your orders.'}
+                  ? `Your session expired. Sign in again to ${purpose}.`
+                  : `Sign in to ${purpose}.`}
               </p>
               <Link
                 className="inline-flex min-h-12 items-center font-semibold text-primary underline"

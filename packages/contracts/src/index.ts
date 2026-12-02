@@ -3428,6 +3428,7 @@ export interface CustomerCommunicationSummaryDto {
 export type CustomerTimelineEventTypeDto =
   | 'CUSTOMER_CREATED'
   | 'CUSTOMER_UPDATED'
+  | 'ADDRESS_BOOK_UPDATED'
   | 'ORDER_PLACED'
   | 'ORDER_CONFIRMED'
   | 'ORDER_DELIVERED'
@@ -3552,6 +3553,8 @@ export interface CustomerEmailDto {
 
 export interface CustomerAddressDto {
   readonly id: string;
+  readonly geographyName?: string | null;
+  readonly instructions?: string | null;
   readonly addressLine1: string;
   readonly addressLine2: string | null;
   readonly city: string | null;

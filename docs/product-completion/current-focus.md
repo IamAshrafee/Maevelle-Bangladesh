@@ -1,3 +1,10 @@
+## Storefront Saved Addresses
+
+The shopper account and Checkout now share a private address book. Admin uses the same Customer
+Address Book and shows staff and shopper address activity. Editing or removing a saved destination
+requires explicit review in an active checkout when its delivery details change. Completed orders
+retain their recorded destination. This change uses the existing schema.
+
 ## Storefront My Orders
 
 The signed-in order list and detail use committed Checkout ownership and the existing payment

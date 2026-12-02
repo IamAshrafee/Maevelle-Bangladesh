@@ -4,10 +4,12 @@ import type { ShopperAddressDto, ShopperAddressInput } from '@maevelle/contracts
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { AddressEditor } from './address-editor';
+import { AddressCard, addressHasDeliveryDetails } from './address-card';
 
 export interface AddressActions {
   select(id: string, revision: string): Promise<unknown>;
   address(value: ShopperAddressInput, id?: string, revision?: string): Promise<unknown>;
+  makeDefault(id: string, revision: string): Promise<unknown>;
   remove(id: string, revision: string): Promise<unknown>;
   more(): Promise<unknown>;
 }
@@ -94,97 +96,43 @@ export function SavedAddresses({
         tabIndex={expanded ? 0 : -1}
       >
         {(expanded ? items : items.slice(0, 2)).map((address) => (
-          <article
-            key={address.id}
-            className="min-w-0 rounded-xl border border-border-subtle bg-surface-container-lowest p-4"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <p className="break-words font-semibold">{address.label || address.recipientName}</p>
-              {address.isDefault && (
-                <span className="rounded-full bg-primary-subtle px-3 py-1 text-xs font-semibold text-primary">
-                  Default
-                </span>
-              )}
-            </div>
-            {address.id === selectedId && (
-              <p className="mt-2 text-xs font-semibold text-primary">Selected for this checkout</p>
-            )}
-            <p className="mt-2 break-words text-sm">
-              {address.recipientName}
-              {address.mobile ? ` · ${address.mobile}` : ''}
-            </p>
-            <p className="mt-1 break-words text-sm text-on-surface-variant">
-              {address.addressLine1}
-              {address.addressLine2 ? `, ${address.addressLine2}` : ''}
-            </p>
-            {(!address.mobile || !address.geographyNodeId || address.countryCode !== 'BD') && (
-              <p className="mt-2 text-sm text-error">
-                Edit this address and choose a supported Bangladesh delivery area before using it.
-              </p>
-            )}
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                disabled={
-                  busy ||
-                  editing !== undefined ||
-                  !address.mobile ||
-                  !address.geographyNodeId ||
-                  address.countryCode !== 'BD'
-                }
-                onClick={() =>
-                  void act(async () => {
-                    await actions.select(address.id, address.revision);
-                    onSelected();
-                  })
-                }
-              >
-                Use this address
-              </Button>
+          <AddressCard key={address.id} address={address} selected={address.id === selectedId}>
+            <Button
+              variant="outline"
+              disabled={busy || editing !== undefined || !addressHasDeliveryDetails(address)}
+              onClick={() =>
+                void act(async () => {
+                  await actions.select(address.id, address.revision);
+                  onSelected();
+                })
+              }
+            >
+              Use this address
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={busy || editing !== undefined}
+              onClick={() => setEditing(address)}
+            >
+              Edit
+            </Button>
+            {!address.isDefault && (
               <Button
                 variant="ghost"
-                disabled={busy || editing !== undefined}
-                onClick={() => setEditing(address)}
+                disabled={busy || editing !== undefined || !addressHasDeliveryDetails(address)}
+                onClick={() => void act(() => actions.makeDefault(address.id, address.revision))}
               >
-                Edit
+                Make default
               </Button>
-              {!address.isDefault && (
-                <Button
-                  variant="ghost"
-                  disabled={
-                    busy ||
-                    editing !== undefined ||
-                    !address.mobile ||
-                    !address.geographyNodeId ||
-                    address.countryCode !== 'BD'
-                  }
-                  onClick={() =>
-                    void act(() =>
-                      actions.address(
-                        {
-                          ...address,
-                          mobile: address.mobile!,
-                          geographyNodeId: address.geographyNodeId!,
-                          isDefault: true,
-                        },
-                        address.id,
-                        address.revision,
-                      ),
-                    )
-                  }
-                >
-                  Make default
-                </Button>
-              )}
-              <Button
-                variant="ghost"
-                disabled={busy || editing !== undefined}
-                onClick={() => setRemoving(address)}
-              >
-                Remove
-              </Button>
-            </div>
-          </article>
+            )}
+            <Button
+              variant="ghost"
+              disabled={busy || editing !== undefined}
+              onClick={() => setRemoving(address)}
+            >
+              Remove
+            </Button>
+          </AddressCard>
         ))}
       </div>
       {expanded && nextOffset !== null && (

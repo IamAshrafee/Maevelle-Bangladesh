@@ -134,7 +134,7 @@ export function CustomerDetailConsole({ customerId }: CustomerDetailConsoleProps
           <CustomerOrdersSection customerId={customer.id} isReadOnly={isReadOnly} />
 
           {/* Unified Customer Activity Timeline */}
-          <CustomerTimelineSection customerId={customer.id} />
+          <CustomerTimelineSection customerId={customer.id} customerVersion={customer.version} />
 
           {/* Unified Communications Log */}
           <CustomerCommunicationSection customerId={customer.id} />

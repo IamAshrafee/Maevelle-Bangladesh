@@ -128,7 +128,7 @@ export function createDeliveryWorkflow(d: Dependencies) {
         notice:
           intent.kind === 'delivery'
             ? 'Delivery details saved.'
-            : 'Your address book was updated. Review any selected address before continuing.',
+            : 'Your address book was updated.',
       });
     } catch (error) {
       await failure(scope, error, true);
@@ -219,6 +219,8 @@ export function createDeliveryWorkflow(d: Dependencies) {
         ...(id ? { revision } : {}),
         address: addressInput(address),
       })),
+    makeDefault: (id: string, revision: string) =>
+      mutate('address', 'PUT', `/${encodeURIComponent(id)}/default`, () => ({ revision })),
     remove: (id: string, revision: string) =>
       mutate('address', 'DELETE', `/${encodeURIComponent(id)}`, () => ({ revision })),
     retry: () =>

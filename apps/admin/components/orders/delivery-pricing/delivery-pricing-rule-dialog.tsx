@@ -17,7 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { GeographyNodeSelector } from './geography-node-selector';
+import { GeographyNodeSelector } from '@/components/geography/geography-node-selector';
 import type { CheckoutServiceability, DeliveryPricingRule, GeographyNodeOption } from './types';
 
 interface DeliveryPricingRuleDialogProps {

@@ -6,6 +6,8 @@ import { CircleAlert, Loader2, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { GeographyNodeSelector } from '../geography/geography-node-selector';
 import { fetchApiData } from '@/lib/api';
 import {
   Sheet,
@@ -38,6 +40,8 @@ export function AddAddressDialog({
   const [phone, setPhone] = useState('');
   const [addressLine1, setAddressLine1] = useState('');
   const [addressLine2, setAddressLine2] = useState('');
+  const [geographyNodeId, setGeographyNodeId] = useState<string | null>(null);
+  const [instructions, setInstructions] = useState('');
   const [city, setCity] = useState('Dhaka');
   const [area, setArea] = useState('');
   const [district, setDistrict] = useState('Dhaka');
@@ -62,6 +66,8 @@ export function AddAddressDialog({
       postalCode: postalCode.trim() || undefined,
       countryCode: 'BD',
       isDefault,
+      geographyNodeId: geographyNodeId ?? undefined,
+      instructions: instructions.trim() || undefined,
     };
 
     try {
@@ -80,11 +86,14 @@ export function AddAddressDialog({
   }
 
   function resetForm() {
+    setMessage('');
     setLabel('');
     setRecipientName('');
     setPhone('');
     setAddressLine1('');
     setAddressLine2('');
+    setGeographyNodeId(null);
+    setInstructions('');
     setCity('Dhaka');
     setArea('');
     setDistrict('Dhaka');
@@ -99,16 +108,16 @@ export function AddAddressDialog({
     addressLine1.trim() ||
     addressLine2.trim() ||
     postalCode.trim() ||
-    area.trim(),
+    area.trim() ||
+    geographyNodeId ||
+    instructions.trim(),
   );
 
   const { handleOpenChange, discardConfirmDialog } = useFormDialogLifecycle({
     isDirty,
     isSubmitting: busy,
-    onClose: () => {
-      setOpen(false);
-      resetForm();
-    },
+    onOpenChange: setOpen,
+    onClose: resetForm,
     confirmTitle: 'Discard new address?',
     confirmDescription: 'You have entered address details. Closing now will discard them.',
   });
@@ -135,6 +144,28 @@ export function AddAddressDialog({
                   <p className="leading-tight">{message}</p>
                 </div>
               )}
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium">Delivery area for checkout</p>
+                <GeographyNodeSelector
+                  value={geographyNodeId}
+                  disabled={busy}
+                  onSelect={(node) => setGeographyNodeId(node?.id ?? null)}
+                  deliveryAddress
+                />
+                <p className="text-xs text-muted-foreground">
+                  Choose a delivery area to make this address available at checkout.
+                </p>
+                <Label htmlFor="add-addr-instructions" className="text-xs">
+                  Delivery instructions
+                </Label>
+                <Textarea
+                  id="add-addr-instructions"
+                  value={instructions}
+                  maxLength={500}
+                  onChange={(event) => setInstructions(event.target.value)}
+                  rows={2}
+                />
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="add-addr-label" className="text-xs">
@@ -206,13 +237,13 @@ export function AddAddressDialog({
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="add-addr-city" className="text-xs">
-                    City / Division *
+                    City / Division{geographyNodeId ? '' : ' *'}
                   </Label>
                   <Input
                     id="add-addr-city"
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
-                    required
+                    required={!geographyNodeId}
                     className="h-9"
                   />
                 </div>

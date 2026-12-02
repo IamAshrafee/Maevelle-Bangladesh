@@ -17,11 +17,15 @@ export function AddressEditor({
   onSave,
   onClose,
   busy,
+  context = 'checkout',
+  saveDisabled = false,
 }: {
   address: ShopperAddressDto | null;
   onSave(value: ShopperAddressInput): Promise<unknown>;
   onClose(): void;
   busy: boolean;
+  context?: 'account' | 'checkout';
+  saveDisabled?: boolean;
 }) {
   const prefix = useId(),
     heading = useRef<HTMLHeadingElement>(null),
@@ -38,7 +42,7 @@ export function AddressEditor({
   }, []);
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || saveDisabled) return;
     const next = validateDelivery(value);
     setErrors(next);
     setMessage('');
@@ -48,11 +52,14 @@ export function AddressEditor({
       return;
     }
     try {
-      await onSave(value);
+      const { isDefault, ...fields } = value;
+      await onSave(address || isDefault === undefined ? fields : { ...fields, isDefault });
       onClose();
-    } catch {
+    } catch (error) {
       setMessage(
-        'The address could not be confirmed. Check the delivery message before retrying or making another edit.',
+        context === 'account' && error instanceof Error
+          ? error.message
+          : 'The address could not be confirmed. Check the delivery message before retrying or making another edit.',
       );
       requestAnimationFrame(() => summary.current?.focus());
     }
@@ -76,8 +83,9 @@ export function AddressEditor({
         </Button>
       </div>
       <p className="mb-4 text-sm text-on-surface-variant">
-        This changes your account address book. Your checkout destination changes only when you
-        explicitly select an address.
+        {context === 'account'
+          ? 'Save delivery details for future orders.'
+          : 'This changes your account address book. Select an address to use it for this checkout.'}
       </p>
       <form onSubmit={submit} noValidate className="space-y-5">
         {message && (
@@ -95,6 +103,8 @@ export function AddressEditor({
           value={value}
           errors={errors}
           disabled={busy}
+          allowAreaSearch
+          savedAreaName={address?.geographyName ?? undefined}
           onChange={(next) => setValue((old) => ({ ...old, ...next }))}
         />
         <Field id={`${prefix}-label`} label="Address label" optional>
@@ -106,17 +116,24 @@ export function AddressEditor({
             onChange={(e) => setValue((old) => ({ ...old, label: e.target.value }))}
           />
         </Field>
-        <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
-          <input
-            type="checkbox"
-            className="h-5 w-5 accent-primary"
-            checked={value.isDefault ?? false}
-            disabled={busy}
-            onChange={(e) => setValue((old) => ({ ...old, isDefault: e.target.checked }))}
-          />
-          Use as my default saved address
-        </label>
-        <Button type="submit" loading={busy} loadingLabel="Updating address book">
+        {!address && (
+          <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+            <input
+              type="checkbox"
+              className="h-5 w-5 accent-primary"
+              checked={value.isDefault ?? false}
+              disabled={busy}
+              onChange={(e) => setValue((old) => ({ ...old, isDefault: e.target.checked }))}
+            />
+            Use as my default saved address
+          </label>
+        )}
+        <Button
+          type="submit"
+          disabled={saveDisabled}
+          loading={busy}
+          loadingLabel="Updating address book"
+        >
           {address ? 'Save address changes' : 'Save to my account'}
         </Button>
       </form>

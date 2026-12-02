@@ -81,6 +81,18 @@ Checkout payment workflow for wallet instructions and transaction references. Gu
 remains available through its existing access path. Guest-order ownership requires a separate
 verified claim.
 
+## Saved Addresses
+
+Account and Checkout use the same Customer address book. The private account API remains available
+when checkout purchasing is paused. The first shopper-saved address defaults automatically, and
+removal leaves the preference unset when it removes the default. Staff manage the same rows from
+the Customer Address Book, with address activity attributed to the shopper or staff member.
+
+Checkout requires an explicit selection and checks current serviceability. It compares delivery
+details against the draft snapshot when the selected address revision changes, so a label or
+default change does not invalidate a confirmed destination. Changed or removed destinations require
+explicit resolution. Completed orders retain their original delivery snapshots.
+
 ## Shopper account access
 
 The Storefront uses Better Auth with separate shopper users, credentials, verification storage,

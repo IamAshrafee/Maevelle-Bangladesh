@@ -34,7 +34,7 @@ export function CustomerAddressesSection({
       a.phone,
       a.addressLine1,
       a.addressLine2,
-      a.area,
+      a.geographyName || a.area,
       a.city,
       a.district,
       a.postalCode,
@@ -49,11 +49,12 @@ export function CustomerAddressesSection({
     setTimeout(() => setCopiedId(null), 2000);
   }
 
-  async function handleSetDefault(addressId: string) {
+  async function handleSetDefault(address: CustomerAddressDto) {
     try {
       setActionError(null);
-      await fetchApiData(`/admin/customers/${customerId}/addresses/${addressId}/default`, {
+      await fetchApiData(`/admin/customers/${customerId}/addresses/${address.id}/default`, {
         method: 'POST',
+        headers: { 'if-match': `"${address.version}"` },
       });
       onUpdated();
     } catch (err) {
@@ -99,7 +100,7 @@ export function CustomerAddressesSection({
             <MapPin className="mb-2 size-8 opacity-20" aria-hidden="true" />
             <p className="text-sm font-medium">No saved addresses</p>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Addresses used in checkout or added by staff will appear here.
+              Addresses saved by the shopper or added by staff will appear here.
             </p>
           </div>
         ) : (
@@ -178,7 +179,7 @@ export function CustomerAddressesSection({
                       {!address.isDefault && canManage && (
                         <button
                           type="button"
-                          onClick={() => handleSetDefault(address.id)}
+                          onClick={() => handleSetDefault(address)}
                           className="text-[11px] text-muted-foreground hover:text-primary px-1.5 py-0.5"
                         >
                           Set default

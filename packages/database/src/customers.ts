@@ -958,6 +958,23 @@ export async function verifyCustomerEmail(
 }
 
 /** Address commands can participate in the caller's authorization/receipt transaction. */
+type AddressActor = {
+  organizationId: string;
+  actorId: string;
+  customerId: string;
+  addressSource?: 'SHOPPER' | 'STAFF';
+  expectedRevision?: string;
+};
+
+function checkAddressRevision(current: string, expected?: string) {
+  if (expected !== undefined && current !== expected)
+    throw new CustomerDomainError('STALE_VERSION', 'This address changed. Reload the address book before trying again.');
+}
+
+function addressAudit(source: AddressActor['addressSource'], addressId: string) {
+  return { addressId, source: source ?? 'STAFF' };
+}
+
 async function customerAddressTransaction<T>(
   db: Kysely<DatabaseSchema>,
   run: (tx: Kysely<DatabaseSchema>) => Promise<T>,
@@ -984,6 +1001,7 @@ export async function addCustomerAddress(
     postalCode?: string;
     isDefault?: boolean;
     instructions?: string | null;
+    addressSource?: AddressActor['addressSource'];
   },
 ): Promise<{ id: string }> {
   if (
@@ -1013,7 +1031,7 @@ export async function addCustomerAddress(
         throw new CustomerDomainError('NOT_FOUND', 'Geography node was not found.');
     }
     if (input.isDefault) {
-      await sql`update customers.customer_addresses set is_default = false, version = version + 1, updated_at = now() where organization_id = ${input.organizationId} and customer_id = ${input.customerId} and status = 'ACTIVE'`.execute(
+      await sql`update customers.customer_addresses set is_default = false, version = version + 1, updated_at = now() where organization_id = ${input.organizationId} and customer_id = ${input.customerId} and status = 'ACTIVE' and is_default`.execute(
         transaction,
       );
     }
@@ -1037,6 +1055,7 @@ export async function addCustomerAddress(
       ...input,
       customerId: input.customerId,
       action: 'customers.customer.address_added',
+      metadata: addressAudit(input.addressSource, id),
     });
     return { id };
   });
@@ -1275,6 +1294,8 @@ export async function getCustomerDetail(
       address_line_1: string;
       address_line_2: string | null;
       geography_node_id: string | null;
+      geography_name: string | null;
+      delivery_instructions: string | null;
       area: string | null;
       city: string | null;
       district: string | null;
@@ -1287,7 +1308,8 @@ export async function getCustomerDetail(
     }>`
       select id, label, recipient_name, phone, address_line_1, address_line_2,
              geography_node_id, area, city, district, postal_code, country_code, is_default,
-             status, version::text, created_at
+             status, version::text, created_at, delivery_instructions,
+             (select canonical_name from geography.nodes n where n.id=geography_node_id) geography_name
       from customers.customer_addresses
       where organization_id = ${organizationId} and customer_id = ${customerId} and status = 'ACTIVE'
       order by is_default desc, created_at
@@ -1414,6 +1436,8 @@ export async function getCustomerDetail(
       addressLine1: a.address_line_1,
       addressLine2: a.address_line_2,
       geographyNodeId: a.geography_node_id,
+      geographyName: a.geography_name,
+      instructions: a.delivery_instructions,
       area: a.area,
       city: a.city,
       district: a.district,
@@ -2336,6 +2360,8 @@ export async function updateCustomerAddress(
     postalCode?: string | null;
     isDefault?: boolean;
     instructions?: string | null;
+    addressSource?: AddressActor['addressSource'];
+    expectedRevision?: string;
   },
 ): Promise<void> {
   if (
@@ -2357,14 +2383,15 @@ export async function updateCustomerAddress(
     `.execute(transaction);
     if (!customer.rows[0]) throw new CustomerDomainError('NOT_FOUND', 'Customer was not found.');
 
-    const address = await sql<{ id: string }>`
-      select id from customers.customer_addresses
+    const address = await sql<{ version: string }>`
+      select version::text from customers.customer_addresses
       where organization_id = ${input.organizationId} and id = ${input.addressId}
         and customer_id = ${input.customerId} and status = 'ACTIVE'
       for update
     `.execute(transaction);
     if (!address.rows[0])
       throw new CustomerDomainError('NOT_FOUND', 'Customer address was not found.');
+    checkAddressRevision(address.rows[0].version, input.expectedRevision);
 
     if (input.geographyNodeId) {
       const geography = await sql<{
@@ -2381,6 +2408,7 @@ export async function updateCustomerAddress(
         update customers.customer_addresses
         set is_default = false, version = version + 1, updated_at = now()
         where organization_id = ${input.organizationId} and customer_id = ${input.customerId} and status = 'ACTIVE'
+          and is_default and id <> ${input.addressId}
       `.execute(transaction);
     }
 
@@ -2388,14 +2416,14 @@ export async function updateCustomerAddress(
       update customers.customer_addresses
       set label = ${input.label?.trim() ?? null},
           recipient_name = ${input.recipientName.trim()},
-          phone = ${input.phone?.trim() ?? null},
+          phone = case when ${input.phone === undefined} then phone else ${input.phone?.trim() ?? null} end,
           address_line_1 = ${input.addressLine1.trim()},
           address_line_2 = ${input.addressLine2?.trim() ?? null},
-          geography_node_id = ${input.geographyNodeId ?? null},
-          area = ${input.area?.trim() ?? null},
-          city = ${input.city?.trim() ?? null},
-          district = ${input.district?.trim() ?? null},
-          postal_code = ${input.postalCode?.trim() ?? null},
+          geography_node_id = case when ${input.geographyNodeId === undefined} then geography_node_id else ${input.geographyNodeId ?? null}::uuid end,
+          area = case when ${input.addressSource === 'SHOPPER'} then area else ${input.area?.trim() ?? null} end,
+          city = case when ${input.addressSource === 'SHOPPER'} then city else ${input.city?.trim() ?? null} end,
+          district = case when ${input.addressSource === 'SHOPPER'} then district else ${input.district?.trim() ?? null} end,
+          postal_code = case when ${input.addressSource === 'SHOPPER'} then postal_code else ${input.postalCode?.trim() ?? null} end,
           country_code = ${input.countryCode},
           delivery_instructions = case when ${input.instructions === undefined} then delivery_instructions else ${input.instructions ?? null} end,
           is_default = coalesce(${input.isDefault ?? null}, is_default),
@@ -2415,6 +2443,7 @@ export async function updateCustomerAddress(
       actorId: input.actorId,
       customerId: input.customerId,
       action: 'customers.customer.address_updated',
+      metadata: addressAudit(input.addressSource, input.addressId),
     });
   });
 }
@@ -2495,9 +2524,9 @@ export async function setPrimaryCustomerEmail(
 
 export async function setDefaultCustomerAddress(
   db: Kysely<DatabaseSchema>,
-  input: { organizationId: string; actorId: string; customerId: string; addressId: string },
+  input: AddressActor & { addressId: string },
 ): Promise<void> {
-  return db.transaction().execute(async (transaction) => {
+  return customerAddressTransaction(db, async (transaction) => {
     const customer = await sql<{ id: string }>`
       select id from customers.customers
       where id = ${input.customerId} and organization_id = ${input.organizationId}
@@ -2506,20 +2535,29 @@ export async function setDefaultCustomerAddress(
     `.execute(transaction);
     if (!customer.rows[0]) throw new CustomerDomainError('NOT_FOUND', 'Customer was not found.');
 
-    const targetAddress = await sql<{ id: string }>`
-      select id from customers.customer_addresses
+    const targetAddress = await sql<{ is_default: boolean; version: string }>`
+      select is_default, version::text from customers.customer_addresses
       where organization_id = ${input.organizationId} and customer_id = ${input.customerId}
         and id = ${input.addressId} and status = 'ACTIVE'
       for update
     `.execute(transaction);
     if (!targetAddress.rows[0])
       throw new CustomerDomainError('NOT_FOUND', 'Customer address was not found.');
+    checkAddressRevision(targetAddress.rows[0].version, input.expectedRevision);
+    if (targetAddress.rows[0].is_default) return;
 
+    // Clear the previous default first so the partial unique index is valid throughout.
     await sql`
       update customers.customer_addresses
-      set is_default = (id = ${input.addressId}), version = version + 1, updated_at = now()
+      set is_default = false, version = version + 1, updated_at = now()
       where organization_id = ${input.organizationId} and customer_id = ${input.customerId}
-        and status = 'ACTIVE'
+        and status = 'ACTIVE' and is_default
+    `.execute(transaction);
+    await sql`
+      update customers.customer_addresses
+      set is_default = true, version = version + 1, updated_at = now()
+      where organization_id = ${input.organizationId} and customer_id = ${input.customerId}
+        and id = ${input.addressId} and status = 'ACTIVE'
     `.execute(transaction);
 
     await sql`
@@ -2527,18 +2565,29 @@ export async function setDefaultCustomerAddress(
       where organization_id = ${input.organizationId} and id = ${input.customerId}
     `.execute(transaction);
 
-    await emitCustomerEvent(transaction, { ...input, action: 'customers.customer.updated' });
+    await emitCustomerEvent(transaction, {
+      ...input,
+      action: 'customers.customer.address_default_changed',
+      metadata: addressAudit(input.addressSource, input.addressId),
+    });
   });
 }
 
 export async function removeCustomerAddress(
   db: Kysely<DatabaseSchema>,
-  input: { organizationId: string; actorId: string; customerId: string; addressId: string },
+  input: AddressActor & { addressId: string },
 ): Promise<void> {
   await customerAddressTransaction(db, async (transaction) => {
     // Match create/edit and shopper selection: never lock an address before its Customer.
     await sql`select id from customers.customers where organization_id=${input.organizationId}
       and id=${input.customerId} for update`.execute(transaction);
+    if (input.expectedRevision !== undefined) {
+      const address = await sql<{ version: string }>`select version::text from customers.customer_addresses
+        where organization_id=${input.organizationId} and customer_id=${input.customerId}
+          and id=${input.addressId} and status='ACTIVE' for update`.execute(transaction);
+      if (!address.rows[0]) throw new CustomerDomainError('NOT_FOUND', 'Customer address was not found.');
+      checkAddressRevision(address.rows[0].version, input.expectedRevision);
+    }
     const removed = await sql<{ id: string }>`
       update customers.customer_addresses
       set status = 'INACTIVE', is_default = false, version = version + 1, updated_at = now()
@@ -2550,7 +2599,11 @@ export async function removeCustomerAddress(
     await sql`update customers.customers set version = version + 1, updated_at = now() where organization_id = ${input.organizationId} and id = ${input.customerId}`.execute(
       transaction,
     );
-    await emitCustomerEvent(transaction, { ...input, action: 'customers.customer.updated' });
+    await emitCustomerEvent(transaction, {
+      ...input,
+      action: 'customers.customer.address_removed',
+      metadata: addressAudit(input.addressSource, input.addressId),
+    });
   });
 }
 

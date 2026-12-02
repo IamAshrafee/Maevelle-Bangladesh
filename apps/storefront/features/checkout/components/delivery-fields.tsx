@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Field } from '@/components/ui/field';
 import { Select } from '@/components/ui/select';
+import { DeliveryAreaPicker } from './delivery-area-picker';
 import { formatMoney } from '@/lib/format/money';
 
 export const blankDelivery: CheckoutDeliveryInput = {
@@ -45,6 +46,8 @@ export function DeliveryFields({
   errors = {},
   disabled = false,
   showDeliveryEstimate = false,
+  allowAreaSearch = false,
+  savedAreaName,
   deliveryRates,
 }: {
   prefix: string;
@@ -53,9 +56,12 @@ export function DeliveryFields({
   errors?: DeliveryErrors;
   disabled?: boolean;
   showDeliveryEstimate?: boolean;
+  allowAreaSearch?: boolean;
+  savedAreaName?: string | undefined;
   deliveryRates?: CheckoutDeliveryRatesDto | undefined;
 }) {
   const [expanded, setExpanded] = useState(Boolean(value.addressLine2 || value.instructions));
+  const [searchArea, setSearchArea] = useState(false);
   const areas = Object.entries(checkoutDeliveryAreas) as [
     keyof CheckoutDeliveryRatesDto,
     (typeof checkoutDeliveryAreas)[keyof CheckoutDeliveryRatesDto],
@@ -100,6 +106,15 @@ export function DeliveryFields({
           />
         </Field>
       </div>
+      {allowAreaSearch && (
+        <button
+          type="button"
+          className="min-h-11 text-sm font-semibold text-primary underline"
+          onClick={() => setSearchArea((previous) => !previous)}
+        >
+          {searchArea ? 'Show common delivery areas' : 'Search for a specific area'}
+        </button>
+      )}
       <Field
         id={`${prefix}-area`}
         label="Delivery area"
@@ -111,23 +126,37 @@ export function DeliveryFields({
             : undefined
         }
       >
-        <Select
-          value={value.geographyNodeId}
-          onChange={(event) => change('geographyNodeId', event.target.value)}
-          aria-required="true"
-        >
-          <option value="">Select a delivery area</option>
-          {hasLegacyArea && <option value={value.geographyNodeId}>Previously saved area</option>}
-          {areas.map(([key, area]) => {
-            const rate = deliveryRates?.[key];
-            return (
-              <option key={area.id} value={area.id}>
-                {area.label}
-                {rate ? ` · ${formatMoney(rate.amount, rate.currency)}` : ''}
+        {searchArea ? (
+          <DeliveryAreaPicker
+            id={`${prefix}-area`}
+            value={value.geographyNodeId}
+            disabled={disabled}
+            hasError={Boolean(errors.geographyNodeId)}
+            onSelect={(area) => change('geographyNodeId', area?.id ?? '')}
+          />
+        ) : (
+          <Select
+            value={value.geographyNodeId}
+            onChange={(event) => change('geographyNodeId', event.target.value)}
+            aria-required="true"
+          >
+            <option value="">Select a delivery area</option>
+            {hasLegacyArea && (
+              <option value={value.geographyNodeId}>
+                {savedAreaName ?? 'Previously saved area'}
               </option>
-            );
-          })}
-        </Select>
+            )}
+            {areas.map(([key, area]) => {
+              const rate = deliveryRates?.[key];
+              return (
+                <option key={area.id} value={area.id}>
+                  {area.label}
+                  {rate ? ` · ${formatMoney(rate.amount, rate.currency)}` : ''}
+                </option>
+              );
+            })}
+          </Select>
+        )}
       </Field>
       <Field
         id={`${prefix}-address`}

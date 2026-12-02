@@ -7,7 +7,7 @@ import { Money } from '@/components/commerce/price';
 import { Button } from '@/components/ui/button';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
 import { orderStatusLabel, paymentStatusLabel } from '@/features/checkout/placement-labels';
-import { OrderAccess } from './order-access';
+import { ShopperAccountAccess } from '../shopper-account-access';
 import {
   formatOrderDate,
   isOrderSessionError,
@@ -27,9 +27,9 @@ const quantity = (value: string) =>
 
 export function OrderDetail({ id }: { id: string }) {
   return (
-    <OrderAccess title="Order details" path={`${ordersPath}/${id}`}>
+    <ShopperAccountAccess title="Order details" purpose="see your orders" path={`${ordersPath}/${id}`}>
       {(partition, recheck) => <Details key={id} {...{ id, partition, recheck }} />}
-    </OrderAccess>
+    </ShopperAccountAccess>
   );
 }
 

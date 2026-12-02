@@ -97,6 +97,13 @@ export function sendCustomerError(
 const context = customerRouteContext;
 const sendError = sendCustomerError;
 
+function addressRevision(value: string | undefined) {
+  if (value === undefined) return {};
+  const match = /^"([1-9][0-9]{0,18})"$/.exec(value);
+  if (!match) throw new CustomerDomainError('VALIDATION_FAILED', 'Invalid address revision.');
+  return { expectedRevision: match[1]! };
+}
+
 function maskPhone(value: string | null | undefined): string | null {
   if (!value) return null;
   const visible = value.slice(-4);
@@ -381,13 +388,14 @@ export function registerCustomerRoutes(
           label: Type.Optional(Type.String()),
           phone: Type.Optional(Type.String()),
           addressLine2: Type.Optional(Type.String()),
-          geographyNodeId: Type.Optional(Type.String()),
+          geographyNodeId: Type.Optional(Type.String({ format: 'uuid' })),
+          instructions: Type.Optional(Type.String({ maxLength: 500 })),
           area: Type.Optional(Type.String()),
           city: Type.Optional(Type.String()),
           district: Type.Optional(Type.String()),
           postalCode: Type.Optional(Type.String()),
           isDefault: Type.Optional(Type.Boolean()),
-        }),
+        }, { additionalProperties: false }),
       },
     },
     async (request, reply) => {
@@ -396,12 +404,13 @@ export function registerCustomerRoutes(
       try {
         return reply.code(201).send({
           data: await addCustomerAddress(database.db, {
-            ...active,
-            customerId: (request.params as { customerId: string }).customerId,
             ...(request.body as Omit<
               Parameters<typeof addCustomerAddress>[1],
-              'organizationId' | 'actorId' | 'customerId'
+              'organizationId' | 'actorId' | 'customerId' | 'addressSource'
             >),
+            ...active,
+            customerId: (request.params as { customerId: string }).customerId,
+            addressSource: 'STAFF',
           }),
         });
       } catch (error) {
@@ -706,6 +715,7 @@ export function registerCustomerRoutes(
     try {
       await removeCustomerAddress(database.db, {
         ...active,
+        ...addressRevision(request.headers['if-match']),
         customerId: params.customerId,
         addressId: params.addressId,
       });
@@ -724,15 +734,16 @@ export function registerCustomerRoutes(
           addressLine1: Type.String({ minLength: 1 }),
           countryCode: Type.String({ pattern: '^[A-Z]{2}$' }),
           label: Type.Optional(Type.String()),
-          phone: Type.Optional(Type.String()),
+          phone: Type.Optional(Type.Union([Type.String(), Type.Null()])),
           addressLine2: Type.Optional(Type.String()),
-          geographyNodeId: Type.Optional(Type.String()),
+          geographyNodeId: Type.Optional(Type.Union([Type.String({ format: 'uuid' }), Type.Null()])),
+          instructions: Type.Optional(Type.Union([Type.String({ maxLength: 500 }), Type.Null()])),
           area: Type.Optional(Type.String()),
           city: Type.Optional(Type.String()),
           district: Type.Optional(Type.String()),
           postalCode: Type.Optional(Type.String()),
           isDefault: Type.Optional(Type.Boolean()),
-        }),
+        }, { additionalProperties: false }),
       },
     },
     async (request, reply) => {
@@ -741,9 +752,6 @@ export function registerCustomerRoutes(
       const params = request.params as { customerId: string; addressId: string };
       try {
         await updateCustomerAddress(database.db, {
-          ...active,
-          customerId: params.customerId,
-          addressId: params.addressId,
           ...(request.body as {
             recipientName: string;
             addressLine1: string;
@@ -752,12 +760,18 @@ export function registerCustomerRoutes(
             phone?: string | null;
             addressLine2?: string | null;
             geographyNodeId?: string | null;
+            instructions?: string | null;
             area?: string | null;
             city?: string | null;
             district?: string | null;
             postalCode?: string | null;
             isDefault?: boolean;
           }),
+          ...active,
+          ...addressRevision(request.headers['if-match']),
+          customerId: params.customerId,
+          addressId: params.addressId,
+          addressSource: 'STAFF',
         });
         return reply.code(200).send({ success: true });
       } catch (error) {
@@ -805,6 +819,7 @@ export function registerCustomerRoutes(
     try {
       await setDefaultCustomerAddress(database.db, {
         ...active,
+        ...addressRevision(request.headers['if-match']),
         customerId: params.customerId,
         addressId: params.addressId,
       });
@@ -1092,6 +1107,7 @@ export function registerCustomerRoutes(
       const allowedEventTypes = new Set([
         'CUSTOMER_CREATED',
         'CUSTOMER_UPDATED',
+        'ADDRESS_BOOK_UPDATED',
         'ORDER_PLACED',
         'ORDER_CONFIRMED',
         'ORDER_DELIVERED',

@@ -4,8 +4,15 @@ import * as React from 'react';
 import { Check, ChevronsUpDown, Loader2, MapPin, Search, X } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { fetchApiData } from '@/lib/api';
+import { checkoutDeliveryAreas } from '@maevelle/contracts';
 import type { GeographyNodeOption } from './types';
+
+const commonAreas: readonly GeographyNodeOption[] = Object.values(checkoutDeliveryAreas).map(
+  ({ id, label }) => ({ id, name: label, localName: null, parentName: null, nodeType: 'OTHER' }),
+);
 
 interface GeographyNodeSelectorProps {
   readonly value: string | null;
@@ -13,6 +20,7 @@ interface GeographyNodeSelectorProps {
   readonly initialNode?: GeographyNodeOption | null;
   readonly placeholder?: string;
   readonly disabled?: boolean;
+  readonly deliveryAddress?: boolean;
 }
 
 export function GeographyNodeSelector({
@@ -21,6 +29,7 @@ export function GeographyNodeSelector({
   initialNode = null,
   placeholder = 'Search by division, district, city, or thana…',
   disabled = false,
+  deliveryAddress = false,
 }: GeographyNodeSelectorProps) {
   const [open, setOpen] = React.useState(false);
   const [searchTerm, setSearchTerm] = React.useState('');
@@ -28,6 +37,7 @@ export function GeographyNodeSelector({
   const [results, setResults] = React.useState<readonly GeographyNodeOption[]>([]);
   const [selected, setSelected] = React.useState<GeographyNodeOption | null>(initialNode);
   const containerRef = React.useRef<HTMLDivElement>(null);
+  const resultsId = React.useId();
 
   // Sync internal selected state if value changes externally
   React.useEffect(() => {
@@ -51,7 +61,20 @@ export function GeographyNodeSelector({
           `/admin/geography/search${query ? `?q=${encodeURIComponent(query)}` : ''}`,
         );
         if (active) {
-          setResults(data ?? []);
+          const matches = data ?? [];
+          if (deliveryAddress) {
+            const common = commonAreas.filter(({ name }) =>
+              name.toLowerCase().includes(query.toLowerCase()),
+            );
+            setResults([
+              ...common,
+              ...matches.filter(
+                (node) =>
+                  !['COUNTRY', 'DIVISION', 'OTHER'].includes(node.nodeType) &&
+                  !common.some(({ id }) => id === node.id),
+              ),
+            ]);
+          } else setResults(matches);
         }
       } catch {
         if (active) setResults([]);
@@ -64,7 +87,7 @@ export function GeographyNodeSelector({
       active = false;
       clearTimeout(timer);
     };
-  }, [searchTerm, open]);
+  }, [searchTerm, open, deliveryAddress]);
 
   // Close on outside click
   React.useEffect(() => {
@@ -86,8 +109,7 @@ export function GeographyNodeSelector({
     setSearchTerm('');
   }
 
-  function handleClear(e: React.MouseEvent) {
-    e.stopPropagation();
+  function handleClear() {
     setSelected(null);
     onSelect(null);
     setSearchTerm('');
@@ -95,66 +117,67 @@ export function GeographyNodeSelector({
 
   return (
     <div ref={containerRef} className="relative w-full">
-      {/* Trigger Button */}
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => setOpen((prev) => !prev)}
-        className="flex h-9 w-full items-center justify-between rounded-lg border border-border bg-card px-3 text-xs text-foreground shadow-2xs transition-colors hover:bg-muted/40 focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        <div className="flex items-center gap-2 min-w-0 overflow-hidden">
-          <MapPin className="size-3.5 text-primary shrink-0" />
-          {selected ? (
-            <div className="flex items-center gap-1.5 truncate">
-              <span className="font-medium text-foreground truncate">{selected.name}</span>
-              <Badge variant="secondary" className="text-[10px] h-4 px-1 shrink-0 uppercase">
-                {selected.nodeType.replace(/_/g, ' ')}
-              </Badge>
-              {selected.parentName && (
-                <span className="text-[11px] text-muted-foreground truncate">
-                  in {selected.parentName}
-                </span>
-              )}
-            </div>
-          ) : (
-            <span className="text-muted-foreground truncate">{placeholder}</span>
-          )}
-        </div>
+      <div className="flex items-center gap-1">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={disabled}
+          aria-expanded={open}
+          aria-controls={open ? resultsId : undefined}
+          onClick={() => setOpen((prev) => !prev)}
+          className="min-w-0 flex-1 justify-between"
+        >
+          <div className="flex items-center gap-2 min-w-0 overflow-hidden">
+            <MapPin className="size-3.5 text-primary shrink-0" />
+            {selected ? (
+              <div className="flex items-center gap-1.5 truncate">
+                <span className="font-medium text-foreground truncate">{selected.name}</span>
+                {selected.nodeType && (
+                  <Badge variant="secondary" className="text-[10px] h-4 px-1 shrink-0 uppercase">
+                    {selected.nodeType.replace(/_/g, ' ')}
+                  </Badge>
+                )}
+                {selected.parentName && (
+                  <span className="text-[11px] text-muted-foreground truncate">
+                    in {selected.parentName}
+                  </span>
+                )}
+              </div>
+            ) : (
+              <span className="text-muted-foreground truncate">{placeholder}</span>
+            )}
+          </div>
 
-        <div className="flex items-center gap-1 shrink-0 ml-1">
-          {selected && !disabled && (
-            <span
-              role="button"
-              tabIndex={0}
-              aria-label="Clear geography selection"
-              onClick={handleClear}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  handleClear(e as unknown as React.MouseEvent);
-                }
-              }}
-              className="rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
-            >
-              <X className="size-3" />
-            </span>
-          )}
-          <ChevronsUpDown className="size-3.5 text-muted-foreground" />
-        </div>
-      </button>
+          <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" />
+        </Button>
+        {selected && !disabled && (
+          <Button
+            type="button"
+            variant="ghost"
+            aria-label="Clear geography selection"
+            onClick={handleClear}
+          >
+            <X className="size-3.5" />
+          </Button>
+        )}
+      </div>
 
       {/* Dropdown Popup */}
       {open && (
-        <div className="absolute left-0 top-full z-50 mt-1.5 w-full rounded-xl border border-border bg-card p-2 shadow-lg animate-in fade-in-0 zoom-in-95 duration-100">
+        <div
+          id={resultsId}
+          className="absolute left-0 top-full z-50 mt-1.5 w-full rounded-xl border border-border bg-card p-2 shadow-lg animate-in fade-in-0 zoom-in-95 duration-100"
+        >
           {/* Search Input Inside Dropdown */}
           <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5">
             <Search className="size-3.5 text-muted-foreground shrink-0" />
-            <input
-              type="text"
+            <Input
+              aria-label="Search geography"
+              type="search"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Type division, district, or thana name…"
-              className="w-full bg-transparent text-base md:text-xs pointer-coarse:text-base text-foreground placeholder:text-muted-foreground outline-none"
+              className="w-full"
             />
             {loading && <Loader2 className="size-3.5 animate-spin text-primary shrink-0" />}
           </div>

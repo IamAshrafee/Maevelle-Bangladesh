@@ -1,6 +1,7 @@
 import { registerCheckoutQuoteRoutes } from './checkout-quotes.js';
 import { registerCheckoutPlacementRoutes } from './checkout-placement.js';
 import { registerCheckoutDeliveryRoutes } from './checkout-delivery.js';
+import { registerShopperAddressRoutes } from './shopper-addresses.js';
 import { intentKey, strictBody } from './checkout-input.js';
 import { CheckoutRequestError } from './checkout-errors.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -66,6 +67,8 @@ export function registerCheckoutRoutes(
   app.register(async (checkout) => {
     protectCheckoutRoutes(checkout, database, config, draftsAllowed);
     registerCheckoutDeliveryRoutes(checkout, database, config, resolveShopper);
+    registerShopperAddressRoutes(checkout, database, config, resolveShopper, 'checkout');
+    registerShopperAddressRoutes(checkout, database, config, resolveShopper, 'account');
     registerCheckoutQuoteRoutes(checkout, database, config, resolveShopper);
     registerCheckoutPlacementRoutes(checkout, database, config, resolveShopper, commerce);
     checkout.get('/storefront/v1/checkout/availability', async () => {

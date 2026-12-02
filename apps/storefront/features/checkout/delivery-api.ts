@@ -103,6 +103,38 @@ export interface AddressPage {
 function pageOffset(value: unknown): boolean {
   return value === null || (Number.isInteger(value) && Number(value) > 0 && Number(value) <= 10000);
 }
+export async function readAddressPage(path: string, headers: HeadersInit, signal: AbortSignal) {
+  const value = await requestWithDeadline<AddressPage>(path, {
+    signal,
+    cache: 'no-store',
+    headers,
+  });
+  if (
+    !value ||
+    !Array.isArray(value.items) ||
+    value.items.length > 20 ||
+    !pageOffset(value.nextOffset) ||
+    value.items.some(
+      (a) =>
+        !a ||
+        !uuid(a.id) ||
+        !revision(a.revision) ||
+        !text(a.recipientName, 120) ||
+        !optionalText(a.mobile, 40) ||
+        !text(a.addressLine1, 500) ||
+        !optionalText(a.addressLine2, 300) ||
+        !optionalText(a.instructions, 500) ||
+        !optionalText(a.label, 60) ||
+        typeof a.countryCode !== 'string' ||
+        (a.geographyNodeId !== null && !uuid(a.geographyNodeId)) ||
+        !optionalText(a.geographyName, 300) ||
+        typeof a.isDefault !== 'boolean',
+    )
+  )
+    invalid();
+  return value;
+}
+
 export const deliveryApi = {
   async read(id: string, owner: ReviewOwner, signal: AbortSignal) {
     return state(
@@ -120,33 +152,11 @@ export const deliveryApi = {
         'SHOPPER_SESSION_REQUIRED',
         'Sign in to use saved addresses.',
       );
-    const value = await requestWithDeadline<AddressPage>(
+    return readAddressPage(
       `${base}/checkout/addresses?offset=${offset}`,
-      { signal, cache: 'no-store', headers: ownerHeaders(owner) },
+      ownerHeaders(owner),
+      signal,
     );
-    if (
-      !value ||
-      !Array.isArray(value.items) ||
-      value.items.length > 20 ||
-      !pageOffset(value.nextOffset) ||
-      value.items.some(
-        (a) =>
-          !a ||
-          !uuid(a.id) ||
-          !revision(a.revision) ||
-          !text(a.recipientName, 120) ||
-          !optionalText(a.mobile, 40) ||
-          !text(a.addressLine1, 500) ||
-          !optionalText(a.addressLine2, 300) ||
-          !optionalText(a.instructions, 500) ||
-          !optionalText(a.label, 60) ||
-          typeof a.countryCode !== 'string' ||
-          (a.geographyNodeId !== null && !uuid(a.geographyNodeId)) ||
-          typeof a.isDefault !== 'boolean',
-      )
-    )
-      invalid();
-    return value;
   },
   async mutate(intent: PrivateDeliveryIntent, signal: AbortSignal) {
     const value = await requestWithDeadline<CheckoutDeliveryStateDto | { id: string }>(

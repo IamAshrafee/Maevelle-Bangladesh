@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 import { orderStatusLabel, paymentStatusLabel } from '@/features/checkout/placement-labels';
-import { OrderAccess } from './order-access';
+import { ShopperAccountAccess } from '../shopper-account-access';
 import {
   formatOrderDate,
   isOrderSessionError,
@@ -25,11 +25,11 @@ export function OrderList({ reference, status }: { reference: string; status: st
   if (status) params.set('status', status);
   const query = params.toString();
   return (
-    <OrderAccess title="My Orders" path={`${ordersPath}${query ? `?${query}` : ''}`}>
+    <ShopperAccountAccess title="My Orders" purpose="see your orders" path={`${ordersPath}${query ? `?${query}` : ''}`}>
       {(partition, recheck) => (
         <Orders key={query} {...{ partition, recheck, reference, status, query }} />
       )}
-    </OrderAccess>
+    </ShopperAccountAccess>
   );
 }
 

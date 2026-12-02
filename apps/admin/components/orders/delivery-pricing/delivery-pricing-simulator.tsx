@@ -16,7 +16,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { fetchApiData } from '@/lib/api';
-import { GeographyNodeSelector } from './geography-node-selector';
+import { GeographyNodeSelector } from '@/components/geography/geography-node-selector';
 import {
   type DeliveryPricingRule,
   type DeliveryQuoteSimulation,

@@ -5,79 +5,22 @@ import type { DatabaseClient } from '@maevelle/database';
 import {
   checkoutDeliveryAreas,
   type CheckoutDeliveryRatesDto,
-  type ShopperAddressInput,
   type UpdateCheckoutDeliveryDto,
 } from '@maevelle/contracts';
 import {
   getCheckoutDelivery,
   updateCheckoutDelivery,
-  listShopperAddresses,
-  mutateShopperAddress,
   searchDeliveryAreas,
   deliveryServiceability,
 } from '@maevelle/database/checkout';
-import { CustomerDomainError } from '@maevelle/database/customers';
 import { resolveStorefrontContext } from '@maevelle/database/storefront';
 import { checkoutRequestContext } from './checkout-context.js';
 import { intentKey } from './checkout-input.js';
 import { CheckoutRequestError } from './checkout-errors.js';
 import type { CartShopperResolver } from './cart-context.js';
 
-const uuid = Type.String({ format: 'uuid' });
-const revision = Type.String({ pattern: '^[1-9][0-9]{0,18}$', maxLength: 19 });
-const nullableText = (maxLength: number) =>
-  Type.Optional(Type.Union([Type.String({ maxLength }), Type.Null()]));
-const contact = {
-  recipientName: Type.String({ minLength: 1, maxLength: 120 }),
-  mobile: Type.String({ minLength: 1, maxLength: 40 }),
-  geographyNodeId: uuid,
-  addressLine1: Type.String({ minLength: 1, maxLength: 500 }),
-  addressLine2: nullableText(300),
-  instructions: nullableText(500),
-};
-const address = Type.Object(
-  { ...contact, label: nullableText(60), isDefault: Type.Optional(Type.Boolean()) },
-  { additionalProperties: false },
-);
-const params = Type.Object({ id: uuid }, { additionalProperties: false });
-const offset = Type.Optional(Type.String({ pattern: '^(0|[1-9][0-9]{0,3}|10000)$', maxLength: 5 }));
+import { contact, offset, params, revision, strict, uuid } from './delivery-input.js';
 
-/** Preserve intent before Fastify can coerce primitives or strip extra fields. */
-function strict(
-  request: FastifyRequest,
-  allowed: readonly string[],
-  nested?: 'address' | 'delivery',
-) {
-  const check = (body: unknown, keys: readonly string[], stringsOnly = false) => {
-    if (
-      !body ||
-      typeof body !== 'object' ||
-      Array.isArray(body) ||
-      Object.entries(body).some(
-        ([key, value]) =>
-          !keys.includes(key) ||
-          (stringsOnly &&
-            !(
-              typeof value === 'string' ||
-              (['label', 'addressLine2', 'instructions'].includes(key) && value === null) ||
-              (key === 'isDefault' && typeof value === 'boolean')
-            )),
-      )
-    )
-      throw new CheckoutRequestError('INVALID_REQUEST', 400, 'Invalid delivery request fields.');
-  };
-  check(request.body, allowed);
-  const body = request.body as Record<string, unknown>;
-  for (const [key, value] of Object.entries(body))
-    if (key !== nested && typeof value !== 'string')
-      throw new CheckoutRequestError('INVALID_REQUEST', 400, 'Expected a string field.');
-  if (nested && nested in body)
-    check(
-      body[nested],
-      nested === 'address' ? [...Object.keys(contact), 'label', 'isDefault'] : Object.keys(contact),
-      true,
-    );
-}
 export function registerCheckoutDeliveryRoutes(
   app: FastifyInstance,
   database: DatabaseClient,
@@ -207,79 +150,5 @@ export function registerCheckoutDeliveryRoutes(
         }),
       };
     },
-  );
-  app.get(
-    '/storefront/v1/checkout/addresses',
-    {
-      schema: { querystring: Type.Object({ offset }, { additionalProperties: false }) },
-      preValidation: async (request) => {
-        if (Object.keys(request.query as object).some((key) => key !== 'offset'))
-          throw new CheckoutRequestError('INVALID_REQUEST', 400, 'Unknown address field.');
-      },
-    },
-    async (request) => {
-      const { owner } = await context(request);
-      return {
-        data: await listShopperAddresses(
-          database.db,
-          owner,
-          Number((request.query as { offset?: string }).offset ?? '0'),
-        ),
-      };
-    },
-  );
-  const addressWrite = async (request: FastifyRequest, kind: 'CREATE' | 'UPDATE' | 'REMOVE') => {
-    const { owner } = await context(request);
-    const body = request.body as { address: ShopperAddressInput; revision: string };
-    const id = (request.params as { id?: string }).id;
-    try {
-      return {
-        data: await mutateShopperAddress(
-          database.db,
-          owner,
-          kind === 'CREATE'
-            ? { kind, address: body.address }
-            : kind === 'UPDATE'
-              ? { kind, id: id!, revision: body.revision, address: body.address }
-              : { kind, id: id!, revision: body.revision },
-          intentKey(request),
-        ),
-      };
-    } catch (error) {
-      if (error instanceof CustomerDomainError)
-        throw new CheckoutRequestError(
-          error.code,
-          error.code === 'NOT_FOUND' ? 404 : 422,
-          'Check the saved address details.',
-        );
-      throw error;
-    }
-  };
-  app.post(
-    '/storefront/v1/checkout/addresses',
-    {
-      bodyLimit: 8192,
-      preValidation: async (request) => strict(request, ['address'], 'address'),
-      schema: { body: Type.Object({ address }, { additionalProperties: false }) },
-    },
-    async (request, reply) => reply.code(201).send(await addressWrite(request, 'CREATE')),
-  );
-  app.put(
-    '/storefront/v1/checkout/addresses/:id',
-    {
-      bodyLimit: 8192,
-      preValidation: async (request) => strict(request, ['revision', 'address'], 'address'),
-      schema: { params, body: Type.Object({ revision, address }, { additionalProperties: false }) },
-    },
-    (request) => addressWrite(request, 'UPDATE'),
-  );
-  app.delete(
-    '/storefront/v1/checkout/addresses/:id',
-    {
-      bodyLimit: 1024,
-      preValidation: async (request) => strict(request, ['revision']),
-      schema: { params, body: Type.Object({ revision }, { additionalProperties: false }) },
-    },
-    (request) => addressWrite(request, 'REMOVE'),
   );
 }

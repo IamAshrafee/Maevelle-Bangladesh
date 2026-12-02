@@ -21,12 +21,22 @@ export function protectCheckoutRoutes(
       .header('vary', 'Cookie, X-Checkout-Context, X-Shopper-Partition')
       .header('referrer-policy', 'no-referrer');
     const route = request.routeOptions.url;
+    const accountAddresses = route?.startsWith('/storefront/v1/account/addresses');
+    const areaSearch = route === '/storefront/v1/checkout/delivery-areas';
     const mutation = !['GET', 'HEAD'].includes(request.method);
     const orderPayment = route?.startsWith('/storefront/v1/checkouts/:id/order-payment');
     const placement = route === '/storefront/v1/checkouts/:id/placement';
     const recoveryDraft = !mutation && route === '/storefront/v1/checkouts/:id';
     const availability = route === '/storefront/v1/checkout/availability';
-    if (!draftsAllowed() && !orderPayment && !placement && !recoveryDraft && !availability)
+    if (
+      !draftsAllowed() &&
+      !orderPayment &&
+      !placement &&
+      !recoveryDraft &&
+      !availability &&
+      !accountAddresses &&
+      !areaSearch
+    )
       throw new CheckoutRequestError(
         'CHECKOUT_DISABLED',
         503,
@@ -35,9 +45,11 @@ export function protectCheckoutRoutes(
     if (
       request.query &&
       Object.keys(request.query).length &&
-      !['/storefront/v1/checkout/delivery-areas', '/storefront/v1/checkout/addresses'].includes(
-        request.routeOptions.url ?? '',
-      )
+      ![
+        '/storefront/v1/checkout/delivery-areas',
+        '/storefront/v1/checkout/addresses',
+        '/storefront/v1/account/addresses',
+      ].includes(request.routeOptions.url ?? '')
     )
       throw new CheckoutRequestError(
         'INVALID_REQUEST',
@@ -46,7 +58,7 @@ export function protectCheckoutRoutes(
       );
     if (
       !mutation &&
-      (orderPayment || placement || recoveryDraft) &&
+      (orderPayment || placement || recoveryDraft || accountAddresses) &&
       (request.headers['sec-fetch-site'] === 'cross-site' ||
         (request.headers.origin &&
           request.headers.origin !== new URL(config.storefrontBaseUrl).origin))
@@ -70,8 +82,18 @@ export function protectCheckoutRoutes(
     const bootstrap =
       request.routeOptions.url === '/storefront/v1/checkout/guest-sessions' &&
       request.method === 'POST';
-    const bucket = bootstrap ? 'bootstrap' : !mutation ? 'read' : orderPayment ? 'claim' : 'write';
-    const maximum = bootstrap || bucket === 'claim' ? 12 : bucket === 'read' ? 120 : 40;
+    const bucket = accountAddresses
+      ? mutation
+        ? 'address-write'
+        : 'address-read'
+      : bootstrap
+        ? 'bootstrap'
+        : !mutation
+          ? 'read'
+          : orderPayment
+            ? 'claim'
+            : 'write';
+    const maximum = bootstrap || bucket === 'claim' ? 12 : bucket.endsWith('read') ? 120 : 40;
     const hash = createHmac('sha256', config.betterAuthSecret)
       .update(`checkout-rate:v2:${config.storefrontOrganizationCode}:${ip}:${bucket}`)
       .digest('hex');

@@ -26,14 +26,42 @@ interface DeliveryRow {
   saved_address_revision: string | null;
   current_address_revision: string | null;
   current_address_status: string | null;
+  current_contact:
+    (Parameters<typeof normalizeDeliveryContact>[0] & { countryCode: string }) | null;
 }
+// Address-book metadata may change without affecting the approved delivery destination.
+function sameSavedDestination(row: DeliveryRow) {
+  const current = row.current_contact;
+  if (!current || current.countryCode !== 'BD') return false;
+  try {
+    const details = normalizeDeliveryContact(current);
+    return (
+      details.recipientName === row.recipient_name &&
+      details.mobile === row.mobile &&
+      details.geographyNodeId === row.geography_node_id &&
+      details.addressLine1 === row.address_line_1 &&
+      details.addressLine2 === row.address_line_2 &&
+      details.instructions === row.instructions
+    );
+  } catch (error) {
+    if (error instanceof CustomerIdentityValidationError) return false;
+    throw error;
+  }
+}
+
 export async function checkoutDeliveryInTransaction(
   tx: Kysely<DatabaseSchema>,
   row: DraftRow,
 ): Promise<CheckoutDeliveryStateDto> {
   const result =
     await sql<DeliveryRow>`select d.*,d.saved_address_revision::text,a.version::text current_address_revision,
-    a.status current_address_status from orders.checkout_draft_delivery d
+    a.status current_address_status,
+    case when a.id is not null then jsonb_build_object(
+      'recipientName',a.recipient_name,'mobile',a.phone,'countryCode',a.country_code,
+      'geographyNodeId',a.geography_node_id,'addressLine1',a.address_line_1,
+      'addressLine2',a.address_line_2,'instructions',a.delivery_instructions
+    ) end current_contact
+    from orders.checkout_draft_delivery d
     left join customers.customer_addresses a on a.organization_id=d.organization_id and a.customer_id=d.saved_customer_id and a.id=d.saved_address_id
     where d.organization_id=${row.organization_id} and d.draft_id=${row.id}`.execute(tx);
   const d = result.rows[0];
@@ -51,7 +79,7 @@ export async function checkoutDeliveryInTransaction(
         status:
           !d.current_address_revision || d.current_address_status !== 'ACTIVE'
             ? ('REMOVED' as const)
-            : d.current_address_revision !== d.saved_address_revision
+            : d.current_address_revision !== d.saved_address_revision && !sameSavedDestination(d)
               ? ('CHANGED' as const)
               : ('CURRENT' as const),
       }

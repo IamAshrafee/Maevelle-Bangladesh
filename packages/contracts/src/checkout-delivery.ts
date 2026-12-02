@@ -69,6 +69,7 @@ export interface ShopperAddressDto {
   readonly mobile: string | null;
   readonly countryCode: string;
   readonly geographyNodeId: string | null;
+  readonly geographyName?: string | null;
   readonly addressLine1: string;
   readonly addressLine2: string | null;
   readonly instructions: string | null;

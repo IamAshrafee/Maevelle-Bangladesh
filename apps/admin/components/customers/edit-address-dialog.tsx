@@ -6,6 +6,8 @@ import { CircleAlert, Loader2, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { GeographyNodeSelector } from '../geography/geography-node-selector';
 import { fetchApiData } from '@/lib/api';
 import { useFormDialogLifecycle } from '@/hooks/use-form-dialog-lifecycle';
 import {
@@ -36,6 +38,8 @@ export function EditAddressDialog({ customerId, address, onUpdated }: EditAddres
   const [phone, setPhone] = useState(address.phone ?? '');
   const [addressLine1, setAddressLine1] = useState(address.addressLine1);
   const [addressLine2, setAddressLine2] = useState(address.addressLine2 ?? '');
+  const [geographyNodeId, setGeographyNodeId] = useState(address.geographyNodeId);
+  const [instructions, setInstructions] = useState(address.instructions ?? '');
   const [city, setCity] = useState(address.city ?? '');
   const [area, setArea] = useState(address.area ?? '');
   const [district, setDistrict] = useState(address.district ?? '');
@@ -48,6 +52,8 @@ export function EditAddressDialog({ customerId, address, onUpdated }: EditAddres
       setPhone(address.phone ?? '');
       setAddressLine1(address.addressLine1);
       setAddressLine2(address.addressLine2 ?? '');
+      setGeographyNodeId(address.geographyNodeId);
+      setInstructions(address.instructions ?? '');
       setCity(address.city ?? '');
       setArea(address.area ?? '');
       setDistrict(address.district ?? '');
@@ -63,6 +69,8 @@ export function EditAddressDialog({ customerId, address, onUpdated }: EditAddres
     phone !== (address.phone ?? '') ||
     addressLine1 !== address.addressLine1 ||
     addressLine2 !== (address.addressLine2 ?? '') ||
+    geographyNodeId !== address.geographyNodeId ||
+    instructions !== (address.instructions ?? '') ||
     city !== (address.city ?? '') ||
     area !== (address.area ?? '') ||
     district !== (address.district ?? '') ||
@@ -85,22 +93,25 @@ export function EditAddressDialog({ customerId, address, onUpdated }: EditAddres
     const payload = {
       label: label.trim() || undefined,
       recipientName: recipientName.trim(),
-      phone: phone.trim() || undefined,
+      phone: phone === (address.phone ?? '') ? undefined : phone.trim() || null,
       addressLine1: addressLine1.trim(),
       addressLine2: addressLine2.trim() || undefined,
       city: city.trim() || undefined,
       area: area.trim() || undefined,
       district: district.trim() || undefined,
       postalCode: postalCode.trim() || undefined,
+      geographyNodeId,
+      instructions: instructions.trim() || null,
       countryCode: address.countryCode || 'BD',
     };
 
     try {
       await fetchApiData(`/admin/customers/${customerId}/addresses/${address.id}`, {
         method: 'PUT',
+        headers: { 'if-match': `"${address.version}"` },
         body: JSON.stringify(payload),
       });
-      handleOpenChange(false);
+      setOpen(false);
       onUpdated?.();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Address could not be updated.');
@@ -115,8 +126,9 @@ export function EditAddressDialog({ customerId, address, onUpdated }: EditAddres
     try {
       await fetchApiData(`/admin/customers/${customerId}/addresses/${address.id}/default`, {
         method: 'POST',
+        headers: { 'if-match': `"${address.version}"` },
       });
-      handleOpenChange(false);
+      setOpen(false);
       onUpdated?.();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not set default address.');
@@ -132,8 +144,9 @@ export function EditAddressDialog({ customerId, address, onUpdated }: EditAddres
     try {
       await fetchApiData(`/admin/customers/${customerId}/addresses/${address.id}`, {
         method: 'DELETE',
+        headers: { 'if-match': `"${address.version}"` },
       });
-      handleOpenChange(false);
+      setOpen(false);
       onUpdated?.();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Address could not be removed.');
@@ -173,6 +186,39 @@ export function EditAddressDialog({ customerId, address, onUpdated }: EditAddres
                   <p className="leading-tight">{message}</p>
                 </div>
               )}
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium">Delivery area for checkout</p>
+                <GeographyNodeSelector
+                  value={geographyNodeId}
+                  disabled={busy}
+                  onSelect={(node) => setGeographyNodeId(node?.id ?? null)}
+                  deliveryAddress
+                  initialNode={
+                    address.geographyNodeId === geographyNodeId && geographyNodeId
+                      ? {
+                          id: geographyNodeId,
+                          name: address.geographyName ?? 'Saved delivery area',
+                          nodeType: '',
+                          localName: null,
+                          parentName: null,
+                        }
+                      : null
+                  }
+                />
+                <p className="text-xs text-muted-foreground">
+                  Choose a delivery area to make this address available at checkout.
+                </p>
+                <Label htmlFor="edit-addr-instructions" className="text-xs">
+                  Delivery instructions
+                </Label>
+                <Textarea
+                  id="edit-addr-instructions"
+                  value={instructions}
+                  maxLength={500}
+                  onChange={(event) => setInstructions(event.target.value)}
+                  rows={2}
+                />
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="edit-addr-label" className="text-xs">
@@ -243,13 +289,13 @@ export function EditAddressDialog({ customerId, address, onUpdated }: EditAddres
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="edit-addr-city" className="text-xs">
-                    City / Division *
+                    City / Division{geographyNodeId ? '' : ' *'}
                   </Label>
                   <Input
                     id="edit-addr-city"
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
-                    required
+                    required={!geographyNodeId}
                     className="h-9"
                   />
                 </div>

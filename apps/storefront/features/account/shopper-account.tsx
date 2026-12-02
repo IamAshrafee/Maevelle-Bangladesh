@@ -154,10 +154,16 @@ export function ShopperAccount({
           <>
             <div className="mt-6 flex flex-wrap items-center gap-4">
               <Link
-                href={returnTo ?? '/account/orders'}
+                href={returnTo?.startsWith('/account/orders') ? returnTo : '/account/orders'}
                 className="inline-flex min-h-12 items-center font-semibold text-primary underline"
               >
-                {returnTo ? 'Return to orders' : 'My Orders'}
+                {returnTo?.startsWith('/account/orders') ? 'Return to orders' : 'My Orders'}
+              </Link>
+              <Link
+                className="inline-flex min-h-12 items-center font-semibold text-primary underline"
+                href="/account/addresses"
+              >
+                {returnTo === '/account/addresses' ? 'Return to saved addresses' : 'Saved Addresses'}
               </Link>
               <Link
                 className="inline-flex min-h-12 items-center font-semibold text-primary underline"
@@ -201,7 +207,7 @@ export function ShopperAccount({
         ) : (
           <>
             <p className="mt-3 text-on-surface-variant">{copy[mode].hint}</p>
-            <form className="mt-6 space-y-5" onSubmit={(event) => void submit(event)}>
+            <form method="post" className="mt-6 space-y-5" onSubmit={(event) => void submit(event)}>
               {mode === 'register' && (
                 <label className="block space-y-2 text-sm font-medium">
                   Name
