@@ -20,6 +20,14 @@ describe('shopper account navigation', () => {
     expect(safeAccountReturn('/account/addresses?view=add')).toBe('/account/addresses?view=add');
   });
 
+  it('preserves only the request ID in profile email confirmation returns', () => {
+    expect(safeAccountReturn('/account/profile')).toBe('/account/profile');
+    expect(safeAccountReturn(`/account/profile/email?request=${orderId}&token=secret`)).toBe(
+      `/account/profile/email?request=${orderId}`,
+    );
+    expect(safeAccountReturn('/account/profile/email?request=invalid')).toBeUndefined();
+  });
+
   it('drops unknown query fields and malformed or nested external return links', () => {
     for (const destination of [
       'https://storefront.invalid/account/orders',

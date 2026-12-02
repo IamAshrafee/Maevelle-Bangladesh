@@ -8,7 +8,12 @@ import { CheckoutError, type CheckoutAuthority, type CheckoutContext } from './t
 export async function lockCheckoutAuthority(
   tx: Kysely<DatabaseSchema>,
   owner: CheckoutAuthority,
-  options: { customerWrite?: boolean; accountRead?: boolean } = {},
+  options: {
+    customerWrite?: boolean;
+    accountRead?: boolean;
+    userWrite?: boolean;
+    exclusiveSession?: boolean;
+  } = {},
 ): Promise<void> {
   if (!tx.isTransaction)
     throw new Error('Checkout authority must be checked inside its transaction.');
@@ -25,7 +30,7 @@ export async function lockCheckoutAuthority(
       throw new CheckoutError('SESSION_EXPIRED', 'Guest Checkout authority is unavailable.');
     return;
   }
-  await lockShopperSession(tx, owner.sessionKeyHash);
+  await lockShopperSession(tx, owner.sessionKeyHash, options.exclusiveSession);
   const session = await sql`select key_hash from iam.auth_kv_store
     where key_hash=${owner.sessionKeyHash} and encrypted_value is not null and expires_at>clock_timestamp()
       and not exists(select 1 from iam.shopper_revoked_storage_keys where key_hash=${owner.sessionKeyHash})
@@ -44,7 +49,7 @@ export async function lockCheckoutAuthority(
     );
   const user =
     await sql`select id from iam.users where id=${owner.userId} and status='ACTIVE' and email_verified
-      and (${owner.sessionVersion ?? null}::integer is null or shopper_session_version=${owner.sessionVersion ?? null}) for share`.execute(
+      and (${owner.sessionVersion ?? null}::integer is null or shopper_session_version=${owner.sessionVersion ?? null}) ${options.userWrite ? sql`for update` : sql`for share`}`.execute(
       tx,
     );
   if (!customer.rows.length || !account.rows.length || !user.rows.length)

@@ -16,12 +16,19 @@ export const metadata: Metadata = {
 export default async function AccountPage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string; returnTo?: string }>;
+  searchParams: Promise<{ view?: string; returnTo?: string; notice?: string }>;
 }) {
-  const { view, returnTo } = await searchParams;
+  const { view, returnTo, notice } = await searchParams;
   return (
     <ShopperAccount
       returnTo={safeAccountReturn(returnTo)}
+      notice={
+        notice === 'email-changed'
+          ? 'Email changed. Sign in with your new email address.'
+          : notice === 'password-changed'
+            ? 'Password changed. Sign in with your new password.'
+            : undefined
+      }
       initialMode={view === 'forgot' || view === 'verification' ? view : 'sign-in'}
     />
   );

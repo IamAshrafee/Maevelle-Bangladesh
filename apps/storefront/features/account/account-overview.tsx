@@ -11,7 +11,7 @@ import { deliveryLabels } from './orders/order-labels';
 import { formatOrderDate, isOrderSessionError } from './orders/order-api';
 import { orderStatusLabel, paymentStatusLabel } from '@/features/checkout/placement-labels';
 import { wishlistStore } from '@/features/wishlist/wishlist-store';
-import { addressesPath, orderDetailHref, ordersPath } from './account-routes';
+import { addressesPath, orderDetailHref, ordersPath, profilePath } from './account-routes';
 
 const card = 'min-w-0 rounded-2xl border border-border bg-surface-container-lowest p-5 sm:p-6';
 const link =
@@ -271,6 +271,17 @@ function OverviewSummary({
           </Link>
         </section>
       </div>
+      <section className={card} aria-labelledby="account-profile-security">
+        <h2 id="account-profile-security" className="font-serif text-2xl font-semibold">
+          Profile &amp; Security
+        </h2>
+        <p className="mt-3 text-on-surface-variant">
+          Update your contact details, sign-in email and password, or manage active sessions.
+        </p>
+        <Link className={link} href={profilePath}>
+          Manage profile and security
+        </Link>
+      </section>
     </div>
   );
 }

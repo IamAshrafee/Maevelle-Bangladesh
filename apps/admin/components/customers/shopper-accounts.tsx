@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import type {
+  ShopperAccountActivityAction,
   ShopperAccountAdminAction,
   ShopperAccountAdminEvent,
   ShopperAccountAdminPage,
@@ -46,10 +47,17 @@ const statusLabels = {
   VERIFIED: 'Verified',
   SUSPENDED: 'Suspended',
 };
-const labels: Record<ShopperAccountAdminAction, string> = {
+const labels: Record<ShopperAccountActivityAction, string> = {
   SUSPEND: 'Suspend access',
   RESTORE: 'Restore access',
   REVOKE_SESSIONS: 'Sign out all sessions',
+  PROFILE_UPDATED: 'Updated profile details',
+  PASSWORD_CHANGED: 'Changed password',
+  EMAIL_CHANGE_REQUESTED: 'Requested email change',
+  EMAIL_CHANGE_CANCELLED: 'Cancelled email change',
+  EMAIL_CHANGED: 'Verified new sign-in email',
+  SESSION_REVOKED: 'Signed out a session',
+  OTHER_SESSIONS_REVOKED: 'Signed out other sessions',
   SEND_VERIFICATION: 'Send verification email',
   SEND_RESET: 'Send password reset email',
 };
@@ -377,18 +385,18 @@ export function ShopperAccounts() {
           </form>
           <section aria-labelledby="shopper-action-history" className="border-t pt-4">
             <h3 id="shopper-action-history" className="font-medium">
-              Recent account actions
+              Recent account activity
             </h3>
             {historyError ? (
               <p role="alert" className="text-sm text-destructive">
-                Action history could not be loaded.
+                Account activity could not be loaded.
               </p>
             ) : !history ? (
               <p role="status" className="text-sm text-muted-foreground">
-                Loading actions…
+                Loading account activity…
               </p>
             ) : !history.length ? (
-              <p className="text-sm text-muted-foreground">No operator actions recorded.</p>
+              <p className="text-sm text-muted-foreground">No account activity recorded.</p>
             ) : (
               <ul className="divide-y">
                 {history.map((event) => (
@@ -397,7 +405,9 @@ export function ShopperAccounts() {
                       {labels[event.action]}
                       {event.actorName ? ` · ${event.actorName}` : ''}
                     </p>
-                    <p className="break-words text-muted-foreground">{event.reason}</p>
+                    {event.reason && (
+                      <p className="break-words text-muted-foreground">{event.reason}</p>
+                    )}
                     <time
                       dateTime={event.createdAt}
                       className="font-mono text-xs text-muted-foreground tabular-nums"

@@ -40,6 +40,7 @@ export async function setShopperStorageValue(
   keyHash: string,
   encrypted: Buffer,
   expiresAt: Date | null,
+  allowWrite?: (tx: Kysely<DatabaseSchema>) => Promise<boolean>,
 ): Promise<void> {
   await db.transaction().execute(async (tx) => {
     await sql`set local lock_timeout='2s'`.execute(tx);
@@ -49,7 +50,8 @@ export async function setShopperStorageValue(
       await sql`select 1 from iam.shopper_revoked_storage_keys where key_hash=${keyHash}`.execute(
         tx,
       );
-    if (!revoked.rows.length) await setAuthStorageValue(tx, keyHash, encrypted, expiresAt);
+    if (!revoked.rows.length && (!allowWrite || (await allowWrite(tx))))
+      await setAuthStorageValue(tx, keyHash, encrypted, expiresAt);
   });
 }
 
@@ -57,7 +59,7 @@ export async function revokeShopperStorageValue(
   db: Kysely<DatabaseSchema>,
   keyHash: string,
 ): Promise<Buffer | undefined> {
-  return db.transaction().execute(async (tx) => {
+  const revoke = async (tx: Kysely<DatabaseSchema>) => {
     await sql`set local lock_timeout='2s'`.execute(tx);
     await sql`set local statement_timeout='5s'`.execute(tx);
     await lockShopperSession(tx, keyHash, true);
@@ -70,5 +72,6 @@ export async function revokeShopperStorageValue(
       tx,
     );
     return result.rows[0]?.encrypted_value;
-  });
+  };
+  return db.isTransaction ? revoke(db) : db.transaction().execute(revoke);
 }

@@ -8,7 +8,7 @@ import { verifyJWT } from 'better-auth/crypto';
 import type { RuntimeConfig } from '@maevelle/config';
 import { sql, type DatabaseClient } from '@maevelle/database';
 import { resolveStorefrontContext } from '@maevelle/database/storefront';
-import { createAuthSecondaryStorage } from './secondary-storage.js';
+import { createAuthSecondaryStorage, type AuthStorageOptions } from './secondary-storage.js';
 
 export interface ShopperAuthEmail {
   readonly to: string;
@@ -16,7 +16,7 @@ export interface ShopperAuthEmail {
   readonly text: string;
   readonly organizationId: string;
   readonly userId: string;
-  readonly kind: 'verification' | 'reset';
+  readonly kind: 'verification' | 'reset' | 'email-change' | 'email-changed';
   readonly url: string;
 }
 
@@ -24,6 +24,18 @@ export type ShopperAuthEmailSender = (message: ShopperAuthEmail) => Promise<void
 
 function realmSecret(secret: string): string {
   return createHmac('sha256', secret).update('maevelle:shopper-auth:v1').digest('hex');
+}
+
+export function shopperAuthStorageOptions(
+  config: RuntimeConfig,
+  database: DatabaseClient,
+): AuthStorageOptions {
+  return {
+    database,
+    fenceShopperSessions: true,
+    hmacSecret: realmSecret(config.betterAuthSecret),
+    encryptionKey: Buffer.from(config.authEncryptionKey, 'base64'),
+  };
 }
 
 /** Internal proof tied to the actual encrypted secondary-storage session key. */
@@ -91,7 +103,7 @@ export function createShopperAuth(
     login: ShopperLoginObservation | null | undefined;
   }>();
   async function deliver(
-    kind: ShopperAuthEmail['kind'],
+    kind: 'verification' | 'reset',
     user: { id: string; email: string },
     url: string,
   ) {
@@ -222,12 +234,7 @@ export function createShopperAuth(
         },
       },
     },
-    secondaryStorage: createAuthSecondaryStorage({
-      database,
-      fenceShopperSessions: true,
-      hmacSecret: secret,
-      encryptionKey: Buffer.from(config.authEncryptionKey, 'base64'),
-    }),
+    secondaryStorage: createAuthSecondaryStorage(shopperAuthStorageOptions(config, database)),
     emailVerification: {
       sendOnSignUp: true,
       sendOnSignIn: false,

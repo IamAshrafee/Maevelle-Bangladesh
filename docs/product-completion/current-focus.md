@@ -1,8 +1,16 @@
+## Storefront Profile & Security
+
+The account area supports contact details, password changes, verified sign-in email changes, and
+session management. Admin Shopper Accounts shows shopper-initiated activity. Email Operations
+shows the verification and old-inbox notice through the existing hosted delivery pipeline.
+Migration 3250 adds the profile field and email-change lifecycle without a data backfill.
+Hosted acceptance requires delivery to both test inboxes on the verified Resend domain.
+
 ## Storefront Account Overview
 
 The signed-in home now shows the latest order, a payment action when eligible, and saved-address
-summary. The Overview, My Orders and Saved Addresses share navigation and preserve sign-in return
-paths. Profile & Security is the next account module and uses this layout.
+summary. Overview, My Orders, Saved Addresses, and Profile & Security share navigation and
+preserve sign-in return paths.
 
 ## Storefront Saved Addresses
 

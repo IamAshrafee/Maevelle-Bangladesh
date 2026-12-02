@@ -39,9 +39,11 @@ const copy = {
 export function ShopperAccount({
   initialMode,
   returnTo,
+  notice,
 }: {
   initialMode: Mode;
   returnTo?: string | undefined;
+  notice?: string | undefined;
 }) {
   const router = useRouter();
   const { scope, check } = useShopperAuthority();
@@ -50,7 +52,7 @@ export function ShopperAccount({
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(notice ?? '');
   const [error, setError] = useState('');
 
   function changeMode(next: Mode) {

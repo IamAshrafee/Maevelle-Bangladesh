@@ -989,6 +989,7 @@ export async function listEmailNotifications(
       const row = { ...source };
       Reflect.deleteProperty(row, 'total_count');
       Reflect.deleteProperty(row, 'rendered_html');
+      Reflect.deleteProperty(row, 'shopper_email_change_id');
       return row;
     }),
     pagination: {
@@ -1025,6 +1026,7 @@ export async function getEmailNotification(
   if (!row.rows[0])
     throw new EmailNotificationError('NOT_FOUND', 'Email notification was not found.');
   const n = row.rows[0];
+  Reflect.deleteProperty(n, 'shopper_email_change_id');
   const recipient = (n.intended_recipient ?? n.effective_recipient)?.toLowerCase();
   let recipientSuppressed = false;
   if (recipient) {
@@ -1038,10 +1040,14 @@ export async function getEmailNotification(
     ? (n.attempts.at(-1) as { retryable?: boolean } | undefined)
     : undefined;
   const shopperEmail = isShopperEmailType(n.notification_type);
-  const canRetry = n.status === 'FAILED' && latestAttempt?.retryable === true &&
+  const canRetry =
+    n.status === 'FAILED' &&
+    latestAttempt?.retryable === true &&
     (!n.expires_at || new Date(String(n.expires_at)).getTime() > Date.now());
-  const canResend = !shopperEmail &&
-    ['DELIVERED', 'SENT', 'FAILED', 'BOUNCED'].includes(n.status) && Boolean(n.intended_recipient);
+  const canResend =
+    !shopperEmail &&
+    ['DELIVERED', 'SENT', 'FAILED', 'BOUNCED'].includes(n.status) &&
+    Boolean(n.intended_recipient);
   const canPreview = Boolean(n.rendered_html);
   return {
     ...n,
@@ -1055,7 +1061,13 @@ export async function getEmailNotification(
         : 'Only failed notifications can be retried.',
       resendReason: canResend
         ? 'Send a new audited copy of this email to the customer.'
-        : shopperEmail ? 'Request a new link from Shopper Accounts.' : 'Resend requires an intended recipient and non-pending status.',
+        : shopperEmail
+          ? n.notification_type === 'SHOPPER_EMAIL_CHANGE_VERIFICATION'
+            ? 'The shopper can request a new link in Profile & Security.'
+            : n.notification_type === 'SHOPPER_EMAIL_CHANGED_NOTICE'
+              ? 'This security notice cannot be resent.'
+              : 'Request a new link from Shopper Accounts.'
+          : 'Resend requires an intended recipient and non-pending status.',
     },
   };
 }

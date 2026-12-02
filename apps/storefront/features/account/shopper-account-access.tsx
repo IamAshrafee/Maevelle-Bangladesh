@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useCallback, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { AccountLayout, type AccountSection } from './account-layout';
@@ -20,10 +20,13 @@ export function ShopperAccountAccess({
   children: (partition: string, recheck: () => void) => ReactNode;
 }) {
   const { scope, check } = useShopperAuthority();
+  const recheck = useCallback(() => {
+    void check();
+  }, [check]);
   if (scope.status === 'account')
     return (
       <AccountLayout section={section} key={scope.partition}>
-        {children(scope.partition, () => void check())}
+        {children(scope.partition, recheck)}
       </AccountLayout>
     );
   return (

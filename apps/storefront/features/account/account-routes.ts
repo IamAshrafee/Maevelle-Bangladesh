@@ -3,6 +3,14 @@ import { orderStatusLabel } from '@/features/checkout/placement-labels';
 export const accountPath = '/account';
 export const ordersPath = '/account/orders';
 export const addressesPath = '/account/addresses';
+export const profilePath = '/account/profile';
+
+export function profileConfirmationHref(requestId: unknown) {
+  return typeof requestId === 'string' &&
+    /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestId)
+    ? `${profilePath}/email?request=${requestId}`
+    : undefined;
+}
 
 const detailPath = /^\/account\/orders\/[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 const localOrigin = 'https://storefront.invalid';
@@ -58,6 +66,9 @@ export function safeAccountReturn(value: unknown) {
   const url = parseLocalAccountUrl(value);
   if (!url) return;
   if (url.pathname === accountPath) return accountPath;
+  if (url.pathname === profilePath) return profilePath;
+  if (url.pathname === profilePath + '/email')
+    return profileConfirmationHref(url.searchParams.get('request'));
   if (url.pathname === addressesPath)
     return url.searchParams.get('view') === 'add' ? `${addressesPath}?view=add` : addressesPath;
   if (url.pathname === ordersPath) return safeOrderHistoryReturn(value);

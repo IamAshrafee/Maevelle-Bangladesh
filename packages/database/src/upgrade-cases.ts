@@ -1,4 +1,5 @@
 import { merchandisingUpgradeCase } from './merchandising/upgrade-case.js';
+import { shopperUpgradeCases } from './shopper-upgrade-cases.js';
 import { announcementsUpgradeCase } from './announcements-upgrade-case.js';
 import { sizingGuideUpgradeCase } from './sizing-guide-upgrade-case.js';
 import { pendingInventoryCostUpgradeCase } from './inventory-valuation-upgrade-case.js';
@@ -40,6 +41,7 @@ let archivedObjectId = '';
 let repairAssetId = '';
 
 export const upgradeCases: Record<string, UpgradeCase> = {
+  ...shopperUpgradeCases,
   '3248_storefront_announcements': announcementsUpgradeCase,
   '3239_reviewed_cost_posting_authorization': historicalCostAuthorizationUpgradeCase,
   '3238_historical_cost_posting': historicalCostUpgradeCase,

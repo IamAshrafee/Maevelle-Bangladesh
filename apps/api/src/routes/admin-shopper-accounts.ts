@@ -118,7 +118,7 @@ export function registerAdminShopperAccounts(
       if (!account.rows.length) return reply.code(404).send(notFound);
       const result = await sql<ShopperAccountAdminEvent>`
         select event.event_id::text as id,upper(replace(event.action,'shopper.account.','')) as action,
-          operator.name as "actorName",event.reason,event.created_at::text as "createdAt"
+          case when event.metadata->>'source'='SHOPPER' then 'Shopper' else operator.name end as "actorName",event.reason,event.created_at::text as "createdAt"
         from audit.audit_events event left join iam.users operator on operator.id=event.actor_id
         where event.organization_id=${actor.organizationId}::uuid and event.target_type='shopper.account'
           and event.target_id=${id}::uuid
@@ -196,6 +196,11 @@ export function registerAdminShopperAccounts(
         where id=${id}::uuid`.execute(tx);
         if (action === 'SUSPEND')
           await sql`delete from iam.shopper_auth_verifications where value=${id}`.execute(tx);
+        if (action === 'SUSPEND' || action === 'REVOKE_SESSIONS')
+          await sql`update iam.shopper_email_changes set closed_at=clock_timestamp()
+            where organization_id=${actor.organizationId} and user_id=${id} and closed_at is null`.execute(
+            tx,
+          );
         await appendAuditEvent(tx, audit);
         return { status: 200 };
       });

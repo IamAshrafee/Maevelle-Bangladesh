@@ -178,11 +178,23 @@ export function registerAuthRoutes(
     });
   registerWishlistRoutes(app, database, config.storefrontOrganizationCode, wishlistKey);
   const shopperSender = shopperAuthEmailSender ?? createShopperAuthEmailSender(config, database);
-  const resolveShopper = registerShopperAuthRoutes(app, config, database, shopperSender,
-    shopperAuthEmailSender ? async () => true : () => shopperEmailReady(config, database));
+  const resolveShopper = registerShopperAuthRoutes(
+    app,
+    config,
+    database,
+    shopperSender,
+    shopperAuthEmailSender ? async () => true : () => shopperEmailReady(config, database),
+    shopperAuthEmailSender,
+  );
   registerAdminShopperAccounts(app, database, auth, config, shopperAuthEmailSender);
   registerAccountWishlistRoutes(app, database, resolveShopper);
-  registerAccountWishlistShareRoutes(app, database, resolveShopper, wishlistKey, config.betterAuthSecret);
+  registerAccountWishlistShareRoutes(
+    app,
+    database,
+    resolveShopper,
+    wishlistKey,
+    config.betterAuthSecret,
+  );
   registerMediaRoutes(app, database, auth, objectStorage, {
     maxUploadBytes: config.mediaMaxUploadBytes,
     uploadExpirySeconds: config.mediaUploadExpirySeconds,

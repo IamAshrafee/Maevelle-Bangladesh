@@ -100,10 +100,17 @@ function cookie(response: { headers: Record<string, unknown> }, prefix: string):
   return pair;
 }
 
-async function post(path: string, body: object, cookieValue?: string, requestOrigin = origin) {
+async function post(
+  path: string,
+  body: object,
+  cookieValue?: string,
+  requestOrigin = origin,
+  remoteAddress?: string,
+) {
   return app.inject({
     method: 'POST',
     url: path,
+    ...(remoteAddress ? { remoteAddress } : {}),
     headers: {
       origin: requestOrigin,
       'content-type': 'application/json',
@@ -242,14 +249,27 @@ describe('shopper realm and private Wishlist', () => {
     expect(session.statusCode).toBe(200);
     expect(session.json().data.partition).toMatch(/^[A-Za-z0-9_-]{43}$/);
     const orderHistory = '/storefront/v1/account/orders';
-    const orderHeaders = { cookie: shopperCookie, 'x-shopper-partition': session.json().data.partition };
+    const orderHeaders = {
+      cookie: shopperCookie,
+      'x-shopper-partition': session.json().data.partition,
+    };
     const orderList = await app.inject({ url: orderHistory, headers: orderHeaders });
     expect(orderList.statusCode, orderList.body).toBe(200);
     expect(orderList.json()).toEqual({ data: { orders: [], nextCursor: null } });
     expect(orderList.headers['cache-control']).toBe('private, no-store');
     expect((await app.inject({ url: orderHistory })).statusCode).toBe(401);
-    expect((await app.inject({ url: orderHistory, headers: { ...orderHeaders, 'x-shopper-partition': 'wrong' } })).statusCode).toBe(409);
-    expect((await app.inject({ url: `${orderHistory}/${crypto.randomUUID()}`, headers: orderHeaders })).statusCode).toBe(404);
+    expect(
+      (
+        await app.inject({
+          url: orderHistory,
+          headers: { ...orderHeaders, 'x-shopper-partition': 'wrong' },
+        })
+      ).statusCode,
+    ).toBe(409);
+    expect(
+      (await app.inject({ url: `${orderHistory}/${crypto.randomUUID()}`, headers: orderHeaders }))
+        .statusCode,
+    ).toBe(404);
     for (const report of [
       'summary',
       'activity',
@@ -293,31 +313,64 @@ describe('shopper realm and private Wishlist', () => {
     const savedAddress = await app.inject({
       method: 'POST',
       url: '/storefront/v1/account/addresses',
-      headers: { ...orderHeaders, origin, 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() },
-      payload: { address: { recipientName: 'Address Fixture', mobile: '01712345678',
-        geographyNodeId: checkoutDeliveryAreas.dhaka.id, addressLine1: 'Synthetic lane', label: 'Home' } },
+      headers: {
+        ...orderHeaders,
+        origin,
+        'content-type': 'application/json',
+        'idempotency-key': crypto.randomUUID(),
+      },
+      payload: {
+        address: {
+          recipientName: 'Address Fixture',
+          mobile: '01712345678',
+          geographyNodeId: checkoutDeliveryAreas.dhaka.id,
+          addressLine1: 'Synthetic lane',
+          label: 'Home',
+        },
+      },
     });
     expect(savedAddress.statusCode, savedAddress.body).toBe(201);
     const addressId = savedAddress.json().data.id;
     const staffCustomer = `/admin/customers/${customerId}`;
     const viewed = await app.inject({ url: staffCustomer, headers: { cookie: adminCookie } });
     expect(viewed.statusCode, viewed.body).toBe(200);
-    expect(viewed.json().data.addresses).toMatchObject([{ id: addressId, phone: expect.stringMatching(/^•+5678$/) }]);
-    const addressUpdate = { recipientName: 'Corrected recipient', addressLine1: 'Synthetic lane', countryCode: 'BD' };
+    expect(viewed.json().data.addresses).toMatchObject([
+      { id: addressId, phone: expect.stringMatching(/^•+5678$/) },
+    ]);
+    const addressUpdate = {
+      recipientName: 'Corrected recipient',
+      addressLine1: 'Synthetic lane',
+      countryCode: 'BD',
+    };
     const staffAddress = `${staffCustomer}/addresses/${addressId}`;
-    const updateAddress = (revision: string) => app.inject({
-      method: 'PUT', url: staffAddress, payload: addressUpdate,
-      headers: { cookie: adminCookie, origin, 'if-match': `"${revision}"` },
-    });
+    const updateAddress = (revision: string) =>
+      app.inject({
+        method: 'PUT',
+        url: staffAddress,
+        payload: addressUpdate,
+        headers: { cookie: adminCookie, origin, 'if-match': `"${revision}"` },
+      });
     expect((await updateAddress('1')).statusCode).toBe(403);
-    expect((await app.inject({ url: '/storefront/v1/account/addresses', headers: { cookie: adminCookie } })).statusCode).toBe(401);
+    expect(
+      (
+        await app.inject({
+          url: '/storefront/v1/account/addresses',
+          headers: { cookie: adminCookie },
+        })
+      ).statusCode,
+    ).toBe(401);
     await sql`insert into iam.membership_capability_grants(membership_id,capability_code)
       values (${membership.rows[0]!.id}::uuid,'customers.manage')`.execute(database.db);
     expect((await updateAddress('1')).statusCode).toBe(200);
     expect((await updateAddress('1')).statusCode).toBe(409);
-    const updated = await app.inject({ url: `/storefront/v1/account/addresses/${addressId}`, headers: orderHeaders });
+    const updated = await app.inject({
+      url: `/storefront/v1/account/addresses/${addressId}`,
+      headers: orderHeaders,
+    });
     expect(updated.json().data).toMatchObject({
-      recipientName: addressUpdate.recipientName, mobile: '+8801712345678', geographyNodeId: checkoutDeliveryAreas.dhaka.id,
+      recipientName: addressUpdate.recipientName,
+      mobile: '+8801712345678',
+      geographyNodeId: checkoutDeliveryAreas.dhaka.id,
     });
     for (const report of [
       'summary',
@@ -1158,6 +1211,230 @@ describe('shopper realm and private Wishlist', () => {
     expect(JSON.stringify(detail)).not.toContain(token);
     expect(detail).toMatchObject({ availableActions: { canResend: false } });
   });
+
+  it('updates profile and credentials, fences sessions, and consumes a private email change once', async () => {
+    const oldEmail = 'profile-old@example.test';
+    const newEmail = 'profile-new@example.test';
+    const base = '/storefront/v1/account/profile';
+    const cookieName = 'maevelle-shopper.session_token';
+    const session = (value: string) =>
+      app.inject({ url: '/storefront/v1/shopper/session', headers: { cookie: value } });
+    async function signIn(email: string, credential: string) {
+      const result = await post(
+        '/shopper-auth/sign-in/email',
+        { email, password: credential },
+        undefined,
+        origin,
+        '198.51.100.77',
+      );
+      expect(result.statusCode, result.body).toBe(200);
+      return cookie(result, cookieName);
+    }
+    async function scope(value: string) {
+      const result = await session(value);
+      expect(result.statusCode, result.body).toBe(200);
+      return {
+        origin,
+        cookie: value,
+        'x-shopper-partition': result.json().data.partition as string,
+      };
+    }
+    expect(
+      (
+        await post(
+          '/shopper-auth/sign-up/email',
+          { name: 'Profile fixture', email: oldEmail, password },
+          undefined,
+          origin,
+          '198.51.100.77',
+        )
+      ).statusCode,
+    ).toBe(200);
+    const verification = mailbox.find((entry) => entry.to === oldEmail)!;
+    expect(
+      (
+        await post('/shopper-auth/verify-email', {
+          token: new URL(verification.url).searchParams.get('token'),
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    const original = await signIn(oldEmail, password);
+    const other = await signIn(oldEmail, password);
+    const third = await signIn(oldEmail, password);
+    let headers = await scope(original);
+    const read = (suffix = '') => app.inject({ url: base + suffix, headers });
+    const write = (
+      method: 'PATCH' | 'POST' | 'DELETE',
+      suffix: string,
+      payload: object = {},
+      link?: string,
+    ) =>
+      app.inject({
+        method,
+        url: base + suffix,
+        payload,
+        headers: {
+          ...headers,
+          'content-type': 'application/json',
+          ...(link ? { cookie: headers.cookie + '; ' + link } : {}),
+        },
+      });
+    const profile = await read();
+    expect(profile.statusCode, profile.body).toBe(200);
+    expect(profile.json().data).toMatchObject({
+      email: oldEmail,
+      contactMobile: null,
+      emailChangeAvailable: true,
+    });
+    const input = {
+      name: 'Updated shopper',
+      contactMobile: '০১৭১২৩৪৫৬৭৮',
+      revision: profile.json().data.revision,
+    };
+    const updated = await write('PATCH', '', input);
+    expect(updated.statusCode, updated.body).toBe(200);
+    expect(updated.json().data).toMatchObject({
+      name: input.name,
+      contactMobile: '+8801712345678',
+    });
+    expect((await write('PATCH', '', input)).statusCode).toBe(409);
+    const listed = await read('/sessions');
+    expect(listed.statusCode, listed.body).toBe(200);
+    expect(listed.json().data).toMatchObject([
+      { current: true },
+      { current: false },
+      { current: false },
+    ]);
+    expect(listed.body).not.toContain(original.split('=')[1]!);
+    expect((await write('DELETE', '/sessions/' + listed.json().data[1].id)).statusCode).toBe(200);
+    const externalSessions = await Promise.all([session(other), session(third)]);
+    expect(externalSessions.map((item) => item.statusCode).sort()).toEqual([200, 401]);
+    expect((await write('DELETE', '/sessions/others')).statusCode).toBe(200);
+    headers = await scope(original);
+    expect((await read('/sessions')).json().data).toMatchObject([{ current: true }]);
+    expect((await session(other)).statusCode).toBe(401);
+    expect((await session(third)).statusCode).toBe(401);
+
+    const prior = await signIn(oldEmail, password);
+    expect(
+      (await write('POST', '/password', { currentPassword: 'wrong', newPassword })).statusCode,
+    ).toBe(400);
+    const changed = await write('POST', '/password', { currentPassword: password, newPassword });
+    expect(changed.statusCode, changed.body).toBe(200);
+    expect(changed.json().data).toEqual({ signedIn: true });
+    expect((await session(prior)).statusCode).toBe(401);
+    expect((await session(original)).statusCode).toBe(401);
+    const current = cookie(changed, cookieName);
+    headers = await scope(current);
+
+    const cancelledAddress = 'profile-cancelled@example.test';
+    expect(
+      (
+        await write('POST', '/email-change', {
+          email: cancelledAddress,
+          currentPassword: newPassword,
+        })
+      ).statusCode,
+    ).toBe(200);
+    const cancelledMessage = mailbox.find((entry) => entry.to === cancelledAddress)!;
+    const cancelledUrl = new URL(cancelledMessage.url);
+    const cancelledLanding = await app.inject({
+      url: cancelledUrl.pathname.slice(4) + cancelledUrl.search,
+    });
+    expect((await write('DELETE', '/email-change')).statusCode).toBe(200);
+    expect(
+      (
+        await write(
+          'POST',
+          '/email-change/confirmation',
+          { request: cancelledUrl.searchParams.get('request') },
+          cookie(cancelledLanding, 'maevelle-shopper-change-link'),
+        )
+      ).statusCode,
+    ).toBe(404);
+
+    const requested = await write('POST', '/email-change', {
+      email: newEmail,
+      currentPassword: newPassword,
+    });
+    expect(requested.statusCode, requested.body).toBe(200);
+    expect((await read()).json().data).toMatchObject({
+      email: oldEmail,
+      pendingEmailChange: { email: newEmail },
+    });
+    const message = mailbox.find(
+      (entry) => entry.kind === 'email-change' && entry.to === newEmail,
+    )!;
+    const url = new URL(message.url);
+    const request = url.searchParams.get('request')!;
+    const token = url.searchParams.get('token')!;
+    const landing = await app.inject({ url: url.pathname.slice(4) + url.search });
+    expect(landing.statusCode, landing.body).toBe(303);
+    expect(landing.headers.location).toBe(origin + '/account/profile/email?request=' + request);
+    const link = cookie(landing, 'maevelle-shopper-change-link');
+    expect((await write('POST', '/email-change/confirmation', { request })).statusCode).toBe(404);
+    const delivered: EmailDeliveryRequest[] = [];
+    const provider = {
+      name: 'resend' as const,
+      effectiveRecipient: (value: string) => value,
+      async send(message: EmailDeliveryRequest) {
+        delivered.push(message);
+        return { status: 'SENT' as const, providerReference: 'profile-' + delivered.length };
+      },
+    };
+    const key = {
+      id: 'runtime-auth-key',
+      value: Buffer.from(config('unused').authEncryptionKey, 'base64'),
+    };
+    await deliverPendingEmails(database.db, provider, 20, organizationId, key);
+    expect(delivered.find((entry) => entry.recipient === newEmail)?.text).toContain(token);
+    expect(delivered.some((entry) => entry.recipient === cancelledAddress)).toBe(false);
+    const concurrent = await Promise.all([
+      write('POST', '/email-change/confirmation', { request }, link),
+      write('POST', '/email-change/confirmation', { request }, link),
+    ]);
+    expect(concurrent.filter((item) => item.statusCode === 200)).toHaveLength(1);
+    expect((await session(current)).statusCode).toBe(401);
+    headers = await scope(await signIn(newEmail, newPassword));
+    expect((await read()).json().data).toMatchObject({
+      email: newEmail,
+      name: input.name,
+      pendingEmailChange: null,
+    });
+    expect((await write('POST', '/email-change/confirmation', { request }, link)).statusCode).toBe(
+      404,
+    );
+    await deliverPendingEmails(database.db, provider, 20, organizationId, key);
+    expect(delivered.find((entry) => entry.recipient === oldEmail)?.text).toContain(
+      'sign-in email',
+    );
+    const queued = await sql<{ id: string; source_id: string }>`
+      select id,source_id from notifications.notifications where shopper_email_change_id=${request}::uuid
+    `.execute(database.db);
+    expect(queued.rows).toHaveLength(2);
+    const shopper = queued.rows[0]!.source_id;
+    expect(queued.rows.every((item) => item.source_id === shopper)).toBe(true);
+    const audit = await sql<{ action: string }>`select action from audit.audit_events
+      where target_id=${shopper}::uuid and organization_id=${organizationId}::uuid and metadata->>'source'='SHOPPER'`.execute(
+      database.db,
+    );
+    expect(audit.rows.map((item) => item.action)).toEqual(
+      expect.arrayContaining([
+        'shopper.account.profile_updated',
+        'shopper.account.session_revoked',
+        'shopper.account.other_sessions_revoked',
+        'shopper.account.password_changed',
+        'shopper.account.email_change_cancelled',
+        'shopper.account.email_changed',
+      ]),
+    );
+    for (const item of queued.rows) {
+      const detail = await getEmailNotification(database.db, organizationId, item.id);
+      expect(detail).toMatchObject({ status: 'SENT', availableActions: { canResend: false } });
+      expect(JSON.stringify(detail)).not.toContain(token);
+    }
+  }, 20_000);
 
   it('allows sign-in and sign-out with hosted email disabled', async () => {
     const email = 'email-disabled@example.test';

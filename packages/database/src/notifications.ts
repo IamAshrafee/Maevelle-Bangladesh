@@ -14,7 +14,12 @@ import type { DatabaseSchema } from './index.js';
 import { appendAuditEvent } from './platform.js';
 import { renderTransactionalEmail, type TransactionalEmailTemplateKey } from './email-templates.js';
 import { reconcileUnmatchedEmailProviderEvents } from './notification-email-operations.js';
-import { isShopperEmailType, purgeExpiredShopperAuthEmail, renderShopperAuthEmail } from './shopper-auth-email.js';
+import { readShopperEmailChangeDelivery } from './shopper-change-mail.js';
+import {
+  isShopperEmailType,
+  purgeExpiredShopperAuthEmail,
+  renderShopperAuthEmail,
+} from './shopper-auth-email.js';
 import { normalizeBangladeshPhone } from './sms.js';
 import { renderTransactionalSms, type TransactionalSmsTemplateKey } from './sms-templates.js';
 import {
@@ -1521,6 +1526,7 @@ export async function deliverPendingEmails(
     recipient: string;
     notification_type: string;
     source_id: string;
+    shopper_email_change_id: string | null;
   }>`with candidates as (
       select n.id from notifications.notifications n
       where n.channel='EMAIL' and (
@@ -1560,7 +1566,7 @@ export async function deliverPendingEmails(
     )
     update notifications.notifications n set status='PROCESSING',processing_started_at=now(),updated_at=now()
     from candidates where n.id=candidates.id
-    returning n.id,n.organization_id,n.rendered_subject,n.rendered_body,n.rendered_html,n.idempotency_key,n.intended_recipient recipient,n.notification_type,n.source_id`.execute(
+    returning n.id,n.organization_id,n.rendered_subject,n.rendered_body,n.rendered_html,n.idempotency_key,n.intended_recipient recipient,n.notification_type,n.source_id,n.shopper_email_change_id`.execute(
     db,
   );
   let processed = 0;
@@ -1588,27 +1594,54 @@ export async function deliverPendingEmails(
         ? emailSettingsRow.rows[0].value_json.trim()
         : undefined;
     const effectiveRecipient = dynamicOverride ?? adapter.effectiveRecipient(item.recipient);
-    const shopperType = isShopperEmailType(item.notification_type) ? item.notification_type : undefined;
+    const shopperType = isShopperEmailType(item.notification_type)
+      ? item.notification_type
+      : undefined;
     let rendered: { subject: string; html: string; text: string } | undefined;
     if (shopperType) {
-      const payload = (await sql<{ encrypted_link: string }>`select p.encrypted_link
+      const changeNotice = shopperType === 'SHOPPER_EMAIL_CHANGED_NOTICE';
+      const changeMessage = changeNotice || shopperType === 'SHOPPER_EMAIL_CHANGE_VERIFICATION';
+      const payload = changeMessage
+        ? item.shopper_email_change_id
+          ? await readShopperEmailChangeDelivery(db, {
+              notificationId: item.id,
+              requestId: item.shopper_email_change_id,
+              userId: item.source_id,
+              organizationId: item.organization_id,
+              recipient: item.recipient,
+              notice: changeNotice,
+            })
+          : undefined
+        : (
+            await sql<{ encrypted_link: string }>`select p.encrypted_link
         from notifications.shopper_auth_email_payloads p join iam.users shopper on shopper.id=${item.source_id}::uuid
         where p.notification_id=${item.id}::uuid and p.expires_at>now()
           and shopper.shopper_organization_id=${item.organization_id}::uuid and shopper.auth_realm='SHOPPER'
           and shopper.status='ACTIVE' and shopper.email_normalized=lower(${item.recipient})
-          and shopper.email_verified=${shopperType === 'SHOPPER_PASSWORD_RESET'}`.execute(db)).rows[0];
-      if (payload && shopperEmailKey && adapter.name === 'resend' && effectiveRecipient === item.recipient) {
+          and shopper.email_verified=${shopperType === 'SHOPPER_PASSWORD_RESET'}`.execute(db)
+          ).rows[0];
+      if (payload && adapter.name === 'resend' && effectiveRecipient === item.recipient) {
         try {
-          rendered = renderShopperAuthEmail(shopperType, decryptSecret(payload.encrypted_link, shopperEmailKey));
+          if (changeNotice) rendered = renderShopperAuthEmail(shopperType);
+          else if (payload.encrypted_link && shopperEmailKey)
+            rendered = renderShopperAuthEmail(
+              shopperType,
+              decryptSecret(payload.encrypted_link, shopperEmailKey),
+            );
         } catch {
           // Encryption errors are recorded without including the payload.
         }
       }
       if (!rendered) {
         await recordNotificationAttempt(db, {
-          organizationId: item.organization_id, notificationId: item.id, provider: adapter.name,
-          outcome: 'FAILED', retryable: false,
-          errorCode: payload ? 'SHOPPER_EMAIL_DELIVERY_UNAVAILABLE' : 'SHOPPER_EMAIL_LINK_UNAVAILABLE',
+          organizationId: item.organization_id,
+          notificationId: item.id,
+          provider: adapter.name,
+          outcome: 'FAILED',
+          retryable: false,
+          errorCode: payload
+            ? 'SHOPPER_EMAIL_DELIVERY_UNAVAILABLE'
+            : 'SHOPPER_EMAIL_LINK_UNAVAILABLE',
         });
         processed++;
         continue;
@@ -1617,7 +1650,7 @@ export async function deliverPendingEmails(
     await sql`update notifications.notifications set effective_recipient=${effectiveRecipient},updated_at=now() where id=${item.id}::uuid`.execute(
       db,
     );
-    await sql`insert into notifications.delivery_events(organization_id,notification_id,event_type,source,metadata) values(${item.organization_id},${item.id}::uuid,'PROCESSING','APPLICATION',${JSON.stringify({ intendedRecipient: item.recipient, effectiveRecipient })}::jsonb)`.execute(
+    await sql`insert into notifications.delivery_events(organization_id,notification_id,event_type,source,metadata) values(${item.organization_id},${item.id}::uuid,'PROCESSING','APPLICATION',${JSON.stringify(shopperType ? {} : { intendedRecipient: item.recipient, effectiveRecipient })}::jsonb)`.execute(
       db,
     );
     let result: DeliveryResult;
@@ -1626,7 +1659,8 @@ export async function deliverPendingEmails(
         notificationId: item.id,
         recipient: effectiveRecipient,
         subject: rendered?.subject ?? item.rendered_subject ?? '',
-        html: rendered?.html ?? item.rendered_html ?? `<pre>${escapeHtml(item.rendered_body)}</pre>`,
+        html:
+          rendered?.html ?? item.rendered_html ?? `<pre>${escapeHtml(item.rendered_body)}</pre>`,
         text: rendered?.text ?? item.rendered_body,
         idempotencyKey: item.idempotency_key,
         ...(shopperType ? { shopperSecurityMessage: true } : {}),
@@ -1657,7 +1691,10 @@ export async function deliverPendingEmails(
             }),
     });
     if (result.status === 'SENT') {
-      if (shopperType) await sql`delete from notifications.shopper_auth_email_payloads where notification_id=${item.id}::uuid`.execute(db);
+      if (shopperType)
+        await sql`delete from notifications.shopper_auth_email_payloads where notification_id=${item.id}::uuid`.execute(
+          db,
+        );
       await reconcileUnmatchedEmailProviderEvents(db, 20);
     }
     processed++;

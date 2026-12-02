@@ -2949,7 +2949,16 @@ export interface FinanceOverviewDto {
   readonly recentActivity: readonly FinanceLedgerEntryDto[];
 }
 
-export type { ShopperOrderDetail, ShopperOrderPage, ShopperOrderSummary } from './shopper-orders.js';
+export type {
+  ShopperOrderDetail,
+  ShopperOrderPage,
+  ShopperOrderSummary,
+} from './shopper-orders.js';
+export type {
+  ShopperActiveSession,
+  ShopperProfile,
+  ShopperProfileInput,
+} from './shopper-profile.js';
 export type { ShopperAccountOverview } from './shopper-account-overview.js';
 
 export type OrderStatusDto = 'PENDING' | 'CONFIRMED' | 'ON_HOLD' | 'COMPLETED' | 'CANCELLED';
@@ -4745,11 +4754,21 @@ export interface EmailSuppressionDto {
 }
 
 export type ShopperAccountAdminAction =
-  | 'SUSPEND' | 'RESTORE' | 'REVOKE_SESSIONS' | 'SEND_VERIFICATION' | 'SEND_RESET';
+  'SUSPEND' | 'RESTORE' | 'REVOKE_SESSIONS' | 'SEND_VERIFICATION' | 'SEND_RESET';
+
+export type ShopperAccountActivityAction =
+  | ShopperAccountAdminAction
+  | 'PROFILE_UPDATED'
+  | 'PASSWORD_CHANGED'
+  | 'EMAIL_CHANGE_REQUESTED'
+  | 'EMAIL_CHANGE_CANCELLED'
+  | 'EMAIL_CHANGED'
+  | 'SESSION_REVOKED'
+  | 'OTHER_SESSIONS_REVOKED';
 
 export interface ShopperAccountAdminEvent {
   readonly id: string;
-  readonly action: ShopperAccountAdminAction;
+  readonly action: ShopperAccountActivityAction;
   readonly actorName: string | null;
   readonly reason: string | null;
   readonly createdAt: string;

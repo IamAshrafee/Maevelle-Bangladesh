@@ -1,4 +1,6 @@
 import { sql, type Kysely } from 'kysely';
+export * from './shopper-security.js';
+export * from './shopper-email-change.js';
 import type { DatabaseSchema } from './index.js';
 import { appendAuditEvent } from './platform.js';
 

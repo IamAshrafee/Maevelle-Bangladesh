@@ -1,8 +1,9 @@
 import {
   setShopperStorageValue,
+  lockShopperSession,
   revokeShopperStorageValue,
 } from '@maevelle/database/shopper-session-fence';
-import type { DatabaseClient } from '@maevelle/database';
+import { sql, type DatabaseClient } from '@maevelle/database';
 import {
   consumeAuthStorageValue,
   deleteAuthStorageValue,
@@ -40,6 +41,55 @@ export function createAuthSecondaryStorage(options: AuthStorageOptions) {
     },
     async set(storageKey: string, value: string, ttl?: number): Promise<void> {
       const expiresAt = ttl === undefined ? null : new Date(Date.now() + ttl * 1000);
+      if (options.fenceShopperSessions) {
+        // Better Auth writes a read-modify-write index. Maintain our shopper index
+        // from credential writes instead so concurrent sign-ins cannot lose sessions.
+        if (storageKey.startsWith('active-sessions-')) return;
+        const payload = parseJson<{
+          session?: { userId?: string; shopperSessionVersion?: number };
+        }>(value);
+        const userId = payload?.session?.userId;
+        const version = payload?.session?.shopperSessionVersion;
+        if (userId && typeof version === 'number') {
+          let saved = false;
+          await setShopperStorageValue(
+            options.database.db,
+            hash(storageKey),
+            Buffer.from(encryptSecret(value, key), 'utf8'),
+            expiresAt,
+            async (tx) => {
+              const live = await sql`select 1 from iam.shopper_login_users where id=${userId}::uuid
+                and shopper_session_version=${version} and status='ACTIVE' for share`.execute(tx);
+              saved = Boolean(live.rows.length);
+              return saved;
+            },
+          );
+          if (saved)
+            await options.database.db.transaction().execute(async (tx) => {
+              const indexKey = hash('active-sessions-' + userId);
+              await lockShopperSession(tx, indexKey, true);
+              const current =
+                parseJson<StoredSessionIndexEntry[]>(
+                  decode(await getAuthStorageValue(tx, indexKey)),
+                ) ?? [];
+              const now = Date.now();
+              const entries = current.filter(
+                (entry) => entry.token !== storageKey && entry.expiresAt > now,
+              );
+              entries.push({
+                token: storageKey,
+                expiresAt: expiresAt?.getTime() ?? now + 43_200_000,
+              });
+              await setAuthStorageValue(
+                tx,
+                indexKey,
+                Buffer.from(encryptSecret(JSON.stringify(entries), key), 'utf8'),
+                new Date(Math.max(...entries.map((entry) => entry.expiresAt))),
+              );
+            });
+          return;
+        }
+      }
       await (options.fenceShopperSessions ? setShopperStorageValue : setAuthStorageValue)(
         options.database.db,
         hash(storageKey),
@@ -86,6 +136,7 @@ export function createAuthSecondaryStorage(options: AuthStorageOptions) {
       }
     },
     async delete(storageKey: string): Promise<void> {
+      if (options.fenceShopperSessions && storageKey.startsWith('active-sessions-')) return;
       await (options.fenceShopperSessions ? revokeShopperStorageValue : deleteAuthStorageValue)(
         options.database.db,
         hash(storageKey),

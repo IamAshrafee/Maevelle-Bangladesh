@@ -9,6 +9,19 @@ const templates = {
     action: 'Verify email',
     message: 'Confirm your email address to finish creating your account.',
   },
+  SHOPPER_EMAIL_CHANGE_VERIFICATION: {
+    key: 'shopper-email-change-verification',
+    subject: 'Confirm your new Maevelle sign-in email',
+    action: 'Confirm email change',
+    message: 'Confirm this email address to change how you sign in to Maevelle.',
+  },
+  SHOPPER_EMAIL_CHANGED_NOTICE: {
+    key: 'shopper-email-changed-notice',
+    subject: 'Your Maevelle sign-in email changed',
+    action: '',
+    message:
+      'Your sign-in email was changed. If you did not make this change, contact Maevelle Support through the Storefront immediately.',
+  },
   SHOPPER_PASSWORD_RESET: {
     key: 'shopper-password-reset',
     subject: 'Reset your Maevelle password',
@@ -31,6 +44,14 @@ export const shopperEmailTemplates = Object.values(templates).map((template) => 
 
 export function renderShopperAuthEmail(type: ShopperEmailType, link?: string) {
   const template = templates[type];
+  if (type === 'SHOPPER_EMAIL_CHANGED_NOTICE')
+    return {
+      templateKey: template.key,
+      templateVersion: 1,
+      subject: template.subject,
+      text: template.message,
+      html: `<p>${template.message}</p>`,
+    };
   const safeLink = link?.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
   const action = safeLink
     ? `<a href="${safeLink}">${template.action}</a>`
@@ -56,6 +77,9 @@ export async function purgeExpiredShopperAuthEmail(db: Kysely<DatabaseSchema>): 
     db,
   );
   await sql`delete from iam.shopper_auth_verifications where expires_at<=now()`.execute(db);
+  await sql`delete from iam.shopper_email_changes where expires_at<now()-interval '7 days'`.execute(
+    db,
+  );
 }
 
 export async function enqueueShopperAuthEmail(
@@ -64,7 +88,7 @@ export async function enqueueShopperAuthEmail(
     organizationId: string;
     userId: string;
     recipient: string;
-    type: ShopperEmailType;
+    type: 'SHOPPER_ACCOUNT_VERIFICATION' | 'SHOPPER_PASSWORD_RESET';
     link: string;
     key: EncryptionKey;
     expiresAt: Date;

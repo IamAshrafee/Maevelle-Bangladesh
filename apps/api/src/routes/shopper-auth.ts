@@ -1,5 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { registerShopperProfileRoutes } from './shopper-profile.js';
 import { hasShopperSessionCookie, shopperPartition } from '../auth/shopper-partition.js';
 import type { RuntimeConfig } from '@maevelle/config';
 import { sql, type DatabaseClient } from '@maevelle/database';
@@ -59,6 +60,7 @@ export function registerShopperAuthRoutes(
   database: DatabaseClient,
   sendEmail: ShopperAuthEmailSender | null,
   emailReady: () => Promise<boolean> = async () => Boolean(sendEmail),
+  profileCapture?: ShopperAuthEmailSender,
 ): (request: FastifyRequest, strict?: boolean) => Promise<ShopperPrincipal | null> {
   const publicOrigin = new URL(config.storefrontBaseUrl).origin;
   const secure = publicOrigin.startsWith('https://');
@@ -107,6 +109,8 @@ export function registerShopperAuthRoutes(
     request: FastifyRequest,
     strict = false,
   ): Promise<ShopperPrincipal | null> => (await resolveSession(request, strict))?.principal ?? null;
+
+  registerShopperProfileRoutes(app, config, database, resolve, auth, emailReady, profileCapture);
 
   app.all('/shopper-auth/*', async (request, reply) => {
     reply.header('cache-control', 'private, no-store').header('referrer-policy', 'no-referrer');
@@ -176,11 +180,9 @@ export function registerShopperAuthRoutes(
     if (path === '/sign-up/email' && typeof body.name === 'string') {
       body.name = body.name.trim();
       if (!body.name || (body.name as string).length > 120)
-        return reply
-          .code(400)
-          .send({
-            error: { code: 'INVALID_NAME', message: 'Enter a name between 1 and 120 characters.' },
-          });
+        return reply.code(400).send({
+          error: { code: 'INVALID_NAME', message: 'Enter a name between 1 and 120 characters.' },
+        });
     }
     const authHeaders = headers(request);
     authHeaders.delete('content-length');
@@ -197,14 +199,12 @@ export function registerShopperAuthRoutes(
       const token = body.token ?? cookieToken;
       delete body.request;
       if (!validToken(token))
-        return reply
-          .code(400)
-          .send({
-            error: {
-              code: 'INVALID_TOKEN',
-              message: 'This link is invalid or expired. Request a new one.',
-            },
-          });
+        return reply.code(400).send({
+          error: {
+            code: 'INVALID_TOKEN',
+            message: 'This link is invalid or expired. Request a new one.',
+          },
+        });
       const context = await resolveStorefrontContext(
         database.db,
         config.storefrontOrganizationCode,

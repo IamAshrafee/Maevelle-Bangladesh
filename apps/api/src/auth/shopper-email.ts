@@ -42,6 +42,7 @@ export function createShopperAuthEmailSender(
   actorId?: string,
 ): ShopperAuthEmailSender {
   return async ({ to, kind, organizationId, userId, url }) => {
+    if (kind !== 'verification' && kind !== 'reset') return;
     if (
       config.emailEnvironment !== 'production' &&
       !config.emailAllowedTestRecipients.includes(to.toLowerCase())
