@@ -3,7 +3,7 @@ import { addressInput, readAddressPage } from '@/features/checkout/delivery-api'
 import { requestWithDeadline } from '@/lib/api/client/deadline';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
 
-export const addressesPath = '/account/addresses';
+export { addressesPath } from '../account-routes';
 const endpoint = '/api/storefront/v1/account/addresses';
 
 export function listAddresses(partition: string, offset: number, signal: AbortSignal) {

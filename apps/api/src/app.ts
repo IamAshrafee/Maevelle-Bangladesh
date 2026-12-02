@@ -41,7 +41,7 @@ const shopperAuthPrefix = '/shopper-auth/';
 // Include bare namespaces and query variants, not only registered slash routes.
 // Authentication callbacks/reset links and invitations may contain bearer tokens.
 const sensitiveRequestPath = (url: string) =>
-  /^\/(?:auth|shopper-auth|invitations|storefront\/v1\/(?:account\/orders|analytics|checkout|checkouts|orders))(?:[/?]|$)/.test(
+  /^\/(?:auth|shopper-auth|invitations|storefront\/v1\/(?:account|analytics|checkout|checkouts|orders))(?:[/?]|$)/.test(
     url,
   ) || /^\/storefront\/v1\/(?:search|products)(?:\?|$)/.test(url);
 

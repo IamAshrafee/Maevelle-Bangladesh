@@ -107,6 +107,7 @@ async function account() {
 const areas = '/storefront/v1/checkout/delivery-areas';
 const addresses = '/storefront/v1/checkout/addresses';
 const accountAddresses = '/storefront/v1/account/addresses';
+const accountOverview = '/storefront/v1/account/overview';
 let areaId: string, districtId: string, countryId: string, ruleId: string;
 const put = (url: string, payload: object, headers: Record<string, string>, server = app) =>
   server.inject({
@@ -664,6 +665,28 @@ describe('Phase 02A delivery API, ownership and real PostgreSQL races', () => {
     const accountPage = await closed.inject({ url: `${accountAddresses}?offset=0`, headers: a });
     expect(accountPage.statusCode, accountPage.body).toBe(200);
     expect(accountPage.headers['cache-control']).toBe('private, no-store');
+    const overview = await closed.inject({ url: accountOverview, headers: a });
+    expect(overview.statusCode, overview.body).toBe(200);
+    expect(overview.headers['cache-control']).toBe('private, no-store');
+    expect(overview.headers['referrer-policy']).toBe('no-referrer');
+    expect(overview.json().data).toEqual({
+      latestOrder: null,
+      paymentAction: null,
+      addresses: { hasAddresses: true, defaultAddress: { label: 'Home' } },
+    });
+    expect((await read(accountOverview, {})).statusCode).toBe(401);
+    expect((await read(accountOverview, { ...a, 'x-shopper-partition': 'stale' })).statusCode).toBe(
+      409,
+    );
+    expect((await read(accountOverview, { ...a, 'sec-fetch-site': 'cross-site' })).statusCode).toBe(
+      403,
+    );
+    expect((await read(`${accountOverview}?unexpected=1`, a)).statusCode).toBe(400);
+    expect((await read(accountOverview, b)).json().data).toEqual({
+      latestOrder: null,
+      paymentAction: null,
+      addresses: { hasAddresses: false, defaultAddress: null },
+    });
     expect(accountPage.json().data.items).toMatchObject([{ id, isDefault: true, revision: '1' }]);
     expect(
       (await post(accountAddresses, { address: { ...contact(), geographyNodeId: countryId } }, a))
@@ -1370,6 +1393,12 @@ describe('Phase 02A delivery API, ownership and real PostgreSQL races', () => {
     );
     expect(placed.statusCode, placed.body).toBe(200);
     const orderId = placed.json().data.receipt.orderId;
+    const overview = await live.inject({ url: accountOverview, headers: shopper });
+    expect(overview.statusCode, overview.body).toBe(200);
+    expect(overview.json().data).toMatchObject({
+      latestOrder: { id: orderId },
+      paymentAction: null,
+    });
     const url = `${accountAddresses}/${addressId}`;
     expect(
       (

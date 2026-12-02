@@ -1,3 +1,9 @@
+## Storefront Account Overview
+
+The signed-in home now shows the latest order, a payment action when eligible, and saved-address
+summary. The Overview, My Orders and Saved Addresses share navigation and preserve sign-in return
+paths. Profile & Security is the next account module and uses this layout.
+
 ## Storefront Saved Addresses
 
 The shopper account and Checkout now share a private address book. Admin uses the same Customer

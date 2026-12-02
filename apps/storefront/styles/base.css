@@ -6,7 +6,7 @@
   }
 
   html {
-    min-width: 20rem;
+    min-width: min(20rem, 100%);
     background: var(--color-background);
     scroll-padding-top: 5rem;
     -webkit-text-size-adjust: 100%;

@@ -16,6 +16,7 @@ import {
   placeReviewedCheckout,
   reviewCheckoutFinalTerms,
 } from './placement.js';
+import { getShopperAccountOverview } from './shopper-account-overview.js';
 import { getShopperOrder, listShopperOrders } from './shopper-order-history.js';
 import { getCommittedCheckoutOrder } from './placement-status.js';
 import {
@@ -1101,6 +1102,45 @@ describe('Checkout atomic placement on disposable PostgreSQL', () => {
     });
   });
 
+  it('shows a payable older order on the account overview and suppresses inactive payment prompts', async () => {
+    const owner = await account();
+    const other = await account();
+    const w = await wallet(owner);
+    const older = await w.engine.place(db(), w.cmd, w.input, w.key);
+    if (older.kind !== 'COMMITTED') throw new Error('Expected wallet placement');
+    const newest = await place(await ready(owner));
+    if (newest.kind !== 'COMMITTED') throw new Error('Expected COD placement');
+    const overview = await getShopperAccountOverview(db(), owner, true);
+    expect(overview).toMatchObject({
+      latestOrder: { id: newest.receipt.orderId },
+      paymentAction: { orderId: older.receipt.orderId, outstanding: '100.0000' },
+      addresses: { hasAddresses: false, defaultAddress: null },
+    });
+    expect(JSON.stringify(overview)).not.toContain('01700000000');
+    expect(await getShopperAccountOverview(db(), other, true)).toEqual({
+      latestOrder: null, paymentAction: null, addresses: { hasAddresses: false, defaultAddress: null },
+    });
+    expect((await getShopperAccountOverview(db(), owner, false)).paymentAction).toBeNull();
+    const second = await draft(owner, undefined, undefined, 'BKASH_MANUAL');
+    const terms = await w.engine.review(db(), second.cmd, second.review);
+    const openOrder = await w.engine.place(db(), second.cmd, {
+      ...second.review, finalTermsFingerprint: terms.fingerprint,
+    }, key());
+    if (openOrder.kind !== 'COMMITTED') throw new Error('Expected a second wallet placement');
+    expect((await getShopperAccountOverview(db(), owner, true)).paymentAction?.orderId).toBe(openOrder.receipt.orderId);
+    await sql`update payments.payment_intents set expires_at=clock_timestamp()-interval '1 second'
+      where order_id=${openOrder.receipt.orderId}`.execute(db());
+    expect((await getShopperAccountOverview(db(), owner, true)).paymentAction?.orderId).toBe(older.receipt.orderId);
+    await checkoutOrderPaymentEngine(true).submit(db(), w.cmd, { transactionId: 'Overview-Under-Review' }, key());
+    // Finalize this fixture's expiry so another test's global Worker cannot pick it up.
+    await processExpiredPaymentOrders(db());
+    expect(await getShopperAccountOverview(db(), owner, true)).toMatchObject({
+      latestOrder: { id: openOrder.receipt.orderId, status: 'CANCELLED' }, paymentAction: null,
+    });
+    await revokeShopperStorageValue(db(), owner.sessionKeyHash);
+    await expect(getShopperAccountOverview(db(), owner, true)).rejects.toMatchObject({ code: 'SESSION_EXPIRED' });
+  });
+
   it('shows actual Admin review, partial receipt and excess settlement to the account owner', async () => {
     const owner = await account();
     const w = await wallet(owner),
@@ -1239,6 +1279,7 @@ describe('Checkout atomic placement on disposable PostgreSQL', () => {
       instructions: null,
       transferAvailability: 'PAYMENT_ALREADY_SETTLED',
     });
+    expect((await getShopperAccountOverview(db(), owner, true)).paymentAction).toBeNull();
     expect(await effects()).toMatchObject({ orders: 1, obligations: 1, payments: 2, finance: 2 });
     expect(await payment.submit(db(), w.cmd, { transactionId }, claimKey)).toMatchObject({
       id: first.id,

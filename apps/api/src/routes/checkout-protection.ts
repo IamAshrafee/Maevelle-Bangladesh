@@ -1,3 +1,4 @@
+import { shopperAccountOverviewPath } from './shopper-account-overview.js';
 import { CheckoutRequestError, checkoutDomainStatus } from './checkout-errors.js';
 import type { FastifyInstance } from 'fastify';
 import { createHmac } from 'node:crypto';
@@ -22,6 +23,8 @@ export function protectCheckoutRoutes(
       .header('referrer-policy', 'no-referrer');
     const route = request.routeOptions.url;
     const accountAddresses = route?.startsWith('/storefront/v1/account/addresses');
+    const overview = route === shopperAccountOverviewPath;
+    if (overview) reply.header('vary', 'Cookie, X-Shopper-Partition, Origin');
     const areaSearch = route === '/storefront/v1/checkout/delivery-areas';
     const mutation = !['GET', 'HEAD'].includes(request.method);
     const orderPayment = route?.startsWith('/storefront/v1/checkouts/:id/order-payment');
@@ -35,6 +38,7 @@ export function protectCheckoutRoutes(
       !recoveryDraft &&
       !availability &&
       !accountAddresses &&
+      !overview &&
       !areaSearch
     )
       throw new CheckoutRequestError(
@@ -58,7 +62,7 @@ export function protectCheckoutRoutes(
       );
     if (
       !mutation &&
-      (orderPayment || placement || recoveryDraft || accountAddresses) &&
+      (orderPayment || placement || recoveryDraft || accountAddresses || overview) &&
       (request.headers['sec-fetch-site'] === 'cross-site' ||
         (request.headers.origin &&
           request.headers.origin !== new URL(config.storefrontBaseUrl).origin))
@@ -86,13 +90,15 @@ export function protectCheckoutRoutes(
       ? mutation
         ? 'address-write'
         : 'address-read'
-      : bootstrap
-        ? 'bootstrap'
-        : !mutation
-          ? 'read'
-          : orderPayment
-            ? 'claim'
-            : 'write';
+      : overview
+        ? 'overview-read'
+        : bootstrap
+          ? 'bootstrap'
+          : !mutation
+            ? 'read'
+            : orderPayment
+              ? 'claim'
+              : 'write';
     const maximum = bootstrap || bucket === 'claim' ? 12 : bucket.endsWith('read') ? 120 : 40;
     const hash = createHmac('sha256', config.betterAuthSecret)
       .update(`checkout-rate:v2:${config.storefrontOrganizationCode}:${ip}:${bucket}`)
@@ -102,7 +108,9 @@ export function protectCheckoutRoutes(
       throw new CheckoutRequestError(
         'RATE_LIMITED',
         429,
-        'Too many Checkout requests. Try again shortly.',
+        overview
+          ? 'Too many account requests. Try again shortly.'
+          : 'Too many Checkout requests. Try again shortly.',
       );
     }
   });

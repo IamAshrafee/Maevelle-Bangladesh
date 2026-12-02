@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
 import { resolveShopperPartition } from './shopper-session';
 import { subscribeShopperTransitions } from './shopper-transitions';
@@ -60,6 +61,20 @@ export function useShopperAuthority() {
       'focus',
       () => {
         if (!transitioning) void check();
+      },
+      options,
+    );
+    window.addEventListener(
+      'pagehide',
+      (event) => {
+        if (event.persisted) flushSync(suspend);
+      },
+      options,
+    );
+    window.addEventListener(
+      'pageshow',
+      (event) => {
+        if (event.persisted && !transitioning) void check();
       },
       options,
     );

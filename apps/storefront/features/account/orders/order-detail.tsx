@@ -7,14 +7,9 @@ import { Money } from '@/components/commerce/price';
 import { Button } from '@/components/ui/button';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
 import { orderStatusLabel, paymentStatusLabel } from '@/features/checkout/placement-labels';
+import { orderDetailHref } from '../account-routes';
 import { ShopperAccountAccess } from '../shopper-account-access';
-import {
-  formatOrderDate,
-  isOrderSessionError,
-  ordersApi,
-  ordersPath,
-  readShopperOrders,
-} from './order-api';
+import { formatOrderDate, isOrderSessionError, ordersApi, readShopperOrders } from './order-api';
 import { deliveryLabels, shipmentLabels } from './order-labels';
 import { OrderPaymentActions } from './order-payment-actions';
 
@@ -25,10 +20,25 @@ const quantity = (value: string) =>
     digits ? `.${digits}` : '',
   );
 
-export function OrderDetail({ id }: { id: string }) {
+export function OrderDetail({
+  id,
+  history,
+  showPayment,
+}: {
+  id: string;
+  history: string;
+  showPayment: boolean;
+}) {
   return (
-    <ShopperAccountAccess title="Order details" purpose="see your orders" path={`${ordersPath}/${id}`}>
-      {(partition, recheck) => <Details key={id} {...{ id, partition, recheck }} />}
+    <ShopperAccountAccess
+      title="Order details"
+      purpose="see your orders"
+      path={orderDetailHref(id, { history, payment: showPayment })}
+      section="orders"
+    >
+      {(partition, recheck) => (
+        <Details key={id} {...{ id, partition, recheck, history, showPayment }} />
+      )}
     </ShopperAccountAccess>
   );
 }
@@ -37,8 +47,12 @@ function Details({
   id,
   partition,
   recheck,
+  history,
+  showPayment,
 }: {
   id: string;
+  history: string;
+  showPayment: boolean;
   partition: string;
   recheck: () => void;
 }) {
@@ -66,9 +80,13 @@ function Details({
     return () => abort.abort();
   }, [id, partition, attempt]);
 
+  useEffect(() => {
+    if (order && showPayment) document.getElementById('order-payment')?.focus();
+  }, [order, showPayment]);
+
   return (
     <>
-      <Link href={ordersPath} className="inline-flex min-h-12 items-center text-primary underline">
+      <Link href={history} className="inline-flex min-h-12 items-center text-primary underline">
         Back to My Orders
       </Link>
       {!order ? (
@@ -106,9 +124,14 @@ function Details({
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
   return (
-    <section className="min-w-0 rounded-xl border border-border bg-surface-container-lowest p-4 sm:p-5">
+    <section
+      id={id}
+      tabIndex={id ? -1 : undefined}
+      aria-label={id ? title : undefined}
+      className="min-w-0 scroll-mt-36 rounded-xl border border-border bg-surface-container-lowest p-4 sm:p-5"
+    >
       <h2 className="mb-3 font-serif text-xl font-semibold">{title}</h2>
       {children}
     </section>
@@ -270,7 +293,7 @@ function OrderContent({
           )}
         </div>
         <div className="grid gap-4">
-          <Section title="Payment summary">
+          <Section title="Payment summary" id="order-payment">
             <p className="text-sm font-semibold">{paymentStatusLabel(order.paymentStatus)}</p>
             <p className="mb-3 text-sm text-on-surface-variant">
               {pay.method === 'COD'
@@ -286,7 +309,9 @@ function OrderContent({
                 ['Delivery', order.deliveryCharge],
                 ...(hasAmount(order.tax) ? [['Tax', order.tax]] : []),
                 ...(hasAmount(order.paymentFee) ? [['Payment fee', order.paymentFee]] : []),
-                ...(hasAmount(order.roundingAdjustment) ? [['Rounding adjustment', order.roundingAdjustment]] : []),
+                ...(hasAmount(order.roundingAdjustment)
+                  ? [['Rounding adjustment', order.roundingAdjustment]]
+                  : []),
                 ...(order.originalTotal !== order.total
                   ? [['Original order total', order.originalTotal]]
                   : []),

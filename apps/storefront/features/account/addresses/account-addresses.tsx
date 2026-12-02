@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, useCallback } from 'react';
-import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import type { ShopperAddressDto } from '@maevelle/contracts';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -20,14 +20,17 @@ import {
   type AddressIntent,
 } from './account-address-api';
 
-export function AccountAddresses() {
+export function AccountAddresses({ openEditor }: { openEditor: boolean }) {
   return (
     <ShopperAccountAccess
       title="Saved Addresses"
       purpose="manage your saved addresses"
-      path={addressesPath}
+      path={openEditor ? `${addressesPath}?view=add` : addressesPath}
+      section="addresses"
     >
-      {(partition, recheck) => <AddressBook partition={partition} onSessionChange={recheck} />}
+      {(partition, recheck) => (
+        <AddressBook partition={partition} onSessionChange={recheck} openEditor={openEditor} />
+      )}
     </ShopperAccountAccess>
   );
 }
@@ -35,13 +38,18 @@ export function AccountAddresses() {
 function AddressBook({
   partition,
   onSessionChange,
+  openEditor,
 }: {
   partition: string;
+  openEditor: boolean;
   onSessionChange: () => void;
 }) {
+  const router = useRouter();
   const [items, setItems] = useState<readonly ShopperAddressDto[] | null>(null);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
-  const [editing, setEditing] = useState<ShopperAddressDto | null | undefined>();
+  const [editing, setEditing] = useState<ShopperAddressDto | null | undefined>(
+    openEditor ? null : undefined,
+  );
   const [latestEdit, setLatestEdit] = useState<ShopperAddressDto | null>(null);
   const [removing, setRemoving] = useState<ShopperAddressDto | null>(null);
   const [pending, setPending] = useState<AddressIntent | null>(null);
@@ -103,6 +111,7 @@ function AddressBook({
   function closeEditor() {
     setEditing(undefined);
     setLatestEdit(null);
+    if (openEditor) router.replace(addressesPath, { scroll: false });
     requestAnimationFrame(() => heading.current?.focus());
   }
 
@@ -170,9 +179,6 @@ function AddressBook({
 
   return (
     <>
-      <Link href="/account" className="inline-flex min-h-12 items-center text-primary underline">
-        Your account
-      </Link>
       <div className="mb-6 mt-3 flex flex-wrap items-center justify-between gap-4">
         <h1
           ref={heading}

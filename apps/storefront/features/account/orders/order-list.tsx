@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 import { orderStatusLabel, paymentStatusLabel } from '@/features/checkout/placement-labels';
+import { orderDetailHref, orderHistoryHref } from '../account-routes';
 import { ShopperAccountAccess } from '../shopper-account-access';
 import {
   formatOrderDate,
@@ -25,7 +26,12 @@ export function OrderList({ reference, status }: { reference: string; status: st
   if (status) params.set('status', status);
   const query = params.toString();
   return (
-    <ShopperAccountAccess title="My Orders" purpose="see your orders" path={`${ordersPath}${query ? `?${query}` : ''}`}>
+    <ShopperAccountAccess
+      title="My Orders"
+      purpose="see your orders"
+      path={orderHistoryHref(reference, status)}
+      section="orders"
+    >
       {(partition, recheck) => (
         <Orders key={query} {...{ partition, recheck, reference, status, query }} />
       )}
@@ -116,20 +122,12 @@ function Orders({
   function filter(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const params = new URLSearchParams();
-    const ref = String(form.get('reference') ?? '').trim();
-    const kind = String(form.get('status') ?? '');
-    if (ref) params.set('reference', ref);
-    if (kind) params.set('status', kind);
-    router.push(`${ordersPath}${params.size ? `?${params}` : ''}`);
+    router.push(orderHistoryHref(form.get('reference'), form.get('status')));
   }
 
   return (
     <>
-      <Link href="/account" className="inline-flex min-h-12 items-center text-primary underline">
-        Your account
-      </Link>
-      <h1 className="mt-4 font-serif text-4xl font-semibold">My Orders</h1>
+      <h1 className="font-serif text-4xl font-semibold">My Orders</h1>
       <form
         className="mt-6 grid gap-3 sm:grid-cols-[1fr_13rem_auto] sm:items-end"
         onSubmit={filter}
@@ -140,11 +138,7 @@ function Orders({
         </label>
         <label className="grid gap-1 text-sm font-medium">
           Order status
-          <Select
-            name="status"
-            defaultValue={status}
-            sizeVariant="lg"
-          >
+          <Select name="status" defaultValue={status} sizeVariant="lg">
             <option value="">All statuses</option>
             {Object.entries(orderStatusLabel).map(([value, label]) => (
               <option key={value} value={value}>
@@ -179,7 +173,7 @@ function Orders({
             <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
               <Money amount={order.total} currency={order.currency} className="font-semibold" />
               <Link
-                href={`${ordersPath}/${order.id}`}
+                href={orderDetailHref(order.id, { history: orderHistoryHref(reference, status) })}
                 prefetch={false}
                 className="inline-flex min-h-12 items-center font-semibold text-primary underline"
                 aria-label={`View order ${order.number}`}

@@ -1,6 +1,7 @@
 import { registerCheckoutQuoteRoutes } from './checkout-quotes.js';
 import { registerCheckoutPlacementRoutes } from './checkout-placement.js';
 import { registerCheckoutDeliveryRoutes } from './checkout-delivery.js';
+import { registerShopperAccountOverview } from './shopper-account-overview.js';
 import { registerShopperAddressRoutes } from './shopper-addresses.js';
 import { intentKey, strictBody } from './checkout-input.js';
 import { CheckoutRequestError } from './checkout-errors.js';
@@ -69,6 +70,13 @@ export function registerCheckoutRoutes(
     registerCheckoutDeliveryRoutes(checkout, database, config, resolveShopper);
     registerShopperAddressRoutes(checkout, database, config, resolveShopper, 'checkout');
     registerShopperAddressRoutes(checkout, database, config, resolveShopper, 'account');
+    registerShopperAccountOverview(
+      checkout,
+      database,
+      config.betterAuthSecret,
+      resolveShopper,
+      commerce.collection,
+    );
     registerCheckoutQuoteRoutes(checkout, database, config, resolveShopper);
     registerCheckoutPlacementRoutes(checkout, database, config, resolveShopper, commerce);
     checkout.get('/storefront/v1/checkout/availability', async () => {

@@ -9,7 +9,7 @@ import {
   mutateShopperAddress,
 } from '@maevelle/database/checkout';
 import { CustomerDomainError } from '@maevelle/database/customers';
-import { shopperPartition } from '../auth/shopper-partition.js';
+import { requireShopperAccount } from './shopper-account-context.js';
 import type { CartShopperResolver } from './cart-context.js';
 import { checkoutRequestContext } from './checkout-context.js';
 import { CheckoutRequestError } from './checkout-errors.js';
@@ -37,16 +37,7 @@ export function registerShopperAddressRoutes(
   async function context(request: FastifyRequest) {
     if (scope === 'checkout')
       return checkoutRequestContext(database, config, request, resolveShopper);
-    const shopper = await resolveShopper(request, true);
-    if (!shopper?.sessionKeyHash)
-      throw new CheckoutRequestError('SESSION_EXPIRED', 401, 'Sign in to access saved addresses.');
-    if (
-      request.headers['x-shopper-partition'] !== shopperPartition(config.betterAuthSecret, shopper)
-    )
-      throw new CheckoutRequestError('OWNER_CHANGED', 409, 'Restore your current shopper session.');
-    return {
-      owner: { ...shopper, kind: 'ACCOUNT' as const, sessionKeyHash: shopper.sessionKeyHash },
-    };
+    return { owner: await requireShopperAccount(request, resolveShopper, config.betterAuthSecret) };
   }
   app.get(
     base,

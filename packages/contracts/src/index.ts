@@ -2950,6 +2950,7 @@ export interface FinanceOverviewDto {
 }
 
 export type { ShopperOrderDetail, ShopperOrderPage, ShopperOrderSummary } from './shopper-orders.js';
+export type { ShopperAccountOverview } from './shopper-account-overview.js';
 
 export type OrderStatusDto = 'PENDING' | 'CONFIRMED' | 'ON_HOLD' | 'COMPLETED' | 'CANCELLED';
 export type OrderSourceDto = 'STOREFRONT' | 'MANUAL';

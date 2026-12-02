@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useSyncExternalStore, type FormEvent } from 'react';
-import Link from 'next/link';
+import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { PrivacyChoices } from '@/components/layout/privacy-choices';
+import { AccountLayout } from './account-layout';
+import { AccountOverview } from './account-overview';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cartStore } from '@/features/cart/browser-runtime';
@@ -44,11 +44,6 @@ export function ShopperAccount({
   returnTo?: string | undefined;
 }) {
   const router = useRouter();
-  const wishlist = useSyncExternalStore(
-    wishlistStore.subscribe,
-    wishlistStore.getSnapshot,
-    wishlistStore.getServerSnapshot,
-  );
   const { scope, check } = useShopperAuthority();
   const [mode, setMode] = useState(initialMode);
   const [busy, setBusy] = useState(false);
@@ -57,7 +52,6 @@ export function ShopperAccount({
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const signedIn = scope.status === 'account';
 
   function changeMode(next: Mode) {
     setMode(next);
@@ -133,12 +127,26 @@ export function ShopperAccount({
     }
   }
 
+  if (scope.status === 'account') {
+    return (
+      <AccountLayout section="overview" key={scope.partition}>
+        <AccountOverview
+          partition={scope.partition}
+          recheck={check}
+          returnTo={returnTo}
+          busy={busy}
+          signOut={() => void signOut()}
+          message={message}
+          error={error}
+        />
+      </AccountLayout>
+    );
+  }
+
   return (
     <main className="mx-auto min-h-[65vh] max-w-xl px-4 py-10 sm:px-6 sm:py-16">
       <section className="rounded-2xl border border-border bg-surface-container-lowest p-5 sm:p-8">
-        <h1 className="text-3xl font-semibold text-on-surface">
-          {signedIn ? 'Your account' : copy[mode].title}
-        </h1>
+        <h1 className="text-3xl font-semibold text-on-surface">{copy[mode].title}</h1>
         {scope.status === 'checking' ? (
           <p role="status" className="mt-6 text-on-surface-variant">
             Checking your session…
@@ -150,60 +158,6 @@ export function ShopperAccount({
               Retry session check
             </Button>
           </div>
-        ) : scope.status === 'account' ? (
-          <>
-            <div className="mt-6 flex flex-wrap items-center gap-4">
-              <Link
-                href={returnTo?.startsWith('/account/orders') ? returnTo : '/account/orders'}
-                className="inline-flex min-h-12 items-center font-semibold text-primary underline"
-              >
-                {returnTo?.startsWith('/account/orders') ? 'Return to orders' : 'My Orders'}
-              </Link>
-              <Link
-                className="inline-flex min-h-12 items-center font-semibold text-primary underline"
-                href="/account/addresses"
-              >
-                {returnTo === '/account/addresses' ? 'Return to saved addresses' : 'Saved Addresses'}
-              </Link>
-              <Link
-                className="inline-flex min-h-12 items-center font-semibold text-primary underline"
-                href="/wishlist"
-              >
-                View wishlist
-              </Link>
-              <Link
-                className="inline-flex min-h-12 items-center font-semibold text-primary underline"
-                href="/cart"
-              >
-                View your bag
-              </Link>
-              <Button loading={busy} onClick={() => void signOut()} variant="outline">
-                Sign out
-              </Button>
-            </div>
-            <section
-              aria-labelledby="account-privacy-title"
-              className="mt-6 border-t border-border-subtle pt-5"
-            >
-              <h2 id="account-privacy-title" className="text-body-md font-semibold">
-                Privacy
-              </h2>
-              <p className="mt-1 text-body-sm text-on-surface-variant">
-                Manage optional measurement for your account and this browser.
-              </p>
-              <PrivacyChoices />
-            </section>
-            {wishlist.ownerPartition === scope.partition && wishlist.message && (
-              <p
-                role={
-                  wishlist.sync === 'error' || wishlist.sync === 'conflicted' ? 'alert' : 'status'
-                }
-                className="mt-4 rounded-lg border border-border p-3 text-sm"
-              >
-                {wishlist.message}
-              </p>
-            )}
-          </>
         ) : (
           <>
             <p className="mt-3 text-on-surface-variant">{copy[mode].hint}</p>

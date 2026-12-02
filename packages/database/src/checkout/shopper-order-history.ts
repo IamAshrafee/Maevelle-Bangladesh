@@ -80,10 +80,11 @@ const deliverySummary = sql`
     from delivery.deliveries d where d.organization_id=o.organization_id and d.order_id=o.id
   ) delivery on true`;
 
-function ownedOrders(owner: Owner) {
+export function ownedShopperOrders(owner: Owner, joins = sql``) {
   return sql`from orders.checkout_drafts draft
     join orders.checkout_placements p on p.organization_id=draft.organization_id and p.draft_id=draft.id
     join orders.orders o on o.organization_id=p.organization_id and o.id=p.order_id and o.checkout_draft_id=draft.id
+    ${joins}
     where draft.organization_id=${owner.organizationId}::uuid and draft.owner_account_id=${owner.accountId}::uuid
       and draft.owner_user_id=${owner.userId}::uuid and draft.owner_customer_id=${owner.customerId}::uuid
       and draft.status='COMMITTED'`;
@@ -112,6 +113,18 @@ function summary(row: Row, status: ShopperOrderSummary['paymentStatus']): Shoppe
   };
 }
 
+export async function latestShopperOrder(db: Kysely<DatabaseSchema>, owner: Owner) {
+  const row = (
+    await sql<Row>`with latest as materialized (
+      select o.id, o.organization_id, p.intent_id ${ownedShopperOrders(owner)}
+      order by o.created_at desc,o.id desc limit 1
+    ) select ${columns}, ${summaries}
+      from latest p join orders.orders o on o.organization_id=p.organization_id and o.id=p.id
+      ${deliverySummary}`.execute(db)
+  ).rows[0];
+  return row ? summary(row, (await payment(db, owner, row)).status) : null;
+}
+
 export function listShopperOrders(
   db: Kysely<DatabaseSchema>,
   owner: Owner,
@@ -123,7 +136,7 @@ export function listShopperOrders(
     async (tx) => {
       await lockCheckoutAuthority(tx, owner, { accountRead: true });
       const page = await sql<Row>`with candidates as materialized (
-      select o.id, o.created_at, o.organization_id, p.intent_id ${ownedOrders(owner)}
+      select o.id, o.created_at, o.organization_id, p.intent_id ${ownedShopperOrders(owner)}
       ${filter.status ? sql`and o.order_status=${filter.status}` : sql``}
       ${filter.reference ? sql`and strpos(lower(o.order_number), lower(${filter.reference}))>0` : sql``}
       ${cursor ? sql`and (o.created_at,o.id)<(${cursor.placedAt}::timestamptz,${cursor.id}::uuid)` : sql``}
@@ -185,7 +198,7 @@ export function getShopperOrder(
       await lockCheckoutAuthority(tx, owner, { accountRead: true });
       const { organizationId } = owner;
       const found = await sql<DetailRow>`with candidate as materialized (
-      select o.id,o.organization_id,p.draft_id,p.intent_id,p.final_terms ${ownedOrders(owner)} and o.id=${orderId}::uuid
+      select o.id,o.organization_id,p.draft_id,p.intent_id,p.final_terms ${ownedShopperOrders(owner)} and o.id=${orderId}::uuid
     ) select ${columns}, ${summaries},p.draft_id::text "checkoutId",p.final_terms "finalTerms",
       o.subtotal_amount::text subtotal,o.discount_amount::text discount,o.tax_amount::text tax,
       o.payment_fee_amount::text "paymentFee",o.rounding_adjustment::text "roundingAdjustment",

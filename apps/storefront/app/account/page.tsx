@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
-import { addressesPath } from '@/features/account/addresses/account-address-api';
-import { safeOrdersReturn } from '@/features/account/orders/order-api';
+import { safeAccountReturn } from '@/features/account/account-routes';
 import { storefrontSeoPolicy } from '@/lib/seo/route-policy';
 import { ShopperAccount } from '@/features/account/shopper-account';
 
@@ -22,7 +21,7 @@ export default async function AccountPage({
   const { view, returnTo } = await searchParams;
   return (
     <ShopperAccount
-      returnTo={returnTo === addressesPath ? addressesPath : safeOrdersReturn(returnTo)}
+      returnTo={safeAccountReturn(returnTo)}
       initialMode={view === 'forgot' || view === 'verification' ? view : 'sign-in'}
     />
   );

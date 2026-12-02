@@ -68,6 +68,16 @@ Task 2 established the first production primitive set under `components/ui`, `co
 For storefront architecture changes run focused Vitest files, `tsc` for the Storefront/contracts graph, focused ESLint, `git diff --check`, and `pnpm --filter @maevelle/storefront build`. Browser/mobile and owner visual review remain separate evidence.
 
 
+## Account overview
+
+The signed-in account overview uses a single private request to read the latest owned order, a
+small saved-address summary and one eligible order for payment review. The payment prompt uses
+the same authority as the order payment screen, and can point to an older order with an open
+wallet payment window. Order, address and overview navigation share an account layout. Sign-in
+returns use an allowlist, and leaving for the browser back-forward cache clears private data
+until the current session is checked again. Profile & Security can add another section to the
+shared layout.
+
 ## My Orders
 
 The account order list and detail routes read orders through the immutable Checkout placement

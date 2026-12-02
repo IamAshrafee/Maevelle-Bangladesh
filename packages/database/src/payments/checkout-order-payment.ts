@@ -126,8 +126,10 @@ export async function readCheckoutOrderPayment(
   tx: Tx,
   binding: Binding,
   collectionAuthorized: CheckoutCollectionAuthorization,
+  locking: 'exclusive' | 'shared' = 'exclusive',
 ): Promise<CheckoutOrderPaymentDto> {
   const { organizationId, orderId, intentId, terms } = binding;
+  const lock = locking === 'shared' ? sql`for share` : sql`for update`;
   const order = (
     await sql<{
       order_number: string;
@@ -135,13 +137,13 @@ export async function readCheckoutOrderPayment(
       total_amount: string;
       payment_method: string;
     }>`select order_number,order_status,total_amount::text,payment_method from orders.orders
-    where organization_id=${organizationId} and id=${orderId} for update`.execute(tx)
+    where organization_id=${organizationId} and id=${orderId} ${lock}`.execute(tx)
   ).rows[0]!;
   const intent = (
     await sql<Intent>`select status,currency_code,payment_method_id,destination_id,destination_revision::text,
     operating_policy_id,instructions_snapshot,expires_at,review_expires_at
     from payments.payment_intents where organization_id=${organizationId} and order_id=${orderId}
-    and id=${intentId} for update`.execute(tx)
+    and id=${intentId} ${lock}`.execute(tx)
   ).rows[0]!;
   const summary = await getOrderPaymentSummary(tx, {
     organizationId,

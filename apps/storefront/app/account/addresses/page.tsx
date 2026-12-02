@@ -9,6 +9,7 @@ export const metadata: Metadata = {
   referrer: 'no-referrer',
 };
 
-export default function Page() {
-  return <AccountAddresses />;
+export default async function Page({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
+  const { view } = await searchParams;
+  return <AccountAddresses openEditor={view === 'add'} />;
 }
