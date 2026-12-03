@@ -626,6 +626,13 @@ describe('shopper realm and private Wishlist', () => {
       headers: { cookie: oldCookie },
     });
     expect(expiredSession.statusCode).toBe(401);
+    const expiredSignOut = await post('/shopper-auth/sign-out', {}, oldCookie);
+    expect(expiredSignOut.statusCode).toBe(200);
+    expect(expiredSignOut.headers['set-cookie']).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^maevelle-shopper\.session_token=;.*Max-Age=0/),
+      ]),
+    );
     expect((await post('/auth/sign-in/email', { email, password: staffPassword })).statusCode).toBe(
       200,
     );

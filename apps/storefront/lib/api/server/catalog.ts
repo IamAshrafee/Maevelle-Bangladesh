@@ -55,11 +55,16 @@ export async function searchPublicCatalog(
 }
 
 export const loadPublicProduct = cache(
-  async (handle: string): Promise<StorefrontProductDto | undefined> => {
+  async (handle: string, cartCurrency?: string): Promise<StorefrontProductDto | undefined> => {
     const context = await loadPublicStorefrontContext();
+    const params = new URLSearchParams({
+      organizationId: context.organizationId,
+      currency: cartCurrency ?? context.currency,
+    });
+    if (cartCurrency) params.set('includeCartQuantity', '1');
     try {
       return await requestStorefrontApi<StorefrontProductDto>(
-        `/storefront/v1/products/${encodeURIComponent(handle)}?organizationId=${encodeURIComponent(context.organizationId)}&currency=${encodeURIComponent(context.currency)}`,
+        `/storefront/v1/products/${encodeURIComponent(handle)}?${params}`,
         { cache: 'no-store' },
       );
     } catch (error) {

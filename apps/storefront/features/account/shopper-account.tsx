@@ -109,24 +109,16 @@ export function ShopperAccount({
     setBusy(true);
     setError('');
     setMessage('');
-    cartStore.ownerTransition('begin');
-    let signedOut = false;
     try {
-      await shopperAuthRequest('sign-out', {});
-      signedOut = true;
+      await cartStore.signOutShopper();
+      wishlistStore.signOut();
+      setEmail('');
+      setName('');
+      changeMode('sign-in');
+      setMessage('You are signed out.');
     } catch {
-      const result = await check();
-      signedOut = result.status === 'guest' || result.status === 'expired';
-      if (!signedOut) setError('Sign-out could not be confirmed. Try again.');
+      setError('Sign-out could not be confirmed. Try again.');
     } finally {
-      cartStore.ownerTransition('settled', signedOut);
-      if (signedOut) {
-        wishlistStore.signOut();
-        setEmail('');
-        setName('');
-        changeMode('sign-in');
-        setMessage('You are signed out.');
-      }
       setBusy(false);
     }
   }

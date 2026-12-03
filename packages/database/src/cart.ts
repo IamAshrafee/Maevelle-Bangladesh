@@ -7,6 +7,7 @@ export { CartDomainError } from './cart/errors.js';
 export type { CartView, GuestMutationScope } from './cart/types.js';
 export { findCart, createGuestCart } from './cart/context.js';
 export { getGuestCart } from './cart/queries.js';
+export { cartQuantityLimitsForProduct } from './cart/availability.js';
 export {
   addCartLine,
   addCartLine as addGuestCartLine,

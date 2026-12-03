@@ -10,10 +10,14 @@ export function CartRecoveryActions({
   state,
   acting,
   act,
+  fallbackFocusId,
+  trackRecovery,
 }: {
   state: CartSnapshot;
   acting: boolean;
   act(task: () => Promise<unknown>): Promise<void>;
+  fallbackFocusId: string;
+  trackRecovery: boolean;
 }) {
   const [confirmation, setConfirmation] = useState<'reset' | 'stop' | null>(null);
   const pending = Boolean(state.pending) && !['pending', 'resetting'].includes(state.sync);
@@ -23,7 +27,7 @@ export function CartRecoveryActions({
     !state.pending &&
     state.sync !== 'resetting';
   const retryAt = state.issue?.retryAt ?? 0;
-  useCartObservation(state.owner, 'RECOVERY', pending || canReset);
+  useCartObservation(state.owner, 'RECOVERY', trackRecovery && (pending || canReset));
   const [clock, setClock] = useState(Date.now);
   useEffect(() => {
     const timer = setTimeout(
@@ -72,7 +76,7 @@ export function CartRecoveryActions({
         confirmLabel={
           confirmation === 'stop' ? 'Stop recovery' : 'Forget this browser’s bag session'
         }
-        fallbackFocusId="cart-feedback"
+        fallbackFocusId={fallbackFocusId}
         onConfirm={() =>
           act(async () => {
             if (confirmation === 'stop') cartStore.stopRetrying();

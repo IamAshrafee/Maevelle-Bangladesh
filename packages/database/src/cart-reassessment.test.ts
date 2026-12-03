@@ -5,7 +5,7 @@ import { writeFileSync } from 'node:fs';
 import { createDatabase, sql } from './index.js';
 import { runMigrations } from './migrate.js';
 import { migrations } from './migrations/index.js';
-import { cartFixture, isolatedCartDatabase } from './testing/cart-fixture.js';
+import { cartFixture, isolatedCartDatabase, legacyCartFixture } from './testing/cart-fixture.js';
 import {
   addGuestCartLine,
   clearGuestCart,
@@ -225,7 +225,7 @@ it('AR06 migration upgrades populated 3214, fails safely on invalid legacy data 
     });
     const result = await previous.migrateToLatest();
     if (result.error) throw result.error;
-    const fixture = await cartFixture(old.database);
+    const fixture = await legacyCartFixture(old.database);
     const g = await createGuestCart(db, {
       organizationId: fixture.organizationId,
       currency: 'BDT',

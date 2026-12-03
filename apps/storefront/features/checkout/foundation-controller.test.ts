@@ -62,6 +62,20 @@ function fixture() {
   };
 }
 describe('Checkout owner partition and exact-intent recovery', () => {
+  it('retires a definitively rejected Cart revision and can start checkout for the reviewed revision', async () => {
+    const f = fixture();
+    const cart = { kind: 'CART' as const, cartId: id(), cartRevision: '1' };
+    f.api.mutate.mockRejectedValueOnce(
+      new StorefrontClientApiError(409, 'SOURCE_CHANGED', 'Review the current bag'),
+    );
+    await expect(f.controller.initiate(cart)).rejects.toMatchObject({ code: 'SOURCE_CHANGED' });
+    expect(f.journal.pending('guest')).toBeUndefined();
+    expect(f.controller.getSnapshot().pending).toBeNull();
+    const updated = { ...cart, cartRevision: '2' };
+    await f.controller.initiate(updated);
+    expect(f.api.mutate.mock.calls[1]?.[0]).toMatchObject({ source: updated });
+    expect(f.api.mutate.mock.calls[1]?.[0].key).not.toBe(f.api.mutate.mock.calls[0]?.[0].key);
+  });
   it('does not establish a guest or draft during restore, and coalesces rapid initiation', async () => {
     const f = fixture();
     await f.controller.refresh();

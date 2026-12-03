@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   mutate: vi.fn(),
   session: vi.fn(),
+  shopperAuthRequest: vi.fn(),
   createAccountApi: vi.fn(),
 }));
 vi.mock('./api', () => ({
@@ -27,6 +28,7 @@ vi.mock('./api', () => ({
   cartApi: { get: mocks.get, mutate: mocks.mutate, initialize: vi.fn(), forgetSession: vi.fn() },
 }));
 vi.mock('./shopper-authority', () => ({ resolveCartShopper: mocks.session }));
+vi.mock('@/lib/auth/shopper-auth-request', () => ({ shopperAuthRequest: mocks.shopperAuthRequest }));
 const close = vi.fn(),
   postMessage = vi.fn();
 beforeEach(() => {
@@ -34,6 +36,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   mocks.get.mockResolvedValue(view);
   mocks.session.mockResolvedValue(null);
+  mocks.shopperAuthRequest.mockReset();
   mocks.createAccountApi.mockReset();
   mocks.mutate.mockImplementation(async () => ({
     ...view,
@@ -105,6 +108,41 @@ it('a committed Clear emits one minimal hint and no cart contents or credentials
   ]);
   stop();
 });
+
+it.each(['guest', 'account'] as const)(
+  'rechecks an empty %s bag when another tab announces its first cart update',
+  async (owner) => {
+    const { StorefrontClientApiError } = await import('@/lib/api/client/http');
+    const projection = owner === 'account' ? { ...view, expiresAt: null } : view;
+    const get = owner === 'account' ? vi.fn() : mocks.get;
+    get.mockRejectedValueOnce(new StorefrontClientApiError(404, 'NOT_FOUND', 'No bag'));
+    get.mockResolvedValue(projection);
+    if (owner === 'account') {
+      mocks.session.mockResolvedValue('A'.repeat(43));
+      mocks.createAccountApi.mockReturnValue({ get });
+    }
+    const { cartStore } = await import('./browser-runtime');
+    const stop = cartStore.subscribe(vi.fn());
+    try {
+      expect(await cartStore.refresh()).toBeNull();
+      expect(cartStore.getSnapshot().mode).toBe('empty');
+      dispatchEvent(
+        Object.assign(new Event('storage'), {
+          key: 'maevelle_cart_hint_v1',
+          newValue: JSON.stringify({
+            context: projection.ownerContext,
+            revision: projection.version,
+          }),
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(500);
+      expect(cartStore.getSnapshot().confirmed).toEqual(projection);
+      expect(get).toHaveBeenLastCalledWith(undefined, expect.any(AbortSignal));
+    } finally {
+      stop();
+    }
+  },
+);
 
 it('policy-denied Web Locks fall back only before entry and still use the ordinary command protocol', async () => {
   vi.stubGlobal('navigator', {
@@ -187,6 +225,32 @@ it('hides the account bag on lost authority and restores guest only after explic
   stop();
 });
 
+it('requires verified guest authority when leaving an expired account session', async () => {
+  const { StorefrontClientApiError } = await import('@/lib/api/client/http');
+  mocks.get.mockClear();
+  mocks.session.mockRejectedValue(new StorefrontClientApiError(401, 'SESSION_EXPIRED', 'Expired'));
+  mocks.shopperAuthRequest.mockRejectedValueOnce(new TypeError('Lost sign-out response'));
+  const { cartStore } = await import('./browser-runtime');
+  const stop = cartStore.subscribe(vi.fn());
+  try {
+    await cartStore.refresh();
+    await expect(cartStore.signOutShopper()).rejects.toMatchObject({ code: 'SESSION_EXPIRED' });
+    await cartStore.refresh();
+    expect(cartStore.getSnapshot()).toMatchObject({ mode: 'expired', confirmed: null });
+    expect(mocks.get).not.toHaveBeenCalled();
+
+    mocks.shopperAuthRequest.mockImplementationOnce(async () => {
+      mocks.session.mockResolvedValue(null);
+      throw new TypeError('Lost sign-out response after the cookie was removed');
+    });
+    await cartStore.signOutShopper();
+    await cartStore.refresh();
+    expect(cartStore.getSnapshot()).toMatchObject({ owner: 'guest', confirmed: view });
+  } finally {
+    stop();
+  }
+});
+
 it('drops the old account projection when a late read follows an account switch', async () => {
   const accountA = { ...view, expiresAt: null };
   const accountB = { ...accountA, ownerContext: crypto.randomUUID() };
@@ -232,6 +296,72 @@ it('rechecks verified authority after a sibling tab disappears during sign-in', 
     dispatchEvent(event);
     await vi.advanceTimersByTimeAsync(5_000);
     expect(cartStore.getSnapshot().confirmed).toEqual(account);
+  } finally {
+    stop();
+  }
+});
+
+it.each(['cleared', 'survived'] as const)(
+  'recovers after the guest reset tab closes before reporting cookies %s',
+  async (outcome) => {
+    const { StorefrontClientApiError } = await import('@/lib/api/client/http');
+    const { cartStore } = await import('./browser-runtime');
+    const stop = cartStore.subscribe(vi.fn());
+    try {
+      await cartStore.refresh();
+      expect(cartStore.getSnapshot().confirmed).toEqual(view);
+      dispatchEvent(
+        Object.assign(new Event('storage'), {
+          key: 'maevelle_cart_session_signal_v1',
+          newValue: JSON.stringify({ phase: 'begin', nonce: 'interrupted-guest-reset' }),
+        }),
+      );
+      expect(cartStore.getSnapshot()).toMatchObject({ owner: 'checking', confirmed: null });
+      if (outcome === 'cleared') {
+        mocks.get.mockRejectedValue(new StorefrontClientApiError(404, 'NOT_FOUND', 'No bag'));
+      }
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(cartStore.getSnapshot().confirmed).toBeNull();
+      if (outcome === 'cleared') {
+        expect(cartStore.getSnapshot()).toMatchObject({ owner: 'guest', mode: 'empty' });
+      } else {
+        expect(cartStore.getSnapshot().issue?.code).toBe('OWNER_TRANSITION');
+        await cartStore.reconcile();
+        expect(cartStore.getSnapshot().confirmed).toEqual(view);
+      }
+    } finally {
+      stop();
+    }
+  },
+);
+
+it('can start another account bag after the prior active bag was consumed', async () => {
+  const { StorefrontClientApiError } = await import('@/lib/api/client/http');
+  const account = { ...view, expiresAt: null };
+  const fresh = { ...account, id: crypto.randomUUID(), ownerContext: crypto.randomUUID() };
+  const get = vi.fn().mockResolvedValueOnce(account);
+  const initialize = vi.fn().mockResolvedValue(fresh);
+  const mutate = vi.fn().mockResolvedValue({
+    ...fresh,
+    outcome: { operation: 'add_line', committedVersion: '1', changes: [] },
+  });
+  mocks.get.mockClear();
+  mocks.session.mockResolvedValue('A'.repeat(43));
+  mocks.createAccountApi.mockReturnValue({ get, initialize, mutate });
+  const { cartStore } = await import('./browser-runtime');
+  const stop = cartStore.subscribe(vi.fn());
+  try {
+    await cartStore.refresh();
+    expect(cartStore.getSnapshot().confirmed).toEqual(account);
+    get.mockRejectedValue(new StorefrontClientApiError(404, 'NOT_FOUND', 'No active account bag'));
+    await cartStore.refresh();
+    expect(cartStore.getSnapshot()).toMatchObject({ owner: 'account', mode: 'empty', issue: null });
+    expect(initialize).not.toHaveBeenCalled();
+
+    await cartStore.addItem(crypto.randomUUID(), 1);
+    expect(initialize).toHaveBeenCalledTimes(1);
+    expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ ownerContext: fresh.ownerContext }));
+    expect(mocks.get).not.toHaveBeenCalled();
   } finally {
     stop();
   }

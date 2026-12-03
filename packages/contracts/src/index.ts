@@ -962,6 +962,8 @@ export interface StorefrontProductDto {
     price?: { amount: string; compareAtAmount: string | null; currency: string };
     available: boolean;
     stockStatus?: 'AVAILABLE' | 'OUT_OF_STOCK' | 'UNAVAILABLE';
+    /** Opt-in Cart purchase ceiling in whole units, capped at the per-selection limit. */
+    cartQuantityLimit?: number;
     shipping?: {
       readonly weight: { readonly value: string; readonly unit: string } | null;
       readonly dimensions: {

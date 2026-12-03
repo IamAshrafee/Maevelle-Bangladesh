@@ -1,9 +1,11 @@
 'use client';
 
 import Link from 'next/link';
+import { useState } from 'react';
 import type { CartView } from '../types';
 import { QuantityStepper } from '@/components/commerce/quantity-stepper';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { ShoppingBagIcon } from '@/components/ui/icons';
 import { formatMoney, wholeQuantity } from '@/lib/format/money';
 import { publicMediaPath } from '@/lib/media/url';
@@ -24,13 +26,17 @@ export function CartLine({
   busy,
   surface,
   onNavigate,
+  fallbackFocusId,
 }: {
   cart: CartView;
   line: CartView['lines'][number];
   busy: boolean;
   surface: 'drawer' | 'page';
   onNavigate?: () => void;
+  fallbackFocusId: string;
 }) {
+  const [observedVersion, setObservedVersion] = useState<number | null>(null);
+  const changed = observedVersion !== null && observedVersion !== cart.version;
   const issue = cart.commerceReview?.issues.find(
     (item) => 'lineId' in item && item.lineId === line.id,
   );
@@ -38,6 +44,8 @@ export function CartLine({
     issue && 'suggestedQuantity' in issue ? issue.suggestedQuantity : undefined;
   const code = issue?.code ?? line.availability;
   const quantity = wholeQuantity(line.quantity);
+  const options = line.options.map(({ name, value }) => `${name}: ${value}`).join(' · ');
+  const selection = options ? `${line.productTitle} (${options})` : line.productTitle;
   const url = line.productHandle ? `/products/${encodeURIComponent(line.productHandle)}` : null;
   return (
     <article className="space-y-3 py-4">
@@ -70,11 +78,7 @@ export function CartLine({
               line.productTitle
             )}
           </h3>
-          {line.options.length > 0 && (
-            <p className="text-sm text-on-surface-variant">
-              {line.options.map(({ name, value }) => `${name}: ${value}`).join(' · ')}
-            </p>
-          )}
+          {options && <p className="text-sm text-on-surface-variant">{options}</p>}
           <p className="mt-1 text-sm tabular-nums text-on-surface-variant">
             {surface === 'drawer' && `Qty ${quantity} · `}
             {line.unitPrice === null
@@ -106,7 +110,7 @@ export function CartLine({
             issue?.action === 'REDUCE_OR_REPLACE_OR_REMOVE' ||
             code === 'INSUFFICIENT_CURRENT_STOCK') && (
             <QuantityStepper
-              label={`Quantity for ${line.productTitle}`}
+              label={`Quantity for ${selection}`}
               size="touch"
               value={quantity}
               max={code === 'AVAILABLE' ? 99 : quantity}
@@ -118,12 +122,35 @@ export function CartLine({
           )}
         <Button
           variant="ghost"
-          aria-label={`Remove ${line.productTitle} from bag`}
+          aria-label={`Remove ${selection} from bag`}
           disabled={busy}
-          onClick={() => void cartStore.removeItem(line.id).catch(() => undefined)}
+          onClick={() => setObservedVersion(cart.version)}
         >
           Remove
         </Button>
+        <ConfirmDialog
+          open={observedVersion !== null}
+          onClose={() => setObservedVersion(null)}
+          title="Remove this item?"
+          confirmLabel="Remove item"
+          confirmDisabled={changed || busy}
+          fallbackFocusId={fallbackFocusId}
+          onConfirm={async () => {
+            if (observedVersion !== null)
+              await cartStore.removeItem(line.id, {
+                ownerContext: cart.ownerContext,
+                version: observedVersion,
+              });
+          }}
+        >
+          {changed ? (
+            <p role="status">
+              Your bag changed. Close this confirmation and review the item before removing it.
+            </p>
+          ) : (
+            <p>{selection} will be removed from your bag.</p>
+          )}
+        </ConfirmDialog>
         {line.unitPrice !== null && (
           <div className="ms-auto text-end text-sm tabular-nums">
             <p>

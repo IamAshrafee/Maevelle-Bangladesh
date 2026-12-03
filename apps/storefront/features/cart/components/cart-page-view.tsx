@@ -26,7 +26,11 @@ export function CartPageView() {
     <main className="mx-auto min-h-[60vh] max-w-7xl px-4 py-6 sm:px-6 sm:py-10">
       <header className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-4">
         <div>
-          <h1 className="font-serif text-3xl font-semibold text-on-surface">
+          <h1
+            id="cart-heading"
+            tabIndex={-1}
+            className="font-serif text-3xl font-semibold text-on-surface"
+          >
             {snapshot.owner === 'account' ? 'Your account bag' : 'Your shopping bag'}
           </h1>
           {cart && (
@@ -86,7 +90,14 @@ export function CartPageView() {
               <h2 className="sr-only">Bag items</h2>
               {cart.lines.length ? (
                 cart.lines.map((line) => (
-                  <CartLine key={line.id} cart={cart} line={line} busy={busy} surface="page" />
+                  <CartLine
+                    key={line.id}
+                    cart={cart}
+                    line={line}
+                    busy={busy}
+                    surface="page"
+                    fallbackFocusId="cart-heading"
+                  />
                 ))
               ) : (
                 <p className="py-4 text-sm text-on-surface-variant">

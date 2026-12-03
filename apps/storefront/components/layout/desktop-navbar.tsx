@@ -498,6 +498,7 @@ export function DesktopNavbar({
               {onOpenCart ? (
                 <button
                   aria-label={cartLabel}
+                  data-shopping-bag-trigger
                   aria-haspopup="dialog"
                   className="group relative flex items-center gap-2 rounded-xl bg-surface-container-low px-3.5 py-2 text-on-surface transition-[background-color,color] hover:bg-surface-container hover:text-primary active:scale-98 cursor-pointer select-none"
                   onClick={onOpenCart}
@@ -519,6 +520,7 @@ export function DesktopNavbar({
               ) : (
                 <Link
                   aria-label={cartLabel}
+                  data-shopping-bag-trigger
                   className="group relative flex items-center gap-2 rounded-xl bg-surface-container-low px-3.5 py-2 text-on-surface transition-[background-color,color] hover:bg-surface-container hover:text-primary active:scale-98 cursor-pointer select-none"
                   href="/cart"
                 >
@@ -637,6 +639,7 @@ export function DesktopNavbar({
                 {onOpenCart ? (
                   <button
                     aria-label={cartLabel}
+                    data-shopping-bag-trigger
                     aria-haspopup="dialog"
                     className="group relative flex items-center gap-1.5 rounded-lg bg-surface-container-low px-3 py-1.5 text-on-surface transition-[background-color,color] hover:bg-surface-container hover:text-primary active:scale-98 cursor-pointer select-none"
                     onClick={onOpenCart}
@@ -658,6 +661,7 @@ export function DesktopNavbar({
                 ) : (
                   <Link
                     aria-label={cartLabel}
+                    data-shopping-bag-trigger
                     className="group relative flex items-center gap-1.5 rounded-lg bg-surface-container-low px-3 py-1.5 text-on-surface transition-[background-color,color] hover:bg-surface-container hover:text-primary active:scale-98 cursor-pointer select-none"
                     href="/cart"
                   >

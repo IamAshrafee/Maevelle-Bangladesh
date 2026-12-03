@@ -142,7 +142,25 @@ export function createReviewController(deps: Dependencies) {
     if ((await identify(epoch)) !== current) throw new Error('Shopper changed');
     deps.journal.put(intent);
     publish({ pending: intent, issue: null, phase: 'pending' });
-    const value = await deps.api.mutate(intent, abort.signal);
+    let value: CheckoutDraftDto;
+    try {
+      value = await deps.api.mutate(intent, abort.signal);
+    } catch (error) {
+      if (
+        epoch === generation &&
+        intent.kind === 'create' &&
+        intent.source.kind === 'CART' &&
+        error instanceof StorefrontClientApiError &&
+        ((error.status === 409 && error.code === 'SOURCE_CHANGED') ||
+          (error.status === 422 && error.code === 'SOURCE_INELIGIBLE')) &&
+        deps.journal.pending(current)?.key === intent.key
+      ) {
+        // The API rejected this bag revision before creating a draft.
+        deps.journal.finish(current);
+        publish({ pending: null });
+      }
+      throw error;
+    }
     const accepted = await accept(value, epoch, current, intent.owner, intent.handles);
     if (intent.kind === 'adopt') deps.journal.removeReference('guest', intent.id);
     return accepted;

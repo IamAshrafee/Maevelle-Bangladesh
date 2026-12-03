@@ -24,7 +24,7 @@ export function HeaderClientShell({
   organizationId,
   storeName = 'Maevelle',
 }: HeaderClientShellProps) {
-  const [bagOpen, setBagOpen] = useState(false);
+  const [bagOpen, setBagOpen] = useState<boolean | null>(null);
   const openBag = () => setBagOpen(true);
   return (
     <>
@@ -38,7 +38,7 @@ export function HeaderClientShell({
         storeName={storeName}
         onOpenCart={openBag}
       />
-      {bagOpen && <CartDrawer isOpen onClose={() => setBagOpen(false)} />}
+      {bagOpen !== null && <CartDrawer isOpen={bagOpen} onClose={() => setBagOpen(false)} />}
     </>
   );
 }

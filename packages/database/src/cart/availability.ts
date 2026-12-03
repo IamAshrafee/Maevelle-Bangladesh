@@ -30,6 +30,25 @@ export async function availableToSellByVariant(
   return new Map(result.rows.map((row) => [row.variant_id, row.available_to_sell]));
 }
 
+/** Return purchase ceilings for the public product's variants in one live stock read. */
+export async function cartQuantityLimitsForProduct(
+  db: Kysely<DatabaseSchema>,
+  organizationId: string,
+  productId: string,
+): Promise<ReadonlyMap<string, number>> {
+  const result = await sql<{ variant_id: string; quantity_limit: number }>`
+    select variant_id, least(99, greatest(0, floor(available_to_sell)))::integer as quantity_limit
+    from (${sellableVariantStockSql(
+      sql`${organizationId}`,
+      sql`item.variant_id in (
+        select id from catalog.product_variants
+        where organization_id = ${organizationId} and product_id = ${productId} and status = 'ACTIVE'
+      )`,
+    )}) stock
+  `.execute(db);
+  return new Map(result.rows.map((row) => [row.variant_id, row.quantity_limit]));
+}
+
 export async function assertSellableVariant(
   db: Kysely<DatabaseSchema>,
   organizationId: string,

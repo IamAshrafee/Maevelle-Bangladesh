@@ -7,6 +7,7 @@ import { createDatabase, sql } from '@maevelle/database';
 import { createLogger } from '@maevelle/observability';
 import { runMigrations } from '@maevelle/database/migrate';
 import { registerCartRoutes } from './routes/cart.js';
+import { registerPublicCatalogRoutes } from './routes/public-catalog.js';
 import { buildApi } from './app.js';
 import { registerShopperAuthRoutes } from './routes/shopper-auth.js';
 import { registerOrderRoutes } from './routes/orders.js';
@@ -118,6 +119,26 @@ async function read(credential: string, context?: string, instance = app) {
     headers: headers(credential, context),
   });
 }
+it('includes a live whole-unit purchase ceiling only for Cart configuration reads', async () => {
+  const catalog = Fastify({ logger: false });
+  registerPublicCatalogRoutes(catalog, db, fixture.code);
+  try {
+    const url = `/storefront/v1/products/${fixture.code}`;
+    const ordinary = await catalog.inject(url);
+    expect(ordinary.statusCode).toBe(200);
+    expect(ordinary.json().data.variants[0]).not.toHaveProperty('cartQuantityLimit');
+    const cart = await catalog.inject(`${url}?includeCartQuantity=1`);
+    expect(cart.statusCode, cart.body).toBe(200);
+    expect(cart.headers['cache-control']).toBe('no-store');
+    expect(cart.json().data.variants[0]).toMatchObject({
+      id: fixture.variantId,
+      cartQuantityLimit: 40,
+    });
+    expect((await catalog.inject(`${url}?includeCartQuantity=2`)).statusCode).toBe(400);
+  } finally {
+    await catalog.close();
+  }
+});
 it('protects variant replacement and replays the original receipt', async () => {
   const created = await initialize();
   const credential = cookie(created);

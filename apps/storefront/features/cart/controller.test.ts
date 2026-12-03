@@ -105,6 +105,22 @@ function setup(overrides: Partial<CartApi> = {}, storage = memory()) {
   return { c, api, notify, storage, observe, observeCommittedAdd };
 }
 describe('unified Cart coordination', () => {
+  it.each(['clear', 'remove'] as const)(
+    'rejects a confirmed %s when a newer guest bag was already synchronized',
+    async (kind) => {
+      const { c, api } = setup({ get: vi.fn(async () => projection(1, 1)) });
+      await c.refresh();
+      const observed = { ownerContext: owner, version: 1 };
+      vi.mocked(api.get).mockResolvedValue(projection(2, 2));
+      await c.refresh(true);
+
+      await expect(
+        kind === 'clear' ? c.clearCart(observed) : c.removeItem(line, observed),
+      ).rejects.toMatchObject({ code: 'REVIEW_REQUIRED' });
+      expect(api.mutate).not.toHaveBeenCalled();
+      expect(c.getSnapshot().confirmed?.version).toBe(2);
+    },
+  );
   it('only notifies the addition observer for accepted add commands', async () => {
     const { c, api, observeCommittedAdd } = setup();
     vi.mocked(api.mutate).mockRejectedValueOnce(error('OUT_OF_STOCK', 422));

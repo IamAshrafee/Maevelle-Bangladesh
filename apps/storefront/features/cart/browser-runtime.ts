@@ -1,6 +1,7 @@
 'use client';
 
 import { announceShopperTransition } from '@/lib/auth/shopper-transitions';
+import { shopperAuthRequest } from '@/lib/auth/shopper-auth-request';
 
 import { emitCartObservation } from '@/lib/analytics/cart-telemetry';
 import { measureCartAddition } from '@/lib/analytics/confirmed-commerce';
@@ -174,12 +175,18 @@ function createRuntime() {
       void (authorityResolved ? controller.refresh() : checkOwner()).catch(() => undefined);
   }
   function receiveCart(hint: Record<string, unknown>) {
-    const current = controller.getSnapshot().confirmed;
+    const snapshot = controller.getSnapshot();
+    const current = snapshot.confirmed;
     if (
-      !current ||
-      current.ownerContext !== hint.context ||
+      !authorityResolved ||
+      snapshot.owner === 'checking' ||
+      typeof hint.context !== 'string' ||
+      !uuid.test(hint.context) ||
       !Number.isSafeInteger(hint.revision) ||
-      Number(hint.revision) <= current.version
+      Number(hint.revision) < 1 ||
+      (current
+        ? current.ownerContext !== hint.context || Number(hint.revision) <= current.version
+        : snapshot.mode !== 'empty' && snapshot.mode !== 'loading')
     )
       return;
     if (hintTimer) return;
@@ -187,7 +194,7 @@ function createRuntime() {
       () => {
         hintTimer = undefined;
         lastHint = Date.now();
-        if (document.visibilityState === 'visible' && !authHold)
+        if (document.visibilityState === 'visible' && !authHold && authorityResolved)
           void controller.refresh(true).catch(() => undefined);
       },
       Math.max(0, 500 - (Date.now() - lastHint)),
@@ -195,11 +202,15 @@ function createRuntime() {
   }
   let localAuthHold = false;
   let remoteHoldTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastSessionPhase: string | null = null;
+  let resetHoldTimer: ReturnType<typeof setTimeout> | undefined;
   function identity(phase: 'begin' | 'settled', broadcast = false, signedOut = false) {
     // Repeated sibling hints must not extend the first reconciliation deadline.
     if (!broadcast && (localAuthHold || (authHold && phase === 'begin'))) return;
     if (broadcast) localAuthHold = phase === 'begin';
     clearTimeout(remoteHoldTimer);
+    clearTimeout(resetHoldTimer);
+    lastSessionPhase = null;
     authHold = phase === 'begin';
     if (phase === 'begin') allowGuest = false;
     else if (signedOut) allowGuest = true;
@@ -225,13 +236,24 @@ function createRuntime() {
     if (!authHold && document.visibilityState === 'visible')
       void checkOwner(true).catch(() => undefined);
   }
-  let lastSessionPhase: string | null = null;
   function sessionHint(phase: 'begin' | 'settled') {
     if (partition || !authorityResolved || lastSessionPhase === phase) return;
     lastSessionPhase = phase;
+    clearTimeout(resetHoldTimer);
     controller.expectFreshSession();
     controller.ownerTransition();
-    if (phase === 'settled' && !authHold) void controller.settleOwner().catch(() => undefined);
+    if (phase === 'settled') {
+      if (!authHold && document.visibilityState === 'visible')
+        void checkOwner(true).catch(() => undefined);
+      return;
+    }
+    // A sibling can close before reporting the reset result. Recheck who owns
+    // this browser's bag and retain the explicit review fence for surviving cookies.
+    resetHoldTimer = setTimeout(() => {
+      lastSessionPhase = null;
+      if (!authHold && document.visibilityState === 'visible')
+        void checkOwner(true).catch(() => undefined);
+    }, 20_000);
   }
   function stop() {
     clients--;
@@ -276,15 +298,7 @@ function createRuntime() {
             identity(hint.phase, false, hint.signedOut === true);
             return;
           }
-          if (
-            hint.kind !== 'cart' ||
-            typeof hint.context !== 'string' ||
-            !uuid.test(hint.context) ||
-            !Number.isSafeInteger(hint.revision) ||
-            Number(hint.revision) < 1
-          )
-            return;
-          receiveCart(hint);
+          if (hint.kind === 'cart') receiveCart(hint);
         };
       } catch {
         /* Storage/focus fallback has no credentials. */
@@ -346,12 +360,12 @@ function createRuntime() {
         options,
       );
       addEventListener('online', refresh, options);
-      addEventListener('maevelle:cart-changed', refresh, options);
       const timer = setInterval(() => {
         if (!partition) refresh();
       }, 30_000);
       cleanup = () => {
         clearTimeout(remoteHoldTimer);
+        clearTimeout(resetHoldTimer);
         if (!localAuthHold) authHold = false;
         authorityAbort?.abort();
         authorityCheck = null;
@@ -401,13 +415,15 @@ export const cartStore = {
   replaceVariant: (
     ...args: Parameters<ReturnType<typeof createCartController>['replaceVariant']>
   ) => invoke((c) => c.replaceVariant(...args)),
-  removeItem: (id: string) => invoke((c) => c.removeItem(id)),
+  removeItem: (...args: Parameters<CartController['removeItem']>) =>
+    invoke((c) => c.removeItem(...args)),
   applyCoupon: (code: string) => invoke((c) => c.applyCoupon(code)),
   removeCoupon: (code: string) => invoke((c) => c.removeCoupon(code)),
   getCartCount: () => invoke((c) => c.getCartCount()),
   getCartSummary: () => invoke((c) => c.getCartSummary()),
   forgetSession: () => invoke((c) => c.forgetSession()),
-  clearCart: () => invoke((c) => c.clearCart()),
+  clearCart: (...args: Parameters<CartController['clearCart']>) =>
+    invoke((c) => c.clearCart(...args)),
   selectContext: (context: string) => invoke((c) => c.selectContext(context)),
   reviewContexts: () => invoke((c) => c.reviewContexts()),
   retryPending: () => invoke((c) => c.retryPending()),
@@ -416,6 +432,18 @@ export const cartStore = {
     invoke((c) => c.mergeGuest(...args)),
   guestRecoveryPending: () => invoke((c) => c.guestRecoveryPending()),
   accountPartition: () => (typeof window === 'undefined' ? null : instance().accountPartition()),
+  async signOutShopper(): Promise<void> {
+    cartStore.ownerTransition('begin');
+    let signedOut = false;
+    try {
+      // A response may be lost after the browser has already removed the cookie.
+      await shopperAuthRequest('sign-out', {}).catch(() => undefined);
+      signedOut = (await resolveCartShopper(AbortSignal.timeout(5000))) === null;
+      if (!signedOut) throw new Error('Sign-out could not be confirmed. Try again.');
+    } finally {
+      cartStore.ownerTransition('settled', signedOut);
+    }
+  },
   ownerTransition: (phase: 'begin' | 'settled', signedOut = false) => {
     announceShopperTransition(phase);
     instance().identity(phase, true, signedOut);

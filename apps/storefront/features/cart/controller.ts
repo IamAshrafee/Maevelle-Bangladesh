@@ -244,7 +244,14 @@ export function createCartController(deps: Dependencies) {
           !submitted
         ) {
           accepted = ticket;
-          const hadOwner = Boolean(context || state.confirmed || ownerLost);
+          // An account can consume its active bag at checkout and remain signed in.
+          // Guest context loss still requires the existing explicit session review.
+          const noActiveAccountBag = partition !== null && error.code === 'NOT_FOUND';
+          const hadOwner = !noActiveAccountBag && Boolean(context || state.confirmed || ownerLost);
+          if (noActiveAccountBag) {
+            selected = undefined;
+            journal.select();
+          }
           ownerLost = hadOwner;
           publish({
             confirmed: null,
@@ -618,10 +625,12 @@ export function createCartController(deps: Dependencies) {
       quantity: string,
       observed: Pick<CartView, 'ownerContext' | 'version'>,
     ) => command({ kind: 'replace', lineId, targetVariantId, quantity }, observed),
-    removeItem: (lineId: string) => command({ kind: 'remove', lineId }),
+    removeItem: (lineId: string, observed?: Pick<CartView, 'ownerContext' | 'version'>) =>
+      command({ kind: 'remove', lineId }, observed),
     applyCoupon: (couponCode: string) => command({ kind: 'apply-coupon', couponCode }),
     removeCoupon: (couponCode: string) => command({ kind: 'remove-coupon', couponCode }),
-    clearCart: () => command({ kind: 'clear' }),
+    clearCart: (observed?: Pick<CartView, 'ownerContext' | 'version'>) =>
+      command({ kind: 'clear' }, observed),
     mergeGuest(request: CartMergeCommitRequestDto) {
       if (!partition || parked.has(null) || deps.journal.read())
         return Promise.reject(

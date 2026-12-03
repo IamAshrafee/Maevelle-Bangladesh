@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { CheckoutSourceDto } from '@maevelle/contracts';
 import { Button } from '@/components/ui/button';
+import { cartStore } from '@/features/cart/browser-runtime';
 import { readCheckoutAvailability, useCheckoutAvailability } from '../use-checkout-availability';
 import { availableCheckoutMethods } from '../availability';
 import { reviewIssue } from '../foundation-errors';
@@ -25,7 +26,8 @@ export function CheckoutEntry({
   const router = useRouter(),
     lock = useRef(false);
   const [busy, setBusy] = useState(false),
-    [message, setMessage] = useState('');
+    [message, setMessage] = useState(''),
+    [needsBagReview, setNeedsBagReview] = useState(false);
   const { methods, loading } = useCheckoutAvailability();
   const available = methods.length > 0;
   async function begin() {
@@ -34,6 +36,7 @@ export function CheckoutEntry({
     setBusy(true);
     onPendingChange?.(true);
     setMessage('');
+    setNeedsBagReview(false);
     try {
       const currentAvailability = await readCheckoutAvailability().catch(() => null);
       if (!availableCheckoutMethods(currentAvailability?.methods).length) {
@@ -45,7 +48,15 @@ export function CheckoutEntry({
       onContinue?.();
       router.push('/checkout');
     } catch (error) {
-      setMessage(reviewIssue(error).message);
+      const issue = reviewIssue(error);
+      const checkBag =
+        source.kind === 'CART' && ['SOURCE_CHANGED', 'SOURCE_INELIGIBLE'].includes(issue.code);
+      setNeedsBagReview(checkBag);
+      setMessage(
+        checkBag
+          ? 'Your bag needs review. Check the current items before continuing.'
+          : issue.message,
+      );
     } finally {
       lock.current = false;
       setBusy(false);
@@ -76,9 +87,18 @@ export function CheckoutEntry({
           {message}
         </p>
       )}
-      {message && (
-        <Button variant="ghost" onClick={() => router.push('/checkout')}>
-          Return to checkout
+      {needsBagReview && (
+        <Button
+          variant="ghost"
+          onClick={() => {
+            void cartStore.refresh().catch(() => undefined);
+            setNeedsBagReview(false);
+            setMessage('');
+            onContinue?.();
+            router.push('/cart');
+          }}
+        >
+          Review bag
         </Button>
       )}
     </div>

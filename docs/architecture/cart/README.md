@@ -1,6 +1,29 @@
 # Shopping Cart
 
-**Development closed.** The Cart implementation covers guest and account ownership, line and coupon changes, clear and session reset, merge, retry recovery and handoff to Checkout. The owner closed the coding scope without waiting for remaining manual or device checks. Historical acceptance results remain below. Use the [staging release gates](STAGING_RELEASE_GATES.md) for target operations and the [Checkout release register](../checkout/PHASE_09_RELEASE_READINESS_REGISTER.md#phase-09b-gate-0-decision-matrix) for public purchasing and payment activation.
+## Development verification
+
+Use current Cart controller and browser-runtime tests, the Cart API suites, and
+database Cart suites for automated checks. The checkout foundation suites cover
+revision-bound handoff and guest and account ownership. Use the same live drawer
+in the storefront design lab for visual inspection with a disposable bag.
+
+The 31 `scripts/cart-phase*` files have these roles:
+
+| Scripts | Role |
+| --- | --- |
+| `cart-phase01b-cdp.mjs` | Shared Chrome DevTools helper. The checkout browser harness also imports it. |
+| `cart-phase01a1-*` and `cart-phase01ar-*` (4) | Historical guest credential and migration acceptance. |
+| Remaining `cart-phase01b-*` (5), `cart-phase01br-*` (8), and `cart-phase01c-*` (10) | Historical browser, recovery, layout, timing, and proxy fixtures. Their expected routes, data, and setup belong to their recorded runs. |
+| `cart-phase02b-*` and `cart-phase03b-*` (3) | Historical guest commerce and account merge acceptance. |
+
+Historical scripts stay with their evidence so its references and imports
+resolve. The packaged `staging-cart-preflight.sql` checks only the recorded
+3206-to-3218 cutover baseline.
+
+The Cart covers guest and account ownership, line and coupon changes, clear and session reset,
+merge, retry recovery, and handoff to Checkout. Use the [staging release gates](STAGING_RELEASE_GATES.md)
+for target operations and the [Checkout release register](../checkout/PHASE_09_RELEASE_READINESS_REGISTER.md#phase-09b-gate-0-decision-matrix)
+for public purchasing and payment activation.
 
 ## Phase 01-C integrated acceptance
 

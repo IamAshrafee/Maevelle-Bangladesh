@@ -2104,8 +2104,8 @@ export default function StorefrontDesignSystemPage() {
             Checkout availability
           </h2>
           <p className="text-body-sm text-on-surface-variant">
-            Online checkout is currently unavailable. Use the shopping bag specimen to review guest
-            Cart behavior.
+            The shopping bag preview uses this browser’s current bag and the store’s checkout
+            availability. Use a disposable bag when testing cart actions.
           </p>
           <Link
             className="inline-flex min-h-12 items-center text-primary underline"

@@ -4,32 +4,44 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { cartStore } from '../browser-runtime';
 import { useCartSnapshot } from '../use-cart';
-import { cartIsBusy } from '../types';
+import { cartIsBusy, type CartView } from '../types';
 
 export function CartClearAction() {
-  const [open, setOpen] = useState(false);
+  const [observed, setObserved] = useState<Pick<CartView, 'ownerContext' | 'version'> | null>(null);
   const state = useCartSnapshot();
+  const cart = state.confirmed;
+  const changed =
+    observed !== null &&
+    (cart?.ownerContext !== observed.ownerContext || cart.version !== observed.version);
   return (
     <>
       <Button
         variant="outline"
-        disabled={cartIsBusy(state) || Boolean(state.pending)}
-        onClick={() => setOpen(true)}
+        disabled={!cart || cartIsBusy(state)}
+        onClick={() => {
+          if (cart) setObserved({ ownerContext: cart.ownerContext, version: cart.version });
+        }}
       >
         Clear bag
       </Button>
       <ConfirmDialog
-        open={open}
-        onClose={() => setOpen(false)}
+        open={observed !== null}
+        onClose={() => setObserved(null)}
         title="Clear your bag?"
         confirmLabel="Clear items and coupons"
-        fallbackFocusId="cart-feedback"
-        onConfirm={() => cartStore.clearCart()}
+        fallbackFocusId="cart-heading"
+        confirmDisabled={changed || cartIsBusy(state)}
+        onConfirm={async () => {
+          if (observed) await cartStore.clearCart(observed);
+        }}
       >
-        <p>
-          All items and selected coupons will be removed together. This cannot be undone here. You
-          can add items again at their current price and availability.
-        </p>
+        {changed ? (
+          <p role="status">
+            Your bag changed. Close this confirmation and review your bag before clearing it.
+          </p>
+        ) : (
+          <p>This removes all items and selected coupons from your bag.</p>
+        )}
       </ConfirmDialog>
     </>
   );

@@ -149,9 +149,11 @@ const serverReviewSnapshot = () => EMPTY_REVIEW;
 export function useReviewSnapshot() {
   return useSyncExternalStore(subscribeReview, reviewSnapshot, serverReviewSnapshot);
 }
-function currentCart() {
+function currentCart(expected?: Extract<CheckoutSourceDto, { kind: 'CART' }>) {
   const snapshot = cartStore.getSnapshot(),
     cart = snapshot.confirmed;
+  if (expected && (cart?.id !== expected.cartId || cart.intentRevision !== expected.cartRevision))
+    throw new StorefrontClientApiError(409, 'SOURCE_CHANGED', 'Review your current bag.');
   if (!cart || cartIsBusy(snapshot) || !cart.lines.length || !cart.commerceReview?.merchandiseReady)
     throw new StorefrontClientApiError(422, 'SOURCE_INELIGIBLE', 'Review your current bag.');
   return {
@@ -164,9 +166,9 @@ function currentCart() {
   };
 }
 export async function startReview(source: CheckoutSourceDto, handles: CatalogReferences) {
+  const intended = source.kind === 'CART' ? currentCart(source) : { source, handles };
   const active = instance();
-  const intended = source.kind === 'CART' ? currentCart() : { source, handles };
-  return active.action(() => active.controller.initiate(intended.source, intended.handles));
+  return active.action(() => active.controller.initiate(source, intended.handles));
 }
 export const reviewActions = {
   delivery: () => instance().controller.delivery,

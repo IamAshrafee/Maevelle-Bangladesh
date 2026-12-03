@@ -121,7 +121,18 @@ inventory-valuation edits.
 
 **Catalog discovery and merchandising.** [Phase 01 backend contract](../architecture/storefront-discovery-phase-01.md) and [Phase 02 Storefront integration](../architecture/storefront-discovery-phase-02.md) cover core browsing. [Phase 03 merchandising backend](../architecture/storefront-discovery-phase-03.md) and the [Phase 04 Admin workspace](../architecture/storefront-discovery-phase-04.md) support private drafts, preview, explicit publication, curated rankings and homepage sections. [Phase 05 Storefront merchandising](../architecture/storefront-discovery-phase-05.md) integrates published collections, New Arrivals, Sale, dynamic homepage sections, and canonical discoverability. Best Sellers requires trustworthy order provenance. Staging HTTPS and physical-device acceptance require separate review.
 
-**Cart development closed.** The owner accepted code-level closure without further manual or device checks. [Cart implementation](../architecture/cart/README.md)
+**Storefront shopping bag audit fixes.** The drawer uses native modality across responsive
+layouts and rechecks the bag on open. Clear and item removal confirm the displayed revision.
+The drawer exposes session and pending-action recovery, and verified cross-tab hints refresh
+empty bags. Checkout starts with the clicked revision. Variant replacement supports quantity
+changes using a live purchase ceiling. Use the current Cart and Checkout foundation suites
+and the live drawer in the design lab for regression checks.
+[Cart implementation and tooling](../architecture/cart/README.md)
+
+An authenticated shopper whose order consumed their bag can add to a new account bag.
+An interrupted guest reset rechecks ownership and requires explicit review if the old
+guest credential survives. The bag offers **Continue as guest** from an expired shopper
+session after the server confirms sign-out.
 
 **Checkout control.** Admin Settings → Checkout provides the active organization Owner with the current release block and an audited pause for new orders. Resume remains blocked pending server-side release authority. See the [operational runbook](../architecture/checkout/PHASE_09_OPERATIONAL_RUNBOOK.md#independent-controls) and [Gate 0 decision matrix](../architecture/checkout/PHASE_09_RELEASE_READINESS_REGISTER.md#phase-09b-gate-0-decision-matrix).
 

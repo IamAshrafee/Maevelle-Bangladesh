@@ -5,6 +5,7 @@ import {
   storefrontDiscoveryLimits as limits,
 } from '@maevelle/contracts';
 import type { DatabaseClient } from '@maevelle/database';
+import { cartQuantityLimitsForProduct } from '@maevelle/database/cart';
 import {
   getStorefrontCatalogProduct,
   listStorefrontCatalogProducts,
@@ -158,11 +159,16 @@ export function registerPublicCatalogRoutes(
         querystring: Type.Object({
           organizationId,
           currency: Type.Optional(Type.String({ pattern: '^[A-Z]{3}$' })),
+          includeCartQuantity: Type.Optional(Type.Literal('1')),
         }),
       },
     },
     async (request, reply) => {
-      const input = request.query as { organizationId?: string; currency?: string };
+      const input = request.query as {
+        organizationId?: string;
+        currency?: string;
+        includeCartQuantity?: '1';
+      };
       const context = await contextFor(reply, input.organizationId);
       if (!context) return reply;
       const handle = (request.params as { handle: string }).handle;
@@ -175,6 +181,8 @@ export function registerPublicCatalogRoutes(
           organizationId: context.organizationId,
           currency,
         });
+        if (input.includeCartQuantity)
+          parameters.set('includeCartQuantity', input.includeCartQuantity);
         return reply
           .code(308)
           .header(
@@ -183,30 +191,39 @@ export function registerPublicCatalogRoutes(
           )
           .send();
       }
+      const [quantityLimits, prices] = await Promise.all([
+        input.includeCartQuantity
+          ? cartQuantityLimitsForProduct(db, context.organizationId, product.id)
+          : undefined,
+        Promise.all(
+          product.variants.map((variant) =>
+            resolveVariantPrice(db, {
+              organizationId: context.organizationId,
+              variantId: variant.id,
+              currency,
+            }),
+          ),
+        ),
+      ]);
       return {
         data: {
           ...product,
-          variants: await Promise.all(
-            product.variants.map(async (variant) => {
-              const price = await resolveVariantPrice(db, {
-                organizationId: context.organizationId,
-                variantId: variant.id,
-                currency,
-              });
-              return {
-                ...variant,
-                ...(price
-                  ? {
-                      price: {
-                        amount: price.amount,
-                        compareAtAmount: price.compareAtAmount,
-                        currency: price.currency,
-                      },
-                    }
-                  : {}),
-              };
-            }),
-          ),
+          variants: product.variants.map((variant, index) => {
+            const price = prices[index];
+            return {
+              ...variant,
+              ...(quantityLimits ? { cartQuantityLimit: quantityLimits.get(variant.id) ?? 0 } : {}),
+              ...(price
+                ? {
+                    price: {
+                      amount: price.amount,
+                      compareAtAmount: price.compareAtAmount,
+                      currency: price.currency,
+                    },
+                  }
+                : {}),
+            };
+          }),
         },
       };
     },

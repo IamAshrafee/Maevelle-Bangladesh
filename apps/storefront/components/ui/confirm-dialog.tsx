@@ -40,15 +40,21 @@ export function ConfirmDialog({
     return () => {
       element.close();
       queueMicrotask(() => {
-        if (document.querySelector('dialog[open]')) return;
+        const activeDialog = [...document.querySelectorAll('dialog[open]')].at(-1);
         if (
           previous instanceof HTMLElement &&
           previous.isConnected &&
+          previous.getClientRects().length &&
+          !previous.matches(':disabled') &&
+          (!activeDialog || activeDialog.contains(previous)) &&
           previous !== document.body &&
           previous !== document.documentElement
         )
           previous.focus();
-        else if (fallbackFocusId) document.getElementById(fallbackFocusId)?.focus();
+        else if (fallbackFocusId) {
+          const fallback = document.getElementById(fallbackFocusId);
+          if (fallback && (!activeDialog || activeDialog.contains(fallback))) fallback.focus();
+        }
       });
     };
   }, [open, fallbackFocusId]);
