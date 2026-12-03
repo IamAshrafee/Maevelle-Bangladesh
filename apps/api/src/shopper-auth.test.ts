@@ -1082,7 +1082,9 @@ describe('shopper realm and private Wishlist', () => {
       returning id::text`.execute(database.db);
     const membershipId = operatorMembership.rows[0]!.id;
     await sql`insert into iam.membership_capability_grants(membership_id,capability_code)
-      values (${membershipId}::uuid,'customers.view')`.execute(database.db);
+      values (${membershipId}::uuid,'customers.view'),(${membershipId}::uuid,'customers.sensitive.view')`.execute(
+      database.db,
+    );
     const staffSession = cookie(
       await post('/auth/sign-in/email', { email: operatorEmail, password: staffPassword }),
       'better-auth.session_token',
@@ -1114,7 +1116,9 @@ describe('shopper realm and private Wishlist', () => {
       );
     expect((await action(shopper, 'SUSPEND')).statusCode).toBe(403);
     await sql`insert into iam.membership_capability_grants(membership_id,capability_code)
-      values (${membershipId}::uuid,'customers.identity.manage')`.execute(database.db);
+      values (${membershipId}::uuid,'customers.shopper.access.manage'),(${membershipId}::uuid,'customers.shopper.security.view')`.execute(
+      database.db,
+    );
     const resend = await action(shopper, 'SEND_VERIFICATION');
     expect(resend.statusCode, resend.body).toBe(200);
     expect((await action(shopper, 'SUSPEND')).statusCode).toBe(200);
@@ -1151,6 +1155,125 @@ describe('shopper realm and private Wishlist', () => {
       action: 'REVOKE_SESSIONS',
       reason: 'Support fixture',
     });
+    const freshLogin = await post(
+      '/shopper-auth/sign-in/email',
+      { email: pending, password },
+      undefined,
+      origin,
+      '198.51.100.39',
+    );
+    const freshSession = cookie(freshLogin, 'maevelle-shopper.session_token');
+    const provisioned = await app.inject({
+      url: '/storefront/v1/shopper/session',
+      headers: { cookie: freshSession },
+    });
+    expect(provisioned.statusCode, provisioned.body).toBe(200);
+    const linked = (await list(pending)).json().data.items[0];
+    const get = (path: string) => app.inject({ url: path, headers: { cookie: staffSession } });
+    const detailPath = '/admin/customers/' + linked.customerId + '/shopper-account';
+    const detail = await get(detailPath);
+    expect(detail.statusCode, detail.body).toBe(200);
+    expect(detail.json().data.sessions).toHaveLength(1);
+    expect(detail.json().data.lastSignInAt).toBeTruthy();
+    const detailData = detail.json().data;
+    const targeted = await post(
+      '/admin/shopper-accounts/' + linked.id + '/actions',
+      {
+        action: 'REVOKE_SESSION',
+        version: detailData.account.version,
+        reason: 'Investigated fixture session',
+        sessionId: detailData.sessions[0].id,
+      },
+      staffSession,
+    );
+    expect(targeted.statusCode, targeted.body).toBe(200);
+
+    await sql`delete from iam.membership_capability_grants where membership_id=${membershipId}::uuid and capability_code='customers.sensitive.view'`.execute(
+      database.db,
+    );
+    const restricted = await get(detailPath);
+    expect(restricted.statusCode, restricted.body).toBe(200);
+    expect(restricted.json().data.account.email).toContain('•••');
+    expect(restricted.body).not.toContain(pending);
+    const customerDetail = await get('/admin/customers/' + linked.customerId);
+    expect(customerDetail.body).not.toContain(pending);
+    const newCase = {
+      requestId: crypto.randomUUID(),
+      category: 'LOST_INBOX',
+      reason: 'Customer reports no inbox access',
+    };
+    const caseRoot = '/admin/shopper-accounts/' + linked.id + '/support-cases';
+    expect((await post(caseRoot, newCase, staffSession)).statusCode).toBe(403);
+    await sql`insert into iam.membership_capability_grants(membership_id,capability_code)
+      values (${membershipId}::uuid,'customers.relationship.manage')`.execute(database.db);
+    const opened = await post(caseRoot, newCase, staffSession);
+    expect(opened.statusCode, opened.body).toBe(200);
+    expect((await post(caseRoot, newCase, staffSession)).json()).toEqual(opened.json());
+    const caseList = await get(caseRoot);
+    expect(caseList.json().data.items).toHaveLength(1);
+    const operationQueue = await get('/admin/shopper-accounts?queue=OPEN_CASE');
+    expect(operationQueue.statusCode, operationQueue.body).toBe(200);
+    expect(operationQueue.json().data.items.map((row: { id: string }) => row.id)).toContain(
+      linked.id,
+    );
+    const decide = () =>
+      app.inject({
+        method: 'PATCH',
+        url: caseRoot + '/' + newCase.requestId,
+        headers: { cookie: staffSession, 'content-type': 'application/json' },
+        payload: {
+          version: '1',
+          status: 'DECLINED',
+          resolution: 'Independent verified proof is unavailable',
+        },
+      });
+    expect((await decide()).statusCode).toBe(403);
+    await sql`insert into iam.membership_capability_grants(membership_id,capability_code)
+      values (${membershipId}::uuid,'customers.shopper.recovery.review')`.execute(database.db);
+    expect((await decide()).statusCode).toBe(200);
+    expect((await decide()).statusCode).toBe(409);
+    const associationCase = async (decision: 'UNLINK' | 'RESTORE_PREVIOUS_LINK') => {
+      const requestId = crypto.randomUUID();
+      const created = await post(
+        caseRoot,
+        { requestId, category: 'ASSOCIATION', reason: 'Review the original association' },
+        staffSession,
+      );
+      expect(created.statusCode, created.body).toBe(200);
+      const reviewing = await app.inject({
+        method: 'PATCH',
+        url: caseRoot + '/' + requestId,
+        headers: { cookie: staffSession, 'content-type': 'application/json' },
+        payload: { version: '1', status: 'IN_REVIEW' },
+      });
+      expect(reviewing.statusCode, reviewing.body).toBe(200);
+      const decisionResult = await post(
+        caseRoot + '/' + requestId + '/association-decision',
+        { version: '2', decision, reason: 'Approved original association review' },
+        staffSession,
+      );
+      expect(decisionResult.statusCode, decisionResult.body).toBe(200);
+    };
+    await associationCase('UNLINK');
+    expect((await get(detailPath)).json().data.associationStatus).toBe('UNLINKED');
+    await associationCase('RESTORE_PREVIOUS_LINK');
+    expect((await get(detailPath)).json().data.associationStatus).toBe('ACTIVE');
+    expect(
+      (
+        await post(
+          '/admin/customers/' + linked.customerId + '/account/link',
+          { userId: operatorId },
+          staffSession,
+        )
+      ).statusCode,
+    ).toBe(404);
+    const timeline = await get(
+      '/admin/customers/' + linked.customerId + '/timeline?eventTypes=SHOPPER_SECURITY',
+    );
+    expect(timeline.statusCode, timeline.body).toBe(200);
+    expect(timeline.json().data.items).toEqual(
+      expect.arrayContaining([expect.objectContaining({ title: 'Case Closed' })]),
+    );
   });
 
   it('queues a private verification link and delivers it through the existing Worker contract', async () => {

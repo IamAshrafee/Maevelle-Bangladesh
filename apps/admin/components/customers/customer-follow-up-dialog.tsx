@@ -21,9 +21,11 @@ import { useFormDialogLifecycle } from '@/hooks/use-form-dialog-lifecycle';
 export function CustomerFollowUpDialog({
   customerId,
   onUpdated,
+  suggested,
 }: {
   customerId: string;
   onUpdated: () => void;
+  suggested?: { title: string; details: string; dueAt: string; assigneeId?: string };
 }) {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
@@ -32,11 +34,21 @@ export function CustomerFollowUpDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const isDirty = title.trim() !== '' || details.trim() !== '' || dueAt !== '';
+  const isDirty =
+    title.trim() !== (suggested?.title ?? '') ||
+    details.trim() !== (suggested?.details ?? '') ||
+    dueAt !== (suggested?.dueAt ?? '');
 
   const { handleOpenChange, discardConfirmDialog } = useFormDialogLifecycle({
     open,
-    onOpenChange: setOpen,
+    onOpenChange: (next) => {
+      if (next && !open) {
+        setTitle(suggested?.title ?? '');
+        setDetails(suggested?.details ?? '');
+        setDueAt(suggested?.dueAt ?? '');
+      }
+      setOpen(next);
+    },
     isDirty,
     isSubmitting: busy,
     title: 'Discard follow-up draft?',
@@ -51,6 +63,7 @@ export function CustomerFollowUpDialog({
         method: 'POST',
         body: JSON.stringify({
           title: title.trim(),
+          ...(suggested?.assigneeId ? { assignedMembershipId: suggested.assigneeId } : {}),
           ...(details.trim() ? { details: details.trim() } : {}),
           dueAt: new Date(dueAt).toISOString(),
         }),
@@ -77,7 +90,10 @@ export function CustomerFollowUpDialog({
           <SheetHeader className="shrink-0 border-b border-border/60 px-6 py-4 pr-12 text-left">
             <SheetTitle>Create follow-up</SheetTitle>
             <SheetDescription>
-              The follow-up is assigned to you by default and appears in the customer timeline.
+              {suggested?.assigneeId
+                ? 'The follow-up uses the case assignee.'
+                : 'The follow-up is assigned to you by default.'}{' '}
+              It appears in the customer timeline.
             </SheetDescription>
           </SheetHeader>
           <form className="flex min-h-0 flex-1 flex-col" onSubmit={submit}>

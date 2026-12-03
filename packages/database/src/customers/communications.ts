@@ -10,6 +10,7 @@ export async function listCustomerCommunications(
   options?: {
     channel?: 'IN_APP' | 'EMAIL' | 'SMS';
     status?: string;
+    securityOnly?: boolean;
     limit?: number;
     offset?: number;
   },
@@ -68,6 +69,7 @@ export async function listCustomerCommunications(
           where organization_id = ${organizationId} and canonical_customer_id = ${customerId}
         )
       )
+      and (not ${options?.securityOnly ?? false} or (n.source_domain='shopper_auth' and n.category='SECURITY'))
       and (${options?.channel ?? null}::text is null or n.channel = ${options?.channel ?? null})
       and (${options?.status ?? null}::text is null or n.status = ${options?.status ?? null})
     order by n.created_at desc

@@ -1,302 +1,331 @@
 'use client';
 
-import { useState } from 'react';
-import { CheckCircle, Link2, Link2Off, Loader2, UserCheck } from 'lucide-react';
-import type { CustomerAccountDto } from '@maevelle/contracts';
-
+import { useEffect, useState, type FormEvent } from 'react';
+import Link from 'next/link';
+import type { AdminShopperDetail, ShopperAccountAdminAction } from '@maevelle/contracts';
+import { useAdminCapability } from '@/components/admin-capabilities';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { PagePanel } from '@/components/ui/page-shell';
+import { StatusBadge } from '@/components/status-badge';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
-import { useAdminCapability } from '@/components/admin-capabilities';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import { fetchApiData } from '@/lib/api';
+import { ShopperSupportCases } from './shopper-support-cases';
+import { shopperDate } from './shopper-account-display';
+import { ShopperSecurityHistory } from './shopper-security-history';
 
-interface CustomerAccountCardProps {
-  readonly customerId: string;
-  readonly account?: CustomerAccountDto | null | undefined;
-  readonly isReadOnly?: boolean;
-  readonly onUpdated: () => void;
-}
+export const shopperActionLabels: Record<ShopperAccountAdminAction, string> = {
+  SUSPEND: 'Suspend sign-in',
+  RESTORE: 'Restore sign-in',
+  REVOKE_SESSIONS: 'Sign out all sessions',
+  SEND_VERIFICATION: 'Send verification email',
+  SEND_RESET: 'Send password reset email',
+  CANCEL_EMAIL_CHANGE: 'Cancel pending email change',
+  REVOKE_SESSION: 'Sign out this session',
+};
 
 export function CustomerAccountCard({
   customerId,
-  account,
+  shopperId,
   isReadOnly = false,
   onUpdated,
-}: CustomerAccountCardProps) {
-  const canManage = useAdminCapability('customers.manage') && !isReadOnly;
+}: {
+  customerId?: string;
+  shopperId?: string;
+  isReadOnly?: boolean;
+  onUpdated?: () => void;
+}) {
+  const canView = useAdminCapability('customers.shopper.security.view');
+  const canManage = useAdminCapability('customers.shopper.access.manage') && !isReadOnly;
+  const canSupport = useAdminCapability('customers.relationship.manage');
+  const [data, setData] = useState<AdminShopperDetail>();
+  const [error, setError] = useState('');
+  const [revision, refresh] = useState(0);
+  const [action, setAction] = useState<{ type: ShopperAccountAdminAction; sessionId?: string }>();
+  const [reason, setReason] = useState('');
+  const [feedback, setFeedback] = useState('');
+  const [failure, setFailure] = useState('');
+  const [busy, setBusy] = useState(false);
+  const path = shopperId
+    ? '/admin/shopper-accounts/' + shopperId
+    : '/admin/customers/' + customerId + '/shopper-account';
 
-  // Unlink Dialog
-  const [unlinkOpen, setUnlinkOpen] = useState(false);
-  const [unlinkReason, setUnlinkReason] = useState('');
-  const [unlinkBusy, setUnlinkBusy] = useState(false);
-  const [unlinkError, setUnlinkError] = useState('');
-
-  // Link Dialog
-  const [linkOpen, setLinkOpen] = useState(false);
-  const [userId, setUserId] = useState('');
-  const [linkType, setLinkType] = useState('MANUAL_CLAIM');
-  const [linkBusy, setLinkBusy] = useState(false);
-  const [linkError, setLinkError] = useState('');
-
-  const isLinked = account && account.status === 'ACTIVE';
-
-  async function handleUnlink(e: React.FormEvent) {
-    e.preventDefault();
-    if (!unlinkReason.trim() || unlinkBusy) return;
-    setUnlinkBusy(true);
-    setUnlinkError('');
-    try {
-      await fetchApiData(`/admin/customers/${customerId}/account/unlink`, {
-        method: 'POST',
-        body: JSON.stringify({ reason: unlinkReason.trim() }),
+  useEffect(() => {
+    if (!canView) return;
+    const abort = new AbortController();
+    void fetchApiData<AdminShopperDetail>(path, { signal: abort.signal })
+      .then((result) => {
+        if (!abort.signal.aborted) {
+          setData(result);
+          setError('');
+        }
+      })
+      .catch((cause: unknown) => {
+        if (!abort.signal.aborted)
+          setError(cause instanceof Error ? cause.message : 'Account details could not be loaded.');
       });
-      setUnlinkOpen(false);
-      setUnlinkReason('');
-      onUpdated();
-    } catch (err) {
-      setUnlinkError(err instanceof Error ? err.message : 'Could not unlink account.');
-    } finally {
-      setUnlinkBusy(false);
-    }
-  }
+    return () => abort.abort();
+  }, [canView, path, revision]);
 
-  async function handleLink(e: React.FormEvent) {
-    e.preventDefault();
-    if (!userId.trim() || linkBusy) return;
-    setLinkBusy(true);
-    setLinkError('');
+  function selectAction(type: ShopperAccountAdminAction, sessionId?: string) {
+    setAction({ type, ...(sessionId ? { sessionId } : {}) });
+    setReason('');
+    setFailure('');
+    setFeedback('');
+  }
+  const account = data?.account;
+  async function apply(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!action || !account || busy || reason.trim().length < 3) return;
+    setBusy(true);
+    setFailure('');
     try {
-      await fetchApiData(`/admin/customers/${customerId}/account/link`, {
+      await fetchApiData('/admin/shopper-accounts/' + account.id + '/actions', {
         method: 'POST',
         body: JSON.stringify({
-          userId: userId.trim(),
-          linkType,
+          action: action.type,
+          sessionId: action.sessionId,
+          version: account.version,
+          reason: reason.trim(),
         }),
       });
-      setLinkOpen(false);
-      setUserId('');
-      onUpdated();
-    } catch (err) {
-      setLinkError(err instanceof Error ? err.message : 'Could not link account.');
+      setFeedback(
+        action.type === 'SEND_RESET' || action.type === 'SEND_VERIFICATION'
+          ? 'Email request accepted. Check Security email for delivery.'
+          : 'Shopper account updated.',
+      );
+      setAction(undefined);
+      refresh((value) => value + 1);
+      onUpdated?.();
+    } catch (cause) {
+      setFailure(cause instanceof Error ? cause.message : 'The action could not be completed.');
+      refresh((value) => value + 1);
     } finally {
-      setLinkBusy(false);
+      setBusy(false);
     }
   }
 
+  if (!canView) return null;
   return (
-    <section className="rounded-xl border bg-card shadow-sm" aria-label="Customer Account Linkage">
-      <div className="flex items-center justify-between border-b px-6 py-4">
-        <div className="flex items-center gap-2">
-          <UserCheck className="size-4 text-primary" aria-hidden="true" />
-          <h2 className="text-base font-semibold text-foreground">User Account Link</h2>
-        </div>
-        {isLinked ? (
-          <Badge
-            variant="outline"
-            className="border-emerald-300 bg-emerald-50 text-emerald-800 text-[10px] font-semibold gap-1"
+    <>
+      <PagePanel id="account-security" className="space-y-3 p-4 sm:p-5">
+        <h2 className="text-base font-semibold">Account &amp; Security</h2>
+        {error && (
+          <div role="alert" className="space-y-2">
+            <p>{error}</p>
+            <Button variant="outline" onClick={() => refresh((value) => value + 1)}>
+              Retry
+            </Button>
+          </div>
+        )}
+        {!data && !error && <p role="status">Loading shopper account…</p>}
+        {data && !account && (
+          <p className="text-sm text-muted-foreground">
+            No shopper login is linked to this customer. Guest purchases have their own ownership
+            history.
+          </p>
+        )}
+        {shopperId && account?.customerId && (
+          <Link
+            className="text-sm underline"
+            href={'/customers/' + account.customerId + '#account-security'}
           >
-            <CheckCircle className="size-2.5" /> Account Linked
-          </Badge>
-        ) : (
-          <Badge variant="outline" className="text-muted-foreground text-[10px]">
-            No Account Linked
-          </Badge>
+            Open Customer Details
+          </Link>
         )}
-      </div>
-
-      <div className="p-6">
-        {isLinked ? (
-          <div className="space-y-3">
-            <div className="rounded-lg border bg-muted/20 p-3.5 space-y-1.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-foreground">
-                  {account.user?.name ?? 'Authenticated User'}
-                </span>
-                <span className="font-mono text-muted-foreground">{account.userId}</span>
-              </div>
-              <p className="text-muted-foreground">Email: {account.user?.email ?? '—'}</p>
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <Badge variant="secondary" className="text-[10px]">
-                  Method: {account.linkType.replaceAll('_', ' ')}
-                </Badge>
-                <span className="text-[11px] text-muted-foreground">
-                  Linked on{' '}
-                  {new Intl.DateTimeFormat('en-BD', { dateStyle: 'medium' }).format(
-                    new Date(account.verifiedAt),
-                  )}
-                </span>
-              </div>
-            </div>
-
-            {canManage && (
-              <div className="flex justify-end">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-8 text-xs text-rose-700 hover:text-rose-800 gap-1"
-                  onClick={() => setUnlinkOpen(true)}
-                >
-                  <Link2Off className="size-3" /> Unlink Account
-                </Button>
-              </div>
+        {data && account && (
+          <>
+            <StatusBadge status={account.status} />
+            {data.associationStatus && data.associationStatus !== 'ACTIVE' && (
+              <p className="text-sm text-muted-foreground">
+                Customer association {data.associationStatus.toLowerCase()}. Review from Shopper
+                support.
+              </p>
             )}
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              This profile currently operates as a verified guest identity. All past and future
-              guest orders are retained continuously. When the customer completes storefront
-              registration, their historical data will bind to their authenticated account.
-            </p>
-
-            {canManage && (
-              <div className="pt-1 flex justify-end">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-8 text-xs gap-1"
-                  onClick={() => setLinkOpen(true)}
-                >
-                  <Link2 className="size-3" /> Manually Link Account...
-                </Button>
+            <dl className="grid gap-2 break-words text-sm">
+              <div>
+                <dt className="font-medium">Sign-in email</dt>
+                <dd>{account.email}</dd>
               </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Unlink Dialog */}
-      <Dialog open={unlinkOpen} onOpenChange={setUnlinkOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Unlink Customer Account</DialogTitle>
-            <DialogDescription>
-              Sever the association between this customer profile and the authenticated login user.
-              Existing orders and contacts remain with this customer profile.
-            </DialogDescription>
-          </DialogHeader>
-          {unlinkError && (
-            <div className="rounded-md border border-rose-200 bg-rose-50 p-2 text-xs text-rose-800">
-              {unlinkError}
-            </div>
-          )}
-          <form onSubmit={handleUnlink} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="unlink-reason">Reason for Unlinking *</Label>
-              <Input
-                id="unlink-reason"
-                value={unlinkReason}
-                onChange={(e) => setUnlinkReason(e.target.value)}
-                placeholder="e.g. Account claimed erroneously by third party."
-                required
-              />
-            </div>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setUnlinkOpen(false)}
-                disabled={unlinkBusy}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                variant="destructive"
-                disabled={unlinkBusy || !unlinkReason.trim()}
-              >
-                {unlinkBusy && <Loader2 className="mr-2 size-4 animate-spin" />}
-                Unlink Account
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Link Customer Account Sheet */}
-      <Sheet open={linkOpen} onOpenChange={setLinkOpen}>
-        <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-md">
-          <SheetHeader className="border-b border-border px-6 py-4">
-            <SheetTitle>Link Customer Account</SheetTitle>
-            <SheetDescription>
-              Associate this customer profile with an existing authenticated IAM user record.
-            </SheetDescription>
-          </SheetHeader>
-          <form onSubmit={handleLink} className="flex min-h-0 flex-1 flex-col">
-            <div className="flex-1 space-y-4 overflow-y-auto px-6 py-4">
-              {linkError && (
-                <div className="rounded-md border border-rose-200 bg-rose-50 p-2 text-xs text-rose-800 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200">
-                  {linkError}
+              <div>
+                <dt className="font-medium">Verified</dt>
+                <dd className="font-mono tabular-nums">{shopperDate(account.verifiedAt)}</dd>
+              </div>
+              <div>
+                <dt className="font-medium">Last recorded sign-in</dt>
+                <dd className="font-mono tabular-nums">{shopperDate(data.lastSignInAt)}</dd>
+              </div>
+              <div>
+                <dt className="font-medium">Account contact mobile</dt>
+                <dd>{data.mobile ? data.mobile + ' (unverified)' : '—'}</dd>
+              </div>
+              {data.pendingEmail && (
+                <div>
+                  <dt className="font-medium">Pending sign-in email</dt>
+                  <dd>{data.pendingEmail.address}</dd>
+                  <dd className="font-mono tabular-nums">
+                    Expires {shopperDate(data.pendingEmail.expiresAt)}
+                  </dd>
                 </div>
               )}
-              <div className="space-y-1.5">
-                <Label htmlFor="link-user-id">IAM User ID *</Label>
-                <Input
-                  id="link-user-id"
-                  value={userId}
-                  onChange={(e) => setUserId(e.target.value)}
-                  placeholder="UUID of iam.users record"
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="link-type">Linkage Method</Label>
-                <NativeSelect
-                  id="link-type"
-                  value={linkType}
-                  onChange={(e) => setLinkType(e.target.value)}
+            </dl>
+            {canManage && (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    selectAction(account.status === 'SUSPENDED' ? 'RESTORE' : 'SUSPEND')
+                  }
                 >
-                  <NativeSelectOption value="MANUAL_CLAIM">
-                    Manual Operator Claim
-                  </NativeSelectOption>
-                  <NativeSelectOption value="VERIFIED_PHONE">
-                    Verified Phone Link
-                  </NativeSelectOption>
-                  <NativeSelectOption value="VERIFIED_EMAIL">
-                    Verified Email Link
-                  </NativeSelectOption>
-                  <NativeSelectOption value="INVITATION">Merchant Invitation</NativeSelectOption>
-                  <NativeSelectOption value="GUEST_CONVERSION">
-                    Guest Checkout Conversion
-                  </NativeSelectOption>
-                </NativeSelect>
+                  {shopperActionLabels[account.status === 'SUSPENDED' ? 'RESTORE' : 'SUSPEND']}
+                </Button>
+                {account.status !== 'SUSPENDED' && (
+                  <>
+                    <Button variant="outline" onClick={() => selectAction('REVOKE_SESSIONS')}>
+                      Sign out all sessions
+                    </Button>
+                    <Button
+                      variant="outline"
+                      disabled={!data.emailReady}
+                      onClick={() =>
+                        selectAction(
+                          account.status === 'VERIFIED' ? 'SEND_RESET' : 'SEND_VERIFICATION',
+                        )
+                      }
+                    >
+                      {
+                        shopperActionLabels[
+                          account.status === 'VERIFIED' ? 'SEND_RESET' : 'SEND_VERIFICATION'
+                        ]
+                      }
+                    </Button>
+                  </>
+                )}
+                {data.pendingEmail && (
+                  <Button variant="outline" onClick={() => selectAction('CANCEL_EMAIL_CHANGE')}>
+                    Cancel pending email change
+                  </Button>
+                )}
               </div>
-            </div>
-            <SheetFooter className="border-t border-border px-6 py-4 sm:flex-row sm:justify-end">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setLinkOpen(false)}
-                disabled={linkBusy}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={linkBusy || !userId.trim()}>
-                {linkBusy && <Loader2 className="mr-2 size-4 animate-spin" />}
-                Link Account
-              </Button>
-            </SheetFooter>
-          </form>
-        </SheetContent>
-      </Sheet>
-    </section>
+            )}
+            {!data.emailReady && (
+              <p className="text-sm text-muted-foreground">Hosted account email is unavailable.</p>
+            )}
+            <h3 className="text-sm font-semibold">Active sessions</h3>
+            {data.sessions === null ? (
+              <p role="status">Session details are unavailable.</p>
+            ) : data.sessions.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No active sessions found.</p>
+            ) : (
+              <ul className="divide-y">
+                {data.sessions.map((session) => (
+                  <li
+                    key={session.id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
+                  >
+                    <div>
+                      <p>{session.label}</p>
+                      <p className="font-mono text-xs text-muted-foreground tabular-nums">
+                        Expires {shopperDate(session.expiresAt)}
+                      </p>
+                    </div>
+                    {canManage && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => selectAction('REVOKE_SESSION', session.id)}
+                      >
+                        Sign out session
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {feedback && (
+              <p role="status" className="text-sm">
+                {feedback}
+              </p>
+            )}
+          </>
+        )}
+        <Dialog
+          open={Boolean(action)}
+          onOpenChange={(open) => {
+            if (!open && !busy) setAction(undefined);
+          }}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>
+                {action ? shopperActionLabels[action.type] : 'Manage shopper'}
+              </DialogTitle>
+              <DialogDescription>
+                {action?.type === 'SUSPEND'
+                  ? 'Existing sessions and pending recovery are invalidated. The shopper cannot sign in until access is restored.'
+                  : action?.type === 'RESTORE'
+                    ? 'The shopper can sign in again once their verification requirements are met.'
+                    : action?.type === 'REVOKE_SESSIONS'
+                      ? 'All shopper sessions are signed out and any pending email change is cancelled.'
+                      : action?.type === 'CANCEL_EMAIL_CHANGE'
+                        ? 'The existing sign-in email remains in use and the confirmation link expires.'
+                        : action?.type === 'REVOKE_SESSION'
+                          ? 'The selected device must sign in again.'
+                          : 'A fresh request goes to the current sign-in address, subject to delivery limits.'}
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={(event) => void apply(event)} className="space-y-3">
+              <Label htmlFor="shopper-control-reason">Reason</Label>
+              <Textarea
+                id="shopper-control-reason"
+                required
+                minLength={3}
+                maxLength={500}
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+              />
+              {failure && (
+                <p role="alert" className="text-sm text-destructive">
+                  {failure}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button type="submit" disabled={busy || reason.trim().length < 3}>
+                  Confirm
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => setAction(undefined)}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
+      </PagePanel>
+      {account && <ShopperSecurityHistory shopperId={account.id} revision={revision} showEvents />}
+      {account && canSupport && (
+        <ShopperSupportCases
+          shopperId={account.id}
+          customerId={account.customerId ?? undefined}
+          isReadOnly={isReadOnly}
+          associationStatus={data?.associationStatus ?? null}
+          onUpdated={() => {
+            refresh((value) => value + 1);
+            onUpdated?.();
+          }}
+        />
+      )}
+    </>
   );
 }

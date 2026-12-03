@@ -1381,6 +1381,33 @@ export async function claimConversation(
   });
 }
 
+export async function validateRealtimeCursor(
+  db: Db,
+  organizationId: string,
+  cursor = '0',
+): Promise<string> {
+  if (!/^[0-9]{1,19}$/.test(cursor))
+    throw new MessagingDomainError('VALIDATION_FAILED', 'Event cursor is invalid.');
+  const after = BigInt(cursor);
+  if (after === 0n) return '0';
+
+  const window = (
+    await sql<{ retained: string; next: string }>`select retained_from_sequence::text retained,
+    next_sequence::text next from messaging.realtime_streams where organization_id=${organizationId}`.execute(
+      db,
+    )
+  ).rows[0];
+  const retained = window?.retained ?? '1';
+  const next = window?.next ?? '1';
+  if (after < BigInt(retained) - 1n || after >= BigInt(next))
+    throw new MessagingDomainError(
+      'EVENT_CURSOR_EXPIRED',
+      'Event cursor is outside the stream window.',
+      { retainedFrom: retained },
+    );
+  return cursor;
+}
+
 export async function listRealtimeEvents(
   db: Db,
   input: {
@@ -1391,21 +1418,7 @@ export async function listRealtimeEvents(
     limit?: number;
   },
 ): Promise<readonly MessagingEvent[]> {
-  const after = input.after ?? '0';
-  if (!/^\d+$/.test(after))
-    throw new MessagingDomainError('VALIDATION_FAILED', 'Event cursor is invalid.');
-  const window = await sql<{
-    retained_from_sequence: string;
-  }>`select retained_from_sequence::text from messaging.realtime_streams where organization_id=${input.organizationId}`.execute(
-    db,
-  );
-  const retained = window.rows[0]?.retained_from_sequence ?? '1';
-  if (BigInt(after) > 0n && BigInt(after) < BigInt(retained) - 1n)
-    throw new MessagingDomainError(
-      'EVENT_CURSOR_EXPIRED',
-      'Event cursor is outside the retention window.',
-      { retainedFrom: retained },
-    );
+  const after = await validateRealtimeCursor(db, input.organizationId, input.after);
   const result = await sql<{
     event_id: string;
     stream_sequence: string;

@@ -30,24 +30,35 @@ interface CustomerCommunicationSectionProps {
   readonly customerId: string;
 }
 
-export function CustomerCommunicationSection({
-  customerId,
-}: CustomerCommunicationSectionProps) {
-  const [communications, setCommunications] = useState<readonly CustomerCommunicationSummaryDto[]>([]);
-  const [channel, setChannel] = useState<'ALL' | 'EMAIL' | 'SMS'>('ALL');
+export function CustomerCommunicationSection({ customerId }: CustomerCommunicationSectionProps) {
+  const [communications, setCommunications] = useState<readonly CustomerCommunicationSummaryDto[]>(
+    [],
+  );
+  const [channel, setChannel] = useState<'ALL' | 'EMAIL' | 'SMS' | 'SECURITY'>('ALL');
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
 
   // Inspector Dialog
-  const [inspectTarget, setInspectTarget] =
-    useState<CustomerCommunicationSummaryDto | null>(null);
+  const [inspectTarget, setInspectTarget] = useState<CustomerCommunicationSummaryDto | null>(null);
 
-  async function loadCommunications(selectedChannel: 'ALL' | 'EMAIL' | 'SMS', pageNum: number, append = false) {
+  async function loadCommunications(
+    selectedChannel: 'ALL' | 'EMAIL' | 'SMS' | 'SECURITY',
+    pageNum: number,
+    append = false,
+  ) {
     setLoading(true);
     try {
-      const channelParam = selectedChannel === 'ALL' ? '' : `&channel=${selectedChannel}`;
-      const res = await fetchApiData<{ items: readonly CustomerCommunicationSummaryDto[]; totalCount: number }>(
+      const channelParam =
+        selectedChannel === 'ALL'
+          ? ''
+          : selectedChannel === 'SECURITY'
+            ? '&securityOnly=true'
+            : `&channel=${selectedChannel}`;
+      const res = await fetchApiData<{
+        items: readonly CustomerCommunicationSummaryDto[];
+        totalCount: number;
+      }>(
         `/admin/customers/${customerId}/communications?page=${pageNum}&pageSize=20${channelParam}`,
       );
       setCommunications((prev) => (append ? [...prev, ...res.items] : res.items));
@@ -74,25 +85,37 @@ export function CustomerCommunicationSection({
     switch (status) {
       case 'DELIVERED':
         return (
-          <Badge variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-800 text-[10px] gap-1">
+          <Badge
+            variant="outline"
+            className="border-emerald-300 bg-emerald-50 text-emerald-800 text-[10px] gap-1"
+          >
             <CheckCircle2 className="size-2.5" /> Delivered
           </Badge>
         );
       case 'SENT':
         return (
-          <Badge variant="outline" className="border-blue-300 bg-blue-50 text-blue-800 text-[10px] gap-1">
+          <Badge
+            variant="outline"
+            className="border-blue-300 bg-blue-50 text-blue-800 text-[10px] gap-1"
+          >
             <Clock className="size-2.5" /> Sent
           </Badge>
         );
       case 'FAILED':
         return (
-          <Badge variant="outline" className="border-rose-300 bg-rose-50 text-rose-800 text-[10px] gap-1">
+          <Badge
+            variant="outline"
+            className="border-rose-300 bg-rose-50 text-rose-800 text-[10px] gap-1"
+          >
             <XCircle className="size-2.5" /> Failed
           </Badge>
         );
       case 'SKIPPED':
         return (
-          <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800 text-[10px] gap-1">
+          <Badge
+            variant="outline"
+            className="border-amber-300 bg-amber-50 text-amber-800 text-[10px] gap-1"
+          >
             <AlertCircle className="size-2.5" /> Skipped
           </Badge>
         );
@@ -120,7 +143,8 @@ export function CustomerCommunicationSection({
             </Link>
           </div>
           <p className="text-xs text-muted-foreground">
-            Authoritative log of SMS notifications, order emails, and OTP dispatches sent to this customer.
+            Authoritative log of SMS notifications, order emails, and OTP dispatches sent to this
+            customer.
           </p>
         </div>
 
@@ -163,6 +187,13 @@ export function CustomerCommunicationSection({
       </div>
 
       <div className="divide-y">
+        <Button
+          size="sm"
+          variant={channel === 'SECURITY' ? 'default' : 'outline'}
+          onClick={() => setChannel('SECURITY')}
+        >
+          Security email
+        </Button>
         {loading && communications.length === 0 ? (
           <div className="py-12 text-center text-sm text-muted-foreground">
             <RefreshCw className="mr-2 inline size-4 animate-spin" /> Loading communications...
@@ -186,7 +217,10 @@ export function CustomerCommunicationSection({
                   {item.channel === 'EMAIL' ? (
                     <Mail className="size-3.5 text-primary shrink-0" aria-hidden="true" />
                   ) : (
-                    <MessageSquare className="size-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+                    <MessageSquare
+                      className="size-3.5 text-emerald-600 shrink-0"
+                      aria-hidden="true"
+                    />
                   )}
                   <span className="font-semibold text-foreground truncate">
                     {item.renderedSubject || item.notificationType.replaceAll('_', ' ')}
@@ -244,7 +278,10 @@ export function CustomerCommunicationSection({
       )}
 
       {/* Message Inspection Dialog */}
-      <Dialog open={Boolean(inspectTarget)} onOpenChange={(open) => !open && setInspectTarget(null)}>
+      <Dialog
+        open={Boolean(inspectTarget)}
+        onOpenChange={(open) => !open && setInspectTarget(null)}
+      >
         <DialogContent className="sm:max-w-lg max-h-[85dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base">
@@ -253,10 +290,12 @@ export function CustomerCommunicationSection({
               ) : (
                 <MessageSquare className="size-4 text-emerald-600" />
               )}
-              {inspectTarget?.renderedSubject || inspectTarget?.notificationType.replaceAll('_', ' ')}
+              {inspectTarget?.renderedSubject ||
+                inspectTarget?.notificationType.replaceAll('_', ' ')}
             </DialogTitle>
             <DialogDescription>
-              Dispatched to {inspectTarget?.effectiveRecipient || inspectTarget?.intendedRecipient} on{' '}
+              Dispatched to {inspectTarget?.effectiveRecipient || inspectTarget?.intendedRecipient}{' '}
+              on{' '}
               {inspectTarget?.sentAt
                 ? new Intl.DateTimeFormat('en-BD', {
                     dateStyle: 'long',
@@ -274,7 +313,8 @@ export function CustomerCommunicationSection({
               {inspectTarget?.smsDetails && (
                 <p>
                   Encoding: {inspectTarget.smsDetails.encoding} · Segments:{' '}
-                  {inspectTarget.smsDetails.estimatedSegments} ({inspectTarget.smsDetails.characterCount} chars)
+                  {inspectTarget.smsDetails.estimatedSegments} (
+                  {inspectTarget.smsDetails.characterCount} chars)
                 </p>
               )}
               {inspectTarget?.failureMessage && (

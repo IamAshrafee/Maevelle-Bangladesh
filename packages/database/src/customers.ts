@@ -2175,6 +2175,18 @@ export async function anonymizeCustomer(
         'Customer data cannot be anonymized while orders, returns, or refunds remain active.',
       );
 
+    await sql`update customers.shopper_support_cases set reason='Removed during customer anonymization',
+      resolution=case when closed_at is null then 'Closed during customer anonymization' else 'Removed during customer anonymization' end,
+      status=case when closed_at is null then 'DECLINED' else status end, closed_at=coalesce(closed_at,now()),
+      conversation_id=null,assigned_membership_id=null,updated_at=now(),version=version+1
+      where organization_id=${input.organizationId}::uuid and customer_id=${input.customerId}::uuid`.execute(
+      transaction,
+    );
+    await sql`update customers.customer_accounts set shopper_contact_mobile=null,updated_at=now(),version=version+1
+      where organization_id=${input.organizationId}::uuid and customer_id=${input.customerId}::uuid and shopper_contact_mobile is not null`.execute(
+      transaction,
+    );
+
     // Private Wishlist references are personal data. Guest shares have no
     // account owner and must not be affected by this CRM privacy operation.
     await sql`

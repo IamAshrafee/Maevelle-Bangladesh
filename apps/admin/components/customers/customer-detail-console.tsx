@@ -180,10 +180,8 @@ export function CustomerDetailConsole({ customerId }: CustomerDetailConsoleProps
             onUpdated={() => void load(true)}
           />
 
-          {/* Future User Account Link */}
           <CustomerAccountCard
             customerId={customer.id}
-            account={customer.account}
             isReadOnly={isReadOnly}
             onUpdated={() => void load(true)}
           />

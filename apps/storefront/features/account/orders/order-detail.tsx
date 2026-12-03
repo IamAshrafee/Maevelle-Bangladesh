@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
 import { orderStatusLabel, paymentStatusLabel } from '@/features/checkout/placement-labels';
 import { orderDetailHref } from '../account-routes';
+import { AccountSupportButton } from '../account-support-button';
 import { ShopperAccountAccess } from '../shopper-account-access';
 import { formatOrderDate, isOrderSessionError, ordersApi, readShopperOrders } from './order-api';
 import { deliveryLabels, shipmentLabels } from './order-labels';
@@ -173,6 +174,9 @@ function OrderContent({
           <p>{deliveryLabels[order.deliveryStatus]}</p>
         </div>
       </header>
+      <div className="my-4">
+        <AccountSupportButton orderId={order.id} />
+      </div>
       {order.supportEmail && (
         <Link
           className="mb-4 inline-flex min-h-12 items-center font-semibold text-primary underline"

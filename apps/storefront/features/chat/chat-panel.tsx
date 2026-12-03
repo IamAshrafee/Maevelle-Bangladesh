@@ -16,17 +16,25 @@ import { useChat } from './use-chat';
 
 export function ChatPanel({
   context,
+  supportRequest,
   onClose,
   onUnreadChange,
   open,
 }: {
   readonly context: ChatPageContext;
+  readonly supportRequest?: { orderId?: string } | null;
   readonly onClose: () => void;
   readonly onUnreadChange: (count: number) => void;
   readonly open: boolean;
 }) {
   const panel = useRef<HTMLDivElement>(null);
-  const chat = useChat({ active: true, context, onUnreadChange, open });
+  const chat = useChat({
+    active: true,
+    context,
+    supportRequest: supportRequest ?? null,
+    onUnreadChange,
+    open,
+  });
   const [viewportStyle, setViewportStyle] = useState<React.CSSProperties>({});
 
   // Mobile virtual keyboard & visual viewport positioning

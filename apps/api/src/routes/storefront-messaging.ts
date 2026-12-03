@@ -1,3 +1,9 @@
+import { setTimeout as waitForPoll } from 'node:timers/promises';
+import { CheckoutError, getShopperOrder } from '@maevelle/database/checkout';
+import { recordShopperSupportConversation } from '@maevelle/database/shopper';
+import type { CartShopperResolver } from './cart-context.js';
+import { requireShopperAccount } from './shopper-account-context.js';
+import { CheckoutRequestError, checkoutDomainStatus } from './checkout-errors.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { Type } from 'typebox';
 
@@ -11,15 +17,11 @@ import {
   MediaDomainError,
 } from '@maevelle/database/media';
 import { resolveStorefrontContext } from '@maevelle/database/storefront';
-import {
-  createMediaObjectKey,
-  type ObjectStoragePort,
-} from '@maevelle/media';
+import { createMediaObjectKey, type ObjectStoragePort } from '@maevelle/media';
 
-import type { createAuth } from '../auth/auth.js';
+import { hasShopperSessionCookie } from '../auth/shopper-partition.js';
 import { storeLocalMediaUpload } from './media-upload-stream.js';
 
-type Auth = ReturnType<typeof createAuth>;
 const UUID = Type.String({ format: 'uuid' });
 const COOKIE_NAME = 'maevelle_chat';
 const contextSchema = Type.Object({
@@ -32,14 +34,6 @@ const contextSchema = Type.Object({
   productId: Type.Optional(UUID),
   variantId: Type.Optional(UUID),
 });
-
-function toHeaders(input: Record<string, string | string[] | undefined>): Headers {
-  return new Headers(
-    Object.entries(input).flatMap(([name, value]) =>
-      typeof value === 'string' ? [[name, value]] : [],
-    ),
-  );
-}
 
 function cookieValue(request: FastifyRequest): string | undefined {
   const cookie = request.headers.cookie;
@@ -95,11 +89,9 @@ function fail(reply: FastifyReply, error: unknown, requestId: string) {
           ? 404
           : error.code === 'EVENT_CURSOR_EXPIRED'
             ? 410
-            : [
-                  'CONVERSATION_CLOSED',
-                  'IDEMPOTENCY_IN_PROGRESS',
-                  'IDEMPOTENCY_KEY_REUSED',
-                ].includes(error.code)
+            : ['CONVERSATION_CLOSED', 'IDEMPOTENCY_IN_PROGRESS', 'IDEMPOTENCY_KEY_REUSED'].includes(
+                  error.code,
+                )
               ? 409
               : error.code === 'CONNECTION_UNAVAILABLE'
                 ? 503
@@ -119,9 +111,9 @@ function fail(reply: FastifyReply, error: unknown, requestId: string) {
 export function registerStorefrontMessagingRoutes(
   app: FastifyInstance,
   database: DatabaseClient,
-  auth: Auth,
   config: RuntimeConfig,
   storage: ObjectStoragePort,
+  shopper: CartShopperResolver,
 ): void {
   const digestKey = Buffer.from(config.authEncryptionKey, 'base64');
   const activeStreams = new Map<string, number>();
@@ -131,7 +123,7 @@ export function registerStorefrontMessagingRoutes(
     if (request.url.startsWith('/storefront/v1/chat/'))
       reply.header('cache-control', 'private, no-store');
   });
-  app.addHook('onClose', async () => {
+  app.addHook('preClose', async () => {
     for (const controller of streamControllers) controller.abort();
   });
 
@@ -144,14 +136,31 @@ export function registerStorefrontMessagingRoutes(
       );
     return result;
   };
+  async function requireSupportShopper(
+    request: FastifyRequest,
+    principal: messaging.VisitorCredentialContext,
+  ) {
+    const bound = await messaging.findWebsiteSupportShopper(database.db, principal);
+    if (!bound) return;
+    const owner = hasShopperSessionCookie(request.headers.cookie)
+      ? await shopper(request, true)
+      : null;
+    if (!owner || owner.userId !== bound || owner.organizationId !== principal.organizationId)
+      throw new messaging.MessagingDomainError(
+        'UNAUTHENTICATED',
+        'Sign in to the account that opened this support conversation.',
+      );
+  }
   const visitor = async (request: FastifyRequest, touch = true) => {
     const context = await storefront();
-    return messaging.authenticateVisitorCredential(database.db, {
+    const principal = await messaging.authenticateVisitorCredential(database.db, {
       organizationId: context.organizationId,
       ...(cookieValue(request) ? { credential: cookieValue(request)! } : {}),
       digestKey,
       touch,
     });
+    await requireSupportShopper(request, principal);
+    return principal;
   };
   const limited = (
     reply: FastifyReply,
@@ -165,7 +174,8 @@ export function registerStorefrontMessagingRoutes(
       for (const [attemptKey, attempt] of attempts)
         if (attempt.resetAt <= now) attempts.delete(attemptKey);
     const previous = attempts.get(key);
-    const state = !previous || previous.resetAt <= now ? { count: 0, resetAt: now + windowMs } : previous;
+    const state =
+      !previous || previous.resetAt <= now ? { count: 0, resetAt: now + windowMs } : previous;
     state.count++;
     attempts.set(key, state);
     if (state.count <= maximum) return false;
@@ -192,39 +202,32 @@ export function registerStorefrontMessagingRoutes(
       if (limited(reply, `session:${request.ip}`, 10, 60 * 60_000, request.id)) return;
       try {
         const context = await storefront();
+        let credential = cookieValue(request);
+        if (credential) {
+          try {
+            await visitor(request, false);
+          } catch (error) {
+            if (
+              !(error instanceof messaging.MessagingDomainError) ||
+              !['UNAUTHENTICATED', 'SESSION_EXPIRED'].includes(error.code)
+            )
+              throw error;
+            credential = undefined;
+          }
+        }
         const result = await messaging.createOrResumeVisitorSession(database.db, {
           organizationId: context.organizationId,
-          ...(cookieValue(request) ? { credential: cookieValue(request)! } : {}),
+          ...(credential ? { credential } : {}),
           digestKey,
           ...((request.body as { context?: messaging.StorefrontContextInput } | undefined)?.context
             ? { context: (request.body as { context: messaging.StorefrontContextInput }).context }
             : {}),
         });
-        let credential = result.credential;
-        let session = result.session;
-        const authenticated = await auth.api.getSession({ headers: toHeaders(request.headers) });
-        if (authenticated?.user?.id) {
-          const current = await messaging.authenticateVisitorCredential(database.db, {
-            organizationId: context.organizationId,
-            credential,
-            digestKey,
-            touch: false,
-          });
-          const linked = await messaging.linkVisitorToAuthenticatedUser(database.db, {
-            visitor: current,
-            userId: authenticated.user.id,
-            digestKey,
-          });
-          if (linked.credential) {
-            credential = linked.credential;
-            session = linked.session;
-          }
-        }
-        setVisitorCookie(reply, config, credential, session.expiresAt);
+        setVisitorCookie(reply, config, result.credential, result.session.expiresAt);
         return reply.code(result.created ? 201 : 200).send({
           data: {
             config: await messaging.getStorefrontChatConfig(database.db, context.organizationId),
-            session,
+            session: result.session,
             conversation: result.conversation,
           },
         });
@@ -243,6 +246,46 @@ export function registerStorefrontMessagingRoutes(
       return fail(reply, error, request.id);
     }
   });
+
+  app.post(
+    '/storefront/v1/chat/conversations/:conversationId/account-support',
+    {
+      schema: {
+        params: Type.Object({ conversationId: UUID }),
+        body: Type.Object({ orderId: Type.Optional(UUID) }, { additionalProperties: false }),
+      },
+    },
+    async (request, reply) => {
+      const origin = new URL(config.storefrontBaseUrl).origin;
+      if (request.headers.origin !== origin || request.headers['sec-fetch-site'] === 'cross-site')
+        return reply
+          .code(403)
+          .send({ error: { code: 'ORIGIN_REJECTED', message: 'Request origin is not trusted.' } });
+      try {
+        const principal = await visitor(request, false);
+        if (limited(reply, 'account-support:' + principal.sessionId, 10, 60_000, request.id))
+          return;
+        const { conversationId } = request.params as { conversationId: string };
+        await messaging.getVisitorConversation(database.db, principal, conversationId);
+        const owner = await requireShopperAccount(request, shopper, config.betterAuthSecret);
+        const { orderId } = request.body as { orderId?: string };
+        if (orderId) await getShopperOrder(database.db, owner, orderId);
+        await recordShopperSupportConversation(database.db, owner, conversationId, orderId);
+        return { data: { accepted: true } };
+      } catch (error) {
+        if (error instanceof CheckoutError || error instanceof CheckoutRequestError)
+          return reply
+            .code(error instanceof CheckoutError ? checkoutDomainStatus(error.code) : error.status)
+            .send({
+              error: {
+                code: error.code,
+                message: 'Account support context could not be attached.',
+              },
+            });
+        return fail(reply, error, request.id);
+      }
+    },
+  );
 
   app.get('/storefront/v1/chat/conversations/current', async (request, reply) => {
     try {
@@ -621,24 +664,49 @@ export function registerStorefrontMessagingRoutes(
 
   app.get(
     '/storefront/v1/chat/events',
-    { schema: { querystring: Type.Object({ cursor: Type.Optional(Type.String({ pattern: '^[0-9]+$' })) }) } },
+    {
+      schema: {
+        querystring: Type.Object({
+          cursor: Type.Optional(Type.String({ pattern: '^[0-9]{1,19}$' })),
+        }),
+      },
+    },
     async (request, reply) => {
       try {
         let principal = await visitor(request, false);
         const active = activeStreams.get(principal.sessionId) ?? 0;
         if (active >= 1)
           return reply.code(429).send({
-            error: { code: 'RATE_LIMITED', message: 'A chat event stream is already active.', requestId: request.id },
+            error: {
+              code: 'RATE_LIMITED',
+              message: 'A chat event stream is already active.',
+              requestId: request.id,
+            },
           });
         const query = request.query as { cursor?: string };
         let cursor =
-          query.cursor ??
-          (typeof request.headers['last-event-id'] === 'string' ? request.headers['last-event-id'] : '0');
-        await messaging.listVisitorRealtimeEvents(database.db, { visitor: principal, after: cursor, limit: 1 });
+          (typeof request.headers['last-event-id'] === 'string'
+            ? request.headers['last-event-id']
+            : query.cursor) ?? '0';
+        await messaging.listVisitorRealtimeEvents(database.db, {
+          visitor: principal,
+          after: cursor,
+          limit: 1,
+        });
+        const streamKey = principal.sessionId;
+        const activeCount = activeStreams.get(streamKey) ?? 0;
+        if (activeCount >= 1)
+          return reply.code(429).send({
+            error: {
+              code: 'RATE_LIMITED',
+              message: 'Too many active chat event streams.',
+              requestId: request.id,
+            },
+          });
         const controller = new AbortController();
         streamControllers.add(controller);
-        activeStreams.set(principal.sessionId, active + 1);
-        request.raw.once('close', () => controller.abort());
+        activeStreams.set(streamKey, activeCount + 1);
+        reply.raw.once('close', () => controller.abort());
         reply.hijack();
         reply.raw.writeHead(200, {
           'content-type': 'text/event-stream; charset=utf-8',
@@ -661,8 +729,13 @@ export function registerStorefrontMessagingRoutes(
               after: cursor,
               limit: 100,
             });
+            if (events.length) await requireSupportShopper(request, principal);
             for (const event of events) {
-              if (!reply.raw.write(`id: ${event.cursor}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)) {
+              if (
+                !reply.raw.write(
+                  `id: ${event.cursor}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`,
+                )
+              ) {
                 controller.abort();
                 break;
               }
@@ -672,17 +745,20 @@ export function registerStorefrontMessagingRoutes(
               reply.raw.write(': keepalive\n\n');
               heartbeat = Date.now();
             }
-            await new Promise<void>((resolve) => {
-              const timer = setTimeout(resolve, 1000);
-              controller.signal.addEventListener('abort', () => {
-                clearTimeout(timer);
-                resolve();
-              }, { once: true });
-            });
+            await waitForPoll(1000, undefined, { signal: controller.signal }).catch(
+              (error: unknown) => {
+                if (!controller.signal.aborted) throw error;
+              },
+            );
           }
+        } catch {
+          if (!controller.signal.aborted)
+            request.log.warn('Website chat stream closed before the next event.');
         } finally {
           streamControllers.delete(controller);
-          activeStreams.set(principal.sessionId, Math.max(0, (activeStreams.get(principal.sessionId) ?? 1) - 1));
+          const remaining = (activeStreams.get(streamKey) ?? 1) - 1;
+          if (remaining > 0) activeStreams.set(streamKey, remaining);
+          else activeStreams.delete(streamKey);
           if (!reply.raw.destroyed) reply.raw.end();
         }
       } catch (error) {

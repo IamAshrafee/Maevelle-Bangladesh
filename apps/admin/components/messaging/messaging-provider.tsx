@@ -103,6 +103,15 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [filters, setFiltersState] = useState<InboxFilters>(initialFilters);
+  const inboxScope = useMemo(
+    () => ({ organizationId: context.organizationId, filters }),
+    [context.organizationId, filters],
+  );
+  const currentInboxScope = useRef(inboxScope);
+  currentInboxScope.current = inboxScope;
+  const inboxRequest = useRef(0);
+  const pagingInbox = useRef(false);
+  const olderHistoryLoaded = useRef(false);
   const [counts, setCounts] = useState<InboxCounts | null>(null);
   const [conversations, setConversations] = useState<readonly ConversationSummary[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -122,7 +131,12 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
   const markReadInFlightRef = useRef(new Set<string>());
   const selectedConversationRef = useRef<string | null>(selectedConversationId);
   const selectionGenerationRef = useRef(0);
-  if (selectedConversationRef.current !== selectedConversationId) {
+  const selectedOrganizationRef = useRef(context.organizationId);
+  if (
+    selectedConversationRef.current !== selectedConversationId ||
+    selectedOrganizationRef.current !== context.organizationId
+  ) {
+    selectedOrganizationRef.current = context.organizationId;
     selectedConversationRef.current = selectedConversationId;
     selectionGenerationRef.current += 1;
   }
@@ -145,49 +159,49 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
   );
 
   const setFilters = useCallback((value: InboxFilters) => {
+    if (value === currentInboxScope.current.filters) return;
+    inboxRequest.current += 1;
     setFiltersState(value);
     setNextCursor(null);
+    setInboxState('loading');
   }, []);
 
-  const refreshInbox = useCallback(async () => {
-    setInboxState('loading');
-    try {
-      const [page, nextCounts] = await Promise.all([
-        api.listConversations(filters),
-        api.getInboxCounts(),
-      ]);
-      setConversations(page.data);
-      setNextCursor(page.pagination.nextCursor);
-      setCounts(nextCounts);
-      setInboxError('');
-      setInboxState('ready');
-    } catch (error) {
-      setInboxError(friendlyError(error, 'The inbox could not be loaded.'));
-      setInboxState('error');
-    }
-  }, [filters]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setInboxState('loading');
-    void Promise.all([
-      api.listConversations(filters, undefined, controller.signal),
-      api.getInboxCounts(controller.signal),
-    ])
-      .then(([page, nextCounts]) => {
+  const refreshInbox = useCallback(
+    async (signal?: AbortSignal) => {
+      if (currentInboxScope.current !== inboxScope) return;
+      const request = ++inboxRequest.current;
+      const isCurrent = () =>
+        !signal?.aborted &&
+        request === inboxRequest.current &&
+        currentInboxScope.current === inboxScope;
+      if (signal) setInboxState('loading');
+      try {
+        const [page, nextCounts] = await Promise.all([
+          api.listConversations(inboxScope.filters, undefined, signal),
+          api.getInboxCounts(signal),
+        ]);
+        if (!isCurrent()) return;
         setConversations(page.data);
         setNextCursor(page.pagination.nextCursor);
         setCounts(nextCounts);
         setInboxError('');
         setInboxState('ready');
-      })
-      .catch((error) => {
-        if (error instanceof DOMException && error.name === 'AbortError') return;
+      } catch (error) {
+        if (!isCurrent()) return;
         setInboxError(friendlyError(error, 'The inbox could not be loaded.'));
         setInboxState('error');
-      });
+      }
+    },
+    [inboxScope],
+  );
+  const refreshCurrentInbox = useRef(refreshInbox);
+  refreshCurrentInbox.current = refreshInbox;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void refreshInbox(controller.signal);
     return () => controller.abort();
-  }, [context.organizationId, filters]);
+  }, [refreshInbox]);
 
   const refreshConversation = useCallback(async () => {
     if (!selectedConversationId) return;
@@ -200,7 +214,7 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
       if (!operationIsCurrent(operation)) return;
       setConversation(detail);
       setMessages((current) => mergeMessages(current, page.data));
-      setMessageCursor(page.pagination.nextCursor);
+      if (!olderHistoryLoaded.current) setMessageCursor(page.pagination.nextCursor);
       setPendingMessages((current) =>
         current.filter(
           (pending) =>
@@ -225,6 +239,7 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
     setMessages([]);
     setPendingMessages([]);
     setMessageCursor(null);
+    olderHistoryLoaded.current = false;
     lastMarkedSequenceRef.current = null;
     markReadInFlightRef.current.clear();
     if (!selectedConversationId) {
@@ -232,25 +247,27 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
       return;
     }
     const controller = new AbortController();
+    const operation = operationFor(selectedConversationId);
     setConversationState('loading');
     void Promise.all([
       api.getConversation(selectedConversationId, controller.signal),
       api.listMessages(selectedConversationId, undefined, controller.signal),
     ])
       .then(([detail, page]) => {
+        if (controller.signal.aborted || !operationIsCurrent(operation)) return;
         setConversation(detail);
-        setMessages(page.data);
-        setMessageCursor(page.pagination.nextCursor);
+        setMessages((current) => mergeMessages(page.data, current));
+        if (!olderHistoryLoaded.current) setMessageCursor(page.pagination.nextCursor);
         setConversationError('');
         setConversationState('ready');
       })
       .catch((error) => {
-        if (error instanceof DOMException && error.name === 'AbortError') return;
+        if (controller.signal.aborted || !operationIsCurrent(operation)) return;
         setConversationError(friendlyError(error, 'The conversation could not be loaded.'));
         setConversationState('error');
       });
     return () => controller.abort();
-  }, [context.organizationId, selectedConversationId]);
+  }, [context.organizationId, operationFor, operationIsCurrent, selectedConversationId]);
 
   useEffect(() => {
     setConversations([]);
@@ -259,16 +276,21 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
     setPendingMessages([]);
   }, [context.organizationId]);
 
+  const refreshSelectedConversation = useRef(false);
   const onRealtimeEvent = useCallback(
     (event: MessagingEvent) => {
-      if (refreshTimer.current) clearTimeout(refreshTimer.current);
+      if (!event.conversationId || event.conversationId === selectedConversationId)
+        refreshSelectedConversation.current = true;
+      if (refreshTimer.current) return;
       refreshTimer.current = setTimeout(() => {
-        void refreshInbox();
-        if (!event.conversationId || event.conversationId === selectedConversationId)
-          void refreshConversation();
+        refreshTimer.current = null;
+        const refreshSelected = refreshSelectedConversation.current;
+        refreshSelectedConversation.current = false;
+        void refreshCurrentInbox.current();
+        if (refreshSelected) void refreshConversation();
       }, 180);
     },
-    [refreshConversation, refreshInbox, selectedConversationId],
+    [refreshConversation, selectedConversationId],
   );
   const onReplayReset = useCallback(() => {
     void refreshInbox();
@@ -283,8 +305,10 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
   useEffect(
     () => () => {
       if (refreshTimer.current) clearTimeout(refreshTimer.current);
+      refreshTimer.current = null;
+      refreshSelectedConversation.current = false;
     },
-    [],
+    [context.organizationId, selectedConversationId],
   );
 
   const selectConversation = useCallback(
@@ -298,9 +322,12 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
   );
 
   const loadMoreConversations = useCallback(async () => {
-    if (!nextCursor) return;
+    if (!nextCursor || pagingInbox.current) return;
+    pagingInbox.current = true;
+    const request = inboxRequest.current;
     try {
-      const page = await api.listConversations(filters, nextCursor);
+      const page = await api.listConversations(inboxScope.filters, nextCursor);
+      if (request !== inboxRequest.current || currentInboxScope.current !== inboxScope) return;
       setConversations((current) => {
         const byId = new Map(current.map((item) => [item.id, item]));
         for (const item of page.data) byId.set(item.id, item);
@@ -308,13 +335,16 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
       });
       setNextCursor(page.pagination.nextCursor);
     } catch (error) {
+      if (request !== inboxRequest.current || currentInboxScope.current !== inboxScope) return;
       toast.add({
         title: 'Could not load more conversations',
         description: friendlyError(error, 'Try again.'),
         type: 'error',
       });
+    } finally {
+      pagingInbox.current = false;
     }
-  }, [filters, nextCursor]);
+  }, [inboxScope, nextCursor]);
 
   const loadOlderMessages = useCallback(async () => {
     if (!selectedConversationId || !messageCursor) return;
@@ -322,6 +352,7 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
     try {
       const page = await api.listMessages(selectedConversationId, messageCursor);
       if (!operationIsCurrent(operation)) return;
+      olderHistoryLoaded.current = true;
       setMessages((current) => mergeMessages(page.data, current));
       setMessageCursor(page.pagination.nextCursor);
     } catch (error) {
@@ -376,6 +407,7 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
         try {
           const page = await api.listMessages(selectedConversationId, currentCursor);
           if (!operationIsCurrent(operation)) return false;
+          olderHistoryLoaded.current = true;
           setMessages((current) => mergeMessages(page.data, current));
           setMessageCursor(page.pagination.nextCursor);
           currentCursor = page.pagination.nextCursor;

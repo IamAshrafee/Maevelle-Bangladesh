@@ -22,7 +22,7 @@ type Session = {
 type SessionPayload = { session?: Session };
 type Index = { token: string; expiresAt: number }[];
 
-function deviceLabel(agent: string | null | undefined) {
+export function shopperDeviceLabel(agent: string | null | undefined) {
   if (!agent) return 'Unknown browser';
   const browser = /Edg\//.test(agent)
     ? 'Edge'
@@ -58,7 +58,10 @@ function parse<T>(value: unknown): T | undefined {
   }
 }
 
-async function sessions(options: AuthStorageOptions, owner: ShopperSecurityOwner) {
+export async function readShopperSessions(
+  options: AuthStorageOptions,
+  owner: { userId: string; sessionVersion?: number },
+) {
   const storage = createAuthSecondaryStorage(options);
   const index = parse<Index>(await storage.get('active-sessions-' + owner.userId)) ?? [];
   const active = await Promise.all(
@@ -88,14 +91,14 @@ export function listShopperSecuritySessions(
     owner,
     false,
     async (tx): Promise<ShopperActiveSession[]> => {
-      const known = await sessions(
+      const known = await readShopperSessions(
         { ...options, database: { ...options.database, db: tx } },
         owner,
       );
       return known
         .map(({ session, keyHash }) => ({
           id: session.id,
-          label: deviceLabel(session.userAgent),
+          label: shopperDeviceLabel(session.userAgent),
           current: keyHash === owner.sessionKeyHash,
           lastActiveAt: session.updatedAt ?? null,
           expiresAt: session.expiresAt,
@@ -116,7 +119,10 @@ export function revokeShopperSecuritySession(
   id: string,
 ) {
   return shopperSecurityTransaction(options.database.db, owner, false, async (tx) => {
-    const known = await sessions({ ...options, database: { ...options.database, db: tx } }, owner);
+    const known = await readShopperSessions(
+      { ...options, database: { ...options.database, db: tx } },
+      owner,
+    );
     const target = known.find(({ session }) => session.id === id);
     if (!target || target.keyHash === owner.sessionKeyHash)
       throw new CheckoutError('NOT_FOUND', 'This other session is no longer active.');

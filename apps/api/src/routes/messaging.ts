@@ -1,3 +1,4 @@
+import { setTimeout as waitForPoll } from 'node:timers/promises';
 import type { FastifyInstance } from 'fastify';
 import { Type } from 'typebox';
 
@@ -10,10 +11,7 @@ import {
   MediaDomainError,
 } from '@maevelle/database/media';
 import * as messaging from '@maevelle/database/messaging';
-import {
-  createMediaObjectKey,
-  type ObjectStoragePort,
-} from '@maevelle/media';
+import { createMediaObjectKey, type ObjectStoragePort } from '@maevelle/media';
 
 import { storeLocalMediaUpload } from './media-upload-stream.js';
 import { registerOperationalMessagingRoutes } from './messaging-operations.js';
@@ -51,7 +49,7 @@ export function registerMessagingRoutes(
 ): void {
   const activeByMembership = new Map<string, number>();
   const controllers = new Set<AbortController>();
-  app.addHook('onClose', async () => {
+  app.addHook('preClose', async () => {
     for (const controller of controllers) controller.abort();
   });
   app.addHook('preHandler', async (request, reply) => {
@@ -726,7 +724,9 @@ export function registerMessagingRoutes(
     '/admin/messaging/events',
     {
       schema: {
-        querystring: Type.Object({ cursor: Type.Optional(Type.String({ pattern: '^[0-9]+$' })) }),
+        querystring: Type.Object({
+          cursor: Type.Optional(Type.String({ pattern: '^[0-9]{1,19}$' })),
+        }),
       },
     },
     async (request, reply) => {
@@ -750,10 +750,9 @@ export function registerMessagingRoutes(
         });
       const query = request.query as { cursor?: string };
       let cursor =
-        query.cursor ??
         (typeof request.headers['last-event-id'] === 'string'
           ? request.headers['last-event-id']
-          : '0');
+          : query.cursor) ?? '0';
       try {
         await messaging.listRealtimeEvents(database.db, {
           organizationId: context.organizationId,
@@ -765,10 +764,20 @@ export function registerMessagingRoutes(
       } catch (error) {
         return fail(reply, error, request.id);
       }
+      const streamKey = context.membershipId;
+      const activeCount = activeByMembership.get(streamKey) ?? 0;
+      if (activeCount >= 3)
+        return reply.code(429).send({
+          error: {
+            code: 'RATE_LIMITED',
+            message: 'Too many active chat event streams.',
+            requestId: request.id,
+          },
+        });
       const controller = new AbortController();
       controllers.add(controller);
-      activeByMembership.set(context.membershipId, current + 1);
-      request.raw.once('close', () => controller.abort());
+      activeByMembership.set(streamKey, activeCount + 1);
+      reply.raw.once('close', () => controller.abort());
       reply.hijack();
       reply.raw.writeHead(200, {
         'content-type': 'text/event-stream; charset=utf-8',
@@ -815,17 +824,11 @@ export function registerMessagingRoutes(
             reply.raw.write(': keepalive\n\n');
             heartbeat = Date.now();
           }
-          await new Promise<void>((resolve) => {
-            const timer = setTimeout(resolve, 1000);
-            controller.signal.addEventListener(
-              'abort',
-              () => {
-                clearTimeout(timer);
-                resolve();
-              },
-              { once: true },
-            );
-          });
+          await waitForPoll(1000, undefined, { signal: controller.signal }).catch(
+            (error: unknown) => {
+              if (!controller.signal.aborted) throw error;
+            },
+          );
         }
       } catch (error) {
         request.log.warn(
@@ -838,10 +841,9 @@ export function registerMessagingRoutes(
         );
       } finally {
         controllers.delete(controller);
-        activeByMembership.set(
-          context.membershipId,
-          Math.max(0, (activeByMembership.get(context.membershipId) ?? 1) - 1),
-        );
+        const remaining = (activeByMembership.get(streamKey) ?? 1) - 1;
+        if (remaining > 0) activeByMembership.set(streamKey, remaining);
+        else activeByMembership.delete(streamKey);
         if (!reply.raw.destroyed) reply.raw.end();
       }
     },

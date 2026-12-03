@@ -1,5 +1,7 @@
 'use client';
 
+import { AccountSupportButton } from './account-support-button';
+
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { AccountLayout } from './account-layout';
@@ -269,6 +271,9 @@ export function ShopperAccount({
             {error}
           </p>
         )}
+        <div className="mt-5">
+          <AccountSupportButton />
+        </div>
       </section>
     </main>
   );

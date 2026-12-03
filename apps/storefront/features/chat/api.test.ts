@@ -26,7 +26,14 @@ describe('chat event stream', () => {
         controller.close();
       },
     });
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status: 200 })));
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }),
+        ),
+    );
     const received: MessagingEvent[] = [];
 
     await streamChatEvents({
@@ -40,6 +47,24 @@ describe('chat event stream', () => {
       expect.objectContaining({ credentials: 'include' }),
     );
     expect(received).toEqual([event]);
+  });
+
+  it('rejects a successful HTML response in place of an event stream', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response('<h1>Sign in</h1>', { headers: { 'content-type': 'text/html' } }),
+        ),
+    );
+    await expect(
+      streamChatEvents({
+        cursor: null,
+        signal: new AbortController().signal,
+        onEvent: () => undefined,
+      }),
+    ).rejects.toMatchObject({ code: 'STREAM_UNAVAILABLE' });
   });
 
   it('preserves backend cursor-expiry errors for canonical resync', async () => {
@@ -68,7 +93,10 @@ describe('chat event stream', () => {
   });
 
   it('safely ignores keepalive comments and malformed JSON frames', async () => {
-    const raw = ': keepalive\r\n\r\nid: 41\r\ndata: {invalid-json\r\n\r\nid: 42\r\ndata: ' + JSON.stringify(event) + '\r\n\r\n';
+    const raw =
+      ': keepalive\r\n\r\nid: 41\r\ndata: {invalid-json\r\n\r\nid: 42\r\ndata: ' +
+      JSON.stringify(event) +
+      '\r\n\r\n';
     const encoded = new TextEncoder().encode(raw);
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -76,7 +104,14 @@ describe('chat event stream', () => {
         controller.close();
       },
     });
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status: 200 })));
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }),
+        ),
+    );
     const received: MessagingEvent[] = [];
 
     await streamChatEvents({

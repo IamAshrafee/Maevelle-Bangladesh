@@ -959,6 +959,7 @@ export async function listEmailNotifications(
     sourceId?: string;
     customerId?: string;
     recipient?: string;
+    canSearchShopperRecipient?: boolean;
     triggerType?: string;
     provider?: string;
     createdAfter?: string;
@@ -976,12 +977,12 @@ export async function listEmailNotifications(
       and (${input.notificationType ?? null}::text is null or n.notification_type=${input.notificationType ?? null})
       and (${input.sourceId ?? null}::uuid is null or n.source_id=${input.sourceId ?? null}::uuid)
       and (${input.customerId ?? null}::uuid is null or n.customer_id=${input.customerId ?? null}::uuid)
-      and (${input.recipient ?? null}::text is null or lower(n.intended_recipient)=lower(${input.recipient ?? null}))
+      and (${input.recipient ?? null}::text is null or ((${input.canSearchShopperRecipient ?? true} or n.source_domain<>'shopper_auth') and lower(n.intended_recipient)=lower(${input.recipient ?? null})))
       and (${input.triggerType ?? null}::text is null or n.trigger_type=${input.triggerType ?? null})
       and (${input.provider ?? null}::text is null or n.provider=${input.provider ?? null})
       and (${input.createdAfter ?? null}::timestamptz is null or n.created_at>=${input.createdAfter ?? null}::timestamptz)
       and (${input.createdBefore ?? null}::timestamptz is null or n.created_at<${input.createdBefore ?? null}::timestamptz)
-      and (${search}::text is null or n.rendered_subject ilike ${search} or n.intended_recipient ilike ${search})
+      and (${search}::text is null or n.rendered_subject ilike ${search} or ((${input.canSearchShopperRecipient ?? true} or n.source_domain<>'shopper_auth') and n.intended_recipient ilike ${search}))
     order by n.created_at desc,n.id desc limit ${input.pageSize} offset ${offset}`.execute(db);
   const totalItems = Number(rows.rows[0]?.total_count ?? 0);
   return {

@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { useAdminCapability } from '@/components/admin-capabilities';
 import { fetchApiData } from '@/lib/api';
 
 interface CustomerTimelineSectionProps {
@@ -35,12 +36,13 @@ export function CustomerTimelineSection({
   customerId,
   customerVersion,
 }: CustomerTimelineSectionProps) {
+  const canSeeSecurity = useAdminCapability('customers.shopper.security.view');
   const [events, setEvents] = useState<readonly CustomerTimelineEventDto[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [filterCategory, setFilterCategory] = useState<
-    'ALL' | 'ORDERS' | 'RESTRICTIONS' | 'NOTES' | 'COMM'
+    'ALL' | 'ORDERS' | 'RESTRICTIONS' | 'NOTES' | 'COMM' | 'SECURITY'
   >('ALL');
   const [channel, setChannel] = useState('ALL');
   const [draftSearch, setDraftSearch] = useState('');
@@ -178,6 +180,15 @@ export function CustomerTimelineSection({
             Communications
           </Button>
         </div>
+        {canSeeSecurity && (
+          <Button
+            size="sm"
+            variant={filterCategory === 'SECURITY' ? 'default' : 'ghost'}
+            onClick={() => setFilterCategory('SECURITY')}
+          >
+            Account security
+          </Button>
+        )}
       </div>
 
       <div className="p-6">
@@ -329,10 +340,11 @@ export function CustomerTimelineSection({
 }
 
 const TIMELINE_CATEGORIES: Record<
-  'ALL' | 'ORDERS' | 'RESTRICTIONS' | 'NOTES' | 'COMM',
+  'ALL' | 'ORDERS' | 'RESTRICTIONS' | 'NOTES' | 'COMM' | 'SECURITY',
   readonly CustomerTimelineEventTypeDto[]
 > = {
   ALL: [],
+  SECURITY: ['SHOPPER_SECURITY'],
   ORDERS: [
     'ORDER_PLACED',
     'ORDER_CONFIRMED',

@@ -11,6 +11,7 @@ export async function getCustomerTimeline(
     limit?: number;
     offset?: number;
     cursor?: string;
+    includeShopperSecurity?: boolean;
     eventTypes?: readonly CustomerTimelineEventType[];
     channel?: 'FACEBOOK' | 'INSTAGRAM' | 'WEBSITE' | 'EMAIL' | 'SMS';
     from?: Date;
@@ -83,6 +84,16 @@ export async function getCustomerTimeline(
         and a.target_id in (select id from customer_scope)
         and a.action in ('customers.customer.address_added','customers.customer.address_updated',
           'customers.customer.address_removed','customers.customer.address_default_changed')
+
+      union all
+
+      select a.event_id::text,'SHOPPER_SECURITY',
+        initcap(replace(replace(a.action,'shopper.account.',''),'_',' ')),null,a.created_at,
+        case when a.metadata->>'source'='SHOPPER' then 'SHOPPER' else 'STAFF' end,
+        a.actor_id::text,'shopper.account',a.target_id::text,null::jsonb
+      from audit.audit_events a
+      where ${options?.includeShopperSecurity ?? false} and a.organization_id=${organizationId}::uuid and a.target_type='shopper.account'
+        and a.metadata->>'customerId' in (select id::text from customer_scope)
 
       union all
 

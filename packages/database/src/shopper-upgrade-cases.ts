@@ -77,4 +77,27 @@ export const shopperUpgradeCases = {
       assert.equal(policies.rows[0]?.count, 2);
     },
   },
+  '3251_shopper_support': {
+    async before(db) {
+      const existing = await sql<{
+        present: boolean;
+      }>`select to_regclass('customers.shopper_support_cases') is not null present`.execute(db);
+      assert.equal(existing.rows[0]?.present, false);
+    },
+    async after(db, organizationId) {
+      const existing = await sql<{ lastSignIn: Date | null; mobile: string }>`
+        select shopper.shopper_last_sign_in_at "lastSignIn",account.shopper_contact_mobile mobile
+        from iam.users shopper join customers.customer_accounts account on account.user_id=shopper.id
+        where shopper.auth_realm='SHOPPER' and shopper.shopper_organization_id=${organizationId}::uuid and shopper.email_normalized=${fixtureEmail}`.execute(
+        db,
+      );
+      assert.deepEqual(existing.rows[0], { lastSignIn: null, mobile: '+8801712345678' });
+      const permissions = await sql<{
+        count: number;
+      }>`select count(*)::int count from iam.capability_definitions where capability_code like 'customers.shopper.%'`.execute(
+        db,
+      );
+      assert.equal(permissions.rows[0]?.count, 3);
+    },
+  },
 } satisfies Record<string, UpgradeCase>;

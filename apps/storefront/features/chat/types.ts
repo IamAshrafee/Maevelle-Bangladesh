@@ -10,6 +10,7 @@ export interface PendingMessage {
   readonly clientMessageId: string;
   readonly idempotencyKey: string;
   readonly text: string | null;
+  readonly context?: ChatPageContext;
   readonly previewUrls: readonly string[];
   readonly attachmentIds: readonly string[];
   readonly createdAt: string;
@@ -48,4 +49,3 @@ export type ComposerSubmitOutcome = 'accepted' | 'pending' | 'not-queued';
 export function shouldClearComposerDraft(outcome: ComposerSubmitOutcome): boolean {
   return outcome === 'accepted' || outcome === 'pending';
 }
-

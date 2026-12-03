@@ -1,5 +1,6 @@
 'use client';
 
+import { AccountSupportButton } from '../account-support-button';
 import { useState } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -23,6 +24,9 @@ export function EmailChangeConfirmation({ requestId }: { requestId?: string | un
         >
           Profile &amp; Security
         </Link>
+        <div className="mt-3">
+          <AccountSupportButton />
+        </div>
       </main>
     );
   return (

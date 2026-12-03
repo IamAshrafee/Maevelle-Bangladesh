@@ -1,5 +1,7 @@
 'use client';
 
+import { AccountSupportButton } from './account-support-button';
+
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -142,6 +144,9 @@ export function ShopperEmailLink({
           >
             Go to sign in
           </Link>
+        </div>
+        <div className="mt-5">
+          <AccountSupportButton />
         </div>
       </section>
     </main>

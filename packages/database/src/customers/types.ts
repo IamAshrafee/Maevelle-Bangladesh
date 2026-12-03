@@ -77,6 +77,7 @@ export type CustomerTimelineEventType =
   | 'CUSTOMER_CREATED'
   | 'CUSTOMER_UPDATED'
   | 'ADDRESS_BOOK_UPDATED'
+  | 'SHOPPER_SECURITY'
   | 'ORDER_PLACED'
   | 'ORDER_CONFIRMED'
   | 'ORDER_DELIVERED'

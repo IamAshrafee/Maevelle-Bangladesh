@@ -5,9 +5,14 @@ import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { subscribeShopperTransitions } from '@/lib/auth/shopper-transitions';
 import { ChatCheckIcon } from '@/components/ui/icons';
 
-import { currentChatPageContext, subscribeToChatContext } from './page-context';
+import {
+  currentChatPageContext,
+  subscribeToChatContext,
+  subscribeToSupportOpen,
+} from './page-context';
 
 const ChatPanel = dynamic(() => import('./chat-panel').then((module) => module.ChatPanel), {
   loading: () => null,
@@ -20,7 +25,30 @@ export function StorefrontChat() {
   const [loaded, setLoaded] = useState(false);
   const [unread, setUnread] = useState(0);
   const [contextVersion, setContextVersion] = useState(0);
-  const closeChat = useCallback(() => setOpen(false), []);
+  const [supportRequest, setSupportRequest] = useState<{ orderId?: string } | null>(null);
+  useEffect(
+    () =>
+      subscribeToSupportOpen((orderId) => {
+        setSupportRequest(orderId ? { orderId } : {});
+        setLoaded(true);
+        setOpen(true);
+      }),
+    [],
+  );
+  useEffect(
+    () =>
+      subscribeShopperTransitions(() => {
+        setOpen(false);
+        setLoaded(false);
+        setSupportRequest(null);
+        setUnread(0);
+      }),
+    [],
+  );
+  const closeChat = useCallback(() => {
+    setOpen(false);
+    setSupportRequest(null);
+  }, []);
   const onUnreadChange = useCallback((count: number) => setUnread(count), []);
 
   useEffect(() => subscribeToChatContext(() => setContextVersion((value) => value + 1)), []);
@@ -32,6 +60,7 @@ export function StorefrontChat() {
       {loaded && (
         <ChatPanel
           context={context}
+          supportRequest={supportRequest}
           onClose={closeChat}
           onUnreadChange={onUnreadChange}
           open={open}

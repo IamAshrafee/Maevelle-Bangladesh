@@ -77,7 +77,8 @@ export const notificationEventCatalog: readonly NotificationEventDefinition[] = 
     'messaging.inbox.view_assigned',
     'New customer message',
     'A customer conversation needs attention.',
-    (id, payload) => `/messaging/conversations/${payloadId(payload, 'conversationId', id)}`,
+    (id, payload) =>
+      `/messaging?conversation=${encodeURIComponent(payloadId(payload, 'conversationId', id))}`,
     'HIGH',
     'OPERATIONAL',
   ),
@@ -87,7 +88,8 @@ export const notificationEventCatalog: readonly NotificationEventDefinition[] = 
     'messaging.inbox.view_assigned',
     'Conversation assigned',
     'A customer conversation was assigned to you.',
-    (id, payload) => `/messaging/conversations/${payloadId(payload, 'conversationId', id)}`,
+    (id, payload) =>
+      `/messaging?conversation=${encodeURIComponent(payloadId(payload, 'conversationId', id))}`,
     'HIGH',
     'OPERATIONAL',
   ),
@@ -97,7 +99,8 @@ export const notificationEventCatalog: readonly NotificationEventDefinition[] = 
     'messaging.follow_ups.manage',
     'Conversation follow-up due',
     'A scheduled customer conversation follow-up is due.',
-    (id, payload) => `/messaging/conversations/${payloadId(payload, 'conversationId', id)}`,
+    (id, payload) =>
+      `/messaging?conversation=${encodeURIComponent(payloadId(payload, 'conversationId', id))}`,
     'HIGH',
     'OPERATIONAL',
   ),

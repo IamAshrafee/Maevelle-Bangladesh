@@ -40,7 +40,8 @@ async function responseError(response: Response): Promise<ChatApiError> {
   return new ChatApiError(
     response.status,
     body?.error?.code ?? 'REQUEST_FAILED',
-    body?.error?.message ?? (text.trim() ? text.trim().slice(0, 200) : 'The request could not be completed.'),
+    body?.error?.message ??
+      (text.trim() ? text.trim().slice(0, 200) : 'The request could not be completed.'),
     Number.isFinite(retry) && retry > 0 ? retry : null,
   );
 }
@@ -95,6 +96,21 @@ export const chatApi = {
       `${ROOT}/session`,
       json('POST', { context: wireContext(context) }),
     ),
+  attachAccountSupport: (
+    conversationId: string,
+    partition: string,
+    data: { orderId?: string },
+    signal: AbortSignal,
+  ) =>
+    envelope<{ accepted: boolean }>(
+      `${ROOT}/conversations/${encodeURIComponent(conversationId)}/account-support`,
+      {
+        method: 'POST',
+        signal,
+        headers: { 'content-type': 'application/json', 'x-shopper-partition': partition },
+        body: JSON.stringify(data),
+      },
+    ),
   currentConversation: () => envelope<StorefrontConversationView>(`${ROOT}/conversations/current`),
   startConversation: (context: ChatPageContext) =>
     envelope<StorefrontConversationView>(
@@ -111,12 +127,18 @@ export const chatApi = {
     if (!response.ok) throw await responseError(response);
     const text = await response.text();
     if (!text || !text.trim()) {
-      return { data: [], pagination: { hasMore: false, nextCursor: null } } as CursorPage<MessageView>;
+      return {
+        data: [],
+        pagination: { hasMore: false, nextCursor: null },
+      } as CursorPage<MessageView>;
     }
     try {
       return JSON.parse(text) as CursorPage<MessageView>;
     } catch {
-      return { data: [], pagination: { hasMore: false, nextCursor: null } } as CursorPage<MessageView>;
+      return {
+        data: [],
+        pagination: { hasMore: false, nextCursor: null },
+      } as CursorPage<MessageView>;
     }
   },
   send: (
@@ -236,6 +258,7 @@ export async function uploadChatImage(
 export async function streamChatEvents(input: {
   readonly cursor: string | null;
   readonly signal: AbortSignal;
+  readonly onOpen?: () => void;
   readonly onEvent: (event: MessagingEvent) => void;
 }): Promise<void> {
   const query = input.cursor ? `?cursor=${encodeURIComponent(input.cursor)}` : '';
@@ -246,8 +269,9 @@ export async function streamChatEvents(input: {
     signal: input.signal,
   });
   if (!response.ok) throw await responseError(response);
-  if (!response.body)
+  if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream'))
     throw new ChatApiError(502, 'STREAM_UNAVAILABLE', 'Live updates are unavailable.');
+  input.onOpen?.();
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = '';
   while (!input.signal.aborted) {

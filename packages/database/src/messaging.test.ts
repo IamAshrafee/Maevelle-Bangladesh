@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { sql } from 'kysely';
 
-import { createDatabase } from './index.js';
+import type { DatabaseClient } from './index.js';
+import { isolatedCartDatabase } from './testing/cart-fixture.js';
+import { runMigrations } from './migrate.js';
 import { createOrganization } from './platform.js';
 import * as messaging from './messaging/index.js';
 import * as facebook from './messaging/facebook.js';
@@ -14,10 +16,8 @@ import {
   trashUnusedMediaAsset,
 } from './media.js';
 
-const database = createDatabase({
-  connectionString: process.env.TEST_DATABASE_URL!,
-  maxConnections: 8,
-});
+let database: DatabaseClient;
+let fixture: Awaited<ReturnType<typeof isolatedCartDatabase>>;
 let organizationId: string;
 let otherOrganizationId: string;
 let actorId: string;
@@ -27,6 +27,9 @@ let identityId: string;
 let contactId: string;
 
 beforeAll(async () => {
+  fixture = await isolatedCartDatabase();
+  database = fixture.database;
+  await runMigrations(database.db);
   organizationId = (
     await createOrganization(database.db, {
       code: `msg-${crypto.randomUUID().slice(0, 8)}`,
@@ -75,7 +78,7 @@ beforeEach(async () => {
   }));
 });
 
-afterAll(async () => database.close());
+afterAll(async () => fixture?.close());
 
 const actor = () => ({
   organizationId,
@@ -131,10 +134,15 @@ it('keeps conversation attachments visible as media usage and out of trash', asy
     returning id::text`.execute(database.db);
   await sql`insert into messaging.message_attachments
     (organization_id,message_id,media_asset_id,position,kind,security_status)
-    values(${organizationId},${message.rows[0]!.id},${attached.id},0,'IMAGE','AVAILABLE')`.execute(database.db);
+    values(${organizationId},${message.rows[0]!.id},${attached.id},0,'IMAGE','AVAILABLE')`.execute(
+    database.db,
+  );
 
   const library = await listMediaLibrary(database.db, {
-    organizationId, page: 1, pageSize: 100, unused: true,
+    organizationId,
+    page: 1,
+    pageSize: 100,
+    unused: true,
   });
   expect(library.items.map((asset) => asset.id)).toContain(unused.id);
   expect(library.items.map((asset) => asset.id)).not.toContain(attached.id);
@@ -142,21 +150,33 @@ it('keeps conversation attachments visible as media usage and out of trash', asy
     (asset) => asset.id === attached.id,
   );
   expect(detail?.usages).toEqual([
-    expect.objectContaining({ domain: 'messaging', conversationId, label: 'Conversation attachment' }),
+    expect.objectContaining({
+      domain: 'messaging',
+      conversationId,
+      label: 'Conversation attachment',
+    }),
   ]);
-  await expect(trashUnusedMediaAsset(database.db, {
-    organizationId, assetId: attached.id,
-  })).rejects.toMatchObject({ code: 'MEDIA_IN_USE', details: { usageCount: 1 } });
-  expect(await bulkTrashMediaAssets(database.db, {
-    organizationId, assetIds: [attached.id, unused.id],
-  })).toMatchObject({ trashedCount: 1, inUseCount: 1, trashedAssetIds: [unused.id] });
+  await expect(
+    trashUnusedMediaAsset(database.db, {
+      organizationId,
+      assetId: attached.id,
+    }),
+  ).rejects.toMatchObject({ code: 'MEDIA_IN_USE', details: { usageCount: 1 } });
+  expect(
+    await bulkTrashMediaAssets(database.db, {
+      organizationId,
+      assetIds: [attached.id, unused.id],
+    }),
+  ).toMatchObject({ trashedCount: 1, inUseCount: 1, trashedAssetIds: [unused.id] });
   const states = await sql<{ id: string; status: string }>`select id::text,status
     from media.media_assets where organization_id=${organizationId}
       and id in (${attached.id}::uuid,${unused.id}::uuid)`.execute(database.db);
-  expect(states.rows).toEqual(expect.arrayContaining([
-    { id: attached.id, status: 'READY' },
-    { id: unused.id, status: 'TRASHED' },
-  ]));
+  expect(states.rows).toEqual(
+    expect.arrayContaining([
+      { id: attached.id, status: 'READY' },
+      { id: unused.id, status: 'TRASHED' },
+    ]),
+  );
 });
 
 it('rejects availability writes from a non-agent membership before changing state', async () => {
@@ -340,10 +360,16 @@ describe('messaging transactional core', () => {
     await processNotificationOutbox(database.db, 100);
     const attention = await sql<{
       rendered_body: string;
-    }>`select rendered_body from notifications.notifications where organization_id=${organizationId} and source_id=${replay.message.id} and notification_type='MESSAGING_INBOUND_ATTENTION'`.execute(
+      action_path: string;
+    }>`select rendered_body,action_path from notifications.notifications where organization_id=${organizationId} and source_id=${replay.message.id} and notification_type='MESSAGING_INBOUND_ATTENTION'`.execute(
       database.db,
     );
-    expect(attention.rows).toEqual([{ rendered_body: 'A customer conversation needs attention.' }]);
+    expect(attention.rows).toEqual([
+      {
+        rendered_body: 'A customer conversation needs attention.',
+        action_path: '/messaging?conversation=' + conversationId,
+      },
+    ]);
     expect(attention.rows[0]!.rendered_body).not.toContain('Replay me');
   });
 

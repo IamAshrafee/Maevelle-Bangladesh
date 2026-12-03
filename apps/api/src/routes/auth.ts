@@ -53,6 +53,7 @@ import { registerRecommendationRoutes } from './recommendations.js';
 import { registerWishlistRoutes } from './wishlist.js';
 import { registerAccountWishlistRoutes } from './account-wishlist.js';
 import { registerAccountWishlistShareRoutes } from './account-wishlist-shares.js';
+import { registerAdminShopperSupport } from './admin-shopper-support.js';
 import { registerAdminShopperAccounts } from './admin-shopper-accounts.js';
 import { registerShopperAuthRoutes } from './shopper-auth.js';
 import type { ShopperAuthEmailSender } from '../auth/shopper-auth.js';
@@ -187,6 +188,7 @@ export function registerAuthRoutes(
     shopperAuthEmailSender,
   );
   registerAdminShopperAccounts(app, database, auth, config, shopperAuthEmailSender);
+  registerAdminShopperSupport(app, database, auth, config, shopperAuthEmailSender);
   registerAccountWishlistRoutes(app, database, resolveShopper);
   registerAccountWishlistShareRoutes(
     app,
@@ -245,5 +247,5 @@ export function registerAuthRoutes(
   registerMessagingRoutes(app, database, auth, objectStorage);
   registerFacebookMessagingRoutes(app, database, auth, config);
   registerInstagramMessagingRoutes(app, database, auth, config);
-  registerStorefrontMessagingRoutes(app, database, auth, config, objectStorage);
+  registerStorefrontMessagingRoutes(app, database, config, objectStorage, resolveShopper);
 }

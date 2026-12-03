@@ -1,5 +1,7 @@
 'use client';
 
+import { AccountSupportButton } from '../account-support-button';
+
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -127,7 +129,10 @@ function Orders({
 
   return (
     <>
-      <h1 className="font-serif text-4xl font-semibold">My Orders</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="font-serif text-4xl font-semibold">My Orders</h1>
+        <AccountSupportButton />
+      </div>
       <form
         className="mt-6 grid gap-3 sm:grid-cols-[1fr_13rem_auto] sm:items-end"
         onSubmit={filter}

@@ -84,6 +84,19 @@ export async function getConversationCustomerContext(
       ? customer
       : {
           ...customer,
+          primaryEmail: customer.primaryEmail ? maskedEmail(customer.primaryEmail) : null,
+          primaryPhone: maskedPhone(customer.primaryPhone ?? null),
+          ...(customer.account?.user
+            ? {
+                account: {
+                  ...customer.account,
+                  user: {
+                    ...customer.account.user,
+                    email: maskedEmail(customer.account.user.email),
+                  },
+                },
+              }
+            : {}),
           phones: customer.phones.map((phone) => ({
             ...phone,
             phone: maskedPhone(phone.phone) ?? '',

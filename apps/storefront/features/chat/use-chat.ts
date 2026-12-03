@@ -8,12 +8,9 @@ import type {
 } from '@maevelle/contracts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { resolveShopperPartition } from '@/lib/auth/shopper-session';
 import { ChatApiError, chatApi, streamChatEvents, uploadChatImage } from './api';
-import {
-  mergeCanonicalMessages,
-  messageItems,
-  reconcilePending,
-} from './model';
+import { mergeCanonicalMessages, messageItems, reconcilePending } from './model';
 import type {
   AttachmentDraft,
   ChatPageContext,
@@ -25,8 +22,24 @@ import type {
 type Phase = 'idle' | 'initializing' | 'ready' | 'expired' | 'unavailable' | 'error';
 type Connection = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'offline' | 'standby';
 
-const CURSOR_KEY = 'maevelle_chat_event_cursor_v1';
-const CHANNEL_NAME = 'maevelle_storefront_chat_v1';
+const LIVE_REFRESH_INTERVAL_MS = 5_000;
+
+function readChatCursor(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function saveChatCursor(key: string, cursor: string | null) {
+  try {
+    if (cursor === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, cursor);
+  } catch {
+    // A visitor can still receive live messages when browser storage is blocked.
+  }
+}
 
 function friendlyError(error: unknown): string {
   if (typeof navigator !== 'undefined' && !navigator.onLine)
@@ -47,6 +60,7 @@ export function useChat(input: {
   readonly active: boolean;
   readonly open: boolean;
   readonly context: ChatPageContext;
+  readonly supportRequest?: { orderId?: string } | null;
   readonly onUnreadChange: (count: number) => void;
 }) {
   const [phase, setPhase] = useState<Phase>('idle');
@@ -54,6 +68,28 @@ export function useChat(input: {
   const [bootstrap, setBootstrap] = useState<StorefrontChatBootstrap | null>(null);
   const [config, setConfig] = useState<StorefrontChatConfig | null>(null);
   const [conversation, setConversation] = useState<StorefrontConversationView | null>(null);
+  const conversationId = conversation?.id;
+  const visitorSessionId = bootstrap?.session.id;
+  const currentConversationId = useRef<string | undefined>(undefined);
+  const refreshingConversation = useRef<string | undefined>(undefined);
+  const historyExtended = useRef(false);
+  const supportRequest = input.supportRequest;
+  useEffect(() => {
+    if (!supportRequest || !conversationId) return;
+    const abort = new AbortController();
+    void resolveShopperPartition(abort.signal)
+      .then((partition) => {
+        if (partition && !abort.signal.aborted)
+          return chatApi.attachAccountSupport(
+            conversationId,
+            partition,
+            supportRequest,
+            abort.signal,
+          );
+      })
+      .catch(() => {});
+    return () => abort.abort();
+  }, [conversationId, supportRequest]);
   const [messages, setMessages] = useState<readonly MessageView[]>([]);
   const [pending, setPending] = useState<readonly PendingMessage[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -73,11 +109,13 @@ export function useChat(input: {
 
   const loadLatest = useCallback(async (target: StorefrontConversationView) => {
     const page = await chatApi.messages(target.id);
-    if (!mounted.current) return;
+    if (!mounted.current || currentConversationId.current !== target.id) return;
     setMessages((existing) => mergeCanonicalMessages(existing, page.data));
     setPending((existing) => reconcilePending(existing, page.data));
-    setNextCursor(page.pagination.nextCursor);
-    setHasMore(page.pagination.hasMore);
+    if (!historyExtended.current) {
+      setNextCursor(page.pagination.nextCursor);
+      setHasMore(page.pagination.hasMore);
+    }
   }, []);
 
   const initialize = useCallback(async () => {
@@ -90,6 +128,8 @@ export function useChat(input: {
       if (!mounted.current) return;
       setBootstrap(next);
       setConfig(next.config);
+      currentConversationId.current = next.conversation?.id;
+      historyExtended.current = false;
       setConversation(next.conversation);
       readSequence.current = next.conversation?.lastReadSequence ?? '0';
       lastContextSignature.current = JSON.stringify(currentContext.current);
@@ -139,16 +179,23 @@ export function useChat(input: {
   }, [initialize, input.active, phase]);
 
   const refresh = useCallback(async () => {
-    if (!conversation) return;
+    if (!conversationId || refreshingConversation.current === conversationId) return;
+    refreshingConversation.current = conversationId;
     try {
-      const [nextConversation] = await Promise.all([
-        chatApi.currentConversation(),
-        loadLatest(conversation),
-      ]);
-      if (!mounted.current) return;
-      setConversation(nextConversation);
-      setError(null);
+      const next = await chatApi.currentConversation();
+      if (!mounted.current || currentConversationId.current !== conversationId) return;
+      if (next.id !== conversationId) {
+        currentConversationId.current = next.id;
+        historyExtended.current = false;
+        readSequence.current = next.lastReadSequence;
+        setMessages([]);
+        setPending([]);
+      }
+      setConversation(next);
+      await loadLatest(next);
+      if (mounted.current && currentConversationId.current === next.id) setError(null);
     } catch (cause) {
+      if (!mounted.current || currentConversationId.current !== conversationId) return;
       if (
         cause instanceof ChatApiError &&
         ['SESSION_EXPIRED', 'UNAUTHENTICATED'].includes(cause.code)
@@ -159,19 +206,27 @@ export function useChat(input: {
       } else {
         setError(friendlyError(cause));
       }
+    } finally {
+      if (refreshingConversation.current === conversationId)
+        refreshingConversation.current = undefined;
     }
-  }, [conversation, loadLatest]);
+  }, [conversationId, loadLatest]);
 
   const scheduleRefresh = useCallback(() => {
-    if (refreshTimer.current !== null) window.clearTimeout(refreshTimer.current);
-    refreshTimer.current = window.setTimeout(() => void refresh(), 120);
+    if (refreshTimer.current !== null) return;
+    refreshTimer.current = window.setTimeout(() => {
+      refreshTimer.current = null;
+      void refresh();
+    }, 120);
   }, [refresh]);
 
   useEffect(() => {
-    if (phase !== 'ready' || !conversation) return;
+    if (phase !== 'ready' || !visitorSessionId || !conversationId) return;
     const controller = new AbortController();
-    const channel =
-      typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(CHANNEL_NAME);
+    const scope = 'maevelle:website-chat:v2:' + visitorSessionId + ':' + conversationId;
+    const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(scope);
+    const locks = channel ? navigator.locks : undefined;
+    let cursor = readChatCursor(scope);
     channel?.addEventListener('message', scheduleRefresh);
 
     const connect = async () => {
@@ -179,99 +234,95 @@ export function useChat(input: {
       while (!controller.signal.aborted) {
         if (!navigator.onLine) {
           setConnection('offline');
-          await new Promise<void>((resolve) => {
-            const resume = () => resolve();
-            window.addEventListener('online', resume, {
-              once: true,
+        } else {
+          setConnection(attempt === 0 ? 'connecting' : 'reconnecting');
+          try {
+            await streamChatEvents({
+              cursor,
               signal: controller.signal,
+              onOpen: () => {
+                attempt = 0;
+                setConnection('connected');
+                scheduleRefresh();
+              },
+              onEvent: (event) => {
+                cursor = event.cursor;
+                saveChatCursor(scope, cursor);
+                channel?.postMessage({ type: 'invalidate' });
+                scheduleRefresh();
+              },
             });
-            controller.signal.addEventListener('abort', resume, { once: true });
-          });
-          continue;
-        }
-        setConnection(attempt === 0 ? 'connecting' : 'reconnecting');
-        try {
-          await streamChatEvents({
-            cursor: window.localStorage.getItem(CURSOR_KEY),
-            signal: controller.signal,
-            onEvent: (event) => {
-              window.localStorage.setItem(CURSOR_KEY, event.cursor);
-              channel?.postMessage({ type: 'invalidate', cursor: event.cursor });
+          } catch (cause) {
+            if (controller.signal.aborted) return;
+            if (cause instanceof ChatApiError && cause.code === 'EVENT_CURSOR_EXPIRED' && cursor) {
+              cursor = null;
+              saveChatCursor(scope, null);
               scheduleRefresh();
-              setConnection('connected');
-            },
-          });
-          attempt = 0;
-        } catch (cause) {
-          if (controller.signal.aborted) return;
-          if (cause instanceof ChatApiError && cause.code === 'EVENT_CURSOR_EXPIRED') {
-            window.localStorage.removeItem(CURSOR_KEY);
-            scheduleRefresh();
+              continue;
+            }
+            if (cause instanceof ChatApiError && cause.status === 401) {
+              setPhase('expired');
+              setMessages([]);
+              setPending([]);
+              return;
+            }
+            setConnection(
+              cause instanceof ChatApiError && cause.status === 429 ? 'standby' : 'reconnecting',
+            );
           }
-          if (cause instanceof ChatApiError && cause.status === 401) {
-            setPhase('expired');
-            return;
-          }
-          attempt++;
-          setConnection(
-            cause instanceof ChatApiError && cause.status === 429 ? 'standby' : 'reconnecting',
-          );
-          await new Promise((resolve) =>
-            window.setTimeout(resolve, Math.min(1000 * 2 ** attempt, 15_000)),
-          );
         }
+        if (controller.signal.aborted) return;
+        attempt++;
+        await new Promise<void>((resolve) => {
+          const finish = () => {
+            window.clearTimeout(timer);
+            controller.signal.removeEventListener('abort', finish);
+            resolve();
+          };
+          const timer = window.setTimeout(finish, Math.min(500 * 2 ** attempt, 10_000));
+          controller.signal.addEventListener('abort', finish, { once: true });
+        });
       }
     };
 
-    const locks = navigator.locks;
     if (locks) {
-      const coordinate = async () => {
-        while (!controller.signal.aborted) {
-          let acquired = false;
-          await locks.request(
-            'maevelle-chat-events',
-            { ifAvailable: true, signal: controller.signal },
-            async (lock) => {
-              if (!lock) {
-                setConnection('standby');
-                return;
-              }
-              acquired = true;
-              await connect();
-            },
-          );
-          if (acquired || controller.signal.aborted) return;
-          await new Promise((resolve) => window.setTimeout(resolve, 5000));
-        }
-      };
-      void coordinate().catch(() => undefined);
+      setConnection('standby');
+      void locks
+        .request(scope, { signal: controller.signal }, async () => {
+          if (controller.signal.aborted) return;
+          cursor = readChatCursor(scope);
+          await connect();
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) void connect();
+        });
+    } else {
+      void connect();
     }
 
-    let fallbackStarted = false;
-    const startFallback = () => {
-      if (locks || fallbackStarted || document.visibilityState !== 'visible') return;
-      fallbackStarted = true;
-      void connect();
-    };
-    if (!locks && document.visibilityState === 'visible') startFallback();
-    else if (!locks) setConnection('standby');
-
     const onVisible = () => {
-      if (document.visibilityState === 'visible') {
-        startFallback();
-        scheduleRefresh();
-      }
+      if (document.visibilityState === 'visible') scheduleRefresh();
     };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', scheduleRefresh);
     return () => {
       controller.abort();
-      channel?.removeEventListener('message', scheduleRefresh);
+      if (refreshTimer.current !== null) window.clearTimeout(refreshTimer.current);
+      refreshTimer.current = null;
       channel?.close();
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', scheduleRefresh);
     };
-  }, [conversation?.id, phase, scheduleRefresh]);
+  }, [conversationId, phase, scheduleRefresh, visitorSessionId]);
+
+  useEffect(() => {
+    if (!input.open || phase !== 'ready' || !conversationId) return;
+    scheduleRefresh();
+    const timer = window.setInterval(() => {
+      if (navigator.onLine) scheduleRefresh();
+    }, LIVE_REFRESH_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [conversationId, input.open, phase, scheduleRefresh]);
 
   const unreadCount = useMemo(() => {
     if (input.open || !conversation) return 0;
@@ -294,7 +345,9 @@ export function useChat(input: {
       try {
         const result = await chatApi.read(conversation.id, sequence);
         readSequence.current = result.lastReadSequence;
-        setConversation((current) => current && { ...current, lastReadSequence: result.lastReadSequence });
+        setConversation(
+          (current) => current && { ...current, lastReadSequence: result.lastReadSequence },
+        );
       } catch {
         // ignore transient network errors
       }
@@ -307,6 +360,8 @@ export function useChat(input: {
     setLoadingOlder(true);
     try {
       const page = await chatApi.messages(conversation.id, nextCursor);
+      if (currentConversationId.current !== conversation.id) return;
+      historyExtended.current = true;
       setMessages((existing) => mergeCanonicalMessages(page.data, existing));
       setNextCursor(page.pagination.nextCursor);
       setHasMore(page.pagination.hasMore);
@@ -329,6 +384,10 @@ export function useChat(input: {
       activeUploads.current.add(controller);
       try {
         for (const attachment of attachments) {
+          if (attachment.status === 'ready' && attachment.uploadId) {
+            attachmentIds.push(attachment.uploadId);
+            continue;
+          }
           const uploaded = await uploadChatImage(
             conversation.id,
             attachment.file,
@@ -349,19 +408,21 @@ export function useChat(input: {
 
       const clientMessageId = crypto.randomUUID();
       const idempotencyKey = crypto.randomUUID();
+      const context = currentContext.current;
+      const contextSignature = JSON.stringify(context);
+      const changedContext = contextSignature !== lastContextSignature.current;
       const optimistic: PendingMessage = {
         clientMessageId,
         idempotencyKey,
         text: text.trim() || null,
         previewUrls: attachments.map((attachment) => attachment.previewUrl),
         attachmentIds,
+        ...(changedContext ? { context } : {}),
         createdAt: new Date().toISOString(),
         state: 'sending',
         error: null,
       };
       setPending((current) => [...current, optimistic]);
-      const contextSignature = JSON.stringify(currentContext.current);
-      const changedContext = contextSignature !== lastContextSignature.current;
       const submit = async () => {
         try {
           const accepted = await chatApi.send(conversation.id, {
@@ -369,8 +430,9 @@ export function useChat(input: {
             idempotencyKey,
             ...(optimistic.text ? { text: optimistic.text } : {}),
             ...(attachmentIds.length ? { attachmentIds } : {}),
-            ...(changedContext ? { context: currentContext.current } : {}),
+            ...(optimistic.context ? { context: optimistic.context } : {}),
           });
+          if (currentConversationId.current !== conversation.id) return true;
           if (changedContext) lastContextSignature.current = contextSignature;
           setMessages((current) => mergeCanonicalMessages(current, [accepted]));
           setPending((current) =>
@@ -410,16 +472,15 @@ export function useChat(input: {
         ),
       );
       try {
-        const contextSignature = JSON.stringify(currentContext.current);
-        const changedContext = contextSignature !== lastContextSignature.current;
         const accepted = await chatApi.send(conversation.id, {
           clientMessageId: message.clientMessageId,
           idempotencyKey: message.idempotencyKey,
           ...(message.text ? { text: message.text } : {}),
           ...(message.attachmentIds.length ? { attachmentIds: message.attachmentIds } : {}),
-          ...(changedContext ? { context: currentContext.current } : {}),
+          ...(message.context ? { context: message.context } : {}),
         });
-        if (changedContext) lastContextSignature.current = contextSignature;
+        if (message.context) lastContextSignature.current = JSON.stringify(message.context);
+        if (currentConversationId.current !== conversation.id) return;
         setMessages((current) => mergeCanonicalMessages(current, [accepted]));
         setPending((current) =>
           current.filter((item) => item.clientMessageId !== message.clientMessageId),
@@ -456,6 +517,9 @@ export function useChat(input: {
   const startNew = useCallback(async () => {
     try {
       const next = await chatApi.startConversation(currentContext.current);
+      currentConversationId.current = next.id;
+      historyExtended.current = false;
+      readSequence.current = next.lastReadSequence;
       setConversation(next);
       setMessages([]);
       setPending([]);

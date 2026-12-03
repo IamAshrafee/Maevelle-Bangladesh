@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { ShopperProfile } from '@maevelle/contracts';
+import { AccountSupportButton } from '../account-support-button';
 import { Button } from '@/components/ui/button';
 import { isOrderSessionError } from '../orders/order-api';
 import { ShopperAccountAccess } from '../shopper-account-access';
@@ -88,6 +89,9 @@ function ProfileContent({
       )}
       <div className="mt-4">
         <ProfileSessions partition={partition} />
+        <div className="mt-4">
+          <AccountSupportButton />
+        </div>
       </div>
     </>
   );

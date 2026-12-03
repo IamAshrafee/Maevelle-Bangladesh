@@ -44,15 +44,41 @@ export function useMessagingRealtime(
     const tabId = crypto.randomUUID();
     const cursorKey = `maevelle:messaging:cursor:${organizationId}`;
     const leaseKey = `maevelle:messaging:leader:${organizationId}`;
-    const channel = new BroadcastChannel(`maevelle:messaging:${organizationId}`);
+    const channel =
+      typeof BroadcastChannel === 'undefined'
+        ? undefined
+        : new BroadcastChannel(`maevelle:messaging:${organizationId}`);
     let source: EventSource | undefined;
     let leaseTimer: ReturnType<typeof setInterval> | undefined;
     let consecutiveErrors = 0;
+    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+    const read = (key: string) => {
+      try {
+        return window.localStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    };
+    const write = (key: string, value: string | null) => {
+      try {
+        if (value === null) window.localStorage.removeItem(key);
+        else window.localStorage.setItem(key, value);
+      } catch {
+        /* Messaging remains available with storage disabled. */
+      }
+    };
+    const readLease = () => {
+      try {
+        return JSON.parse(read(leaseKey) ?? 'null') as { tabId: string; expiresAt: number } | null;
+      } catch {
+        return null;
+      }
+    };
 
     const dispatch = (event: MessagingEvent, broadcast: boolean) => {
-      localStorage.setItem(cursorKey, event.cursor);
+      write(cursorKey, event.cursor);
       callbackRef.current(event);
-      if (broadcast) channel.postMessage({ type: 'event', event });
+      if (broadcast) channel?.postMessage({ type: 'event', event });
     };
 
     const closeSource = () => {
@@ -60,17 +86,20 @@ export function useMessagingRealtime(
       source = undefined;
       if (leaseTimer) clearInterval(leaseTimer);
       leaseTimer = undefined;
+      if (readLease()?.tabId === tabId) write(leaseKey, null);
     };
 
     const writeLease = () => {
-      localStorage.setItem(leaseKey, JSON.stringify({ tabId, expiresAt: Date.now() + 18_000 }));
+      write(leaseKey, JSON.stringify({ tabId, expiresAt: Date.now() + 18_000 }));
     };
 
     const openSource = () => {
       if (source || document.visibilityState === 'hidden') return;
-      writeLease();
-      leaseTimer = setInterval(writeLease, 6_000);
-      const cursor = localStorage.getItem(cursorKey);
+      if (channel) {
+        writeLease();
+        leaseTimer = setInterval(writeLease, 6_000);
+      }
+      const cursor = read(cursorKey);
       source = new EventSource(
         `/api/admin/messaging/events${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`,
         { withCredentials: true },
@@ -79,20 +108,24 @@ export function useMessagingRealtime(
       source.onopen = () => {
         consecutiveErrors = 0;
         setState('connected');
-        channel.postMessage({ type: 'state', state: 'connected' });
+        channel?.postMessage({ type: 'state', state: 'connected' });
       };
       source.onerror = () => {
         consecutiveErrors += 1;
         setState(navigator.onLine ? 'reconnecting' : 'offline');
-        channel.postMessage({
+        channel?.postMessage({
           type: 'state',
           state: navigator.onLine ? 'reconnecting' : 'offline',
         });
-        if (consecutiveErrors >= 3 && localStorage.getItem(cursorKey)) {
-          localStorage.removeItem(cursorKey);
+        const streamClosed = source?.readyState === EventSource.CLOSED;
+        if (streamClosed || (consecutiveErrors >= 3 && read(cursorKey))) {
+          if (read(cursorKey)) {
+            write(cursorKey, null);
+            replayResetRef.current();
+          }
           closeSource();
-          replayResetRef.current();
-          window.setTimeout(openSource, 500);
+          if (reconnectTimer) clearTimeout(reconnectTimer);
+          reconnectTimer = setTimeout(elect, Math.min(750 * consecutiveErrors, 7000));
         }
       };
       for (const type of eventTypes) {
@@ -107,25 +140,22 @@ export function useMessagingRealtime(
     };
 
     const elect = () => {
-      let current: { tabId: string; expiresAt: number } | undefined;
-      try {
-        current = JSON.parse(localStorage.getItem(leaseKey) ?? '') as typeof current;
-      } catch {
-        current = undefined;
-      }
-      if (!current || current.expiresAt < Date.now() || current.tabId === tabId) openSource();
+      const current = readLease();
+      if (!channel || !current || current.expiresAt < Date.now() || current.tabId === tabId)
+        openSource();
       else {
         closeSource();
         setState(navigator.onLine ? 'connected' : 'offline');
       }
     };
 
-    channel.onmessage = (message: MessageEvent) => {
-      const value = message.data as
-        { type: 'event'; event: MessagingEvent } | { type: 'state'; state: ConnectionState };
-      if (value.type === 'event') dispatch(value.event, false);
-      if (value.type === 'state' && !source) setState(value.state);
-    };
+    if (channel)
+      channel.onmessage = (message: MessageEvent) => {
+        const value = message.data as
+          { type: 'event'; event: MessagingEvent } | { type: 'state'; state: ConnectionState };
+        if (value.type === 'event') dispatch(value.event, false);
+        if (value.type === 'state' && !source) setState(value.state);
+      };
     const online = () => {
       setState('reconnecting');
       elect();
@@ -144,13 +174,8 @@ export function useMessagingRealtime(
     return () => {
       closeSource();
       clearInterval(electionTimer);
-      try {
-        const current = JSON.parse(localStorage.getItem(leaseKey) ?? '') as { tabId?: string };
-        if (current.tabId === tabId) localStorage.removeItem(leaseKey);
-      } catch {
-        localStorage.removeItem(leaseKey);
-      }
-      channel.close();
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      channel?.close();
       window.removeEventListener('online', online);
       window.removeEventListener('offline', offline);
       document.removeEventListener('visibilitychange', visibility);

@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { RuntimeConfig } from '@maevelle/config';
-import { createDatabase } from '@maevelle/database';
+import { createShopperAuth } from './auth/shopper-auth.js';
+import { createDatabase, sql } from '@maevelle/database';
 import { createOrganization } from '@maevelle/database/platform';
 
 import { buildApi } from './app.js';
@@ -84,6 +85,131 @@ function visitorCookie(setCookie: string | string[] | undefined): string {
 }
 
 describe('storefront messaging API', () => {
+  it('attaches support context only with both shopper and visitor authority', async () => {
+    const origin = config.storefrontBaseUrl;
+    const shopperAuth = createShopperAuth(config, database, async () => {});
+    const email = `shopper-support-${crypto.randomUUID()}@example.test`;
+    const account = await shopperAuth.api.signUpEmail({
+      body: {
+        email,
+        password: 'fixture-password-long-enough-19',
+        name: 'Support shopper',
+      },
+    });
+    const user = account.user;
+    await sql`update iam.users set email_verified=true where id=${user.id}::uuid`.execute(
+      database.db,
+    );
+    const signed = await app.inject({
+      method: 'POST',
+      url: '/shopper-auth/sign-in/email',
+      headers: { origin },
+      payload: { email, password: 'fixture-password-long-enough-19' },
+    });
+    expect(signed.statusCode, signed.body).toBe(200);
+    const cookieValue = signed.cookies.find((cookie) =>
+      cookie.name.includes('maevelle-shopper.session_token'),
+    );
+    expect(cookieValue).toBeDefined();
+    const shopperCookie = cookieValue!.name + '=' + cookieValue!.value;
+    const current = await app.inject({
+      url: '/storefront/v1/shopper/session',
+      headers: { cookie: shopperCookie },
+    });
+    expect(current.statusCode, current.body).toBe(200);
+    const session = await app.inject({
+      method: 'POST',
+      url: '/storefront/v1/chat/session',
+      headers: { origin },
+      payload: { context: { pageType: 'OTHER', path: '/account' } },
+    });
+    expect(session.statusCode, session.body).toBe(201);
+    const conversation = session.json().data.conversation;
+    const path = '/storefront/v1/chat/conversations/' + conversation.id + '/account-support';
+    const visitor = visitorCookie(session.headers['set-cookie']);
+    const attach = (cookie: string, payload: object = {}) =>
+      app.inject({
+        method: 'POST',
+        url: path,
+        headers: { origin, cookie, 'x-shopper-partition': current.json().data.partition },
+        payload,
+      });
+    expect((await attach(visitor)).statusCode).toBe(401);
+    expect((await attach(shopperCookie)).statusCode).toBe(401);
+    const combined = visitor + '; ' + shopperCookie;
+    expect((await attach(combined, { orderId: crypto.randomUUID() })).statusCode).toBe(404);
+    const attached = await attach(combined);
+    expect(attached.statusCode, attached.body).toBe(200);
+    expect((await attach(combined)).statusCode).toBe(200);
+    const future = await app.inject({
+      url: '/storefront/v1/chat/events?cursor=9223372036854775808',
+      headers: { cookie: combined },
+    });
+    expect(future.statusCode, future.body).toBe(410);
+    expect(future.json()).toMatchObject({ error: { code: 'EVENT_CURSOR_EXPIRED' } });
+
+    const otherEmail = `another-shopper-support-${crypto.randomUUID()}@example.test`;
+    const other = await shopperAuth.api.signUpEmail({
+      body: {
+        email: otherEmail,
+        password: 'fixture-password-long-enough-19',
+        name: 'Other support shopper',
+      },
+    });
+    await sql`update iam.users set email_verified=true where id=${other.user.id}::uuid`.execute(
+      database.db,
+    );
+    const otherLogin = await app.inject({
+      method: 'POST',
+      url: '/shopper-auth/sign-in/email',
+      headers: { origin },
+      payload: { email: otherEmail, password: 'fixture-password-long-enough-19' },
+    });
+    expect(otherLogin.statusCode, otherLogin.body).toBe(200);
+    const otherSession = otherLogin.cookies.find((cookie) =>
+      cookie.name.includes('maevelle-shopper.session_token'),
+    )!;
+    const shopperOtherCookie = otherSession.name + '=' + otherSession.value;
+    const otherScope = await app.inject({
+      url: '/storefront/v1/shopper/session',
+      headers: { cookie: shopperOtherCookie },
+    });
+    expect(otherScope.statusCode, otherScope.body).toBe(200);
+    const conflicting = await app.inject({
+      method: 'POST',
+      url: path,
+      headers: {
+        origin,
+        cookie: visitor + '; ' + shopperOtherCookie,
+        'x-shopper-partition': otherScope.json().data.partition,
+      },
+      payload: {},
+    });
+    expect(conflicting.statusCode, conflicting.body).toBe(401);
+    const privateHistory = '/storefront/v1/chat/conversations/' + conversation.id + '/messages';
+    expect(
+      (await app.inject({ url: privateHistory, headers: { cookie: visitor } })).statusCode,
+    ).toBe(401);
+    expect(
+      (await app.inject({ url: privateHistory, headers: { cookie: combined } })).statusCode,
+    ).toBe(200);
+    const newGuest = await app.inject({
+      method: 'POST',
+      url: '/storefront/v1/chat/session',
+      headers: { origin, cookie: visitor },
+      payload: {},
+    });
+    expect(newGuest.statusCode, newGuest.body).toBe(201);
+    expect(newGuest.json().data.conversation.id).not.toBe(conversation.id);
+    const rows = await sql<{
+      count: number;
+    }>`select count(*)::int count from customers.shopper_support_cases
+      where shopper_user_id=${user.id}::uuid and conversation_id=${conversation.id}::uuid`.execute(
+      database.db,
+    );
+    expect(rows.rows[0]?.count).toBe(1);
+  });
+
   it('creates a protected visitor session and exposes canonical history with conflict semantics', async () => {
     const session = await app.inject({
       method: 'POST',
@@ -215,7 +341,11 @@ describe('storefront messaging API', () => {
     const content = await app.inject({
       method: 'PUT',
       url: `/storefront/v1/chat/uploads/${uploadId}/content`,
-      headers: { cookie, origin: config.storefrontBaseUrl, 'content-type': 'image/png' },
+      headers: {
+        cookie,
+        origin: config.storefrontBaseUrl,
+        ...initialized.json().data.upload.headers,
+      },
       payload: tinyPng,
     });
     expect(content.statusCode, content.body).toBe(204);

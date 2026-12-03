@@ -2,19 +2,13 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import type {
-  ShopperAccountActivityAction,
-  ShopperAccountAdminAction,
-  ShopperAccountAdminEvent,
-  ShopperAccountAdminPage,
+import {
+  shopperQueues,
+  type ShopperAccountAdminPage,
+  type ShopperQueue,
 } from '@maevelle/contracts';
-import { fetchApiData } from '@/lib/api';
-import { useAdminCapability } from '@/components/admin-capabilities';
 import { Button } from '@/components/ui/button';
-import { StatusBadge } from '@/components/status-badge';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
-import { Textarea } from '@/components/ui/textarea';
 import {
   AdminPage,
   PageHeader,
@@ -22,8 +16,8 @@ import {
   PageDescription,
   PagePanel,
   EmptyState,
-  ErrorState,
   LoadingState,
+  ErrorState,
 } from '@/components/ui/page-shell';
 import {
   Table,
@@ -33,396 +27,205 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { StatusBadge } from '@/components/status-badge';
+import { useAdminCapability } from '@/components/admin-capabilities';
+import { fetchApiData } from '@/lib/api';
+import { shopperDate } from './shopper-account-display';
 
-type Shopper = ShopperAccountAdminPage['items'][number];
-const statusLabels = {
-  PENDING_VERIFICATION: 'Pending verification',
-  VERIFIED: 'Verified',
+const names: Record<ShopperQueue, string> = {
+  UNVERIFIED: 'Pending verification',
+  UNLINKED: 'Awaiting customer link',
   SUSPENDED: 'Suspended',
-};
-const labels: Record<ShopperAccountActivityAction, string> = {
-  SUSPEND: 'Suspend access',
-  RESTORE: 'Restore access',
-  REVOKE_SESSIONS: 'Sign out all sessions',
-  PROFILE_UPDATED: 'Updated profile details',
-  PASSWORD_CHANGED: 'Changed password',
-  EMAIL_CHANGE_REQUESTED: 'Requested email change',
-  EMAIL_CHANGE_CANCELLED: 'Cancelled email change',
-  EMAIL_CHANGED: 'Verified new sign-in email',
-  SESSION_REVOKED: 'Signed out a session',
-  OTHER_SESSIONS_REVOKED: 'Signed out other sessions',
-  SEND_VERIFICATION: 'Send verification email',
-  SEND_RESET: 'Send password reset email',
+  EMAIL_FAILURE: 'Recent email failure',
+  OPEN_CASE: 'Open support case',
 };
 
 export function ShopperAccounts() {
-  const allowed = useAdminCapability('customers.identity.manage');
-  const [result, setResult] = useState<ShopperAccountAdminPage>();
-  const [draftSearch, setDraftSearch] = useState('');
+  const canSecurity = useAdminCapability('customers.shopper.security.view');
+  const canSupport = useAdminCapability('customers.relationship.manage');
+  const sensitive = useAdminCapability('customers.sensitive.view');
+  const [draft, setDraft] = useState('');
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('');
+  const [queue, setQueue] = useState<ShopperQueue>();
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [result, setResult] = useState<ShopperAccountAdminPage>();
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const [target, setTarget] = useState<Shopper>();
-  const [action, setAction] = useState<ShopperAccountAdminAction>('REVOKE_SESSIONS');
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState('');
-  const [history, setHistory] = useState<readonly ShopperAccountAdminEvent[]>();
-  const [historyError, setHistoryError] = useState(false);
-  const targetId = target?.id;
-
+  const [loading, setLoading] = useState(true);
   useEffect(() => {
-    if (!targetId) return;
-    const controller = new AbortController();
-    setHistory(undefined);
-    setHistoryError(false);
-    void fetchApiData<readonly ShopperAccountAdminEvent[]>(
-      `/admin/shopper-accounts/${targetId}/activity`,
-      { signal: controller.signal },
-    )
-      .then((events) => {
-        if (!controller.signal.aborted) setHistory(events);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setHistoryError(true);
-      });
-    return () => controller.abort();
-  }, [targetId]);
-
-  useEffect(() => {
-    const controller = new AbortController();
+    const abort = new AbortController();
     const params = new URLSearchParams({ page: String(page) });
     if (search) params.set('search', search);
-    if (status) params.set('status', status);
+    if (queue) params.set('queue', queue);
     setLoading(true);
     setError('');
-    void fetchApiData<ShopperAccountAdminPage>(`/admin/shopper-accounts?${params}`, {
-      signal: controller.signal,
+    void fetchApiData<ShopperAccountAdminPage>('/admin/shopper-accounts?' + params, {
+      signal: abort.signal,
     })
       .then((data) => {
-        if (!controller.signal.aborted) setResult(data);
+        if (!abort.signal.aborted) setResult(data);
       })
-      .catch((failure: unknown) => {
-        if (!controller.signal.aborted)
-          setError(failure instanceof Error ? failure.message : 'Accounts could not be loaded.');
+      .catch((cause: unknown) => {
+        if (!abort.signal.aborted)
+          setError(
+            cause instanceof Error ? cause.message : 'Shopper accounts could not be loaded.',
+          );
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!abort.signal.aborted) setLoading(false);
       });
-    return () => controller.abort();
-  }, [page, search, status, revision]);
-
-  function open(row: Shopper) {
-    setTarget(row);
-    setAction(row.status === 'SUSPENDED' ? 'RESTORE' : 'REVOKE_SESSIONS');
-    setReason('');
-    setActionError('');
-    setNotice('');
-  }
-
-  async function apply(event: FormEvent<HTMLFormElement>) {
+    return () => abort.abort();
+  }, [page, queue, revision, search]);
+  function submit(event: FormEvent) {
     event.preventDefault();
-    if (!target || busy || reason.trim().length < 3) return;
-    setBusy(true);
-    setActionError('');
-    try {
-      await fetchApiData(`/admin/shopper-accounts/${target.id}/actions`, {
-        method: 'POST',
-        body: JSON.stringify({ action, version: target.version, reason: reason.trim() }),
-      });
-      setNotice(
-        action === 'SEND_RESET' || action === 'SEND_VERIFICATION'
-          ? 'Email request accepted. Follow delivery in Email Operations.'
-          : 'Shopper access updated.',
-      );
-      setTarget(undefined);
-      setRevision((value) => value + 1);
-    } catch (failure) {
-      setActionError(
-        failure instanceof Error ? failure.message : 'The action could not be completed.',
-      );
-    } finally {
-      setBusy(false);
-    }
+    setPage(1);
+    setSearch(draft.trim());
   }
+  function filter(value?: ShopperQueue) {
+    setPage(1);
+    setQueue(value);
+  }
+  const queues = shopperQueues.filter(
+    (value) => (value !== 'EMAIL_FAILURE' || canSecurity) && (value !== 'OPEN_CASE' || canSupport),
+  );
 
   return (
-    <AdminPage>
+    <AdminPage variant="wide">
       <PageHeader>
-        <div>
-          <PageTitle>Shopper accounts</PageTitle>
-          <PageDescription>
-            Review verification and manage access to the Storefront.
-          </PageDescription>
-        </div>
+        <PageTitle>Shopper accounts</PageTitle>
+        <PageDescription>Review shopper access and follow up on account issues.</PageDescription>
       </PageHeader>
-      <PagePanel>
-        <form
-          className="flex flex-wrap items-end gap-3 p-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setPage(1);
-            setSearch(draftSearch.trim());
-          }}
-        >
-          <label className="grid gap-1 text-sm">
-            Name or email
-            <Input
-              value={draftSearch}
-              maxLength={254}
-              onChange={(event) => setDraftSearch(event.target.value)}
-            />
-          </label>
-          <label className="grid gap-1 text-sm">
-            Status
-            <NativeSelect
-              value={status}
-              onChange={(event) => {
-                setPage(1);
-                setStatus(event.target.value);
-              }}
-            >
-              <NativeSelectOption value="">All statuses</NativeSelectOption>
-              {Object.entries(statusLabels).map(([key, value]) => (
-                <NativeSelectOption key={key} value={key}>
-                  {value}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </label>
-          <Button variant="secondary" type="submit">
-            Search
+      <PagePanel className="space-y-4 p-4">
+        <div className="flex flex-wrap gap-2" aria-label="Shopper account queues">
+          <Button
+            type="button"
+            variant={queue ? 'outline' : 'default'}
+            aria-pressed={!queue}
+            onClick={() => filter()}
+          >
+            All shoppers
           </Button>
+          {queues.map((value) => (
+            <Button
+              key={value}
+              type="button"
+              variant={queue === value ? 'default' : 'outline'}
+              aria-pressed={queue === value}
+              onClick={() => filter(value)}
+            >
+              {names[value]}
+              {result?.queues && (
+                <span className="ml-1 font-mono tabular-nums">{result.queues[value]}</span>
+              )}
+            </Button>
+          ))}
+        </div>
+        <form className="flex flex-wrap gap-2" onSubmit={submit}>
+          <Input
+            aria-label="Search shopper accounts"
+            placeholder={sensitive ? 'Search name or email' : 'Search by name'}
+            maxLength={254}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            className="w-full sm:max-w-sm"
+          />
+          <Button type="submit">Search</Button>
         </form>
-        {notice && (
-          <p role="status" className="px-4 py-2 text-sm text-success">
-            {notice}
-          </p>
-        )}
         {loading ? (
-          <LoadingState message="Loading shopper accounts" />
+          <LoadingState />
         ) : error ? (
           <ErrorState
-            title="Shopper accounts could not be loaded"
+            title="Shopper accounts unavailable"
             message={error}
             onRetry={() => setRevision((value) => value + 1)}
           />
         ) : !result?.items.length ? (
           <EmptyState title="No matching shopper accounts" />
         ) : (
-          <Table density="comfortable">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Shopper</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Registered</TableHead>
-                <TableHead>Verified</TableHead>
-                <TableHead>Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {result.items.map((row) => (
-                <TableRow key={row.id}>
-                  <TableCell>
-                    <div className="font-medium">{row.name}</div>
-                    <div className="text-muted-foreground">{row.email}</div>
-                  </TableCell>
-                  <TableCell>
-                    <StatusBadge
-                      status={statusLabels[row.status]}
-                      tone={
-                        row.status === 'SUSPENDED'
-                          ? 'danger'
-                          : row.status === 'VERIFIED'
-                            ? 'success'
-                            : 'warning'
-                      }
-                    />
-                  </TableCell>
-                  <TableCell className="font-mono tabular-nums">
-                    {new Date(row.createdAt).toLocaleDateString('en-GB', {
-                      timeZone: 'Asia/Dhaka',
-                    })}
-                  </TableCell>
-                  <TableCell className="font-mono tabular-nums">
-                    {row.verifiedAt
-                      ? new Date(row.verifiedAt).toLocaleDateString('en-GB', {
-                          timeZone: 'Asia/Dhaka',
-                        })
-                      : '—'}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {row.customerId && (
-                        <Link
-                          className="px-2 py-2 text-primary underline"
-                          href={`/customers/${row.customerId}`}
-                        >
-                          Customer
-                        </Link>
-                      )}
-                      <Link
-                        className="px-2 py-2 text-primary underline"
-                        href={`/email?tab=activity&sourceId=${row.id}`}
-                      >
-                        Email activity
-                      </Link>
-                      {allowed && (
-                        <Button variant="outline" size="sm" onClick={() => open(row)}>
-                          Manage
-                        </Button>
-                      )}
-                    </div>
-                  </TableCell>
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Shopper</TableHead>
+                  <TableHead>Sign-in</TableHead>
+                  <TableHead>Registered</TableHead>
+                  <TableHead>{queue === 'OPEN_CASE' ? 'Assigned case' : 'Last sign-in'}</TableHead>
+                  <TableHead>Customer record</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {result.items.map((row) => {
+                  const href = row.customerId
+                    ? '/customers/' +
+                      row.customerId +
+                      (queue === 'OPEN_CASE' ? '#shopper-support' : '#account-security')
+                    : '/customers/shopper-accounts/' + row.id;
+                  return (
+                    <TableRow key={row.id}>
+                      <TableCell className="max-w-64 break-words">
+                        <strong>{row.name}</strong>
+                        <div className="text-muted-foreground">{row.email}</div>
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge status={row.status} />
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap font-mono tabular-nums">
+                        {shopperDate(row.createdAt)}
+                      </TableCell>
+                      <TableCell>
+                        {queue === 'OPEN_CASE' ? (
+                          <>
+                            <p>{row.caseAssignee ?? 'Unassigned'}</p>
+                            <p className="whitespace-nowrap font-mono text-xs tabular-nums">
+                              Due {shopperDate(row.caseDueAt ?? null)}
+                            </p>
+                          </>
+                        ) : (
+                          <time className="whitespace-nowrap font-mono tabular-nums">
+                            {shopperDate(row.lastSignInAt ?? null)}
+                          </time>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {row.customerId || canSecurity ? (
+                          <Link href={href} className="underline">
+                            {row.customerId ? 'Open Customer Details' : 'Review shopper'}
+                          </Link>
+                        ) : (
+                          <span className="text-muted-foreground">No linked customer</span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
         )}
-        {result && !error && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t p-4">
-            <span className="font-mono text-sm tabular-nums">
+        {!!result?.totalItems && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-xs tabular-nums">
               Page {page} · {result.totalItems} accounts
             </span>
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                disabled={loading || page === 1}
-                onClick={() => setPage(page - 1)}
-              >
-                Previous
-              </Button>
-              <Button
-                variant="outline"
-                disabled={loading || page * result.pageSize >= result.totalItems}
-                onClick={() => setPage(page + 1)}
-              >
-                Next
-              </Button>
-            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={loading || page === 1}
+              onClick={() => setPage((value) => value - 1)}
+            >
+              Previous
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={loading || page * result.pageSize >= result.totalItems}
+              onClick={() => setPage((value) => value + 1)}
+            >
+              Next
+            </Button>
           </div>
         )}
       </PagePanel>
-      <Dialog
-        open={Boolean(target)}
-        onOpenChange={(open) => {
-          if (!open && !busy) setTarget(undefined);
-        }}
-      >
-        <DialogContent className="max-h-[85dvh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Manage shopper access</DialogTitle>
-            <DialogDescription>{target?.email}</DialogDescription>
-          </DialogHeader>
-          <form className="grid gap-4" onSubmit={(event) => void apply(event)}>
-            <label className="grid gap-1 text-sm">
-              Action
-              <NativeSelect
-                value={action}
-                disabled={busy}
-                onChange={(event) => setAction(event.target.value as ShopperAccountAdminAction)}
-              >
-                {(target?.status === 'SUSPENDED'
-                  ? (['RESTORE'] as const)
-                  : ([
-                      'REVOKE_SESSIONS',
-                      'SUSPEND',
-                      target?.status === 'VERIFIED' ? 'SEND_RESET' : 'SEND_VERIFICATION',
-                    ] as const)
-                ).map((key) => (
-                  <NativeSelectOption key={key} value={key}>
-                    {labels[key]}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            </label>
-            <label className="grid gap-1 text-sm">
-              Reason
-              <Textarea
-                required
-                minLength={3}
-                maxLength={500}
-                value={reason}
-                disabled={busy}
-                onChange={(event) => setReason(event.target.value)}
-              />
-            </label>
-            {actionError && (
-              <p role="alert" className="text-sm text-destructive">
-                {actionError}
-              </p>
-            )}
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="outline"
-                type="button"
-                disabled={busy}
-                onClick={() => setTarget(undefined)}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant={
-                  action === 'SUSPEND' || action === 'REVOKE_SESSIONS' ? 'destructive' : 'default'
-                }
-                disabled={busy || reason.trim().length < 3}
-                type="submit"
-              >
-                {busy ? 'Working…' : labels[action]}
-              </Button>
-            </div>
-          </form>
-          <section aria-labelledby="shopper-action-history" className="border-t pt-4">
-            <h3 id="shopper-action-history" className="font-medium">
-              Recent account activity
-            </h3>
-            {historyError ? (
-              <p role="alert" className="text-sm text-destructive">
-                Account activity could not be loaded.
-              </p>
-            ) : !history ? (
-              <p role="status" className="text-sm text-muted-foreground">
-                Loading account activity…
-              </p>
-            ) : !history.length ? (
-              <p className="text-sm text-muted-foreground">No account activity recorded.</p>
-            ) : (
-              <ul className="divide-y">
-                {history.map((event) => (
-                  <li key={event.id} className="space-y-1 py-2 text-sm">
-                    <p>
-                      {labels[event.action]}
-                      {event.actorName ? ` · ${event.actorName}` : ''}
-                    </p>
-                    {event.reason && (
-                      <p className="break-words text-muted-foreground">{event.reason}</p>
-                    )}
-                    <time
-                      dateTime={event.createdAt}
-                      className="font-mono text-xs text-muted-foreground tabular-nums"
-                    >
-                      {new Date(event.createdAt).toLocaleString('en-GB', {
-                        timeZone: 'Asia/Dhaka',
-                      })}
-                    </time>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </DialogContent>
-      </Dialog>
     </AdminPage>
   );
 }

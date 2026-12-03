@@ -2,6 +2,7 @@ export * from './checkout-delivery.js';
 export * from './checkout.js';
 export * from './finance-safety.js';
 /** Explicit transport DTOs shared by API clients; domain entities stay private to their owners. */
+import type { ShopperQueueCounts } from './shopper-support.js';
 import type { PublicAnnouncementDto } from './announcements.js';
 import type { CustomerLifecycleStageDto } from './crm.js';
 import type { VerifiedReceiptDto } from './checkout-payment.js';
@@ -2959,6 +2960,7 @@ export type {
   ShopperProfile,
   ShopperProfileInput,
 } from './shopper-profile.js';
+export * from './shopper-support.js';
 export type { ShopperAccountOverview } from './shopper-account-overview.js';
 
 export type OrderStatusDto = 'PENDING' | 'CONFIRMED' | 'ON_HOLD' | 'COMPLETED' | 'CANCELLED';
@@ -3439,6 +3441,7 @@ export type CustomerTimelineEventTypeDto =
   | 'CUSTOMER_CREATED'
   | 'CUSTOMER_UPDATED'
   | 'ADDRESS_BOOK_UPDATED'
+  | 'SHOPPER_SECURITY'
   | 'ORDER_PLACED'
   | 'ORDER_CONFIRMED'
   | 'ORDER_DELIVERED'
@@ -4754,10 +4757,22 @@ export interface EmailSuppressionDto {
 }
 
 export type ShopperAccountAdminAction =
-  'SUSPEND' | 'RESTORE' | 'REVOKE_SESSIONS' | 'SEND_VERIFICATION' | 'SEND_RESET';
+  | 'SUSPEND'
+  | 'RESTORE'
+  | 'REVOKE_SESSIONS'
+  | 'SEND_VERIFICATION'
+  | 'SEND_RESET'
+  | 'CANCEL_EMAIL_CHANGE'
+  | 'REVOKE_SESSION';
 
 export type ShopperAccountActivityAction =
   | ShopperAccountAdminAction
+  | 'CASE_OPENED'
+  | 'CASE_UPDATED'
+  | 'CASE_CLOSED'
+  | 'SIGNED_IN'
+  | 'EMAIL_VERIFIED'
+  | 'PASSWORD_RESET'
   | 'PROFILE_UPDATED'
   | 'PASSWORD_CHANGED'
   | 'EMAIL_CHANGE_REQUESTED'
@@ -4775,6 +4790,7 @@ export interface ShopperAccountAdminEvent {
 }
 
 export interface ShopperAccountAdminPage {
+  readonly queues?: ShopperQueueCounts;
   readonly items: readonly {
     readonly id: string;
     readonly name: string;
@@ -4784,6 +4800,9 @@ export interface ShopperAccountAdminPage {
     readonly createdAt: string;
     readonly verifiedAt: string | null;
     readonly customerId: string | null;
+    readonly lastSignInAt?: string | null;
+    readonly caseAssignee?: string | null;
+    readonly caseDueAt?: string | null;
   }[];
   readonly page: number;
   readonly pageSize: number;

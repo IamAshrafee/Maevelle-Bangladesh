@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import type { ShopperAccountOverview } from '@maevelle/contracts';
 import { Money } from '@/components/commerce/price';
+import { AccountSupportButton } from './account-support-button';
 import { PrivacyChoices } from '@/components/layout/privacy-choices';
 import { Button } from '@/components/ui/button';
 import { requestWithDeadline } from '@/lib/api/client/deadline';
@@ -157,6 +158,9 @@ export function AccountOverview({
           </p>
         )}
       </section>
+      <div className="mt-5">
+        <AccountSupportButton />
+      </div>
       <section aria-labelledby="account-privacy-title" className="mt-5 border-t border-border pt-5">
         <h2 id="account-privacy-title" className="mb-2 font-serif text-2xl font-semibold">
           Privacy

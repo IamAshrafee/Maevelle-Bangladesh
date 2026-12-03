@@ -1,5 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { recordShopperAuthActivity } from '../auth/shopper-auth-activity.js';
 import { registerShopperProfileRoutes } from './shopper-profile.js';
 import { hasShopperSessionCookie, shopperPartition } from '../auth/shopper-partition.js';
 import type { RuntimeConfig } from '@maevelle/config';
@@ -188,6 +189,12 @@ export function registerShopperAuthRoutes(
     authHeaders.delete('content-length');
     const authUrl = new URL(`/shopper-auth${path}`, config.authBaseUrl);
     let consumedCookie: string | undefined;
+    let verifiedAction:
+      | {
+          identity: { id: string; organizationId: string };
+          kind: 'email_verified' | 'password_reset';
+        }
+      | undefined;
     if (path === '/verify-email' || path === '/reset-password') {
       const kind = path === '/verify-email' ? 'verify' : 'reset';
       const value = readCookie(request, cookieName(kind));
@@ -214,9 +221,13 @@ export function registerShopperAuthRoutes(
       const scoped = !context
         ? undefined
         : kind === 'verify'
-          ? await sql`select 1 from iam.shopper_login_users where shopper_organization_id=${context.organizationId}::uuid
+          ? await sql<{
+              id: string;
+            }>`select id from iam.shopper_login_users where shopper_organization_id=${context.organizationId}::uuid
           and email_normalized=${email} and status='ACTIVE'`.execute(database.db)
-          : await sql`select 1 from iam.shopper_auth_verifications v join iam.shopper_login_users shopper on shopper.id::text=v.value
+          : await sql<{
+              id: string;
+            }>`select shopper.id from iam.shopper_auth_verifications v join iam.shopper_login_users shopper on shopper.id::text=v.value
           where v.identifier=${shopperResetIdentifier(config.betterAuthSecret, `reset-password:${token}`)} and v.expires_at>now()
             and shopper.shopper_organization_id=${context.organizationId}::uuid and shopper.status='ACTIVE' and shopper.email_verified`.execute(
               database.db,
@@ -232,6 +243,11 @@ export function registerShopperAuthRoutes(
             },
           });
       consumedCookie = linkCookie(kind, '', 0);
+      if (context && scoped.rows[0])
+        verifiedAction = {
+          identity: { id: scoped.rows[0].id, organizationId: context.organizationId },
+          kind: kind === 'verify' ? 'email_verified' : 'password_reset',
+        };
       if (kind === 'verify') authUrl.searchParams.set('token', token);
       else body.token = token;
     }
@@ -252,7 +268,27 @@ export function registerShopperAuthRoutes(
     const cookies = response.headers.getSetCookie();
     if (response.ok && consumedCookie) cookies.push(consumedCookie);
     if (cookies.length) reply.header('set-cookie', cookies);
-    if (response.ok) return emailActions.has(path) ? emailAccepted : { data: { success: true } };
+    if (response.ok) {
+      try {
+        if (verifiedAction)
+          await recordShopperAuthActivity(database, verifiedAction.identity, verifiedAction.kind);
+        if (path === '/sign-in/email' && login?.id) {
+          const scope = await resolveStorefrontContext(
+            database.db,
+            config.storefrontOrganizationCode,
+          );
+          if (scope)
+            await recordShopperAuthActivity(
+              database,
+              { id: login.id, organizationId: scope.organizationId },
+              'signed_in',
+            );
+        }
+      } catch {
+        request.log.warn('Shopper authentication activity could not be recorded');
+      }
+      return emailActions.has(path) ? emailAccepted : { data: { success: true } };
+    }
     const error = (await response.json().catch(() => ({}))) as { code?: string; message?: string };
     const status = response.status >= 500 ? 503 : response.status;
     if (status === 503) return reply.code(status).send(unavailable);

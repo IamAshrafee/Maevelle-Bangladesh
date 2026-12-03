@@ -1,3 +1,4 @@
+import { maskCustomerEmail } from './customer-contact-visibility.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { Type } from 'typebox';
 import type { RuntimeConfig } from '@maevelle/config';
@@ -746,7 +747,9 @@ export function registerNotificationRoutes(
         createdAfter?: string;
         createdBefore?: string;
       };
-      return notifications.listEmailNotifications(database.db, {
+      const canSeeShopperContact = a.capabilities.includes('customers.sensitive.view');
+      const result = await notifications.listEmailNotifications(database.db, {
+        canSearchShopperRecipient: canSeeShopperContact,
         organizationId: a.organizationId,
         page: query.page ?? 1,
         pageSize: query.pageSize ?? 25,
@@ -761,6 +764,25 @@ export function registerNotificationRoutes(
         ...(query.createdAfter ? { createdAfter: query.createdAfter } : {}),
         ...(query.createdBefore ? { createdBefore: query.createdBefore } : {}),
       });
+      reply.header('cache-control', 'private, no-store');
+      if (canSeeShopperContact) return result;
+      return {
+        ...result,
+        data: result.data.map((item) =>
+          item.source_domain === 'shopper_auth'
+            ? {
+                ...item,
+                intended_recipient: maskCustomerEmail(
+                  typeof item.intended_recipient === 'string' ? item.intended_recipient : null,
+                ),
+                effective_recipient: maskCustomerEmail(
+                  typeof item.effective_recipient === 'string' ? item.effective_recipient : null,
+                ),
+                failure_message: null,
+              }
+            : item,
+        ),
+      };
     },
   );
   app.get(
@@ -770,12 +792,25 @@ export function registerNotificationRoutes(
       const a = await admin(database, auth, req.headers, 'notifications.view');
       if (!a) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Forbidden.' } });
       try {
+        const data = await notifications.getEmailNotification(
+          database.db,
+          a.organizationId,
+          (req.params as { notificationId: string }).notificationId,
+        );
+        reply.header('cache-control', 'private, no-store');
+        if (
+          data.source_domain !== 'shopper_auth' ||
+          a.capabilities.includes('customers.sensitive.view')
+        )
+          return { data };
         return {
-          data: await notifications.getEmailNotification(
-            database.db,
-            a.organizationId,
-            (req.params as { notificationId: string }).notificationId,
-          ),
+          data: {
+            ...data,
+            intended_recipient: maskCustomerEmail(data.intended_recipient),
+            effective_recipient: maskCustomerEmail(data.effective_recipient),
+            failure_message: null,
+            timeline: data.timeline.map((event) => ({ ...event, metadata: {} })),
+          },
         };
       } catch (error) {
         return failure(reply, error);
@@ -824,7 +859,12 @@ export function registerNotificationRoutes(
   app.get('/admin/email/templates', async (req, reply) => {
     const a = await admin(database, auth, req.headers, 'notifications.view');
     if (!a) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Forbidden.' } });
-    return { data: [...notifications.listTransactionalEmailTemplates(), ...notifications.shopperEmailTemplates] };
+    return {
+      data: [
+        ...notifications.listTransactionalEmailTemplates(),
+        ...notifications.shopperEmailTemplates,
+      ],
+    };
   });
   app.post(
     '/admin/email/templates/:notificationType/preview',
@@ -845,7 +885,13 @@ export function registerNotificationRoutes(
       const reqFixtureKey = body.fixtureKey?.trim();
       const notificationType = (req.params as { notificationType: string }).notificationType;
       if (notifications.isShopperEmailType(notificationType))
-        return { data: { ...notifications.renderShopperAuthEmail(notificationType), intendedRecipient: null, isSampleFixture: true } };
+        return {
+          data: {
+            ...notifications.renderShopperAuthEmail(notificationType),
+            intendedRecipient: null,
+            isSampleFixture: true,
+          },
+        };
       try {
         return {
           data: await notifications.previewOrderEmail(database.db, {
@@ -1670,7 +1716,8 @@ export function registerNotificationRoutes(
         .code(400)
         .send({ error: { code: 'INVALID_WEBHOOK', message: 'Webhook signature is invalid.' } });
     }
-    if (event.type === 'email.clicked' || event.type === 'email.opened') return reply.code(204).send();
+    if (event.type === 'email.clicked' || event.type === 'email.opened')
+      return reply.code(204).send();
     try {
       await notifications.ingestResendWebhook(database.db, {
         providerEventId: id,

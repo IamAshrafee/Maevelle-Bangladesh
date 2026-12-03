@@ -102,6 +102,13 @@ describe('messaging HTTP authentication boundary', () => {
     });
     expect(response.statusCode).toBe(410);
     expect(response.json()).toMatchObject({ error: { code: 'EVENT_CURSOR_EXPIRED' } });
+    const ahead = await app.inject({
+      method: 'GET',
+      url: '/admin/messaging/events?cursor=6',
+      headers: { 'x-organization-id': organizationId, 'last-event-id': '10' },
+    });
+    expect(ahead.statusCode).toBe(410);
+    expect(ahead.json()).toMatchObject({ error: { code: 'EVENT_CURSOR_EXPIRED' } });
     expect(membership.rows[0]).toBeDefined();
     await app.close();
   });

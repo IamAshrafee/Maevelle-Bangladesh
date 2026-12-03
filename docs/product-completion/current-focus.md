@@ -1,3 +1,15 @@
+## Admin shopper operations
+
+Customer Details hosts shopper controls and account support. Shopper Accounts provides triage
+queues and an entry point for unlinked registrations. Staff following an association case can
+remove or restore the same recorded customer link. A case does not grant ownership of guest
+orders or authorize a new credential without independent verification. Lost-inbox recovery must
+prove current control of a previously verified, account-bound alternate channel and be reviewed by
+a recovery reviewer. If no such proof is available, staff can escalate or decline the case.
+Website chat reuses the live Messaging inbox. Live updates recover from stale cursors and
+refresh from conversation history during stream interruptions. Hosted email acceptance remains
+tied to the configured Resend sender.
+
 ## Storefront Profile & Security
 
 The account area supports contact details, password changes, verified sign-in email changes, and

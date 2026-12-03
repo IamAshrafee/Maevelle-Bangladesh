@@ -182,6 +182,7 @@ export const migrations = {
   '3248_storefront_announcements': storefrontAnnouncements,
   '3249_shopper_authentication': shopperAuthentication,
   '3250_shopper_profile_security': shopperProfileSecurity,
+  '3251_shopper_support': shopperSupport,
 } satisfies Record<string, Migration>;
 
 export const migrationProvider: MigrationProvider = {
@@ -200,6 +201,7 @@ import * as exactReturnCost from './3236_exact_return_cost.js';
 import * as financeRecoveryReview from './3247_finance_recovery_review.js';
 import * as storefrontAnnouncements from './3248_storefront_announcements.js';
 import * as shopperAuthentication from './3249_shopper_authentication.js';
+import * as shopperSupport from './3251_shopper_support.js';
 import * as shopperProfileSecurity from './3250_shopper_profile_security.js';
 import * as pendingFinanceCommands from './3246_pending_finance_commands.js';
 import * as financialEvidence from './3245_financial_evidence.js';

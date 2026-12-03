@@ -19,7 +19,7 @@ export function auditShopperSecurity(tx: Tx, owner: ShopperSecurityOwner, action
     action: `shopper.account.${action}`,
     targetType: 'shopper.account',
     targetId: owner.userId,
-    metadata: { source: 'SHOPPER' },
+    metadata: { source: 'SHOPPER', customerId: owner.customerId },
   });
 }
 

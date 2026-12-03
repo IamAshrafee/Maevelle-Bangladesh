@@ -17,6 +17,7 @@ import {
   getConversation,
   listMessages,
   MessagingDomainError,
+  validateRealtimeCursor,
 } from './index.js';
 import { evaluateBusinessHours } from './settings.js';
 
@@ -655,23 +656,26 @@ const VISITOR_EVENT_TYPES = [
   'messaging.read_cursor.advanced.v1',
 ] as const;
 
+export async function findWebsiteSupportShopper(
+  db: Db,
+  visitor: VisitorCredentialContext,
+): Promise<string | null> {
+  const bound = (
+    await sql<{ shopper_user_id: string }>`select support.shopper_user_id
+    from messaging.conversations conversation join customers.shopper_support_cases support
+      on support.organization_id=conversation.organization_id and support.conversation_id=conversation.id
+    where conversation.organization_id=${visitor.organizationId}::uuid and conversation.contact_identity_id=${visitor.contactIdentityId}::uuid
+      and support.category in ('ACCOUNT_SUPPORT','ORDER_SUPPORT')
+    order by support.created_at,support.id limit 1`.execute(db)
+  ).rows[0];
+  return bound?.shopper_user_id ?? null;
+}
+
 export async function listVisitorRealtimeEvents(
   db: Db,
   input: { visitor: VisitorCredentialContext; after?: string; limit?: number },
 ): Promise<readonly MessagingEvent[]> {
-  const after = input.after ?? '0';
-  if (!/^\d+$/.test(after))
-    throw new MessagingDomainError('VALIDATION_FAILED', 'Event cursor is invalid.');
-  const stream = await sql<{ retained_from_sequence: string }>`select retained_from_sequence::text
-    from messaging.realtime_streams where organization_id=${input.visitor.organizationId}`.execute(
-    db,
-  );
-  const retained = stream.rows[0]?.retained_from_sequence ?? '1';
-  if (BigInt(after) > 0n && BigInt(after) < BigInt(retained) - 1n)
-    throw new MessagingDomainError(
-      'EVENT_CURSOR_EXPIRED',
-      'Event cursor is outside the retention window.',
-    );
+  const after = await validateRealtimeCursor(db, input.visitor.organizationId, input.after);
   const result = await sql<{
     event_id: string;
     stream_sequence: string;

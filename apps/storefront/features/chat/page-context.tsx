@@ -5,6 +5,18 @@ import { usePathname } from 'next/navigation';
 
 import type { ChatPageContext } from './types';
 
+const HELP_EVENT = 'maevelle:open-support-chat';
+
+export function openStorefrontChat(orderId?: string) {
+  window.dispatchEvent(new CustomEvent(HELP_EVENT, { detail: orderId }));
+}
+
+export function subscribeToSupportOpen(listener: (orderId?: string) => void) {
+  const open = (event: Event) => listener((event as CustomEvent<string | undefined>).detail);
+  window.addEventListener(HELP_EVENT, open);
+  return () => window.removeEventListener(HELP_EVENT, open);
+}
+
 const CONTEXT_EVENT = 'maevelle:chat-context';
 
 let productContext: Pick<ChatPageContext, 'productId' | 'variantId' | 'productTitle'> | null = null;
@@ -22,7 +34,11 @@ export function currentChatPageContext(path: string): ChatPageContext {
   const type = pageType(path);
   return {
     pageType: type,
-    path: path.startsWith('/') ? path.slice(0, 500) : '/',
+    path: path.startsWith('/account/orders/')
+      ? '/account/orders'
+      : path.startsWith('/')
+        ? path.slice(0, 500)
+        : '/',
     productId: type === 'PRODUCT' ? (productContext?.productId ?? null) : null,
     variantId: type === 'PRODUCT' ? (productContext?.variantId ?? null) : null,
     productTitle: type === 'PRODUCT' ? (productContext?.productTitle ?? null) : null,

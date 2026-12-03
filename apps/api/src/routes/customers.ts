@@ -1,3 +1,8 @@
+import {
+  maskCustomerEmail as maskEmail,
+  maskCustomerPhone as maskPhone,
+  maskCustomerDetail,
+} from './customer-contact-visibility.js';
 import type { FastifyInstance } from 'fastify';
 import { Type } from 'typebox';
 
@@ -37,8 +42,6 @@ import {
   listCustomerCommunications,
   getCustomerTimeline,
   getCustomerAccount,
-  linkCustomerAccount,
-  unlinkCustomerAccount,
   verifyCustomerPhone,
   verifyCustomerEmail,
 } from '@maevelle/database/customers';
@@ -102,33 +105,6 @@ function addressRevision(value: string | undefined) {
   const match = /^"([1-9][0-9]{0,18})"$/.exec(value);
   if (!match) throw new CustomerDomainError('VALIDATION_FAILED', 'Invalid address revision.');
   return { expectedRevision: match[1]! };
-}
-
-function maskPhone(value: string | null | undefined): string | null {
-  if (!value) return null;
-  const visible = value.slice(-4);
-  return `${'•'.repeat(Math.max(4, value.length - visible.length))}${visible}`;
-}
-
-function maskEmail(value: string | null | undefined): string | null {
-  if (!value) return null;
-  const [local = '', domain = ''] = value.split('@');
-  return `${local.slice(0, 1) || '•'}•••@${domain || '•••'}`;
-}
-
-function maskCustomerDetail<
-  T extends {
-    phones: readonly { phone: string }[];
-    emails: readonly { email: string }[];
-    addresses: readonly { phone: string | null }[];
-  },
->(detail: T): T {
-  return {
-    ...detail,
-    phones: detail.phones.map((phone) => ({ ...phone, phone: maskPhone(phone.phone) ?? '' })),
-    emails: detail.emails.map((email) => ({ ...email, email: maskEmail(email.email) ?? '' })),
-    addresses: detail.addresses.map((address) => ({ ...address, phone: maskPhone(address.phone) })),
-  };
 }
 
 export function registerCustomerRoutes(
@@ -1034,6 +1010,7 @@ export function registerCustomerRoutes(
       schema: {
         querystring: Type.Object({
           channel: Type.Optional(Type.Union([Type.Literal('EMAIL'), Type.Literal('SMS')])),
+          securityOnly: Type.Optional(Type.Boolean()),
           page: Type.Optional(Type.Integer({ minimum: 1 })),
           pageSize: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
         }),
@@ -1045,22 +1022,44 @@ export function registerCustomerRoutes(
       const params = request.params as { customerId: string };
       const query = request.query as {
         channel?: 'EMAIL' | 'SMS';
+        securityOnly?: boolean;
         page?: number;
         pageSize?: number;
       };
       const pageSize = query.pageSize ?? 25;
       const offset = ((query.page ?? 1) - 1) * pageSize;
+      const data = await listCustomerCommunications(
+        database.db,
+        active.organizationId,
+        params.customerId,
+        {
+          ...(query.channel ? { channel: query.channel } : {}),
+          ...(query.securityOnly ? { securityOnly: true } : {}),
+          limit: pageSize,
+          offset,
+        },
+      );
+      reply.header('cache-control', 'private, no-store');
+      if (active.capabilities.includes('customers.sensitive.view')) return { data };
       return {
-        data: await listCustomerCommunications(
-          database.db,
-          active.organizationId,
-          params.customerId,
-          {
-            ...(query.channel ? { channel: query.channel } : {}),
-            limit: pageSize,
-            offset,
-          },
-        ),
+        data: {
+          ...data,
+          items: data.items.map((entry) => ({
+            ...entry,
+            renderedSubject: null,
+            renderedBody: '',
+            intendedRecipient:
+              entry.channel === 'SMS'
+                ? maskPhone(entry.intendedRecipient)
+                : maskEmail(entry.intendedRecipient),
+            effectiveRecipient:
+              entry.channel === 'SMS'
+                ? maskPhone(entry.effectiveRecipient)
+                : maskEmail(entry.effectiveRecipient),
+            smsDetails: null,
+            failureMessage: null,
+          })),
+        },
       };
     },
   );
@@ -1108,6 +1107,7 @@ export function registerCustomerRoutes(
         'CUSTOMER_CREATED',
         'CUSTOMER_UPDATED',
         'ADDRESS_BOOK_UPDATED',
+        'SHOPPER_SECURITY',
         'ORDER_PLACED',
         'ORDER_CONFIRMED',
         'ORDER_DELIVERED',
@@ -1148,6 +1148,7 @@ export function registerCustomerRoutes(
             limit: pageSize,
             offset,
             ...(query.cursor ? { cursor: query.cursor } : {}),
+            includeShopperSecurity: active.capabilities.includes('customers.shopper.security.view'),
             ...(eventTypes?.length ? { eventTypes } : {}),
             ...(query.channel ? { channel: query.channel } : {}),
             ...(query.from ? { from: new Date(query.from) } : {}),
@@ -1174,81 +1175,6 @@ export function registerCustomerRoutes(
       data: await getCustomerAccount(database.db, active.organizationId, params.customerId),
     };
   });
-
-  app.post(
-    '/admin/customers/:customerId/account/link',
-    {
-      schema: {
-        body: Type.Object({
-          userId: Type.String({ minLength: 1 }),
-          linkType: Type.Optional(
-            Type.Union([
-              Type.Literal('VERIFIED_PHONE'),
-              Type.Literal('VERIFIED_EMAIL'),
-              Type.Literal('MANUAL_CLAIM'),
-              Type.Literal('INVITATION'),
-              Type.Literal('GUEST_CONVERSION'),
-            ]),
-          ),
-          verifiedAt: Type.Optional(Type.String({ format: 'date-time' })),
-        }),
-      },
-    },
-    async (request, reply) => {
-      const active = await context(database, auth, request.headers, 'customers.manage');
-      if (!active) return reply.code(403).send({ error: 'FORBIDDEN' });
-      const params = request.params as { customerId: string };
-      const body = request.body as {
-        userId: string;
-        linkType?:
-          'VERIFIED_PHONE' | 'VERIFIED_EMAIL' | 'MANUAL_CLAIM' | 'INVITATION' | 'GUEST_CONVERSION';
-        verifiedAt?: string;
-      };
-      try {
-        return reply.code(200).send({
-          data: await linkCustomerAccount(database.db, {
-            organizationId: active.organizationId,
-            actorId: active.actorId,
-            customerId: params.customerId,
-            userId: body.userId,
-            linkType: body.linkType ?? 'MANUAL_CLAIM',
-            ...(body.verifiedAt ? { verifiedAt: body.verifiedAt } : {}),
-          }),
-        });
-      } catch (error) {
-        return sendError(reply, error);
-      }
-    },
-  );
-
-  app.post(
-    '/admin/customers/:customerId/account/unlink',
-    {
-      schema: {
-        body: Type.Object({
-          reason: Type.String({ minLength: 1 }),
-        }),
-      },
-    },
-    async (request, reply) => {
-      const active = await context(database, auth, request.headers, 'customers.manage');
-      if (!active) return reply.code(403).send({ error: 'FORBIDDEN' });
-      const params = request.params as { customerId: string };
-      const body = request.body as { reason: string };
-      try {
-        return reply.code(200).send({
-          data: await unlinkCustomerAccount(database.db, {
-            organizationId: active.organizationId,
-            actorId: active.actorId,
-            customerId: params.customerId,
-            reason: body.reason,
-          }),
-        });
-      } catch (error) {
-        return sendError(reply, error);
-      }
-    },
-  );
 
   // ---- Contact Verification ------------------------------------------------
   app.post(
