@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { checkAdminRoutes } from './hardening-routes.mjs';
@@ -13,7 +13,7 @@ const tracked = spawnSync(
   },
 );
 if (tracked.status !== 0) process.exit(tracked.status ?? 1);
-const files = tracked.stdout.trim().split(/\r?\n/u).filter(Boolean);
+const files = tracked.stdout.trim().split(/\r?\n/u).filter(Boolean).filter(existsSync);
 const failures = [];
 
 function withoutReviewedAdminThemeSink(file, source) {

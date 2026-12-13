@@ -4,8 +4,8 @@ This repository is currently in **solo, heavy-development mode**. The delivery
 target is a complete, production-quality commerce and operations platform—not
 an MVP, demo, prototype, or deliberately reduced first version. At the same
 time, local data is disposable and release-process ceremony is not the current
-priority. The existing VPS staging database persists across ordinary
-deployments, though an authorized staging reset may discard it.
+priority. The former shared-VPS staging environment has been retired.
+Persistent environments retain their data across ordinary deployments.
 
 These instructions apply to every task unless the user explicitly asks for a
 different level of rigor.
@@ -236,16 +236,15 @@ in all frontend work across `apps/admin`:
   schema change, identify the last release compatible with the resulting
   schema and a forward-repair or verified backup/restore path.
 
-## Development staging and deployment
+## Deployment
 
-- Staging is for development and browser testing, not a production launch.
-  Follow [the development deployment strategy](docs/architecture/development-deployment-strategy.md)
-  for topology, workflow, and open verification gates.
-- Reuse CircleCI, GHCR, the existing Maevelle rootless Podman/Quadlet service
-  group, private Caddy gateway, and host Nginx. Identify each release by full
-  commit SHA and immutable image digests; record the deployed manifest and last
-  compatible release. Deploy only affected services when compatibility allows,
-  and keep PostgreSQL and media storage persistent.
+- Production deployment needs a reviewed host, routing, and release plan. The
+  [staging archive](docs/historical/staging/README.md) documents the retired VPS
+  environment. CircleCI validates Checkout and application images.
+- Reuse existing validation, Dockerfiles, and release tooling. Identify each
+  deployed release by full commit SHA and immutable image digests. Record the
+  deployed manifest and last compatible release. Deploy only affected services
+  when compatibility allows, and keep PostgreSQL and media storage persistent.
 - Run migrations once as a controlled deployment job, never concurrently in
   API or Worker startup. Stop on failed preflight, migration, service health,
   or smoke checks and retain logs and current/previous release metadata.
@@ -253,9 +252,9 @@ in all frontend work across `apps/admin`:
   other VPS applications. Routine deployment must not update the host OS,
   shared Nginx, unrelated containers, or unrelated applications. Do not expose
   PostgreSQL or internal service ports publicly.
-- Keep staging credentials and provider secrets outside Git and logs. Validate
+- Keep deployment credentials and provider secrets outside Git and logs. Validate
   public HTTPS origin, auth trust/cookies/callbacks, Storefront URLs, and Next.js
-  `/admin` routing together before enabling the dedicated staging hostname.
+  `/admin` routing together before enabling a deployment hostname.
 - Verify deployment with migration status, service status and logs, API health,
   and focused browser smoke checks. Record release SHA/digests, schema state,
   verification outcome, and any operator action in the deployment log. A

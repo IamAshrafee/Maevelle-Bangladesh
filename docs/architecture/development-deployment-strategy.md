@@ -1,5 +1,9 @@
 # Development deployment strategy (Phase 00 audit)
 
+The VPS staging environment described here was retired on December 13, 2026.
+See the [staging archive](../historical/staging/README.md) for the current
+repository commands and decommissioning record.
+
 Status: architecture decision and repository audit, 2026-10-27. No deployment automation, database operation, or VPS inspection was performed in this phase. This document governs development staging; it is not production launch approval. The user reports that release `ccd405c1e6fa8c827307977b947a4a3dbce859f5` is running on the VPS. Treat its exact host state as unverified until a read-only operator audit.
 
 Phase 01 update: the supplied VPS migration ledger and schema-only dump were compared with a disposable local replay of that exact commit. All 51 names matched, and the schema dumps matched after removing only pg_dump restriction tokens. Historical migration-file edits are confirmed, but structural drift was **not observed** in the supplied VPS snapshot. See [the Phase 01 compatibility audit](phase-01-staging-compatibility-audit.md). The user-verified Quadlet/volume/network inventory narrows host uncertainty; actual unit configuration, ownership/ACLs, backup recovery and future upgrade behavior still need verification before automation is activated.

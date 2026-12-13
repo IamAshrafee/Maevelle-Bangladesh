@@ -87,7 +87,6 @@
     "packages/database/migration-history-baseline.json": "2fba6929c46eb456a26c279885a3d1a932ed268eb609b733a61635a25036a288"
   },
   "debt": {
-    ".github/workflows/maevelle-staging-images.yml": "1a546414af9eda36dcbaab7c8b07642a878d9fee3b80a1e7eb30423a4899bcc9",
     "AGENTS.md": "1ebf24f71c0524876586eb9b43ef546e22f0dba7ad4680cda54fade28349e5e4",
     "How-to/sizing-guide-for-owners.md": "d7dd9df3ffd4e28af48eb4785996d4a70ed075786671445c2839373cecd6555c",
     "Stitch/DESIGN (1).md": "b9f0a70513e0fd7b68cc6435ca895dae37ccbc66acde61ced7013e0b33765066",
@@ -916,7 +915,6 @@
     "apps/worker/src/server.ts": "efa497adcf55432f80055dcfe65a95fbb3732cc9c5d19793231ae0fcb672adf8",
     "apps/worker/src/website-messaging-adapter.test.ts": "63d50fba065e1aa9fd6eac1326656c48e5d3e4fc175a899ae8ba516d031cdaaf",
     "apps/worker/src/website-messaging-adapter.ts": "2f3a49ca26206c19be7affa28c37d53e8fce58c4ec6a6f0de1eb488f63803d12",
-    "maevelle-release/87fec723c9fcfa30424f82c7520c984bded477f3.json": "52109fa6e0d0dc6b6e4b8f7d99e95239086ae8b16393ab6ac2c03aaf55682623",
     "packages/config/src/index.test.ts": "439fc699b35b4cd092e1b65c191b36115b989c5c320ab5514d77e66b2abedd7a",
     "packages/contracts/package.json": "480028883da6f9221f7f829af21c056500db89c5b1901f14e71e374bca91c45a",
     "packages/contracts/src/cart-analytics.ts": "4a3e252f075e44eb35ccd8effb4275c00d5f46f6ab34621d9ef6737b84295f26",
@@ -1112,7 +1110,6 @@
     "packages/database/src/sms-templates.ts": "db8db9325bf009542ca87113a333fae6ff4d1e3fd6a1c3e10c235c7a646a6d95",
     "packages/database/src/sms.test.ts": "a057aaeffbcff9a9eb9694fb3e6eca2daf64cc740a4032df8fa4a50fd49d914c",
     "packages/database/src/sms.ts": "00ef0367f9615738eb360de262f3986e5ded843215c47868237494f91978d0e3",
-    "packages/database/src/staging-seed.ts": "01fe30fc0f0a752a41242f3b247d74a8f29cf9cc3a6d8c71ff0512ccbac2e8de",
     "packages/database/src/steadfast.test.ts": "410a29efe6ecb27c21bfb43d5168ac43baa46b502b33707b75e2cdf2cd0c3494",
     "packages/database/src/steadfast.ts": "47d3dae9701b4b2cf7463a58d3c77bb2d395813ed9e1f448b5c7f0d3199454a0",
     "packages/database/src/storefront.test.ts": "fc505cab98fdc69b6b506f191d772aac7c1abae2ac2950f7312ed2a6c0f037ff",
@@ -1204,7 +1201,6 @@
     "scripts/wishlist-phase07a1-multi-api.ts": "3208b476f803b511ad585b9c684c6785be47e1965ce34ad949f00e7839577322",
     "scripts/wishlist-phase07a1-reencrypt.ts": "d9c98836ae1763bbb6e4196cc5ad6d95fe7cd920889e135300ae2593026ce3a1",
     "scripts/wishlist-phase07a1-worker-recovery.ts": "5fcbfe7aafe84e3d02be1b7be1f7cc554d5e85137fe4ea4ab91c6f66c5a3f728",
-    "test-api.mjs": "1b58e5670c90af89cf9291c345841b314c40814111a746a0e58146903bb819f2",
     "tsconfig.build.json": "825a4fca1308a12eaf39b999cf28e5cf95a466f7fa63b119d45bd233b98c3084",
     "tsconfig.json": "326a2e76f84d7eec171fdd63b73c0829dbf6f50604179a2fa150ea8abcf839a6",
     "vitest.config.ts": "dc54f025df8f34193d0fe3b2e29656ea22f8d3c887fd2ca819787fefaf0ca81b"

@@ -5,7 +5,6 @@ import { resolve } from 'node:path';
 
 export const checkoutRegressionPaths = [
   'packages/contracts/src/money-presentation.test.ts',
-  'packages/database/src/pricing.test.ts',
   'packages/database/src/migrate.test.ts',
   'packages/database/src/checkout',
   'packages/database/src/payments.test.ts',
@@ -96,7 +95,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       'scripts/release/credentials.test.mjs',
       'scripts/release/manifest.test.mjs',
       'scripts/release/registry.test.mjs',
-      'scripts/staging/operator.test.mjs',
     ]);
     node(['scripts/check-secrets.mjs']);
     node(['scripts/check-architecture.mjs']);

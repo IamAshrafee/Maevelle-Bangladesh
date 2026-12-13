@@ -23,3 +23,6 @@ real feature and build it when it belongs to the coherent product workflow.
 Historical material is retained because its business reasoning can still be
 useful. Superseding its authority avoids losing knowledge while preventing old
 scope boundaries from directing new work.
+
+The [staging archive](historical/staging/README.md) records the retired VPS
+environment, its previous tooling, and the current validation commands.

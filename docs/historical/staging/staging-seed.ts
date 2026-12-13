@@ -1,3 +1,4 @@
+// Historical seed for the retired VPS staging database. Relative imports refer to its former location.
 import { sql } from 'kysely';
 import { createDatabase } from './index.js';
 import {

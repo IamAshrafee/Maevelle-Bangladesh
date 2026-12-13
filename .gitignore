@@ -19,7 +19,6 @@ artifacts/staging-releases/
 .env
 .env.*
 !.env.example
-!.env.staging.example
 *.log
 
 # Editor and operating-system files

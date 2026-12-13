@@ -1,5 +1,15 @@
-const origin = (process.env.STAGING_BASE_URL ?? 'http://127.0.0.1:8080').replace(/\/$/u, '');
-const requireShopProducts = process.env.STAGING_REQUIRE_SHOP_PRODUCTS === 'true';
+const configuredOrigin = process.env.DEPLOYMENT_BASE_URL;
+if (!configuredOrigin)
+  throw new Error('Set DEPLOYMENT_BASE_URL to the deployed application origin.');
+const deploymentUrl = new URL(configuredOrigin);
+if (
+  !['http:', 'https:'].includes(deploymentUrl.protocol) ||
+  deploymentUrl.href !== `${deploymentUrl.origin}/`
+) {
+  throw new Error('DEPLOYMENT_BASE_URL must be an HTTP(S) origin without a path or credentials.');
+}
+const origin = deploymentUrl.origin;
+const requireShopProducts = process.env.DEPLOYMENT_REQUIRE_SHOP_PRODUCTS === 'true';
 const checks = [
   '/api/health/live',
   '/api/health/ready',
@@ -23,7 +33,9 @@ async function checkShop() {
   const location = entry.headers.get('location');
   const target = location ? new URL(location, origin) : null;
   if (entry.status !== 307 || target?.href !== `${origin}/shop?utm_source=shop-smoke`) {
-    throw new Error('The root must temporarily redirect to Shop All and preserve campaign parameters.');
+    throw new Error(
+      'The root must temporarily redirect to Shop All and preserve campaign parameters.',
+    );
   }
 
   const shop = await fetch(`${origin}/shop`, { redirect: 'manual' });

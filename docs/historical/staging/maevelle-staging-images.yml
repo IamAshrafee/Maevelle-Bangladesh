@@ -1,3 +1,4 @@
+# Historical workflow from the retired VPS staging environment.
 name: Maevelle Staging Images
 
 on:

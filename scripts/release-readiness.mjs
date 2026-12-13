@@ -40,23 +40,7 @@ command('Architecture policy', process.execPath, ['scripts/check-architecture.mj
 command('Secret scan', process.execPath, ['scripts/check-secrets.mjs']);
 command('Hardening scan', process.execPath, ['scripts/check-hardening.mjs']);
 
-// 2. Staging Compose source artifacts. Runtime validation is an explicit deployment gate.
-if (existsSync('compose.staging.yaml') && existsSync('.env.staging.example')) {
-  repoValidationResults.push({
-    name: 'Staging Compose artifacts',
-    status: 'PASS',
-    evidence:
-      'compose.staging.yaml and .env.staging.example present; configuration not validated here',
-  });
-} else {
-  repoValidationResults.push({
-    name: 'Staging Compose artifacts',
-    status: 'FAIL',
-    evidence: 'compose.staging.yaml or .env.staging.example missing',
-  });
-}
-
-// 3. Current project completion evidence
+// 2. Current project completion evidence
 if (
   existsSync('docs/product-completion/state.json') &&
   existsSync('docs/product-completion/current-focus.md')
@@ -95,11 +79,11 @@ if (
   });
 }
 
-// 4. Repository verification artifacts
+// 3. Repository verification artifacts
 for (const file of [
   'scripts/acceptance.mjs',
   'scripts/postgres-backup.mjs',
-  'scripts/staging-smoke.mjs',
+  'scripts/deployment-smoke.mjs',
   'docs/quality/system-hardening-evidence.md',
 ]) {
   const present = existsSync(file);
@@ -110,7 +94,7 @@ for (const file of [
   });
 }
 
-// 5. External deployment approval requirements and gates
+// 4. External deployment approval requirements and gates
 const gitStatus = spawnSync('git', ['status', '--porcelain'], {
   encoding: 'utf8',
   shell: false,
@@ -128,10 +112,10 @@ deploymentGateResults.push({
         : 'Clean',
 });
 deploymentGateResults.push({
-  name: 'Staging Compose configuration',
+  name: 'Target deployment configuration',
   status: 'EXTERNAL_REQUIRED',
   evidence:
-    'Validate with docker compose config against the intended staging environment before deployment.',
+    'Validate the intended host routing, runtime configuration, and persistent storage before deployment.',
 });
 deploymentGateResults.push({
   name: 'Shared database migration compatibility',
@@ -157,7 +141,7 @@ if (existsSync('docs/operations/operator-uat-checklist.md')) {
 
 // External environment & human approval gates
 for (const external of [
-  'External staging deployment',
+  'Deployed application smoke checks',
   'Provider certification',
   'Remote encrypted backup activation',
   'External alert delivery',

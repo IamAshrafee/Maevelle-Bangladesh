@@ -1,5 +1,5 @@
-# Repository-side staging topology. Copy .env.staging.example to a private .env.staging
-# and supply environment-specific secrets before using it on a staging host.
+# Historical Compose topology from the retired VPS staging environment.
+# Relative paths and environment settings reflect the former repository layout.
 services:
   postgres:
     image: postgres:18

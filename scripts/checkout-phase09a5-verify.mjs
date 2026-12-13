@@ -1,7 +1,7 @@
 /** Local, nonpublishing source-identified regression evidence. Never loads repository credentials. */
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync, openSync, closeSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { checkoutRegressionPaths } from './checkout-release-checks.mjs';
 
@@ -20,11 +20,12 @@ export function sourceSnapshot() {
   const files = git('ls-files', '--cached', '--others', '--exclude-standard', '-z')
     .split('\0')
     .filter((file) =>
-      /^(apps|packages|scripts|tooling|\.circleci)\/|^(package.json|pnpm-lock.yaml|vitest.config.ts|tsconfig.*json|eslint.config.*|test-api.mjs|\.prettierrc\.json|\.prettierignore|\.editorconfig|\.gitattributes)$/.test(
+      /^(apps|packages|scripts|tooling|\.circleci)\/|^(package.json|pnpm-lock.yaml|vitest.config.ts|tsconfig.*json|eslint.config.*|\.prettierrc\.json|\.prettierignore|\.editorconfig|\.gitattributes)$/.test(
         file,
       ),
     )
     .filter((file) => !/next-env\.d\.ts$/.test(file))
+    .filter(existsSync)
     .sort();
   const hashes = Object.fromEntries(
     files.map((file) => [file, createHash('sha256').update(readFileSync(file)).digest('hex')]),
@@ -93,7 +94,6 @@ run('tooling', [
   'scripts/release/credentials.test.mjs',
   'scripts/release/manifest.test.mjs',
   'scripts/release/registry.test.mjs',
-  'scripts/staging/operator.test.mjs',
 ]);
 for (const name of ['secrets', 'architecture', 'hardening'])
   run(name, [`scripts/check-${name}.mjs`]);
