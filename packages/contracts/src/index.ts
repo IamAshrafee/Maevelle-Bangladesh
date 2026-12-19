@@ -4336,6 +4336,7 @@ export interface MembershipInvitationDto {
   readonly expires_at: string;
   readonly last_sent_at: string | null;
   readonly delivery_attempt_count: number;
+  readonly delivery_state?: 'QUEUED' | 'SENT' | 'RETRY_SCHEDULED' | 'NEEDS_ATTENTION' | null;
   readonly version: string | number;
   readonly capability_codes: readonly string[];
   readonly scopes?: readonly AccessScopeDto[];

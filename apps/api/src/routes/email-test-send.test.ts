@@ -48,6 +48,13 @@ describe('production email test authorization', () => {
       emailAllowedTestRecipients: ['approved@example.test'],
     };
     expect(await shopperEmailReady(config, database, organization.id)).toBe(true);
+    await sql`insert into settings.runtime_settings(organization_id,module,setting_key,value_json)
+      values(${organization.id}::uuid,'email','email.fromName',${JSON.stringify('Custom Shop')}::jsonb)`.execute(database.db);
+    expect(await shopperEmailReady(config, database, organization.id)).toBe(true);
+    await sql`update settings.runtime_settings set value_json=${JSON.stringify('Unsafe\nSender')}::jsonb
+      where organization_id=${organization.id}::uuid and setting_key='email.fromName'`.execute(database.db);
+    expect(await shopperEmailReady(config, database, organization.id)).toBe(false);
+    await sql`delete from settings.runtime_settings where organization_id=${organization.id}::uuid and setting_key='email.fromName'`.execute(database.db);
     const app = fastify();
     let sessionUserId = user.rows[0]!.id;
     const auth = {

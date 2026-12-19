@@ -9,6 +9,7 @@ import {
   purgeExpiredNotificationHistory,
   reconcileUnmatchedEmailProviderEvents,
   purgeExpiredShopperAuthEmail,
+  purgeExpiredStaffVerificationEmail,
   type EmailAdapter,
   type SmsProvider,
   type SmsRuntimeOptions,
@@ -33,6 +34,7 @@ import { processPaymentReviewAging } from '@maevelle/database/payments';
 import { expireInventoryReservations } from '@maevelle/database/inventory';
 import { dispatchPostDeliveryReviewInvitations } from '@maevelle/database/reviews';
 import { processCourierBookings, type CourierProviderResolver } from './courier-bookings.js';
+import { createInvitationEmailAdapter } from './invitation-email-adapter.js';
 import type { ObjectStoragePort } from '@maevelle/media';
 import {
   cleanupExpiredMediaUploads,
@@ -85,6 +87,7 @@ export interface WorkerOptions {
   readonly emailStorefrontBaseUrl?: string;
   readonly emailSupportAddress?: string;
   readonly emailSenderFrom?: string;
+  readonly emailSenderDefaults?: { readonly fromName: string; readonly fromAddress: string; readonly replyTo: string };
   readonly emailEnvironmentLabel?: string;
   readonly allowEmailTestRecipientOverride?: boolean;
   readonly smsProvider?: SmsProvider;
@@ -143,33 +146,7 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
         config: options.instagramConfig,
       }),
     );
-  const invitationEmailAdapter = {
-    name: emailAdapter.name,
-    send: async (request: {
-      notificationId: string;
-      recipient: string;
-      subject: string;
-      body: string;
-      idempotencyKey: string;
-    }) => {
-      const result = await emailAdapter.send({
-        notificationId: request.notificationId,
-        recipient: emailAdapter.effectiveRecipient(request.recipient),
-        subject: request.subject,
-        html: `<pre>${request.body.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</pre>`,
-        text: request.body,
-        idempotencyKey: request.idempotencyKey,
-      });
-      return result.status === 'UNKNOWN'
-        ? {
-            status: 'FAILED' as const,
-            retryable: false,
-            errorCode: 'PROVIDER_OUTCOME_UNKNOWN_REQUIRES_RECONCILIATION',
-            ...(result.metadata ? { metadata: result.metadata } : {}),
-          }
-        : result;
-    },
-  };
+  const invitationEmailAdapter = createInvitationEmailAdapter(emailAdapter);
 
   let nextSearchBacklogCheck = 0;
   const runTick = async (): Promise<void> => {
@@ -232,6 +209,7 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
               : {}),
             ...(options.emailSupportAddress ? { supportEmail: options.emailSupportAddress } : {}),
             ...(options.emailSenderFrom ? { senderFrom: options.emailSenderFrom } : {}),
+            ...(options.emailSenderDefaults ? { emailSenderDefaults: options.emailSenderDefaults } : {}),
             ...(options.emailEnvironmentLabel
               ? { environmentLabel: options.emailEnvironmentLabel }
               : {}),
@@ -254,10 +232,12 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
                 undefined,
                 options.encryptionKey,
                 options.allowEmailTestRecipientOverride,
+                options.emailSenderDefaults,
               ),
             )
           : runJob(async () => {
               await purgeExpiredShopperAuthEmail(options.database.db);
+              await purgeExpiredStaffVerificationEmail(options.database.db);
               return 0;
             }),
         runJob(() => reconcileUnmatchedEmailProviderEvents(options.database.db)),
@@ -359,6 +339,9 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
                 invitationEmailAdapter,
                 options.encryptionKey!,
                 options.adminBaseUrl!,
+                20,
+                undefined,
+                options.emailSenderDefaults,
               ),
             )
           : Promise.resolve(0),

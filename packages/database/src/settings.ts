@@ -1,4 +1,5 @@
 import { sql, type Kysely } from 'kysely';
+export { resolveOrganizationEmailSender } from './email-sender.js';
 
 import { decryptSecret, encryptSecret, type EncryptionKey } from '@maevelle/security';
 
@@ -343,8 +344,8 @@ export const SETTING_DEFINITIONS: Readonly<Record<string, SettingDefinition<unkn
     runtimeMutable: true,
     requiresRestart: false,
     validate: (val) => {
-      const ok = typeof val === 'string' && val.trim().length >= 1 && val.trim().length <= 100;
-      return { valid: ok, error: 'email.fromName must be between 1 and 100 characters.' };
+      const ok = typeof val === 'string' && val.trim().length >= 1 && val.trim().length <= 100 && !/[\r\n<>]/.test(val);
+      return { valid: ok, error: 'email.fromName must be between 1 and 100 characters and cannot include line breaks or angle brackets.' };
     },
     coerce: (val) => String(val).trim(),
   },

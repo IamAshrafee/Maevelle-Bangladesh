@@ -200,10 +200,16 @@ export function TeamInvitationsList({
                         <StatusBadge status={effectiveStatus} />
                       </td>
                       <td className="py-3 px-4 text-xs">
-                        {inv.last_sent_at ? (
+                        {inv.delivery_state === 'NEEDS_ATTENTION' ? (
+                          <span className="text-destructive">Delivery needs attention. Review and resend.</span>
+                        ) : inv.delivery_state === 'RETRY_SCHEDULED' ? (
+                          <span className="text-warning">Delivery failed. A retry is scheduled.</span>
+                        ) : inv.last_sent_at ? (
                           <span className="text-foreground">
-                            Sent {new Date(inv.last_sent_at).toLocaleDateString()}
+                            Accepted by provider {new Date(inv.last_sent_at).toLocaleDateString()}
                           </span>
+                        ) : inv.status !== 'PENDING' ? (
+                          <span className="text-muted-foreground">—</span>
                         ) : (
                           <span className="text-muted-foreground">
                             Queued · {inv.delivery_attempt_count} attempt
@@ -304,6 +310,11 @@ export function TeamInvitationsList({
               <p className="text-xs text-muted-foreground">
                 Resending invalidates any prior link that may have been delivered to the recipient.
               </p>
+              {resendTarget.delivery_state === 'NEEDS_ATTENTION' ? (
+                <p className="text-xs text-warning">
+                  Check the provider activity and recipient inbox first. The earlier send may have succeeded.
+                </p>
+              ) : null}
             </div>
 
             <DialogFooter className="gap-2 sm:gap-0">

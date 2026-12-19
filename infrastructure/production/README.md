@@ -257,3 +257,41 @@ verification before considering the email workflow complete. The queued
 `IAM_PASSWORD_CHANGED` notification has no matching email channel policy
 in the production database. The database had no email settings overrides at
 the time of the check.
+
+### Email update being prepared locally
+
+The pending email changes are not yet on the VPS. For their release, first
+inspect the queued security messages: migration 3252 makes previously blocked
+staff security emails eligible for sending. Take and verify a fresh database
+and media backup, rehearse the migrations on a restored copy, and check the
+other VPS services before and after the release. Do not reset the production
+database or storage. Migration 3254 adds nullable invitation sender snapshots;
+the previous application can read that schema, but its older worker does not
+have the new invitation recovery safeguards.
+
+For the upcoming email update, the owner specifically declined a fresh
+production backup. The initial backup and its earlier disposable restore are
+recorded above; it is not a current recovery point. Migrations 3252–3254 are
+additive and have been exercised on local upgrade and fresh databases. Keep
+the previous application images available and stop the worker during migration
+so the existing queued message cannot start sending unexpectedly.
+
+Resend credentials are managed in the protected deployment environment, not
+the Admin integration form. After rotating the API key, restart the Maevelle
+worker. After rotating the webhook signing secret, restart the Maevelle API and
+update the Resend webhook secret as part of the same coordinated change. Never
+put credentials in Git or deployment notes. Check the affected services and
+send a controlled test after rotation.
+
+The planned Admin test send uses synthetic content and requires an authorized
+operator, a reason, and a recipient listed in `EMAIL_ALLOWED_TEST_RECIPIENTS`.
+Add the approved test inbox to the protected environment and restart the API
+before using it. Check the recorded notification and its signed delivery
+webhook; provider acceptance alone does not prove inbox delivery. In
+non-production, every Resend recipient must be on that allowlist.
+
+For an invitation marked “Delivery needs attention,” check provider activity
+and the recipient inbox before using Resend in Admin. The earlier attempt may
+have succeeded. Resending creates a new link and invalidates the old link.
+New messages use the organization's sender settings, falling back to the
+deployment settings. Once a sender is saved on a message, retries retain it.

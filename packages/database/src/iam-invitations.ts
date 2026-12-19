@@ -1,4 +1,5 @@
 import { sql } from 'kysely';
+import { resolveOrganizationEmailSender, type EmailSenderDefaults } from './email-sender.js';
 
 import {
   decryptSecret,
@@ -239,6 +240,7 @@ export async function listMembershipInvitations(
       expires_at: string;
       last_sent_at: string | null;
       delivery_attempt_count: number;
+      delivery_state: 'QUEUED' | 'SENT' | 'RETRY_SCHEDULED' | 'NEEDS_ATTENTION' | null;
       version: string;
       created_at: string;
       capability_codes: string[];
@@ -247,6 +249,12 @@ export async function listMembershipInvitations(
       select invitation.id::text, invitation.email, invitation.display_name, invitation.status,
         invitation.expires_at::text, invitation.last_sent_at::text, invitation.delivery_attempt_count,
         invitation.version::text, invitation.created_at::text,
+        case when invitation.status <> 'PENDING' then null
+          when invitation.last_delivery_error_code is not null and invitation.delivery_lease_until = 'infinity'::timestamptz then 'NEEDS_ATTENTION'
+          when invitation.last_delivery_error_code is not null then 'RETRY_SCHEDULED'
+          when invitation.encrypted_delivery_token is not null then 'QUEUED'
+          when invitation.last_sent_at is not null then 'SENT'
+          else 'NEEDS_ATTENTION' end as delivery_state,
         coalesce((select array_agg(capability_code order by capability_code)
           from iam.membership_invitation_capabilities where invitation_id = invitation.id), '{}') capability_codes,
         coalesce((select jsonb_agg(jsonb_build_object(
@@ -292,7 +300,8 @@ export async function resendMembershipInvitation(
       set token_hash = ${hashToken(token)}, token_prefix = ${token.slice(0, 8)},
         encrypted_delivery_token = ${encryptSecret(token, input.encryptionKey)},
         expires_at = now() + (${expiresInHours} * interval '1 hour'), delivery_lease_until = null,
-        last_delivery_error_code = null, version = version + 1, updated_at = now()
+        last_delivery_error_code = null, last_sent_at = null, delivery_sender_from = null, delivery_reply_to = null,
+        version = version + 1, updated_at = now()
       where id = ${input.invitationId}::uuid returning version::text, expires_at::text
     `.execute(tx);
     const version = Number(updated.rows[0]!.version);
@@ -540,6 +549,8 @@ export interface InvitationEmailAdapter {
     readonly subject: string;
     readonly body: string;
     readonly idempotencyKey: string;
+    readonly senderFrom?: string;
+    readonly replyTo?: string;
   }): Promise<
     | { readonly status: 'SENT'; readonly providerReference?: string; readonly metadata?: object }
     | {
@@ -557,8 +568,18 @@ export async function deliverPendingInvitationEmails(
   encryptionKey: EncryptionKey,
   adminBaseUrl: string,
   limit = 20,
+  organizationId?: string,
+  senderDefaults?: EmailSenderDefaults,
 ) {
-  await expireMembershipInvitations(db);
+  await expireMembershipInvitations(db, organizationId);
+  // A crashed worker may have reached the provider. Require review instead of
+  // automatically sending the same invitation again after its lease expires.
+  await sql`update iam.membership_invitations
+    set delivery_lease_until='infinity'::timestamptz,
+        last_delivery_error_code='PROVIDER_OUTCOME_UNKNOWN_REQUIRES_RECONCILIATION', updated_at=now()
+    where status='PENDING' and encrypted_delivery_token is not null
+      and delivery_lease_until < now() and last_delivery_error_code is null
+      and (${organizationId ?? null}::uuid is null or organization_id=${organizationId ?? null}::uuid)`.execute(db);
   const claimed = await sql<{
     id: string;
     email: string;
@@ -567,25 +588,48 @@ export async function deliverPendingInvitationEmails(
     expires_at: string;
     version: string;
     delivery_attempt_count: number;
+    organization_id: string;
+    delivery_sender_from: string | null;
+    delivery_reply_to: string | null;
   }>`
     update iam.membership_invitations invitation
     set delivery_lease_until = now() + interval '2 minutes',
-      delivery_attempt_count = delivery_attempt_count + 1, updated_at = now()
+      last_delivery_error_code = null, delivery_attempt_count = delivery_attempt_count + 1, updated_at = now()
     from (
-      select id from iam.membership_invitations
-      where status = 'PENDING' and encrypted_delivery_token is not null
-        and (delivery_lease_until is null or delivery_lease_until < now())
-      order by created_at, id for update skip locked limit ${limit}
+      select candidate.id from iam.membership_invitations candidate
+      where candidate.status = 'PENDING' and candidate.expires_at > now() and candidate.encrypted_delivery_token is not null
+        and (${organizationId ?? null}::uuid is null or candidate.organization_id=${organizationId ?? null}::uuid)
+        and (candidate.delivery_lease_until is null or candidate.delivery_lease_until < now())
+        and not exists (select 1 from settings.runtime_settings setting where setting.organization_id=candidate.organization_id
+          and setting.setting_key='email.enabled' and setting.value_json='false'::jsonb)
+        and not exists (select 1 from platform.operational_controls control where control.organization_id=candidate.organization_id
+          and control.control_key='email_delivery_enabled' and not control.enabled)
+      order by candidate.created_at, candidate.id for update skip locked limit ${limit}
     ) candidate
     where invitation.id = candidate.id
     returning invitation.id::text, invitation.email, invitation.display_name,
       invitation.encrypted_delivery_token, invitation.expires_at::text, invitation.version::text
-      , invitation.delivery_attempt_count
+      , invitation.delivery_attempt_count, invitation.organization_id::text,
+      invitation.delivery_sender_from, invitation.delivery_reply_to
   `.execute(db);
   let processed = 0;
   for (const invitation of claimed.rows) {
     let outcome: Awaited<ReturnType<InvitationEmailAdapter['send']>>;
     try {
+      let senderFrom = invitation.delivery_sender_from;
+      let replyTo = invitation.delivery_reply_to;
+      if (senderDefaults && (!senderFrom || !replyTo)) {
+        const sender = await resolveOrganizationEmailSender(db, invitation.organization_id, senderDefaults);
+        const saved = await sql<{ delivery_sender_from: string; delivery_reply_to: string }>`update iam.membership_invitations
+          set delivery_sender_from=coalesce(delivery_sender_from,${sender.senderFrom}),
+              delivery_reply_to=coalesce(delivery_reply_to,${sender.replyTo})
+          where id=${invitation.id}::uuid and status='PENDING' and version=${invitation.version}::bigint
+            and delivery_attempt_count=${invitation.delivery_attempt_count} and delivery_lease_until>now()
+          returning delivery_sender_from,delivery_reply_to`.execute(db);
+        if (!saved.rows[0]) throw new Error('Invitation is no longer available for delivery.');
+        senderFrom = saved.rows[0].delivery_sender_from;
+        replyTo = saved.rows[0].delivery_reply_to;
+      }
       const token = decryptSecret(invitation.encrypted_delivery_token, encryptionKey);
       const url = new URL('/accept-invitation', adminBaseUrl);
       url.searchParams.set('token', token);
@@ -595,22 +639,32 @@ export async function deliverPendingInvitationEmails(
         subject: 'Your Maevelle team invitation',
         body: `Hello ${invitation.display_name},\n\nAccept your Maevelle team invitation: ${url.toString()}\n\nThis link expires at ${invitation.expires_at}.`,
         idempotencyKey: `iam-invitation:${invitation.id}:v${invitation.version}`,
+        ...(senderFrom ? { senderFrom } : {}),
+        ...(replyTo ? { replyTo } : {}),
       });
     } catch {
-      outcome = { status: 'FAILED', retryable: true, errorCode: 'INVITATION_DELIVERY_FAILED' };
+      // An exception may happen after provider acceptance; do not risk automatic redelivery.
+      outcome = { status: 'FAILED', retryable: false, errorCode: 'INVITATION_DELIVERY_OUTCOME_UNKNOWN' };
     }
     if (outcome.status === 'SENT')
       await sql`
         update iam.membership_invitations
         set last_sent_at = now(), encrypted_delivery_token = null, delivery_lease_until = null,
           last_delivery_error_code = null, updated_at = now()
-        where id = ${invitation.id}::uuid
+        where id = ${invitation.id}::uuid and status = 'PENDING'
+          and version = ${invitation.version}::bigint and delivery_attempt_count = ${invitation.delivery_attempt_count}
+          and last_delivery_error_code is null and delivery_lease_until > now() and delivery_lease_until <> 'infinity'::timestamptz
       `.execute(db);
     else
       await sql`
         update iam.membership_invitations
-        set delivery_lease_until = null, last_delivery_error_code = ${outcome.errorCode}, updated_at = now()
-        where id = ${invitation.id}::uuid
+        set delivery_lease_until = case when ${outcome.retryable}
+              then now() + (least(3600, 5 * power(2, least(${invitation.delivery_attempt_count}, 10))) * interval '1 second')
+              else 'infinity'::timestamptz end,
+            last_delivery_error_code = ${outcome.errorCode}, updated_at = now()
+        where id = ${invitation.id}::uuid and status = 'PENDING'
+          and version = ${invitation.version}::bigint and delivery_attempt_count = ${invitation.delivery_attempt_count}
+          and last_delivery_error_code is null and delivery_lease_until > now() and delivery_lease_until <> 'infinity'::timestamptz
       `.execute(db);
     await sql`
       insert into iam.membership_invitation_delivery_attempts (

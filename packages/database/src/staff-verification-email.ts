@@ -5,6 +5,14 @@ import type { DatabaseSchema } from './index.js';
 
 export type StaffVerificationEmailType = 'IAM_EMAIL_VERIFICATION_CODE' | 'IAM_EMAIL_CHANGE_CODE';
 
+export async function purgeExpiredStaffVerificationEmail(
+  db: Kysely<DatabaseSchema>,
+): Promise<void> {
+  await sql`delete from notifications.staff_verification_email_payloads where expires_at <= now()`.execute(
+    db,
+  );
+}
+
 export function hashStaffVerificationToken(token: string): string {
   return `sha256:${createHash('sha256').update(token).digest('hex')}`;
 }

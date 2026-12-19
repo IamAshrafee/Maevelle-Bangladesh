@@ -52,13 +52,13 @@ export async function startWorker(config: RuntimeConfig = loadConfig()): Promise
             forcePathStyle: config.mediaStorageForcePathStyle,
           },
     ),
-    ...(process.env.EMAIL_ENABLED !== undefined ? { emailEnabled: config.emailEnabled } : {}),
+    emailEnabled: config.emailEnabled,
     allowEmailTestRecipientOverride: config.emailEnvironment !== 'production',
     ...(config.emailProvider === 'resend' && config.resendApiKey
       ? {
           emailAdapter: createResendEmailProvider({
             apiKey: config.resendApiKey,
-            ...(config.emailEnvironment !== 'production' ? { shopperTestRecipients: config.emailAllowedTestRecipients } : {}),
+            ...(config.emailEnvironment !== 'production' ? { allowedTestRecipients: config.emailAllowedTestRecipients } : {}),
             fromName: config.emailFromName,
             fromAddress: config.emailFromAddress,
             replyTo: config.emailReplyTo,
@@ -71,6 +71,7 @@ export async function startWorker(config: RuntimeConfig = loadConfig()): Promise
     emailStorefrontBaseUrl: config.storefrontBaseUrl,
     emailSupportAddress: config.emailReplyTo,
     emailSenderFrom: `${config.emailFromName} <${config.emailFromAddress}>`,
+    emailSenderDefaults: { fromName: config.emailFromName, fromAddress: config.emailFromAddress, replyTo: config.emailReplyTo },
     ...(config.emailEnvironment !== 'production'
       ? { emailEnvironmentLabel: config.emailEnvironment.toUpperCase() }
       : {}),

@@ -1,7 +1,7 @@
 import type { RuntimeConfig } from '@maevelle/config';
 import { sql, type DatabaseClient } from '@maevelle/database';
 import { enqueueShopperAuthEmail } from '@maevelle/database/notifications';
-import { resolveEmailSettings } from '@maevelle/database/settings';
+import { resolveEmailSettings, resolveOrganizationEmailSender } from '@maevelle/database/settings';
 import { resolveStorefrontContext } from '@maevelle/database/storefront';
 import type { ShopperAuthEmailSender } from './shopper-auth.js';
 
@@ -24,12 +24,18 @@ export async function shopperEmailReady(
   if (
     !settings.enabled ||
     settings.provider !== 'resend' ||
-    settings.testRecipientOverride ||
-    settings.fromAddress !== config.emailFromAddress ||
-    settings.fromName !== config.emailFromName ||
-    settings.replyTo !== config.emailReplyTo
+    settings.testRecipientOverride
   )
     return false;
+  try {
+    await resolveOrganizationEmailSender(database.db, storefront.organizationId, {
+      fromName: config.emailFromName,
+      fromAddress: config.emailFromAddress,
+      replyTo: config.emailReplyTo,
+    });
+  } catch {
+    return false;
+  }
   const control = await sql`select 1 from platform.operational_controls
     where organization_id=${storefront.organizationId}::uuid
       and control_key='email_delivery_enabled' and not enabled`.execute(database.db);

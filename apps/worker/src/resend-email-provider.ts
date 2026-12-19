@@ -7,7 +7,7 @@ export interface ResendEmailProviderOptions {
   readonly fromAddress: string;
   readonly replyTo: string;
   readonly testRecipientOverride?: string;
-  readonly shopperTestRecipients?: readonly string[];
+  readonly allowedTestRecipients?: readonly string[];
 }
 
 const transientErrors = new Set([
@@ -41,9 +41,9 @@ export function createResendEmailProvider(options: ResendEmailProviderOptions): 
     name: 'resend',
     effectiveRecipient: (recipient) => options.testRecipientOverride ?? recipient,
     async send(request) {
-      if (request.shopperSecurityMessage && options.shopperTestRecipients &&
-          !options.shopperTestRecipients.includes(request.recipient.toLowerCase()))
-        return { status: 'FAILED', retryable: false, errorCode: 'SHOPPER_TEST_RECIPIENT_NOT_ALLOWED' };
+      if (options.allowedTestRecipients &&
+          !options.allowedTestRecipients.includes(request.recipient.toLowerCase()))
+        return { status: 'FAILED', retryable: false, errorCode: 'TEST_RECIPIENT_NOT_ALLOWED' };
       try {
         const result = await resend.emails.send(
           {

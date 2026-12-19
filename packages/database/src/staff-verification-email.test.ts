@@ -38,6 +38,32 @@ async function fixture() {
 }
 
 describe('staff verification emails', () => {
+  it('uses the organization sender for staff verification', async () => {
+    const data = await fixture();
+    await sql`insert into settings.runtime_settings(organization_id,module,setting_key,value_json)
+      values(${data.organizationId}::uuid,'email','email.fromName',${JSON.stringify('Staff Mail')}::jsonb)`.execute(
+      database.db,
+    );
+    await requestUserEmailVerification(database.db, data);
+    let sender: string | undefined;
+    await deliverPendingEmails(
+      database.db,
+      {
+        name: 'resend',
+        effectiveRecipient: (recipient) => recipient,
+        async send(message) {
+          sender = message.senderFrom;
+          return { status: 'SENT' };
+        },
+      },
+      20,
+      data.organizationId,
+      encryptionKey,
+      false,
+      { fromName: 'Default', fromAddress: 'default@example.test', replyTo: 'reply@example.test' },
+    );
+    expect(sender).toBe('Staff Mail <default@example.test>');
+  });
   it('accepts a still-valid token created before token hashing was introduced', async () => {
     const data = await fixture();
     const token = 'legacy-verification-token';

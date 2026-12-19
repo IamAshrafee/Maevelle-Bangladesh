@@ -15,7 +15,8 @@ import { appendAuditEvent } from './platform.js';
 import { renderTransactionalEmail, type TransactionalEmailTemplateKey } from './email-templates.js';
 import { reconcileUnmatchedEmailProviderEvents } from './notification-email-operations.js';
 import { readShopperEmailChangeDelivery } from './shopper-change-mail.js';
-import { readStaffVerificationEmail, type StaffVerificationEmailType } from './staff-verification-email.js';
+import { resolveOrganizationEmailSender, type EmailSenderDefaults } from './email-sender.js';
+import { purgeExpiredStaffVerificationEmail, readStaffVerificationEmail, type StaffVerificationEmailType } from './staff-verification-email.js';
 import {
   isShopperEmailType,
   purgeExpiredShopperAuthEmail,
@@ -40,6 +41,7 @@ export type {
 } from './notification-event-catalog.js';
 export * from './notification-email-operations.js';
 export * from './shopper-auth-email.js';
+export { purgeExpiredStaffVerificationEmail } from './staff-verification-email.js';
 export * from './notification-sms-operations.js';
 
 export class NotificationDomainError extends Error {
@@ -79,7 +81,7 @@ export interface EmailDeliveryRequest {
   readonly idempotencyKey: string;
   readonly senderFrom?: string;
   readonly replyTo?: string;
-  readonly shopperSecurityMessage?: boolean;
+  readonly securityMessage?: boolean;
 }
 export type DeliveryResult =
   | { readonly status: 'SENT'; readonly providerReference?: string; readonly metadata?: object }
@@ -442,6 +444,7 @@ export interface NotificationRuntimeOptions {
   readonly storefrontBaseUrl?: string;
   readonly supportEmail?: string;
   readonly senderFrom?: string;
+  readonly emailSenderDefaults?: EmailSenderDefaults;
   readonly environmentLabel?: string;
   readonly smsEnabled?: boolean;
   readonly smsProviderConfigured?: boolean;
@@ -604,6 +607,17 @@ export async function createNotificationFromOutbox(
         tx,
       );
       return { created: createdCount > 0, createdCount };
+    }
+    if (options.emailSenderDefaults) {
+      try {
+        const sender = await resolveOrganizationEmailSender(tx, event.organization_id, options.emailSenderDefaults);
+        options = { ...options, senderFrom: sender.senderFrom, supportEmail: sender.replyTo };
+      } catch {
+        // Leave the email without a sender snapshot so dispatch can report the
+        // configuration failure without blocking in-app and SMS notifications.
+        const { senderFrom: _senderFrom, supportEmail: _supportEmail, ...otherOptions } = options;
+        options = otherOptions;
+      }
     }
     // Commerce events own different aggregate IDs. Resolve the Order through
     // the owning record instead of assuming every aggregate ID is an Order ID.
@@ -1476,9 +1490,10 @@ export async function deliverPendingEmails(
   organizationId?: string,
   shopperEmailKey?: EncryptionKey,
   allowTestRecipientOverride = false,
+  senderDefaults?: EmailSenderDefaults,
 ) {
   await purgeExpiredShopperAuthEmail(db);
-  await sql`delete from notifications.staff_verification_email_payloads where expires_at <= now()`.execute(db);
+  await purgeExpiredStaffVerificationEmail(db);
   await sql`update notifications.notifications n set status='CANCELLED',cancelled_at=now(),cancellation_reason='INTENT_CANCELLED',updated_at=now()
     where n.channel='EMAIL' and n.status in ('QUEUED','FAILED','PENDING_MANUAL')
       and exists(select 1 from notifications.notification_intents intent where intent.id=n.intent_id and intent.organization_id=n.organization_id and intent.status='CANCELLED')`.execute(
@@ -1590,6 +1605,21 @@ export async function deliverPendingEmails(
       processed++;
       continue;
     }
+    if (senderDefaults && (!item.sender_from || !item.reply_to)) {
+      try {
+        const sender = await resolveOrganizationEmailSender(db, item.organization_id, senderDefaults);
+        const saved = await sql<{ sender_from: string; reply_to: string }>`update notifications.notifications
+          set sender_from=coalesce(nullif(sender_from,''),${sender.senderFrom}), reply_to=coalesce(nullif(reply_to,''),${sender.replyTo}), updated_at=now()
+          where id=${item.id}::uuid and status='PROCESSING' returning sender_from,reply_to`.execute(db);
+        if (!saved.rows[0]) throw new Error('Email is no longer available for delivery.');
+        item.sender_from = saved.rows[0].sender_from;
+        item.reply_to = saved.rows[0].reply_to;
+      } catch {
+        await recordNotificationAttempt(db, { organizationId: item.organization_id, notificationId: item.id, provider: adapter.name, outcome: 'FAILED', retryable: false, errorCode: 'EMAIL_SENDER_INVALID' });
+        processed++;
+        continue;
+      }
+    }
     const emailSettingsRow = await sql<{ value_json: unknown }>`
       select value_json from settings.runtime_settings
       where organization_id = ${item.organization_id} and setting_key = 'email.testRecipientOverride'
@@ -1688,7 +1718,7 @@ export async function deliverPendingEmails(
         idempotencyKey: item.idempotency_key,
         ...(item.sender_from ? { senderFrom: item.sender_from } : {}),
         ...(item.reply_to ? { replyTo: item.reply_to } : {}),
-        ...(shopperType ? { shopperSecurityMessage: true } : {}),
+        ...(shopperType || staffType ? { securityMessage: true } : {}),
       });
     } catch {
       result = { status: 'UNKNOWN', errorCode: 'ADAPTER_OUTCOME_UNKNOWN' };

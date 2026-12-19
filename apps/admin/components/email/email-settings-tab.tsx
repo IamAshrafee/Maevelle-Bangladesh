@@ -581,7 +581,7 @@ export function EmailSettingsTab({
       {/* 3. Sender Identity */}
       <SettingsSection
         title="Sender Identity"
-        description="These values apply to emails created from Admin. Automatic and account emails currently use the deployment sender settings."
+        description="These sender details apply to new automatic, account, team invitation, and Admin emails. Emails already being delivered keep their original sender."
       >
         <SettingsCard title="Mailbox Addresses" icon={Mail}>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
@@ -613,7 +613,7 @@ export function EmailSettingsTab({
                 value={form.fromAddress}
                 onChange={(e) => setForm((prev) => ({ ...prev, fromAddress: e.target.value }))}
                 className="text-xs h-9 font-mono"
-                placeholder="orders@maevelle.com"
+                placeholder="orders@maevelle.bd"
               />
             </SettingField>
 

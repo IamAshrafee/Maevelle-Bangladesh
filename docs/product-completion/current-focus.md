@@ -287,3 +287,19 @@ yet been verified as delivered.
 New staff verification requests store token hashes. The previous application
 can still run against the new schema, but cannot confirm those new hashed tokens
 after an image rollback; affected staff must request a new code after rollback.
+
+Local follow-up prevents a disabled deployment from using the local email adapter,
+protects team invitation recipients, and stops permanent or uncertain invitation
+delivery attempts for operator review. Temporary failures retry with backoff.
+The Admin invitation list reports delivery attention and retry states. These
+changes are not deployed. Before rolling back to an older Worker, inspect paused
+invitations: the old code does not implement the same recovery safeguards.
+
+Sender identity now follows organization email settings for new automatic,
+account, and invitation messages, with deployment settings as fallback. Sender
+details are saved for retry consistency. Migration 3254 adds nullable invitation
+sender snapshots; it preserves existing rows and the previous release can read
+the resulting schema. Review pending invitation attempts before any rollback,
+because the previous Worker does not preserve the new retry behavior.
+Outside production, the Resend adapter now restricts all email recipients to the
+deployment allowlist, including ordinary customer messages and invitations.

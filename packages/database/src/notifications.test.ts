@@ -50,6 +50,36 @@ async function fixture(label: string) {
 }
 
 describe('notifications and integrations', () => {
+  it('keeps other notifications working when the organization sender is invalid', async () => {
+    const data = await fixture('invalid-sender');
+    await sql`insert into settings.runtime_settings(organization_id,module,setting_key,value_json)
+      values(${data.organizationId}::uuid,'email','email.fromName',${JSON.stringify('Unsafe\nSender')}::jsonb)`.execute(database.db);
+    const defaults = { fromName: 'Default', fromAddress: 'default@example.test', replyTo: 'reply@example.test' };
+    await notifications.createNotificationFromOutbox(database.db, data.eventId, { emailSenderDefaults: defaults });
+    let sends = 0;
+    await notifications.deliverPendingEmails(database.db, { name: 'resend', effectiveRecipient: recipient => recipient,
+      async send() { sends++; return { status: 'SENT' }; } }, 20, data.organizationId, undefined, false, defaults);
+    expect(sends).toBe(0);
+    const rows = await sql<{ channel: string; status: string; failure_code: string | null }>`select channel,status,failure_code from notifications.notifications where organization_id=${data.organizationId}::uuid`.execute(database.db);
+    expect(rows.rows.find(row => row.channel === 'EMAIL')).toMatchObject({ status: 'FAILED', failure_code: 'EMAIL_SENDER_INVALID' });
+    expect(rows.rows.find(row => row.channel === 'IN_APP')?.status).toBe('QUEUED');
+  });
+  it('uses the organization sender for automatic email and keeps its snapshot after settings change', async () => {
+    const data = await fixture('sender');
+    await sql`insert into settings.runtime_settings(organization_id,module,setting_key,value_json) values
+      (${data.organizationId}::uuid,'email','email.fromName',${JSON.stringify('Custom Shop')}::jsonb),
+      (${data.organizationId}::uuid,'email','email.fromAddress',${JSON.stringify('orders@shop.example')}::jsonb),
+      (${data.organizationId}::uuid,'email','email.replyTo',${JSON.stringify('help@shop.example')}::jsonb)`.execute(database.db);
+    const defaults = { fromName: 'Default', fromAddress: 'default@example.test', replyTo: 'reply@example.test' };
+    await notifications.createNotificationFromOutbox(database.db, data.eventId, { emailSenderDefaults: defaults });
+    await sql`update settings.runtime_settings set value_json=${JSON.stringify('new@shop.example')}::jsonb
+      where organization_id=${data.organizationId}::uuid and setting_key='email.fromAddress'`.execute(database.db);
+    const sent: Array<{ senderFrom?: string; replyTo?: string }> = [];
+    await notifications.deliverPendingEmails(database.db, { name: 'resend', effectiveRecipient: recipient => recipient,
+      async send(request) { sent.push(request); return { status: 'SENT' }; } }, 20, data.organizationId, undefined, false, defaults);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ senderFrom: 'Custom Shop <orders@shop.example>', replyTo: 'help@shop.example' });
+  });
   it('creates required notifications once despite duplicate outbox delivery and isolates retry failure from Order truth', async () => {
     const data = await fixture('required');
     await expect(

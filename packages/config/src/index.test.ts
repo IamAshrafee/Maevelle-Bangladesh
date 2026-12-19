@@ -143,7 +143,7 @@ describe('parseConfig', () => {
 
     const config = parseConfig(minimalCategoryAEnv);
     expect(config.databaseUrl).toBe(minimalCategoryAEnv.DATABASE_URL);
-    expect(config.emailEnabled).toBe(false); // safe default; DB settings govern
+    expect(config.emailEnabled).toBe(false); // safe deployment-wide default
     expect(config.mediaMaxUploadBytes).toBe(10 * 1024 * 1024);
     expect(config.mediaUploadExpirySeconds).toBe(900);
   });
