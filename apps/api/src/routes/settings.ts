@@ -432,6 +432,10 @@ export function registerSettingsRoutes(
       const { provider } = request.params as { provider: string };
       const body = request.body as { keyName: string; secret: string; reason?: string };
 
+      if (provider.trim().toUpperCase() === 'RESEND') {
+        return reply.code(409).send({ error: { code: 'DEPLOYMENT_MANAGED', message: 'Resend credentials must be updated in the deployment settings and the affected services restarted.' } });
+      }
+
       try {
         const data = await saveIntegrationSecret(database.db, {
           organizationId: active.organizationId,

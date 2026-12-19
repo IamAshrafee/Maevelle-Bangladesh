@@ -953,18 +953,32 @@ export function registerNotificationRoutes(
       const emailRes = await resolveEmailSettings(database.db, a.organizationId, config);
       const testRecipient = body.testRecipient.trim().toLowerCase();
       const allowedRecipients =
-        emailRes.settings.allowedTestRecipients.length > 0
-          ? emailRes.settings.allowedTestRecipients
-          : (config.emailAllowedTestRecipients ?? []);
-      if (
-        emailRes.readiness.environment === 'production' ||
-        !allowedRecipients.includes(testRecipient)
-      ) {
+        emailRes.readiness.environment === 'production'
+          ? (config.emailAllowedTestRecipients ?? [])
+          : emailRes.settings.allowedTestRecipients.length > 0
+            ? emailRes.settings.allowedTestRecipients
+            : (config.emailAllowedTestRecipients ?? []);
+      if (emailRes.readiness.environment === 'production' && body.orderId?.trim()) {
+        return reply.code(422).send({
+          error: { code: 'UNSAFE_TEST_DATA', message: 'Production test emails must use sample data.' },
+        });
+      }
+      if (!allowedRecipients.includes(testRecipient)) {
         return reply.code(422).send({
           error: {
             code: 'UNSAFE_TEST_RECIPIENT',
             message: 'The test recipient is not in the deployment allow-list.',
           },
+        });
+      }
+      if (emailRes.readiness.environment === 'production' && !body.reason?.trim()) {
+        return reply.code(400).send({
+          error: { code: 'INVALID_REQUEST', message: 'A reason is required for a production test email.' },
+        });
+      }
+      if (!config.emailEnabled || !emailRes.settings.enabled || emailRes.readiness.status !== 'ready') {
+        return reply.code(409).send({
+          error: { code: 'EMAIL_NOT_READY', message: 'Email delivery is not ready. Check Email Settings before sending a test.' },
         });
       }
       try {
@@ -1146,9 +1160,11 @@ export function registerNotificationRoutes(
         webhookConfigured: emailRes.readiness.webhookConfigured,
         testRecipientOverride: emailRes.settings.testRecipientOverride,
         allowedTestRecipients:
-          emailRes.settings.allowedTestRecipients.length > 0
-            ? emailRes.settings.allowedTestRecipients
-            : (config.emailAllowedTestRecipients ?? []),
+          emailRes.readiness.environment === 'production'
+            ? (config.emailAllowedTestRecipients ?? [])
+            : emailRes.settings.allowedTestRecipients.length > 0
+              ? emailRes.settings.allowedTestRecipients
+              : (config.emailAllowedTestRecipients ?? []),
         ...(await notifications.emailOperationalSummary(database.db, a.organizationId)),
       },
     };

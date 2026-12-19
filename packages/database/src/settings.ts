@@ -752,6 +752,11 @@ async function loadOrganizationSettingsRows(
 
 export interface DeploymentSettingsFallback {
   readonly nodeEnv?: string;
+  readonly emailEnabled?: boolean;
+  readonly emailProvider?: 'local' | 'resend';
+  readonly emailFromName?: string;
+  readonly emailFromAddress?: string;
+  readonly emailReplyTo?: string;
   readonly emailEnvironment?: 'development' | 'test' | 'production';
   readonly emailAllowedTestRecipients?: readonly string[];
   readonly resendApiKey?: string;
@@ -784,14 +789,20 @@ export function resolveSettingEntry(
     if (key === 'storefront.publicBaseUrl' && deployment.storefrontBaseUrl) {
       value = deployment.storefrontBaseUrl;
       source = 'DEPLOYMENT_OVERRIDE';
-    } else if (key === 'email.fromName' && deployment.emailDefaultFromName) {
-      value = deployment.emailDefaultFromName;
+    } else if (key === 'email.enabled' && deployment.emailEnabled !== undefined) {
+      value = deployment.emailEnabled;
       source = 'DEPLOYMENT_OVERRIDE';
-    } else if (key === 'email.fromAddress' && deployment.emailDefaultFromAddress) {
-      value = deployment.emailDefaultFromAddress;
+    } else if (key === 'email.provider' && deployment.emailProvider) {
+      value = deployment.emailProvider;
       source = 'DEPLOYMENT_OVERRIDE';
-    } else if (key === 'email.replyTo' && deployment.emailDefaultReplyTo) {
-      value = deployment.emailDefaultReplyTo;
+    } else if (key === 'email.fromName' && (deployment.emailFromName || deployment.emailDefaultFromName)) {
+      value = deployment.emailFromName || deployment.emailDefaultFromName;
+      source = 'DEPLOYMENT_OVERRIDE';
+    } else if (key === 'email.fromAddress' && (deployment.emailFromAddress || deployment.emailDefaultFromAddress)) {
+      value = deployment.emailFromAddress || deployment.emailDefaultFromAddress;
+      source = 'DEPLOYMENT_OVERRIDE';
+    } else if (key === 'email.replyTo' && (deployment.emailReplyTo || deployment.emailDefaultReplyTo)) {
+      value = deployment.emailReplyTo || deployment.emailDefaultReplyTo;
       source = 'DEPLOYMENT_OVERRIDE';
     } else if (key === 'media.maxUploadBytes' && deployment.mediaDefaultMaxUploadBytes) {
       value = deployment.mediaDefaultMaxUploadBytes;
@@ -808,6 +819,13 @@ export function resolveSettingEntry(
   // Calculate effective value respecting hard deployment safety policies
   let effectiveValue = value;
   const env = deployment?.emailEnvironment ?? (deployment?.nodeEnv as 'development' | 'test' | 'production') ?? 'development';
+
+  // The worker's email adapter is selected at service startup, not per organization.
+  if (key === 'email.provider' && deployment?.emailProvider) {
+    value = deployment.emailProvider;
+    effectiveValue = deployment.emailProvider;
+    source = 'DEPLOYMENT_OVERRIDE';
+  }
 
   if (key === 'email.testRecipientOverride' && env === 'production') {
     // Production strictly prohibits test recipient overrides
@@ -871,8 +889,8 @@ export async function calculateEmailReadiness(
   deployment?: DeploymentSettingsFallback,
 ): Promise<EmailReadinessDto> {
   const env = deployment?.emailEnvironment ?? (deployment?.nodeEnv as 'development' | 'test' | 'production') ?? 'development';
-  const hasResendSecret = Boolean(deployment?.resendApiKey) || (await hasIntegrationSecret(db, { organizationId, providerCode: 'RESEND', keyName: 'api_key' }));
-  const hasWebhookSecret = Boolean(deployment?.resendWebhookSecret) || (await hasIntegrationSecret(db, { organizationId, providerCode: 'RESEND', keyName: 'webhook_secret' }));
+  const hasResendSecret = Boolean(deployment?.resendApiKey);
+  const hasWebhookSecret = Boolean(deployment?.resendWebhookSecret);
 
   const reasons: string[] = [];
   let status: SettingsReadinessStatus = 'ready';
@@ -881,11 +899,15 @@ export async function calculateEmailReadiness(
     status = 'disabled';
     reasons.push('Transactional email dispatch is currently disabled in runtime settings.');
   }
+  if (deployment?.emailEnabled === false) {
+    status = 'disabled';
+    reasons.push('The email worker is disabled in the deployment configuration.');
+  }
 
   if (emailSettings.provider === 'resend') {
     if (!hasResendSecret) {
       status = 'needs_configuration';
-      reasons.push('Resend provider is selected but no Resend API key is configured (deployment or integration secret).');
+      reasons.push('Resend provider is selected but the running service has no deployment API key.');
     }
     if (env === 'production' && !hasWebhookSecret) {
       status = 'needs_configuration';
@@ -911,7 +933,8 @@ export async function calculateEmailReadiness(
     provider: emailSettings.provider,
     environment: env,
     enabled: emailSettings.enabled,
-    effectiveEnabled: emailSettings.enabled && (emailSettings.provider === 'local' || hasResendSecret),
+    effectiveEnabled: emailSettings.enabled && deployment?.emailEnabled !== false &&
+      (emailSettings.provider === 'local' || hasResendSecret),
     providerConfigured: emailSettings.provider === 'local' || hasResendSecret,
     webhookConfigured: hasWebhookSecret,
     reasons,
@@ -1593,10 +1616,9 @@ export async function listIntegrationSummaries(
   }
 
   // 1. Resend
-  const dbResendKey = secretMap.get('RESEND.api_key');
-  const dbResendWebhook = secretMap.get('RESEND.webhook_secret');
-  const hasResendApiKey = Boolean(dbResendKey || deployment?.resendApiKey);
-  const hasResendWebhook = Boolean(dbResendWebhook || deployment?.resendWebhookSecret);
+  // The worker and webhook handler read deployment secrets, not stored integration secrets.
+  const hasResendApiKey = Boolean(deployment?.resendApiKey);
+  const hasResendWebhook = Boolean(deployment?.resendWebhookSecret);
   const resendStatus: IntegrationStatus = hasResendApiKey ? 'CONNECTED' : 'NEEDS_CONFIGURATION';
 
   const resendSecrets: IntegrationSecretItemDto[] = [
@@ -1604,15 +1626,15 @@ export async function listIntegrationSummaries(
       keyName: 'api_key',
       label: 'API Key',
       configured: hasResendApiKey,
-      source: dbResendKey ? 'DATABASE' : (deployment?.resendApiKey ? 'DEPLOYMENT' : 'DATABASE'),
-      updatedAt: dbResendKey?.updatedAt ?? null,
+      source: 'DEPLOYMENT',
+      updatedAt: null,
     },
     {
       keyName: 'webhook_secret',
       label: 'Webhook Signing Secret',
       configured: hasResendWebhook,
-      source: dbResendWebhook ? 'DATABASE' : (deployment?.resendWebhookSecret ? 'DEPLOYMENT' : 'DATABASE'),
-      updatedAt: dbResendWebhook?.updatedAt ?? null,
+      source: 'DEPLOYMENT',
+      updatedAt: null,
     },
   ];
 
@@ -1624,11 +1646,11 @@ export async function listIntegrationSummaries(
     usedByModules: ['email'],
     description: 'Transactional email delivery engine for customer notifications, order receipts, and shipping updates.',
     secrets: resendSecrets,
-    isDeploymentManaged: false,
+    isDeploymentManaged: true,
     docsUrl: 'https://resend.com/docs',
     details: {
-      sendingDomain: 'maevelle.com',
-      replyTo: deployment?.emailDefaultReplyTo ?? 'maevelleBangladesh@gmail.com',
+      sendingDomain: (deployment?.emailFromAddress ?? deployment?.emailDefaultFromAddress)?.split('@')[1] ?? '',
+      replyTo: deployment?.emailReplyTo ?? deployment?.emailDefaultReplyTo ?? 'maevelleBangladesh@gmail.com',
     },
   };
 
@@ -1893,15 +1915,7 @@ export async function testIntegrationConnection(
   const startTime = Date.now();
 
   if (provider === 'RESEND') {
-    let apiKey = input.deployment?.resendApiKey;
-    if (!apiKey) {
-      apiKey = await getIntegrationSecret(db, {
-        organizationId: input.organizationId,
-        providerCode: 'RESEND',
-        keyName: 'api_key',
-        encryptionKey: input.encryptionKey,
-      });
-    }
+    const apiKey = input.deployment?.resendApiKey;
 
     if (!apiKey) {
       return {
@@ -1911,7 +1925,8 @@ export async function testIntegrationConnection(
       };
     }
 
-    if (apiKey.startsWith('re_mock_') || apiKey === 'test' || apiKey === 'development_key') {
+    if (input.deployment?.nodeEnv !== 'production' &&
+        (apiKey.startsWith('re_mock_') || apiKey === 'test' || apiKey === 'development_key')) {
       return {
         success: true,
         message: 'Simulated Resend connection test passed successfully.',
@@ -1933,7 +1948,7 @@ export async function testIntegrationConnection(
       if (res.ok) {
         return {
           success: true,
-          message: `Resend API verified successfully (HTTP ${res.status}). Sending domain active.`,
+          message: `Resend API access verified (HTTP ${res.status}). Send a test email to verify delivery.`,
           latencyMs,
           checkedAt: new Date().toISOString(),
         };
@@ -1941,7 +1956,9 @@ export async function testIntegrationConnection(
         const errorData = (await res.json().catch(() => ({}))) as { message?: string };
         return {
           success: false,
-          message: errorData.message ? `Resend rejected key: ${errorData.message}` : `Authentication rejected by Resend (HTTP ${res.status}).`,
+          message: res.status === 403
+            ? 'Resend did not allow listing API keys. A sending-only key may still work; send a test email to verify it.'
+            : errorData.message ? `Resend rejected key: ${errorData.message}` : `Resend connection check failed (HTTP ${res.status}).`,
           latencyMs,
           checkedAt: new Date().toISOString(),
         };

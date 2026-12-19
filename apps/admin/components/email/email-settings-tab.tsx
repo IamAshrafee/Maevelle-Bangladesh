@@ -311,7 +311,7 @@ export function EmailSettingsTab({
     setTestSending(true);
     setTestResult(null);
     try {
-      const result = await apiRequest<{ data: { notificationId: string } }>(
+      const result = await apiRequest<{ data: { id: string } }>(
         '/admin/email/test-send',
         {
           method: 'POST',
@@ -324,7 +324,7 @@ export function EmailSettingsTab({
       );
       setTestResult({
         success: true,
-        message: `Test email queued successfully (Notification #${result.data.notificationId.slice(0, 8)}).`,
+        message: `Test email queued successfully (Notification #${result.data.id.slice(0, 8)}).`,
       });
     } catch (err) {
       setTestResult({
@@ -483,7 +483,7 @@ export function EmailSettingsTab({
               label={
                 isResend
                   ? resendApiKeyConfigured
-                    ? 'Connected'
+                    ? 'Credentials configured'
                     : 'Missing credentials'
                   : 'Local Mode'
               }
@@ -509,10 +509,11 @@ export function EmailSettingsTab({
             <SettingField
               id="email-provider-select"
               label="Provider"
-              description="Active engine used by background workers to send emails."
+              description="The email provider is chosen in deployment settings. Restart the worker after changing it."
             >
               <NativeSelect
                 id="email-provider-select"
+                disabled
                 value={form.provider}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -580,7 +581,7 @@ export function EmailSettingsTab({
       {/* 3. Sender Identity */}
       <SettingsSection
         title="Sender Identity"
-        description="Brand identity and mailbox addresses presented to customers in their email inboxes."
+        description="These values apply to emails created from Admin. Automatic and account emails currently use the deployment sender settings."
       >
         <SettingsCard title="Mailbox Addresses" icon={Mail}>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
@@ -777,7 +778,7 @@ export function EmailSettingsTab({
               ) : (
                 <AlertTriangle className="size-4 text-amber-500" />
               )}
-              <span>Sender address valid</span>
+              <span>Sender address format valid</span>
             </div>
 
             <div className="flex items-center gap-2">
@@ -786,7 +787,7 @@ export function EmailSettingsTab({
               ) : (
                 <AlertTriangle className="size-4 text-amber-500" />
               )}
-              <span>Webhook signing secret verified</span>
+              <span>Webhook signing secret configured</span>
             </div>
 
             <div className="flex items-center gap-2">

@@ -47,9 +47,9 @@ export function createResendEmailProvider(options: ResendEmailProviderOptions): 
       try {
         const result = await resend.emails.send(
           {
-            from: `${options.fromName} <${options.fromAddress}>`,
+            from: request.senderFrom ?? `${options.fromName} <${options.fromAddress}>`,
             to: [request.recipient],
-            replyTo: options.replyTo,
+            replyTo: request.replyTo ?? options.replyTo,
             subject: request.subject,
             html: request.html,
             text: request.text,

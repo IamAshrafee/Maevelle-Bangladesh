@@ -86,6 +86,7 @@ export interface WorkerOptions {
   readonly emailSupportAddress?: string;
   readonly emailSenderFrom?: string;
   readonly emailEnvironmentLabel?: string;
+  readonly allowEmailTestRecipientOverride?: boolean;
   readonly smsProvider?: SmsProvider;
   readonly smsRuntime?: SmsRuntimeOptions;
   readonly smsMaxPerTick?: number;
@@ -245,7 +246,16 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
           }),
         ),
         options.emailEnabled !== false
-          ? runJob(() => deliverPendingEmails(options.database.db, emailAdapter, 20, undefined, options.encryptionKey))
+          ? runJob(() =>
+              deliverPendingEmails(
+                options.database.db,
+                emailAdapter,
+                20,
+                undefined,
+                options.encryptionKey,
+                options.allowEmailTestRecipientOverride,
+              ),
+            )
           : runJob(async () => {
               await purgeExpiredShopperAuthEmail(options.database.db);
               return 0;

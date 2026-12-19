@@ -163,7 +163,13 @@ export function EmailTestLabTab({
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <Button
-                onClick={() => setSendModalOpen(true)}
+                onClick={() => {
+                  if (diagnostic?.environment === 'production' && dataSource === 'order') {
+                    setErrorMessage('Choose sample data before sending a production test email.');
+                    return;
+                  }
+                  setSendModalOpen(true);
+                }}
                 className="h-9 text-xs font-semibold px-4"
               >
                 <Send className="mr-1.5 size-3.5" aria-hidden="true" />

@@ -647,28 +647,21 @@ export async function sendTestEmail(
 
   const testKey = `notification:test:v1:${input.organizationId}:${input.notificationType}:${crypto.randomUUID()}`;
   return db.transaction().execute(async (tx) => {
-    let customerId = orderData.customerId;
-    if (!customerId) {
-      const defaultCustomer = await sql<{
-        id: string;
-      }>`select id from customers.customers where organization_id=${input.organizationId} order by created_at asc limit 1`.execute(
-        tx,
-      );
-      customerId = defaultCustomer.rows[0]?.id;
-    }
-    if (!customerId) {
-      throw new EmailNotificationError(
-        'CONFLICT',
-        'An organization customer is required to anchor transactional notifications.',
-      );
-    }
+    const customerId = orderData.customerId;
+    const membership = customerId
+      ? undefined
+      : (await sql<{ id: string }>`select id from iam.organization_memberships
+          where organization_id=${input.organizationId}::uuid
+            and user_id=${input.actorId}::uuid and status='ACTIVE'`.execute(tx)).rows[0];
+    if (!customerId && !membership)
+      throw new EmailNotificationError('CONFLICT', 'An active organization membership is required for a test.');
 
     const sourceId = orderData.orderId ?? crypto.randomUUID();
     const inserted = await sql<{ id: string }>`insert into notifications.notifications(
-      organization_id,notification_type,recipient_type,customer_id,channel,template_key,template_version,
+      organization_id,notification_type,recipient_type,customer_id,membership_id,channel,template_key,template_version,
       rendered_subject,rendered_body,rendered_html,intended_recipient,effective_recipient,sender_from,reply_to,status,trigger_type,
       triggered_by_actor_id,idempotency_key,queued_at,source_domain,source_id
-    ) values(${input.organizationId},${input.notificationType},'CUSTOMER',${customerId}::uuid,'EMAIL',${rendered.templateKey},${rendered.templateVersion},
+    ) values(${input.organizationId},${input.notificationType},${customerId ? 'CUSTOMER' : 'MEMBERSHIP'},${customerId ?? null}::uuid,${membership?.id ?? null}::uuid,'EMAIL',${rendered.templateKey},${rendered.templateVersion},
       ${rendered.subject},${rendered.text},${rendered.html},${recipient},${recipient},${input.options.senderFrom ?? null},${input.options.supportEmail},'QUEUED','TEST',
       ${input.actorId},${testKey},now(),${orderData.orderId ? 'orders.order' : 'email.test_lab'},${sourceId}::uuid)
     returning id`.execute(tx);
@@ -968,11 +961,7 @@ export async function listEmailNotifications(
 ) {
   const offset = (input.page - 1) * input.pageSize;
   const search = input.search?.trim() ? `%${input.search.trim()}%` : null;
-  const rows = await sql<
-    Record<string, unknown> & { total_count: string }
-  >`select n.*,count(*) over()::text total_count
-    from notifications.notifications n
-    where n.organization_id=${input.organizationId} and n.channel='EMAIL'
+  const filters = sql`n.organization_id=${input.organizationId} and n.channel='EMAIL'
       and (${input.status ?? null}::text is null or n.status=${input.status ?? null})
       and (${input.notificationType ?? null}::text is null or n.notification_type=${input.notificationType ?? null})
       and (${input.sourceId ?? null}::uuid is null or n.source_id=${input.sourceId ?? null}::uuid)
@@ -982,9 +971,17 @@ export async function listEmailNotifications(
       and (${input.provider ?? null}::text is null or n.provider=${input.provider ?? null})
       and (${input.createdAfter ?? null}::timestamptz is null or n.created_at>=${input.createdAfter ?? null}::timestamptz)
       and (${input.createdBefore ?? null}::timestamptz is null or n.created_at<${input.createdBefore ?? null}::timestamptz)
-      and (${search}::text is null or n.rendered_subject ilike ${search} or ((${input.canSearchShopperRecipient ?? true} or n.source_domain<>'shopper_auth') and n.intended_recipient ilike ${search}))
+      and (${search}::text is null or n.rendered_subject ilike ${search} or ((${input.canSearchShopperRecipient ?? true} or n.source_domain<>'shopper_auth') and n.intended_recipient ilike ${search}))`;
+  const rows = await sql<
+    Record<string, unknown> & { total_count: string }
+  >`select n.*,count(*) over()::text total_count
+    from notifications.notifications n where ${filters}
     order by n.created_at desc,n.id desc limit ${input.pageSize} offset ${offset}`.execute(db);
-  const totalItems = Number(rows.rows[0]?.total_count ?? 0);
+  const emptyPageCount = rows.rows.length === 0 && offset > 0
+    ? await sql<{ total_count: string }>`select count(*)::text total_count
+        from notifications.notifications n where ${filters}`.execute(db)
+    : undefined;
+  const totalItems = Number(rows.rows[0]?.total_count ?? emptyPageCount?.rows[0]?.total_count ?? 0);
   return {
     data: rows.rows.map((source) => {
       const row = { ...source };

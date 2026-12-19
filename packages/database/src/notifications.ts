@@ -15,6 +15,7 @@ import { appendAuditEvent } from './platform.js';
 import { renderTransactionalEmail, type TransactionalEmailTemplateKey } from './email-templates.js';
 import { reconcileUnmatchedEmailProviderEvents } from './notification-email-operations.js';
 import { readShopperEmailChangeDelivery } from './shopper-change-mail.js';
+import { readStaffVerificationEmail, type StaffVerificationEmailType } from './staff-verification-email.js';
 import {
   isShopperEmailType,
   purgeExpiredShopperAuthEmail,
@@ -76,6 +77,8 @@ export interface EmailDeliveryRequest {
   readonly html: string;
   readonly text: string;
   readonly idempotencyKey: string;
+  readonly senderFrom?: string;
+  readonly replyTo?: string;
   readonly shopperSecurityMessage?: boolean;
 }
 export type DeliveryResult =
@@ -1472,8 +1475,10 @@ export async function deliverPendingEmails(
   limit = 20,
   organizationId?: string,
   shopperEmailKey?: EncryptionKey,
+  allowTestRecipientOverride = false,
 ) {
   await purgeExpiredShopperAuthEmail(db);
+  await sql`delete from notifications.staff_verification_email_payloads where expires_at <= now()`.execute(db);
   await sql`update notifications.notifications n set status='CANCELLED',cancelled_at=now(),cancellation_reason='INTENT_CANCELLED',updated_at=now()
     where n.channel='EMAIL' and n.status in ('QUEUED','FAILED','PENDING_MANUAL')
       and exists(select 1 from notifications.notification_intents intent where intent.id=n.intent_id and intent.organization_id=n.organization_id and intent.status='CANCELLED')`.execute(
@@ -1527,6 +1532,8 @@ export async function deliverPendingEmails(
     notification_type: string;
     source_id: string;
     shopper_email_change_id: string | null;
+    sender_from: string | null;
+    reply_to: string | null;
   }>`with candidates as (
       select n.id from notifications.notifications n
       where n.channel='EMAIL' and (
@@ -1566,7 +1573,7 @@ export async function deliverPendingEmails(
     )
     update notifications.notifications n set status='PROCESSING',processing_started_at=now(),updated_at=now()
     from candidates where n.id=candidates.id
-    returning n.id,n.organization_id,n.rendered_subject,n.rendered_body,n.rendered_html,n.idempotency_key,n.intended_recipient recipient,n.notification_type,n.source_id,n.shopper_email_change_id`.execute(
+    returning n.id,n.organization_id,n.rendered_subject,n.rendered_body,n.rendered_html,n.idempotency_key,n.intended_recipient recipient,n.notification_type,n.source_id,n.shopper_email_change_id,n.sender_from,n.reply_to`.execute(
     db,
   );
   let processed = 0;
@@ -1589,6 +1596,7 @@ export async function deliverPendingEmails(
       limit 1
     `.execute(db);
     const dynamicOverride =
+      allowTestRecipientOverride &&
       typeof emailSettingsRow.rows[0]?.value_json === 'string' &&
       emailSettingsRow.rows[0].value_json.trim() !== ''
         ? emailSettingsRow.rows[0].value_json.trim()
@@ -1597,6 +1605,7 @@ export async function deliverPendingEmails(
     const shopperType = isShopperEmailType(item.notification_type)
       ? item.notification_type
       : undefined;
+    const staffType: StaffVerificationEmailType | undefined = item.notification_type === 'IAM_EMAIL_VERIFICATION_CODE' || item.notification_type === 'IAM_EMAIL_CHANGE_CODE' ? item.notification_type : undefined;
     let rendered: { subject: string; html: string; text: string } | undefined;
     if (shopperType) {
       const changeNotice = shopperType === 'SHOPPER_EMAIL_CHANGED_NOTICE';
@@ -1647,10 +1656,24 @@ export async function deliverPendingEmails(
         continue;
       }
     }
+    if (staffType) {
+      try {
+        if (shopperEmailKey && adapter.name === 'resend' && effectiveRecipient === item.recipient) {
+          rendered = await readStaffVerificationEmail(db, { notificationId: item.id, userId: item.source_id, organizationId: item.organization_id, recipient: item.recipient, type: staffType, encryptionKey: shopperEmailKey });
+        }
+      } catch {
+        // Do not expose protected verification data in delivery errors.
+      }
+      if (!rendered) {
+        await recordNotificationAttempt(db, { organizationId: item.organization_id, notificationId: item.id, provider: adapter.name, outcome: 'FAILED', retryable: false, errorCode: 'STAFF_VERIFICATION_DELIVERY_UNAVAILABLE' });
+        processed++;
+        continue;
+      }
+    }
     await sql`update notifications.notifications set effective_recipient=${effectiveRecipient},updated_at=now() where id=${item.id}::uuid`.execute(
       db,
     );
-    await sql`insert into notifications.delivery_events(organization_id,notification_id,event_type,source,metadata) values(${item.organization_id},${item.id}::uuid,'PROCESSING','APPLICATION',${JSON.stringify(shopperType ? {} : { intendedRecipient: item.recipient, effectiveRecipient })}::jsonb)`.execute(
+    await sql`insert into notifications.delivery_events(organization_id,notification_id,event_type,source,metadata) values(${item.organization_id},${item.id}::uuid,'PROCESSING','APPLICATION',${JSON.stringify(shopperType || staffType ? {} : { intendedRecipient: item.recipient, effectiveRecipient })}::jsonb)`.execute(
       db,
     );
     let result: DeliveryResult;
@@ -1663,6 +1686,8 @@ export async function deliverPendingEmails(
           rendered?.html ?? item.rendered_html ?? `<pre>${escapeHtml(item.rendered_body)}</pre>`,
         text: rendered?.text ?? item.rendered_body,
         idempotencyKey: item.idempotency_key,
+        ...(item.sender_from ? { senderFrom: item.sender_from } : {}),
+        ...(item.reply_to ? { replyTo: item.reply_to } : {}),
         ...(shopperType ? { shopperSecurityMessage: true } : {}),
       });
     } catch {
@@ -1676,21 +1701,22 @@ export async function deliverPendingEmails(
       ...(result.status === 'SENT'
         ? {
             ...(result.providerReference ? { providerReference: result.providerReference } : {}),
-            ...(!shopperType && result.metadata ? { responseMetadata: result.metadata } : {}),
+            ...(!shopperType && !staffType && result.metadata ? { responseMetadata: result.metadata } : {}),
           }
         : result.status === 'FAILED'
           ? {
               errorCode: result.errorCode,
               retryable: result.retryable,
-              ...(!shopperType && result.metadata ? { responseMetadata: result.metadata } : {}),
+              ...(!shopperType && !staffType && result.metadata ? { responseMetadata: result.metadata } : {}),
             }
           : {
               errorCode: result.errorCode,
               ...(result.providerReference ? { providerReference: result.providerReference } : {}),
-              ...(!shopperType && result.metadata ? { responseMetadata: result.metadata } : {}),
+              ...(!shopperType && !staffType && result.metadata ? { responseMetadata: result.metadata } : {}),
             }),
     });
     if (result.status === 'SENT') {
+      if (staffType) await sql`delete from notifications.staff_verification_email_payloads where notification_id=${item.id}::uuid`.execute(db);
       if (shopperType)
         await sql`delete from notifications.shopper_auth_email_payloads where notification_id=${item.id}::uuid`.execute(
           db,

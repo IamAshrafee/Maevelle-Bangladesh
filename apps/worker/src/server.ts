@@ -53,6 +53,7 @@ export async function startWorker(config: RuntimeConfig = loadConfig()): Promise
           },
     ),
     ...(process.env.EMAIL_ENABLED !== undefined ? { emailEnabled: config.emailEnabled } : {}),
+    allowEmailTestRecipientOverride: config.emailEnvironment !== 'production',
     ...(config.emailProvider === 'resend' && config.resendApiKey
       ? {
           emailAdapter: createResendEmailProvider({

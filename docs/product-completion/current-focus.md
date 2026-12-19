@@ -271,3 +271,19 @@ Phase07A executed local integrated acceptance on the preserved dirty06B implemen
 Phase07A.1 added versioned recovery with a reader-first mode, retained keys, safe errors and atomic resumable re-encryption. Synthetic24 shares/24 receipts migrated; actual Worker kill/restart/concurrency/poison and two-API management limits passed. Chrome verified quota recovery, corrupt journal tolerance, explicit claim,23-row history, recover/rotate/revoke and session-expired/B isolation; Admin ownership wording and measured primary-action contrast were repaired. Final targeted141 tests/26 files, upgrades, both frontend/backend builds, types and focused lint passed. **Verdict remains PARTIAL**: Critical pending-account races, complete failure/storage/recipient/telemetry/accessibility and retention-interruption evidence remain open; strict email replay remains FAIL pending an explicit contract decision. Register:37 PASS/20 PARTIAL/1 FAIL/2 NOT VERIFIED/2 BLOCKED. See `docs/architecture/wishlist/PHASE_07A1_LOCAL_ACCEPTANCE_CLOSURE_REPORT.md` and `SHARE_RECOVERY_KEY_RUNBOOK.md`. No commit, persistent migration, staging/production/VPS action or Cart/Checkout source edit. Phase07B remains unauthorized and not ready for write-enabled execution.
 
 Phase 03A backend component quotation is implemented with PARTIAL overall acceptance. See `docs/architecture/checkout/PHASE_03A_IMPLEMENTATION_REPORT.md` and `PHASE_03B_HANDOFF.md`: shared Cart/Buy Now evaluation, immutable snapshots/allocations, ownership/revisions, coherent PostgreSQL snapshots and explicit review/recovery; 211 focused tests/17 files pass. Tax/payment fees/final payable stay null and production purchases/drafts stay disabled. Preserve Phase 01B/02B PARTIAL, real coverage/provider/privacy/retention, broader fault/load/ingress/role and migration-history CRLF byte-check gates. No frontend, commit, push, persistent migration or deployment.
+## Email module: work in progress
+
+The production email audit is in `areas/notifications/email-audit-2026-12-19.md`.
+Local changes address deployment defaults, security email policies, protected staff
+verification delivery, controlled production test sends, and several Admin and
+diagnostic issues. The work is not deployed or complete. Validate the remaining
+configuration consistency, staff token lifecycle, delivery recovery, browser
+workflows, and live acceptance before release. Migration 3252 can make existing
+queued staff security emails eligible for delivery; inspect the production queue
+and plan the effect before applying it. Preserve production data and verify other
+VPS services around any deployment. The live queued application email has not
+yet been verified as delivered.
+
+New staff verification requests store token hashes. The previous application
+can still run against the new schema, but cannot confirm those new hashed tokens
+after an image rollback; affected staff must request a new code after rollback.

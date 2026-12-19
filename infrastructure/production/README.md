@@ -234,3 +234,26 @@ sudo -u maevelle-prod cat /home/maevelle-prod/production/config/owner-initial.tx
 5. Configure Resend and verify test email delivery. Verify the Facebook
    connection and inbox when they are ready to use. Provider tokens belong
    in protected configuration.
+
+## Resend setup
+
+On 19 December 2026 UTC, Resend verified `maevelle.bd` for sending.
+Cloudflare hosts its DKIM and sending DNS records. The production sending key
+is limited to that domain. The API key and webhook signing secret are stored
+in the protected production environment file. The Resend webhook points to
+`https://maevelle.bd/api/webhooks/resend`.
+
+The API and worker started with email enabled. A test sent directly using the
+worker's installed Resend SDK to the Owner's Gmail address was marked
+delivered in Resend. Resend reported successful `email.sent` and
+`email.delivered` webhook calls with HTTP 204. The existing shared endpoint
+checks returned HTTP 200 after the change.
+
+The test bypassed Maevelle's notification queue. The production Admin
+test-send endpoint rejects test sends, and the existing password-change
+notification remained queued when last checked. The Admin email controls,
+queue processing and a complete application-generated email still need
+verification before considering the email workflow complete. The queued
+`IAM_PASSWORD_CHANGED` notification has no matching email channel policy
+in the production database. The database had no email settings overrides at
+the time of the check.

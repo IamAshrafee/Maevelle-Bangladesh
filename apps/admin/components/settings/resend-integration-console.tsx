@@ -116,7 +116,7 @@ export function ResendIntegrationConsole() {
         backHref="/settings/integrations"
         backLabel="All Integrations"
         readinessStatus={isConnected ? 'ready' : 'needs_configuration'}
-        readinessLabel={isConnected ? 'Connected' : 'Missing credentials'}
+        readinessLabel={isConnected ? 'Credentials configured' : 'Missing credentials'}
         runtimeMutable={true}
         onOpenHistory={() => setAuditDrawerOpen(true)}
         actions={
@@ -198,7 +198,11 @@ export function ResendIntegrationConsole() {
           <span className="text-xs text-muted-foreground font-medium">Sending Domain</span>
           <div className="pt-1 flex items-center gap-1.5 font-mono text-xs font-semibold text-foreground">
             <Globe className="size-3.5 text-primary" />
-            <span>maevelle.com</span>
+            <span>
+              {typeof data?.details?.sendingDomain === 'string' && data.details.sendingDomain
+                ? data.details.sendingDomain
+                : 'Not configured'}
+            </span>
           </div>
         </div>
 
@@ -224,7 +228,7 @@ export function ResendIntegrationConsole() {
       {/* Encrypted Secrets Management */}
       <SettingsSection
         title="Authentication Credentials"
-        description="Encrypted API keys and webhook signing secrets. Values are never exposed in browser payloads."
+        description="Resend credentials are managed in the deployment settings. Restart the affected services after changing them. Secret values are never shown here."
       >
         <div className="space-y-4">
           <IntegrationCredentialField

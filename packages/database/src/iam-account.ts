@@ -1,6 +1,7 @@
 import { sql } from 'kysely';
 
-import { generateOpaqueToken } from '@maevelle/security';
+import { generateOpaqueToken, type EncryptionKey } from '@maevelle/security';
+import { enqueueStaffVerificationEmail, hashStaffVerificationToken, matchesStaffVerificationToken } from './staff-verification-email.js';
 
 import {
   appendIamAudit,
@@ -515,6 +516,7 @@ export async function requestUserEmailVerification(
   input: {
     readonly userId: string;
     readonly organizationId?: string;
+    readonly encryptionKey: EncryptionKey;
   },
 ): Promise<{ token: string; expiresAt: string }> {
   const userResult = await sql<{
@@ -554,16 +556,19 @@ export async function requestUserEmailVerification(
 
     const inserted = await sql<{ expires_at: string }>`
       insert into iam.auth_verifications (identifier, value, expires_at)
-      values (${identifier}, ${token}, now() + interval '24 hours')
+      values (${identifier}, ${hashStaffVerificationToken(token)}, now() + interval '24 hours')
       returning expires_at::text
     `.execute(tx);
 
     const expiresAt = inserted.rows[0]!.expires_at;
     const actor = await resolveActorContext(tx, input.userId, input.organizationId);
 
+    if (!actor.organizationId || !actor.membershipId) throw new IamError('FORBIDDEN', 'An active organization membership is required.');
+    await enqueueStaffVerificationEmail(tx, { organizationId: actor.organizationId, membershipId: actor.membershipId, userId: input.userId, recipient: user.email, type: 'IAM_EMAIL_VERIFICATION_CODE', token, expiresAt, encryptionKey: input.encryptionKey });
+
     await appendIamAudit(tx, {
       actor,
-      action: 'iam.account.email_verification_sent',
+      action: 'iam.account.email_verification_requested',
       targetType: 'iam.user',
       targetId: input.userId,
       metadata: { email: user.email },
@@ -604,11 +609,15 @@ export async function confirmUserEmailVerification(
   `.execute(db);
 
   const verification = verificationResult.rows[0];
-  if (!verification || verification.value !== token) {
+  if (!verification || !matchesStaffVerificationToken(verification.value, token)) {
     throw new IamError('VALIDATION_FAILED', 'Invalid or expired verification token.');
   }
 
   return db.transaction().execute(async (tx) => {
+    const consumed = await sql<{ id: string }>`delete from iam.auth_verifications
+      where id=${verification.id}::uuid and value=${verification.value} and expires_at>now()
+      returning id::text`.execute(tx);
+    if (!consumed.rows[0]) throw new IamError('VALIDATION_FAILED', 'Invalid or expired verification token.');
     const updated = await sql<{ version: string }>`
       update iam.users
       set email_verified = true,
@@ -617,8 +626,6 @@ export async function confirmUserEmailVerification(
       where id = ${input.userId}::uuid
       returning version::text
     `.execute(tx);
-
-    await sql`delete from iam.auth_verifications where id = ${verification.id}::uuid`.execute(tx);
 
     const actor = await resolveActorContext(tx, input.userId, input.organizationId);
 
@@ -648,6 +655,7 @@ export async function requestUserEmailChange(
     readonly userId: string;
     readonly organizationId?: string;
     readonly newEmail: string;
+    readonly encryptionKey: EncryptionKey;
   },
 ): Promise<{ token: string; pendingEmail: string; expiresAt: string }> {
   const newEmail = normalizedEmail(input.newEmail);
@@ -684,7 +692,7 @@ export async function requestUserEmailChange(
   const token = generateOpaqueToken();
   const identifier = `email-change:${input.userId}`;
   const payloadJson = JSON.stringify({
-    token,
+    token: hashStaffVerificationToken(token),
     newEmail,
     currentEmail: user.email,
   });
@@ -700,6 +708,9 @@ export async function requestUserEmailChange(
 
     const expiresAt = inserted.rows[0]!.expires_at;
     const actor = await resolveActorContext(tx, input.userId, input.organizationId);
+
+    if (!actor.organizationId || !actor.membershipId) throw new IamError('FORBIDDEN', 'An active organization membership is required.');
+    await enqueueStaffVerificationEmail(tx, { organizationId: actor.organizationId, membershipId: actor.membershipId, userId: input.userId, recipient: newEmail, type: 'IAM_EMAIL_CHANGE_CODE', token, expiresAt, encryptionKey: input.encryptionKey });
 
     await appendIamAudit(tx, {
       actor,
@@ -771,13 +782,17 @@ export async function confirmUserEmailChange(
     throw new IamError('VALIDATION_FAILED', 'Corrupt email change record.');
   }
 
-  if (!parsed.token || !parsed.newEmail || parsed.token !== token) {
+  if (!parsed.token || !parsed.newEmail || !matchesStaffVerificationToken(parsed.token, token)) {
     throw new IamError('VALIDATION_FAILED', 'Invalid or expired confirmation token.');
   }
 
   const targetEmail = parsed.newEmail;
 
   return db.transaction().execute(async (tx) => {
+    const consumed = await sql<{ id: string }>`delete from iam.auth_verifications
+      where id=${verification.id}::uuid and value=${verification.value} and expires_at>now()
+      returning id::text`.execute(tx);
+    if (!consumed.rows[0]) throw new IamError('VALIDATION_FAILED', 'Invalid or expired confirmation token.');
     const collision = await sql<{ id: string }>`
       select id::text from iam.users
       where auth_realm='STAFF' and email_normalized = ${targetEmail}
@@ -816,8 +831,6 @@ export async function confirmUserEmailChange(
         and provider_id = 'credential'
         and account_id = ${previousUser.email}
     `.execute(tx);
-
-    await sql`delete from iam.auth_verifications where id = ${verification.id}::uuid`.execute(tx);
 
     const actor = await resolveActorContext(tx, input.userId, input.organizationId);
 

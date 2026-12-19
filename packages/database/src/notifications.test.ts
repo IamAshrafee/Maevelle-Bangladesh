@@ -283,6 +283,112 @@ describe('notifications and integrations', () => {
       }),
     ).toHaveLength(0);
   });
+  it('does not apply a stored test recipient override unless the worker permits it', async () => {
+    for (const allowOverride of [false, true]) {
+      const data = await fixture(`recipient-override-${allowOverride}`);
+      await notifications.createNotificationFromOutbox(database.db, data.eventId);
+      await sql`insert into settings.runtime_settings(organization_id,module,setting_key,value_json)
+        values(${data.organizationId},'email','email.testRecipientOverride',${JSON.stringify('test@example.test')}::jsonb)`.execute(database.db);
+      let actualRecipient = '';
+      const adapter: notifications.EmailAdapter = {
+        name: 'test',
+        effectiveRecipient: (recipient) => recipient,
+        async send(request) {
+          actualRecipient = request.recipient;
+          return { status: 'SENT', providerReference: crypto.randomUUID() };
+        },
+      };
+      await notifications.deliverPendingEmails(
+        database.db,
+        adapter,
+        20,
+        data.organizationId,
+        undefined,
+        allowOverride,
+      );
+      expect(actualRecipient === 'test@example.test').toBe(allowOverride);
+      expect(actualRecipient).toMatch(/@example\.test$/);
+    }
+  });
+  it('anchors a synthetic email test to the requesting member without creating a customer', async () => {
+    const organization = await createOrganization(database.db, {
+      code: `email-test-${crypto.randomUUID().slice(0, 8)}`,
+      displayName: 'Email test organization',
+      timezone: 'UTC',
+      defaultLocale: 'en',
+      defaultCurrency: 'BDT',
+    });
+    const email = `test-operator-${crypto.randomUUID()}@example.test`;
+    const user = await sql<{ id: string }>`insert into iam.users(name,email,email_normalized)
+      values('Test operator',${email},${email}) returning id`.execute(database.db);
+    const membership = await sql<{ id: string }>`insert into iam.organization_memberships
+      (organization_id,user_id,membership_type,status,activated_at)
+      values(${organization.id},${user.rows[0]!.id}::uuid,'STANDARD','ACTIVE',now()) returning id`.execute(database.db);
+    const result = await notifications.sendTestEmail(database.db, {
+      organizationId: organization.id,
+      actorId: user.rows[0]!.id,
+      notificationType: 'ORDER_CONFIRMED',
+      testRecipient: 'operator@example.test',
+      reason: 'Verify email delivery',
+      options: { storefrontBaseUrl: 'https://example.test', supportEmail: 'help@example.test' },
+    });
+    const row = await sql<{ recipient_type: string; customer_id: string | null; membership_id: string }>`
+      select recipient_type,customer_id,membership_id from notifications.notifications
+      where id=${result.id}::uuid`.execute(database.db);
+    expect(row.rows[0]).toMatchObject({
+      recipient_type: 'MEMBERSHIP',
+      customer_id: null,
+      membership_id: membership.rows[0]!.id,
+    });
+  });
+  it('keeps the matching total when an email activity page is past the end', async () => {
+    const data = await fixture('email-page-total');
+    await notifications.createNotificationFromOutbox(database.db, data.eventId);
+    const firstPage = await notifications.listEmailNotifications(database.db, {
+      organizationId: data.organizationId,
+      page: 1,
+      pageSize: 1,
+    });
+    const emptyPage = await notifications.listEmailNotifications(database.db, {
+      organizationId: data.organizationId,
+      page: 50,
+      pageSize: 1,
+    });
+    expect(firstPage.pagination.totalItems).toBeGreaterThan(0);
+    expect(emptyPage.data).toEqual([]);
+    expect(emptyPage.pagination.totalItems).toBe(firstPage.pagination.totalItems);
+  });
+  it('delivers a queued staff password-change notice with the registered security policy', async () => {
+    const organization = await createOrganization(database.db, {
+      code: `iam-email-${crypto.randomUUID().slice(0, 8)}`,
+      displayName: 'Security notification test',
+      timezone: 'UTC',
+      defaultLocale: 'en',
+      defaultCurrency: 'BDT',
+    });
+    const email = `iam-${crypto.randomUUID()}@example.test`;
+    const user = await sql<{ id: string }>`insert into iam.users(name,email,email_normalized)
+      values('Security test',${email},${email}) returning id`.execute(database.db);
+    const membership = await sql<{ id: string }>`insert into iam.organization_memberships
+      (organization_id,user_id,membership_type,status,activated_at)
+      values(${organization.id},${user.rows[0]!.id}::uuid,'STANDARD','ACTIVE',now()) returning id`.execute(database.db);
+    await sql`insert into notifications.notifications
+      (organization_id,notification_type,recipient_type,membership_id,channel,rendered_subject,rendered_body,intended_recipient,status,source_domain,source_id)
+      values(${organization.id},'IAM_PASSWORD_CHANGED','MEMBERSHIP',${membership.rows[0]!.id}::uuid,
+        'EMAIL','Password changed','Your password was changed.',${email},'QUEUED','iam',${membership.rows[0]!.id}::uuid)`.execute(database.db);
+    const recipients: string[] = [];
+    const adapter: notifications.EmailAdapter = {
+      name: 'test',
+      effectiveRecipient: (recipient) => recipient,
+      async send(request) {
+        recipients.push(request.recipient);
+        return { status: 'SENT', providerReference: crypto.randomUUID() };
+      },
+    };
+    expect(await notifications.deliverPendingEmails(database.db, adapter, 20, organization.id)).toBe(1);
+    expect(recipients).toEqual([email]);
+    expect(await notifications.deliverPendingEmails(database.db, adapter, 20, organization.id)).toBe(0);
+  });
   it('blocks DNS rebinding and redirect destinations that resolve to private networks', async () => {
     await expect(
       notifications.validateWebhookDestination('https://hooks.example.test/event', async () => [

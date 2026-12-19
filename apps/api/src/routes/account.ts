@@ -392,13 +392,14 @@ export function registerAccountRoutes(
           : undefined;
       const result = await requestUserEmailVerification(database.db, {
         userId: session.user.id,
+        encryptionKey: { id: 'runtime-auth-key', value: Buffer.from(config.authEncryptionKey, 'base64') },
         ...(selectedOrg ? { organizationId: selectedOrg } : {}),
       });
 
       return {
         data: {
           expiresAt: result.expiresAt,
-          message: 'Verification code has been sent to your email address.',
+          message: 'Verification email has been queued for your email address.',
         },
       };
     } catch (error) {
@@ -501,6 +502,7 @@ export function registerAccountRoutes(
         const result = await requestUserEmailChange(database.db, {
           userId: session.user.id,
           newEmail: normalizedEmail,
+          encryptionKey: { id: 'runtime-auth-key', value: Buffer.from(config.authEncryptionKey, 'base64') },
           ...(selectedOrg ? { organizationId: selectedOrg } : {}),
         });
 
@@ -508,7 +510,7 @@ export function registerAccountRoutes(
           data: {
             pendingEmail: result.pendingEmail,
             expiresAt: result.expiresAt,
-            message: 'Verification code sent to your new email address.',
+            message: 'Verification email has been queued for your new email address.',
           },
         };
       } catch (error) {
