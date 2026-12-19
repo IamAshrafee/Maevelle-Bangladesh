@@ -1,0 +1,236 @@
+# Production on the shared VPS
+
+These templates target `maevelle.bd` and rootless Podman 4.9 on the shared VPS.
+The private network uses `10.89.42.0/24`, with Caddy on `10.89.42.10`. Check
+for overlap before installing. Host Nginx reaches Caddy through a Unix socket.
+
+## How traffic reaches Maevelle
+
+| Part | Location or purpose |
+| --- | --- |
+| Domain registration | BTCL |
+| DNS | Cloudflare. The apex A record points to `62.72.42.124` and the `www` CNAME points to `maevelle.bd`. Both records are DNS only. |
+| HTTPS | Shared host Nginx serves the Maevelle certificate and sends requests to `/run/maevelle-prod-ingress/gateway.sock`. |
+| App routes | Caddy sends `/api/*` to the API, `/admin*` to Admin, and other paths to Storefront. The worker runs in the background. |
+| Persistent data | PostgreSQL database `maevelle_prod` lives in the Podman volume `maevelle-prod-postgres`. Uploaded files live in `maevelle-prod-media`. |
+
+## Deployment log
+
+The read-only preflight recorded 56 GiB free disk space and about 6 GiB available
+memory. The operator recorded the shared website and client endpoint baseline
+in private notes.
+
+BTCL showed the domain registration as active. Its DNS Hosting panel showed no
+zone for `maevelle.bd`. After the isolated HTTP site was ready, the owner set
+`jakub.ns.cloudflare.com` and `joselyn.ns.cloudflare.com` in BTCL. Both
+nameservers appear in the registrar panel. Direct Cloudflare nameserver
+queries confirmed the apex A record `62.72.42.124` and the `www` CNAME to
+`maevelle.bd`. The `.bd` registry initially returned the old BTCL
+nameservers. The owner set both Cloudflare records to DNS only for launch.
+Public DNS now resolves both names to the VPS.
+
+Use the VPS administrator login from the private operator notes. The
+`maevelle-prod` account has no password login and owns the application
+containers and data. Record each
+applied server or DNS change, release image reference, and following service
+check here. Keep passwords, private keys, and provider tokens in protected
+configuration.
+
+- The `maevelle-prod` account and its protected configuration folders are
+  installed. Its user services can start after reboot. The original shared
+  service process IDs and HTTP check results matched before and after.
+- The private PostgreSQL service and media volume are ready. The database
+  listens only on the container network. Production config is protected in
+  `/home/maevelle-prod/production/config`.
+- The first image set was built locally from
+  `708da5b348211c7da9ee67040e68de2971e6a894`. Its API image applied all 100
+  migrations and passed readiness on disposable PostgreSQL.
+- The HTTP-only Nginx site was installed at
+  `/etc/nginx/sites-available/maevelle.bd` and enabled. Configuration validation
+  and a graceful reload passed. The shared HTTP checks and service process
+  IDs matched again.
+- The large image upload was interrupted because of low sustained throughput.
+  The 14 MB source archive was transferred and verified against the exact
+  commit. The fallback uses a dedicated build service limited to one CPU and
+  3 GiB of memory. A build probe confirmed that the build instructions run
+  inside that service. The existing public website and client endpoint still
+  returned HTTP 200 during the build.
+- The exact Caddy image accepted the production gateway configuration. Two
+  targeted shopper authentication and Admin authorization tests passed against
+  disposable local PostgreSQL.
+- The production database applied all 100 migrations through
+  `3251_shopper_support`. The initial Admin Owner was provisioned. Its
+  generated password is in the mode-0600
+  `/home/maevelle-prod/production/config/owner-initial.txt` file. Use the
+  existing SSH login and sudo to retrieve it privately once the Admin login
+  is reachable. Change it after signing in.
+- The API passed its private readiness endpoint. The worker was active.
+  Both containers could write to the media volume, and both had zero
+  published ports. The private Admin login page returned HTTP 200. A
+  private Owner sign-in and test-session sign-out also returned HTTP 200.
+- The first private on-VPS database and media backup is in
+  `/home/maevelle-prod/production/backups/initial-20261219T191931Z`.
+  Both checksums passed. The database restored into a disposable database
+  with 100 migration rows and one active Owner. The disposable database was
+  removed after verification. Encrypted off-VPS backup storage is pending.
+- The final VPS build completed with the one-CPU, 3 GiB limit. The first build
+  reached its time limit during Storefront. Retrying Storefront used the
+  cached layers and completed. The production image IDs are:
+
+  | Service | Image ID |
+  | --- | --- |
+  | API | `5002b640adad4c6b4c11a9030fa87da3a1b6bdba2ea87461d274f3eeac704a6b` |
+  | Worker | `b31259a973c1c63db2424d4b6448ac66480c8dfa1a7a64cbfb7780d713da07d1` |
+  | Admin | `752865798cd9a07c12da3f0403d4df59918b4c404ccabfdfbb9b137db4894a6a` |
+  | Storefront | `3c75fa369d5d4f827a30a1a97768d41a8027b569bc613f27fda7b0e91ba75440` |
+  | Caddy | `5813f7eb9b94fac4970f9f576695fe1ed1d53d41586fd3eaa350caf7c4627d9c` |
+
+- The private gateway uses a Unix socket. Nginx could reach it and an
+  unrelated host account was denied. This replaces the planned TCP loopback
+  entry because Podman gave those connections the same source address.
+  Nginx replaces incoming client identity headers before passing requests
+  to Caddy. A request with invalid caller-supplied headers still passed the
+  Checkout availability check through Nginx.
+- HTTPS went live on 19 December 2026 UTC. The certificate covers the apex
+  and `www`. Public HTTP and `www` redirect to HTTPS on the apex. Public
+  Storefront, Admin login, API health, and the deployment smoke script
+  passed. Checkout availability returned an empty list of payment methods.
+  Browser checks showed the empty Shop All page and the Admin sign-in form.
+  Review the storefront's shipping, returns, and payment wording before
+  opening orders.
+- The Certbot timer is active. A renewal dry run succeeded for both names.
+  The live certificate expires on 19 March 2027. The deploy hook at
+  `/etc/letsencrypt/renewal-hooks/deploy/maevelle.bd-reload-nginx` validates
+  and reloads Nginx when the Maevelle certificate is renewed.
+- Shared Nginx configuration and the existing site's configuration and certificate
+  hashes matched across the HTTPS cutover. The four shared service process
+  IDs and all six internal HTTP responses matched. The existing public website
+  and client endpoint also returned HTTP 200 from outside the VPS.
+- This is the first production release. Its exact image IDs and migration
+  record are in `~/production/releases`. No previous production image is
+  available.
+
+## Setup
+
+1. Record the existing website and client endpoint checks. Verify SSH
+   access and provision a dedicated Linux account named `maevelle-prod` with
+   a user systemd session that starts at boot.
+2. Create `~/production/config` with mode 0700 under that account. Copy
+   `app.env.example` to `.env`, `postgres.env.example` to `postgres.env`,
+   and the Caddyfile to `Caddyfile`. Set both env files to mode 0600. Generate
+   a database password, a distinct Better Auth secret of at least 32 characters,
+   and a 32-byte base64 encryption key. Set `DATABASE_URL` to
+   `postgresql://maevelle:<password>@maevelle-prod-postgres:5432/maevelle_prod`
+   using the same password as `postgres.env`. Use a URL-safe password or encode it
+   in the database URL. Keep email and Checkout off for initial bring-up.
+3. Build the four app images away from the VPS. Record their full commit SHA and
+   digest or image ID. Load or pull all six pinned images into this account's
+   Podman storage before starting the stack. Replace the `@..._IMAGE@`
+   placeholders with the verified local image IDs or exact digest references,
+   and install the rendered files without the `.in` suffix in
+   `~/.config/containers/systemd`. Copy the network and volume files there.
+4. Run `systemctl --user daemon-reload` and start PostgreSQL. Wait for readiness.
+   Run `node packages/database/dist/src/migrate-cli.js` once from the API image
+   as a temporary container on the production network, with the private app env.
+   Run the API image's `node apps/api/dist/src/bootstrap-owner.js` once with a
+   separate protected Owner env file. Remove that temporary file after verifying
+   Owner access. Confirm both API and Worker can write to the shared media volume
+   as the image user before opening the site.
+5. Install `maevelle-prod-ingress.tmpfiles.conf` as
+   `/etc/tmpfiles.d/maevelle-prod-ingress.conf` and run
+   `systemd-tmpfiles --create /etc/tmpfiles.d/maevelle-prod-ingress.conf`.
+   Start the apps and gateway. Verify the Unix socket under
+   `/run/maevelle-prod-ingress` is usable by Nginx's `www-data` account and
+   inaccessible to an unrelated account. Check API readiness, Admin, and
+   Storefront. After enabling HTTPS, repeat the Checkout availability check
+   with caller-supplied forwarding headers to verify Nginx replaces them.
+6. Enable the HTTP-only Nginx template as a new site, with a dedicated ACME
+   webroot. Run `nginx -t`, gracefully reload, and repeat the shared-site checks.
+   Point the apex and `www` DNS records to the verified VPS. Once they resolve,
+   issue the certificate with Certbot's webroot method for both names, using
+   `maevelle.bd` as the certificate name. Install `maevelle.bd-reload-nginx.sh`
+   as `/etc/letsencrypt/renewal-hooks/deploy/maevelle.bd-reload-nginx` with owner
+   `root:root` and mode `0755`. Enable the HTTPS template, validate and reload
+   Nginx, then repeat the shared-site checks.
+7. Verify a database and media backup can be restored into a separate target.
+   Set up encrypted off-host copies before accepting customer data. Publish an
+   initial catalog and run the Checkout acceptance flow with the approved
+   delivery and COD policy before opening orders.
+
+## Everyday VPS access
+
+Use the administrator SSH account. The production service account owns the Quadlet files in
+`/home/maevelle-prod/.config/containers/systemd`, the app settings in
+`/home/maevelle-prod/production/config/.env`, the backup snapshots in
+`/home/maevelle-prod/production/backups`, and the release records in
+`/home/maevelle-prod/production/releases`. The dedicated Nginx site is
+`/etc/nginx/sites-available/maevelle.bd`.
+
+Run these commands after connecting to the VPS. The
+`maevelle_run` function runs commands as the service account for the
+current SSH session.
+
+```sh
+maevelle_run() {
+  maevelle_uid=$(id -u maevelle-prod) || return
+  sudo -u maevelle-prod -H env XDG_RUNTIME_DIR="/run/user/$maevelle_uid" \
+    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$maevelle_uid/bus" "$@"
+}
+
+maevelle_run systemctl --user list-units 'maevelle-prod-*'
+maevelle_run podman ps
+maevelle_run podman logs --tail 80 maevelle-prod-api
+sudoedit /home/maevelle-prod/production/config/.env
+```
+
+Restart the Maevelle units that use the setting you changed. For example, an
+API-only setting uses `maevelle_run systemctl --user restart maevelle-prod-api.service`.
+For a Quadlet file edit, run `maevelle_run systemctl --user daemon-reload`
+before restarting its unit. Database passwords and authentication or
+encryption keys require a coordinated rotation.
+
+Retrieve the initial Owner password privately over SSH with the command below.
+Sign in at `https://maevelle.bd/admin/login` using the Owner email recorded
+in the private operator notes. Change the password and remove the initial
+password file once you have verified the new password.
+
+```sh
+sudo -u maevelle-prod cat /home/maevelle-prod/production/config/owner-initial.txt
+```
+
+## Deploy an update and protect live data
+
+1. Record the current release, migration status, and health of the other
+   VPS services. Build from an identified commit and record the new immutable
+   image IDs. Keep the current images available for recovery.
+2. Take a fresh database and media backup before a risky change. For a
+   schema change, rehearse the migration against a restored copy and check
+   which release can run against the new schema.
+3. Apply any new version-controlled migrations once from the new API image.
+   Stop if migration fails. Update the affected Maevelle units to the new
+   image IDs, reload the user units, and restart them in a compatible order.
+   Keep the existing PostgreSQL and media volumes attached.
+4. Check services and logs, API readiness, the storefront and Admin, and
+   the shared endpoints again. From the repo in PowerShell, run
+   `$env:DEPLOYMENT_BASE_URL = 'https://maevelle.bd'; pnpm smoke:deployment`.
+   Add a check for the workflow the release changed. Record the commit,
+   images, migration status, and results in the release record.
+5. If the app check fails, roll the affected images back only if the previous
+   release supports the current schema. Switching images leaves database
+   migrations in place. For a database problem, first preserve the current
+   state and verify recovery in a separate database and media directory.
+   Restoring live data can overwrite newer orders, so agree on the recovery
+   point before replacing production data.
+
+## Before opening orders
+
+1. Sign in as Owner and change the temporary password.
+2. Publish the first products with current prices, images, and availability.
+3. Confirm shipping, returns, privacy, terms, and payment information on
+   the site. Configure delivery and cash on delivery, then test an order
+   from the storefront through Admin before enabling checkout for customers.
+4. Set up recurring encrypted backups outside the VPS. Verify both database
+   and media recovery from that destination.
+5. Configure Resend and verify test email delivery. Verify the Facebook
+   connection and inbox when they are ready to use. Provider tokens belong
+   in protected configuration.

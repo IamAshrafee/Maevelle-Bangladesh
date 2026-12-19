@@ -16,3 +16,6 @@ Open the Storefront at `http://localhost:3000` and Admin at
 `http://localhost:3001/admin`. The API listens on `http://127.0.0.1:3002`.
 An empty database also needs an initial Owner via `pnpm bootstrap:owner` before
 staff can sign in; startup does not create accounts or seed sample data.
+
+For the production server setup and change history, see the
+[Maevelle production runbook](infrastructure/production/README.md).

@@ -1,0 +1,19 @@
+[Unit]
+Description=Maevelle production API
+Requires=maevelle-prod-postgres.service
+After=maevelle-prod-postgres.service
+
+[Container]
+ContainerName=maevelle-prod-api
+Image=@API_IMAGE@
+Pull=never
+Network=maevelle-prod.network
+EnvironmentFile=%h/production/config/.env
+Volume=maevelle-prod-media.volume:/app/var/media
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

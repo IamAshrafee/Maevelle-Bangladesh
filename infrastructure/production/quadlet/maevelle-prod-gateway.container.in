@@ -1,0 +1,20 @@
+[Unit]
+Description=Maevelle production private gateway
+After=maevelle-prod-api.service maevelle-prod-admin.service maevelle-prod-storefront.service
+
+[Container]
+ContainerName=maevelle-prod-gateway
+Image=@CADDY_IMAGE@
+Pull=never
+Network=maevelle-prod.network
+IP=10.89.42.10
+Volume=%h/production/config/Caddyfile:/etc/caddy/Caddyfile:ro
+Volume=/run/maevelle-prod-ingress:/run/maevelle-ingress
+
+[Service]
+ExecStartPre=-/usr/bin/rm -f /run/maevelle-prod-ingress/gateway.sock
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

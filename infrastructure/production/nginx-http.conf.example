@@ -1,0 +1,13 @@
+server {
+    listen 80;
+    server_name maevelle.bd www.maevelle.bd;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/maevelle-prod-acme;
+        try_files $uri =404;
+    }
+
+    location / {
+        return 404;
+    }
+}

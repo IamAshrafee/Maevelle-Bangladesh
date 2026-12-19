@@ -1,0 +1,18 @@
+[Unit]
+Description=Maevelle production Admin Portal
+After=maevelle-prod-api.service
+
+[Container]
+ContainerName=maevelle-prod-admin
+Image=@ADMIN_IMAGE@
+Pull=never
+Network=maevelle-prod.network
+Environment=HOSTNAME=0.0.0.0 PORT=3000
+Environment=ADMIN_INTERNAL_API_URL=http://maevelle-prod-api:3000
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

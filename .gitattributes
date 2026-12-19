@@ -1,5 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
 *.sh text eol=lf
+infrastructure/production/** text eol=lf
 packages/database/src/migrations/*.ts text eol=lf
 packages/database/migration-history-baseline.json text eol=lf

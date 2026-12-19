@@ -1,0 +1,3 @@
+[Network]
+NetworkName=maevelle-prod
+Subnet=10.89.42.0/24

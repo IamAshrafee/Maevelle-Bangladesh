@@ -1,0 +1,19 @@
+[Unit]
+Description=Maevelle production storefront
+After=maevelle-prod-api.service
+
+[Container]
+ContainerName=maevelle-prod-storefront
+Image=@STOREFRONT_IMAGE@
+Pull=never
+Network=maevelle-prod.network
+Environment=HOSTNAME=0.0.0.0 PORT=3000
+Environment=STOREFRONT_BASE_URL=https://maevelle.bd
+Environment=STOREFRONT_INTERNAL_API_URL=http://maevelle-prod-api:3000
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

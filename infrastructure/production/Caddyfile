@@ -1,0 +1,37 @@
+{
+  auto_https off
+  admin off
+  log {
+    format filter {
+      wrap json
+      fields {
+        request>uri delete
+        request>headers delete
+        resp_headers delete
+      }
+    }
+  }
+  servers {
+    trusted_proxies_unix
+    trusted_proxies_strict
+  }
+}
+
+:80 {
+  bind unix//run/maevelle-ingress/gateway.sock|0666
+  encode zstd gzip
+
+  handle_path /api/* {
+    reverse_proxy maevelle-prod-api:3000 {
+      header_up X-Maevelle-Client-IP {client_ip}
+    }
+  }
+
+  handle /admin* {
+    reverse_proxy maevelle-prod-admin:3000
+  }
+
+  handle {
+    reverse_proxy maevelle-prod-storefront:3000
+  }
+}
