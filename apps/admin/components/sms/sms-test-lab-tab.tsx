@@ -192,7 +192,7 @@ export function SmsTestLabTab({
                   setPreview(undefined);
                 }}
               >
-                {templates.map((template) => (
+                {templates.filter((template) => template.event !== 'REVIEW_REQUEST' && template.event !== 'REVIEW_RESPONSE').map((template) => (
                   <NativeSelectOption key={template.event} value={template.event}>
                     {smsEventLabel(template.event)}
                   </NativeSelectOption>

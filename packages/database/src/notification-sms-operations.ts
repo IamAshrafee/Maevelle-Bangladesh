@@ -1,5 +1,7 @@
 import { createHash, randomInt } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
+import type { EncryptionKey } from '@maevelle/security';
+import { finishReviewInvitationChannel, readReviewInvitationSms } from './review-invitation-email.js';
 import type { DatabaseSchema } from './index.js';
 import { appendAuditEvent } from './platform.js';
 import {
@@ -10,7 +12,7 @@ import {
   type SmsProvider,
   type SmsSenderType,
 } from './sms.js';
-import { renderTransactionalSms, type TransactionalSmsTemplateKey } from './sms-templates.js';
+import { isTransactionalSmsTemplateKey, renderTransactionalSms, type TransactionalSmsTemplateKey } from './sms-templates.js';
 
 export { listTransactionalSmsTemplates, renderTransactionalSms } from './sms-templates.js';
 export * from './sms.js';
@@ -196,8 +198,10 @@ export async function previewOrderSms(
   },
 ) {
   const policy = await smsPolicy(db, input.organizationId, input.notificationType);
-  if (!policy?.template_key)
+  if (!policy?.template_key || !isTransactionalSmsTemplateKey(policy.template_key))
     throw new SmsNotificationError('VALIDATION_FAILED', 'This event has no SMS template.');
+  if (input.notificationType === 'REVIEW_RESPONSE' && input.orderId)
+    throw new SmsNotificationError('VALIDATION_FAILED', 'Review responses can only be previewed with sample product data.');
   const order = input.orderId
     ? await orderSmsModel(db, input.organizationId, input.orderId)
     : {
@@ -216,6 +220,7 @@ export async function previewOrderSms(
     ...(input.fixture?.customerName ? { customerName: input.fixture.customerName } : {}),
     ...(input.fixture?.trackingUrl ? { trackingUrl: input.fixture.trackingUrl } : {}),
   };
+  if (input.notificationType === 'REVIEW_RESPONSE') model.trackingUrl = `${input.storefrontBaseUrl}/products/sample-product`;
   const rendered = renderTransactionalSms(policy.template_key, model);
   const phone = normalizeBangladeshPhone(order.normalized_phone ?? order.phone);
   const segmentCapacity =
@@ -264,7 +269,7 @@ export async function createManualOrderSms(
     throw new SmsNotificationError('VALIDATION_FAILED', 'A send reason is required.');
   return db.transaction().execute(async (tx) => {
     const policy = await smsPolicy(tx, input.organizationId, input.notificationType);
-    if (!policy?.enabled || !policy.manual_allowed || !policy.template_key)
+    if (!policy?.enabled || !policy.manual_allowed || !policy.template_key || !isTransactionalSmsTemplateKey(policy.template_key))
       throw new SmsNotificationError('FORBIDDEN', 'Manual SMS is not allowed for this event.');
     const order = await orderSmsModel(tx, input.organizationId, input.orderId);
     if (
@@ -649,26 +654,28 @@ export async function deliverPendingSms(
   provider: SmsProvider,
   runtime: SmsRuntimeOptions,
   limit = 20,
+  encryptionKey?: EncryptionKey,
+  organizationId?: string,
 ) {
   if (!runtime.enabled || !runtime.providerConfigured || !provider.capabilities.has('SEND'))
     return 0;
   await sql`update notifications.notifications n set status='CANCELLED',cancelled_at=now(),cancellation_reason='INTENT_CANCELLED',updated_at=now()
-    where n.channel='SMS' and n.status in ('QUEUED','FAILED','PENDING_MANUAL')
+    where n.channel='SMS' and (${organizationId ?? null}::uuid is null or n.organization_id=${organizationId ?? null}::uuid) and n.status in ('QUEUED','FAILED','PENDING_MANUAL')
       and exists(select 1 from notifications.notification_intents intent where intent.id=n.intent_id and intent.organization_id=n.organization_id and intent.status='CANCELLED')`.execute(
     db,
   );
   await sql`update notifications.notifications set status='EXPIRED',failure_code='DELIVERY_WINDOW_EXPIRED',updated_at=now()
-    where channel='SMS' and status in ('QUEUED','FAILED') and expires_at is not null and expires_at<=now()`.execute(
+    where channel='SMS' and (${organizationId ?? null}::uuid is null or organization_id=${organizationId ?? null}::uuid) and status in ('QUEUED','FAILED') and expires_at is not null and expires_at<=now()`.execute(
     db,
   );
   await sql`update notifications.notifications n set status='SUPPRESSED',skip_reason='ACTIVE_SMS_SUPPRESSION',updated_at=now()
-    where n.channel='SMS' and n.status in ('QUEUED','FAILED')
+    where n.channel='SMS' and (${organizationId ?? null}::uuid is null or n.organization_id=${organizationId ?? null}::uuid) and n.status in ('QUEUED','FAILED')
       and exists(select 1 from notifications.sms_suppressions suppression
         where suppression.organization_id=n.organization_id and suppression.normalized_phone=n.intended_recipient and suppression.active)`.execute(
     db,
   );
   await sql`update notifications.notifications n set status='SUPPRESSED',skip_reason='CHANNEL_POLICY_DISABLED_AT_SEND',updated_at=now()
-    where n.channel='SMS' and n.status in ('QUEUED','FAILED') and exists(
+    where n.channel='SMS' and (${organizationId ?? null}::uuid is null or n.organization_id=${organizationId ?? null}::uuid) and n.status in ('QUEUED','FAILED') and exists(
       select 1 from notifications.notification_channel_policies channel
       left join notifications.organization_policy_overrides override
         on override.organization_id=n.organization_id and override.notification_type=channel.notification_type and override.channel=channel.channel
@@ -677,13 +684,27 @@ export async function deliverPendingSms(
           or (n.trigger_type='AUTOMATIC' and not coalesce(override.automatic_enabled,channel.automatic_enabled))))`.execute(
     db,
   );
+  await sql`update notifications.notifications n set status='SUPPRESSED',skip_reason='RECIPIENT_PREFERENCE_AT_SEND',updated_at=now()
+    where n.channel='SMS' and (${organizationId ?? null}::uuid is null or n.organization_id=${organizationId ?? null}::uuid) and n.status in ('QUEUED','FAILED') and n.recipient_type='CUSTOMER'
+      and exists(select 1 from notifications.notification_policies policy where policy.notification_type=n.notification_type and policy.delivery_requirement='OPTIONAL')
+      and exists(select 1 from notifications.preferences preference where preference.organization_id=n.organization_id
+        and preference.recipient_type='CUSTOMER' and preference.recipient_id=n.customer_id and preference.notification_type=n.notification_type
+        and preference.channel='SMS' and not preference.enabled)`.execute(db);
+  await sql`update notifications.notifications n set status='CANCELLED',cancellation_reason='REVIEW_RESPONSE_NO_LONGER_PUBLIC',cancelled_at=now(),updated_at=now()
+    where n.channel='SMS' and n.notification_type='REVIEW_RESPONSE' and n.status in ('QUEUED','FAILED')
+      and (${organizationId ?? null}::uuid is null or n.organization_id=${organizationId ?? null}::uuid)
+      and not exists(select 1 from reviews.reviews review join reviews.review_revisions revision on revision.id=review.published_revision_id and revision.organization_id=review.organization_id
+        join reviews.merchant_responses response on response.review_id=review.id and response.organization_id=review.organization_id and response.status='VISIBLE'
+        join catalog.products product on product.id=review.product_id and product.organization_id=review.organization_id
+        where review.id=n.source_id and review.organization_id=n.organization_id and review.lifecycle_status='ACTIVE' and review.visibility_status='VISIBLE'
+          and revision.moderation_status='APPROVED' and product.status='ACTIVE' and product.publication_status='PUBLISHED')`.execute(db);
   const stale = await sql<{
     id: string;
     organization_id: string;
     provider: string | null;
   }>`update notifications.notifications
     set status='UNKNOWN_PROVIDER_OUTCOME',failure_code='PROCESSING_LEASE_EXPIRED_OUTCOME_UNKNOWN',updated_at=now()
-    where channel='SMS' and status='PROCESSING' and processing_started_at<now()-interval '5 minutes'
+    where channel='SMS' and (${organizationId ?? null}::uuid is null or organization_id=${organizationId ?? null}::uuid) and status='PROCESSING' and processing_started_at<now()-interval '5 minutes'
     returning id,organization_id,provider`.execute(db);
   for (const item of stale.rows) {
     await recordSmsAttempt(db, {
@@ -703,12 +724,26 @@ export async function deliverPendingSms(
     estimated_segments: number;
     sender_type: SmsSenderType;
     sender_id: string | null;
+    notification_type: string;
+    intended_recipient: string;
   }>`with candidates as (
       select n.id from notifications.notifications n where n.channel='SMS' and (n.status='QUEUED' or (n.status='FAILED' and exists(
         select 1 from notifications.delivery_attempts a where a.notification_id=n.id and a.retryable and a.next_retry_at<=now() and a.attempt_number=(select max(a2.attempt_number) from notifications.delivery_attempts a2 where a2.notification_id=n.id))))
+        and (${organizationId ?? null}::uuid is null or n.organization_id=${organizationId ?? null}::uuid)
         and n.scheduled_for<=now() and (n.expires_at is null or n.expires_at>now())
+        and (n.notification_type<>'REVIEW_REQUEST' or ${Boolean(encryptionKey)}::boolean)
         and not exists(select 1 from notifications.sms_suppressions suppression where suppression.organization_id=n.organization_id and suppression.normalized_phone=n.intended_recipient and suppression.active)
         and not exists(select 1 from notifications.notification_intents intent where intent.id=n.intent_id and intent.status='CANCELLED')
+        and (n.notification_type<>'REVIEW_RESPONSE' or exists(select 1 from reviews.reviews review
+          join reviews.review_revisions revision on revision.id=review.published_revision_id and revision.organization_id=review.organization_id
+          join reviews.merchant_responses response on response.review_id=review.id and response.organization_id=review.organization_id and response.status='VISIBLE'
+          join catalog.products product on product.id=review.product_id and product.organization_id=review.organization_id
+          where review.id=n.source_id and review.organization_id=n.organization_id and review.lifecycle_status='ACTIVE' and review.visibility_status='VISIBLE'
+            and revision.moderation_status='APPROVED' and product.status='ACTIVE' and product.publication_status='PUBLISHED'))
+        and not exists(select 1 from notifications.preferences preference join notifications.notification_policies policy
+          on policy.notification_type=n.notification_type and policy.delivery_requirement='OPTIONAL'
+          where preference.organization_id=n.organization_id and preference.recipient_type='CUSTOMER' and preference.recipient_id=n.customer_id
+            and preference.notification_type=n.notification_type and preference.channel='SMS' and not preference.enabled)
         and exists(select 1 from notifications.notification_channel_policies channel
           left join notifications.organization_policy_overrides override
             on override.organization_id=n.organization_id and override.notification_type=channel.notification_type and override.channel=channel.channel
@@ -720,10 +755,28 @@ export async function deliverPendingSms(
       for update skip locked limit ${limit})
     update notifications.notifications n set status='PROCESSING',processing_started_at=now(),updated_at=now() from candidates c
     join notifications.sms_delivery_details d on d.notification_id=c.id where n.id=c.id
-    returning n.id,n.organization_id,n.rendered_body,n.idempotency_key,n.effective_recipient recipient,d.encoding,d.estimated_segments,d.sender_type,d.sender_id`.execute(
+    returning n.id,n.organization_id,n.rendered_body,n.idempotency_key,n.effective_recipient recipient,n.intended_recipient,n.notification_type,d.encoding,d.estimated_segments,d.sender_type,d.sender_id`.execute(
     db,
   );
   for (const item of pending.rows) {
+    let text = item.rendered_body;
+    let encoding = item.encoding;
+    let segments = item.estimated_segments;
+    const reviewInvitation = item.notification_type === 'REVIEW_REQUEST';
+    if (reviewInvitation) {
+      let rendered: Awaited<ReturnType<typeof readReviewInvitationSms>> = undefined;
+      try {
+        if (encryptionKey && item.recipient === item.intended_recipient && !runtime.recipientOverride)
+          rendered = await readReviewInvitationSms(db, { notificationId: item.id, organizationId: item.organization_id, recipient: item.recipient, encryptionKey });
+      } catch { /* Never expose protected content through delivery errors. */ }
+      if (!rendered) {
+        await recordSmsAttempt(db, { organizationId: item.organization_id, notificationId: item.id, provider: provider.name,
+          result: { outcome: 'FAILED', category: 'PERMANENT', errorCode: 'REVIEW_INVITATION_DELIVERY_UNAVAILABLE', retryable: false } });
+        continue;
+      }
+      text = rendered.renderedText; encoding = rendered.encoding; segments = rendered.segmentCount;
+      await sql`update notifications.sms_delivery_details set encoding=${rendered.encoding},character_count=${rendered.characterCount},encoding_unit_count=${rendered.encodingUnitCount},estimated_segments=${rendered.segmentCount} where notification_id=${item.id}::uuid`.execute(db);
+    }
     await sql`insert into notifications.delivery_events(organization_id,notification_id,event_type,source,metadata) values(${item.organization_id},${item.id}::uuid,'PROCESSING','APPLICATION','{}'::jsonb)`.execute(
       db,
     );
@@ -732,9 +785,9 @@ export async function deliverPendingSms(
       result = await provider.send({
         notificationId: item.id,
         recipient: item.recipient,
-        text: item.rendered_body,
-        encoding: item.encoding,
-        estimatedSegments: item.estimated_segments,
+        text,
+        encoding,
+        estimatedSegments: segments,
         senderType: item.sender_type,
         ...(item.sender_id ? { senderId: item.sender_id } : {}),
         idempotencyKey: item.idempotency_key,
@@ -746,8 +799,9 @@ export async function deliverPendingSms(
       organizationId: item.organization_id,
       notificationId: item.id,
       provider: provider.name,
-      result,
+      result: reviewInvitation ? { ...result, safeMetadata: {} } : result,
     });
+    if (reviewInvitation && result.outcome === 'ACCEPTED') await finishReviewInvitationChannel(db, item.id, item.organization_id);
   }
   return pending.rows.length;
 }

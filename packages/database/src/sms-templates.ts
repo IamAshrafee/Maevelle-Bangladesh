@@ -7,7 +7,8 @@ export type TransactionalSmsTemplateKey =
   | 'order-shipped'
   | 'order-delivered'
   | 'order-cancelled'
-  | 'refund-completed';
+  | 'refund-completed'
+  | 'review-response';
 
 export interface TransactionalSmsModel {
   readonly customerName?: string;
@@ -30,6 +31,7 @@ const definitions: Readonly<Record<TransactionalSmsTemplateKey, {
   'order-delivered': { version: 1, event: 'DELIVERY_COMPLETED', description: 'Confirms authoritative delivery completion.', render: (m) => `Maevelle: Order ${m.orderNumber} was delivered. Thank you for shopping with us.` },
   'order-cancelled': { version: 1, event: 'ORDER_CANCELLED', description: 'Confirms order cancellation.', render: (m) => `Maevelle: Order ${m.orderNumber} has been cancelled. Contact support if you need help.` },
   'refund-completed': { version: 1, event: 'REFUND_COMPLETED', description: 'Confirms completed refund processing.', render: (m) => `Maevelle: Refund completed for order ${m.orderNumber}. Please allow your payment provider's processing time.` },
+  'review-response': { version: 1, event: 'REVIEW_RESPONSE', description: 'Notifies a customer about a public review response.', render: (m) => `Maevelle: We replied to your review.${m.trackingUrl ? ` View: ${m.trackingUrl}` : ''}` },
 };
 
 function track(model: TransactionalSmsModel): string {
@@ -43,6 +45,10 @@ export function listTransactionalSmsTemplates() {
     event: definition.event,
     description: definition.description,
   }));
+}
+
+export function isTransactionalSmsTemplateKey(value: string): value is TransactionalSmsTemplateKey {
+  return Object.hasOwn(definitions, value);
 }
 
 export function renderTransactionalSms(key: TransactionalSmsTemplateKey, model: TransactionalSmsModel) {

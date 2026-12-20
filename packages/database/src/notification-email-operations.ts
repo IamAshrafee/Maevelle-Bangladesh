@@ -3,7 +3,8 @@ import { isShopperEmailType } from './shopper-auth-email.js';
 import { sql, type Kysely } from 'kysely';
 import type { DatabaseSchema } from './index.js';
 import { appendAuditEvent } from './platform.js';
-import { renderTransactionalEmail, type TransactionalEmailTemplateKey } from './email-templates.js';
+import { isTransactionalEmailTemplateKey, listTransactionalEmailTemplates, type TransactionalEmailTemplateKey } from './email-templates.js';
+import { renderPublishedOrderEmail } from './email-template-versions.js';
 
 export class EmailNotificationError extends Error {
   public constructor(
@@ -137,11 +138,10 @@ async function policy(
 }
 
 export async function listEmailPolicies(db: Kysely<DatabaseSchema>, organizationId: string) {
-  return (
-    await sql<{
+  const result = await sql<{
       notification_type: string;
       delivery_requirement: 'REQUIRED_OPERATIONAL' | 'OPTIONAL';
-      template_key: TransactionalEmailTemplateKey | null;
+      template_key: string | null;
       enabled: boolean;
       automatic_enabled: boolean;
       manual_allowed: boolean;
@@ -156,8 +156,8 @@ export async function listEmailPolicies(db: Kysely<DatabaseSchema>, organization
       on channel_policy.notification_type=policy.notification_type and channel_policy.channel='EMAIL'
     left join notifications.organization_policy_overrides override
       on override.organization_id=${organizationId} and override.notification_type=policy.notification_type and override.channel='EMAIL'
-    order by policy.notification_type`.execute(db)
-  ).rows;
+    order by policy.notification_type`.execute(db);
+  return result.rows.map((row) => ({ ...row, template_supported: row.template_key === null ? null : row.template_key === 'review-request' || row.template_key === 'review-response' || isTransactionalEmailTemplateKey(row.template_key) }));
 }
 
 export async function updateEmailPolicy(
@@ -375,12 +375,13 @@ export async function previewOrderEmail(
     organizationId: string;
     orderId?: string | undefined;
     fixtureKey?: string | undefined;
+    previewVersionId?: string | undefined;
     notificationType: string;
     options: EmailRenderOptions;
   },
 ) {
   const selectedPolicy = await policy(db, input.organizationId, input.notificationType);
-  if (!selectedPolicy?.template_key)
+  if (!selectedPolicy?.template_key || !isTransactionalEmailTemplateKey(selectedPolicy.template_key))
     throw new EmailNotificationError(
       'VALIDATION_FAILED',
       'This event has no transactional email template.',
@@ -396,8 +397,9 @@ export async function previewOrderEmail(
     items: readonly { title: string; variant?: string | null; quantity: string; amount: string }[];
   };
 
-  const activeFixtureKey =
-    input.fixtureKey && sampleFixtures[input.fixtureKey] ? input.fixtureKey : 'multi-item';
+  if (input.fixtureKey && !Object.hasOwn(sampleFixtures, input.fixtureKey))
+    throw new EmailNotificationError('VALIDATION_FAILED', 'The selected sample does not exist.');
+  const activeFixtureKey = input.fixtureKey ?? 'multi-item';
 
   if (input.orderId && input.orderId.trim()) {
     const order = await orderEmailModel(db, input.organizationId, input.orderId.trim());
@@ -415,7 +417,7 @@ export async function previewOrderEmail(
     orderData = fixture.data;
   }
 
-  const rendered = renderTransactionalEmail(selectedPolicy.template_key, {
+  const rendered = await renderPublishedOrderEmail(db, input.organizationId, selectedPolicy.template_key, {
     customerName: orderData.display_name,
     orderNumber: orderData.order_number,
     currencyCode: orderData.currency_code,
@@ -430,7 +432,7 @@ export async function previewOrderEmail(
       quantity: item.quantity,
       amount: item.amount,
     })),
-  });
+  }, input.previewVersionId);
 
   return {
     intendedRecipient: orderData.email,
@@ -466,7 +468,7 @@ export async function createManualOrderEmail(
     throw new EmailNotificationError('VALIDATION_FAILED', 'A send reason is required.');
   return db.transaction().execute(async (tx) => {
     const selectedPolicy = await policy(tx, input.organizationId, input.notificationType);
-    if (!selectedPolicy?.enabled || !selectedPolicy.manual_allowed || !selectedPolicy.template_key)
+    if (!selectedPolicy?.enabled || !selectedPolicy.manual_allowed || !selectedPolicy.template_key || !isTransactionalEmailTemplateKey(selectedPolicy.template_key))
       throw new EmailNotificationError(
         'FORBIDDEN',
         'Manual sending is not allowed for this event.',
@@ -498,7 +500,7 @@ export async function createManualOrderEmail(
       );
     if (suppressed.rows[0] && input.triggerType !== 'TEST')
       throw new EmailNotificationError('CONFLICT', 'This recipient is suppressed.');
-    const rendered = renderTransactionalEmail(selectedPolicy.template_key, {
+    const rendered = await renderPublishedOrderEmail(tx, input.organizationId, selectedPolicy.template_key, {
       customerName: order.display_name,
       orderNumber: order.order_number,
       currencyCode: order.currency_code,
@@ -517,7 +519,7 @@ export async function createManualOrderEmail(
       })),
     });
     const logicalKey = `notification:manual:v1:${input.organizationId}:${input.notificationType}:${order.id}:${input.idempotencyKey}`;
-    const requestFingerprint = createHash('sha256')
+    const fingerprintForVersion = (templateVersion: number | null) => createHash('sha256')
       .update(
         JSON.stringify({
           orderId: order.id,
@@ -526,15 +528,16 @@ export async function createManualOrderEmail(
           triggerType: input.triggerType ?? 'MANUAL',
           parentNotificationId: input.parentNotificationId ?? null,
           templateKey: rendered.templateKey,
-          templateVersion: rendered.templateVersion,
+          templateVersion,
         }),
       )
       .digest('hex');
+    const requestFingerprint = fingerprintForVersion(rendered.templateVersion);
     const inserted = await sql<{ id: string }>`insert into notifications.notifications(
-      organization_id,notification_type,recipient_type,customer_id,channel,template_key,template_version,
+      organization_id,notification_type,recipient_type,customer_id,channel,template_key,template_version,email_template_version_id,
       rendered_subject,rendered_body,rendered_html,intended_recipient,effective_recipient,sender_from,reply_to,status,trigger_type,
       triggered_by_actor_id,parent_notification_id,idempotency_key,request_fingerprint,queued_at,source_domain,source_id
-    ) values(${input.organizationId},${input.notificationType},'CUSTOMER',${order.customer_id}::uuid,'EMAIL',${rendered.templateKey},${rendered.templateVersion},
+    ) values(${input.organizationId},${input.notificationType},'CUSTOMER',${order.customer_id}::uuid,'EMAIL',${rendered.templateKey},${rendered.templateVersion},${rendered.emailTemplateVersionId}::uuid,
       ${rendered.subject},${rendered.text},${rendered.html},${recipient},${recipient},${input.options.senderFrom ?? null},${input.options.supportEmail},'QUEUED',${input.triggerType ?? 'MANUAL'},
       ${input.actorId},${input.parentNotificationId ?? null}::uuid,${logicalKey},${requestFingerprint},now(),'orders.order',${order.id}::uuid)
     on conflict(idempotency_key) do nothing returning id`.execute(tx);
@@ -543,10 +546,11 @@ export async function createManualOrderEmail(
       const existing = await sql<{
         id: string;
         request_fingerprint: string | null;
-      }>`select id,request_fingerprint from notifications.notifications where idempotency_key=${logicalKey}`.execute(
+        template_version: number | null;
+      }>`select id,request_fingerprint,template_version from notifications.notifications where idempotency_key=${logicalKey}`.execute(
         tx,
       );
-      if (existing.rows[0]?.request_fingerprint !== requestFingerprint)
+      if (!existing.rows[0] || existing.rows[0].request_fingerprint !== fingerprintForVersion(existing.rows[0].template_version))
         throw new EmailNotificationError(
           'CONFLICT',
           'The idempotency key was already used for a different email request.',
@@ -591,7 +595,7 @@ export async function sendTestEmail(
     );
 
   const selectedPolicy = await policy(db, input.organizationId, input.notificationType);
-  if (!selectedPolicy?.template_key)
+  if (!selectedPolicy?.template_key || !isTransactionalEmailTemplateKey(selectedPolicy.template_key))
     throw new EmailNotificationError(
       'VALIDATION_FAILED',
       'This event has no transactional email template.',
@@ -621,12 +625,14 @@ export async function sendTestEmail(
       orderId: order.id,
     };
   } else {
+    if (input.fixtureKey && !Object.hasOwn(sampleFixtures, input.fixtureKey))
+      throw new EmailNotificationError('VALIDATION_FAILED', 'The selected sample does not exist.');
     const fixture =
       sampleFixtures[input.fixtureKey ?? 'multi-item'] ?? sampleFixtures['multi-item']!;
     orderData = fixture.data;
   }
 
-  const rendered = renderTransactionalEmail(selectedPolicy.template_key, {
+  const rendered = await renderPublishedOrderEmail(db, input.organizationId, selectedPolicy.template_key, {
     customerName: orderData.display_name,
     orderNumber: orderData.order_number,
     currencyCode: orderData.currency_code,
@@ -658,10 +664,10 @@ export async function sendTestEmail(
 
     const sourceId = orderData.orderId ?? crypto.randomUUID();
     const inserted = await sql<{ id: string }>`insert into notifications.notifications(
-      organization_id,notification_type,recipient_type,customer_id,membership_id,channel,template_key,template_version,
+      organization_id,notification_type,recipient_type,customer_id,membership_id,channel,template_key,template_version,email_template_version_id,
       rendered_subject,rendered_body,rendered_html,intended_recipient,effective_recipient,sender_from,reply_to,status,trigger_type,
       triggered_by_actor_id,idempotency_key,queued_at,source_domain,source_id
-    ) values(${input.organizationId},${input.notificationType},${customerId ? 'CUSTOMER' : 'MEMBERSHIP'},${customerId ?? null}::uuid,${membership?.id ?? null}::uuid,'EMAIL',${rendered.templateKey},${rendered.templateVersion},
+    ) values(${input.organizationId},${input.notificationType},${customerId ? 'CUSTOMER' : 'MEMBERSHIP'},${customerId ?? null}::uuid,${membership?.id ?? null}::uuid,'EMAIL',${rendered.templateKey},${rendered.templateVersion},${rendered.emailTemplateVersionId}::uuid,
       ${rendered.subject},${rendered.text},${rendered.html},${recipient},${recipient},${input.options.senderFrom ?? null},${input.options.supportEmail},'QUEUED','TEST',
       ${input.actorId},${testKey},now(),${orderData.orderId ? 'orders.order' : 'email.test_lab'},${sourceId}::uuid)
     returning id`.execute(tx);
@@ -1038,12 +1044,13 @@ export async function getEmailNotification(
     ? (n.attempts.at(-1) as { retryable?: boolean } | undefined)
     : undefined;
   const shopperEmail = isShopperEmailType(n.notification_type);
+  const orderEmail = typeof n.template_key === 'string' && listTransactionalEmailTemplates().some((template) => template.key === n.template_key);
   const canRetry =
     n.status === 'FAILED' &&
     latestAttempt?.retryable === true &&
     (!n.expires_at || new Date(String(n.expires_at)).getTime() > Date.now());
   const canResend =
-    !shopperEmail &&
+    !shopperEmail && orderEmail &&
     ['DELIVERED', 'SENT', 'FAILED', 'BOUNCED'].includes(n.status) &&
     Boolean(n.intended_recipient);
   const canPreview = Boolean(n.rendered_html);
@@ -1065,7 +1072,7 @@ export async function getEmailNotification(
             : n.notification_type === 'SHOPPER_EMAIL_CHANGED_NOTICE'
               ? 'This security notice cannot be resent.'
               : 'Request a new link from Shopper Accounts.'
-          : 'Resend requires an intended recipient and non-pending status.',
+          : 'Resend is available for eligible order emails with a recipient and a completed or failed delivery.',
     },
   };
 }

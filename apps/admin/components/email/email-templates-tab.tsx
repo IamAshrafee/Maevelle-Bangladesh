@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Eye } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -15,10 +15,14 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { EmailPreviewFrame } from './email-preview-frame';
+import { EmailTemplateEditor } from './email-template-editor';
+import { buildEmailPreviewRequest } from './email-preview-request';
+import { emailSampleFixtures } from './email-sample-fixtures';
 import {
   type EmailTemplateSummary,
   type EmailPolicyDto,
   type EmailPreviewResponse,
+  type EmailDiagnosticsDto,
   templateKeyToEventMap,
   eventDisplayLabels,
   fetchEmailApi,
@@ -27,9 +31,11 @@ import {
 interface EmailTemplatesTabProps {
   readonly templates: readonly EmailTemplateSummary[];
   readonly policies: readonly EmailPolicyDto[];
+  readonly diagnostic?: EmailDiagnosticsDto | undefined;
+  readonly onTemplatesChanged?: (() => void) | undefined;
 }
 
-export function EmailTemplatesTab({ templates, policies }: EmailTemplatesTabProps) {
+export function EmailTemplatesTab({ templates, policies, diagnostic, onTemplatesChanged }: EmailTemplatesTabProps) {
   const [selectedTemplate, setSelectedTemplate] = useState<EmailTemplateSummary | null>(null);
   const [previewData, setPreviewData] = useState<EmailPreviewResponse | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -37,6 +43,7 @@ export function EmailTemplatesTab({ templates, policies }: EmailTemplatesTabProp
   const [orderIdInput, setOrderIdInput] = useState('');
   const [activeFixtureKey, setActiveFixtureKey] = useState('multi-item');
   const [previewMode, setPreviewMode] = useState<'fixture' | 'order'>('fixture');
+  const previewRequest = useRef(0);
 
   const policyMap = new Map(policies.map((p) => [p.notification_type, p]));
 
@@ -44,34 +51,34 @@ export function EmailTemplatesTab({ templates, policies }: EmailTemplatesTabProp
     template: EmailTemplateSummary,
     overrideOrderId?: string,
     overrideFixtureKey?: string,
+    requestedMode: 'fixture' | 'order' = previewMode,
   ) => {
+    const requestId = ++previewRequest.current;
     setSelectedTemplate(template);
     setPreviewLoading(true);
     setPreviewError('');
 
-    const eventType = templateKeyToEventMap[template.key] ?? 'ORDER_CONFIRMED';
+    const eventType = templateKeyToEventMap[template.key];
     const targetOrderId = overrideOrderId !== undefined ? overrideOrderId : orderIdInput;
     const targetFixture = overrideFixtureKey !== undefined ? overrideFixtureKey : activeFixtureKey;
 
     try {
+      if (!eventType) throw new Error('Preview is not available for this template.');
       const response = await fetchEmailApi<{ data: EmailPreviewResponse }>(
         `/admin/email/templates/${eventType}/preview`,
         {
           method: 'POST',
-          body: JSON.stringify({
-            ...(previewMode === 'order' && targetOrderId.trim()
-              ? { orderId: targetOrderId.trim() }
-              : {}),
-            ...(previewMode === 'fixture' && targetFixture ? { fixtureKey: targetFixture } : {}),
-          }),
+          body: JSON.stringify(template.key.startsWith('shopper-') || template.key.startsWith('staff-') || template.key.startsWith('review-') ? {} : buildEmailPreviewRequest(requestedMode, targetOrderId, targetFixture)),
         },
       );
-      setPreviewData(response.data);
+      if (requestId === previewRequest.current) setPreviewData(response.data);
     } catch (err) {
-      setPreviewData(null);
-      setPreviewError(err instanceof Error ? err.message : 'Could not generate email preview.');
+      if (requestId === previewRequest.current) {
+        setPreviewData(null);
+        setPreviewError(err instanceof Error ? err.message : 'Could not generate email preview.');
+      }
     } finally {
-      setPreviewLoading(false);
+      if (requestId === previewRequest.current) setPreviewLoading(false);
     }
   };
 
@@ -79,7 +86,7 @@ export function EmailTemplatesTab({ templates, policies }: EmailTemplatesTabProp
     setActiveFixtureKey(fixtureKey);
     setPreviewMode('fixture');
     if (selectedTemplate) {
-      void openPreview(selectedTemplate, '', fixtureKey);
+      void openPreview(selectedTemplate, '', fixtureKey, 'fixture');
     }
   };
 
@@ -87,27 +94,27 @@ export function EmailTemplatesTab({ templates, policies }: EmailTemplatesTabProp
     e.preventDefault();
     if (!orderIdInput.trim() || !selectedTemplate) return;
     setPreviewMode('order');
-    void openPreview(selectedTemplate, orderIdInput.trim());
+    void openPreview(selectedTemplate, orderIdInput.trim(), undefined, 'order');
   };
 
   return (
     <div className="space-y-6">
       <div>
         <h2 className="text-base sm:text-lg font-bold tracking-tight text-foreground">
-          Transactional Email Template Gallery ({templates.length})
+          Email Templates ({templates.length})
         </h2>
         <p className="text-xs text-muted-foreground mt-0.5 max-w-2xl">
-          Version-controlled HTML and plain-text templates with deterministic fixture rendering and
-          real customer order data testing.
+          Preview email designs with sample data or a real order. Edit order, review invitation and
+          account-verification wording; links, codes, event details and safety warnings remain protected.
         </p>
       </div>
 
       {/* Template Card Grid */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {templates.map((tpl) => {
-          const eventType = templateKeyToEventMap[tpl.key] ?? 'ORDER_CONFIRMED';
-          const policy = policyMap.get(eventType);
-          const friendlyTitle = eventDisplayLabels[eventType] || tpl.key;
+          const eventType = templateKeyToEventMap[tpl.key];
+          const policy = eventType ? policyMap.get(eventType) : undefined;
+          const friendlyTitle = (eventType && eventDisplayLabels[eventType]) || tpl.key;
 
           return (
             <Card
@@ -135,7 +142,7 @@ export function EmailTemplatesTab({ templates, policies }: EmailTemplatesTabProp
                 {/* Policy Badges */}
                 <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t text-[11px]">
                   <span className="text-muted-foreground">Policy:</span>
-                  <Badge
+                  {policy ? <><Badge
                     variant={policy?.automatic_enabled ? 'outline' : 'secondary'}
                     className={
                       policy?.automatic_enabled
@@ -143,19 +150,19 @@ export function EmailTemplatesTab({ templates, policies }: EmailTemplatesTabProp
                         : 'text-[10px]'
                     }
                   >
-                    Auto: {policy?.automatic_enabled ? 'ON' : 'OFF'}
+                    Auto: {policy.automatic_enabled ? 'ON' : 'OFF'}
                   </Badge>
                   <Badge
                     variant={policy?.manual_allowed ? 'outline' : 'secondary'}
                     className="text-[10px]"
                   >
-                    Manual: {policy?.manual_allowed ? 'ALLOWED' : 'BLOCKED'}
-                  </Badge>
+                    Manual: {tpl.key.startsWith('review-') ? 'UNAVAILABLE' : policy.manual_allowed ? 'ALLOWED' : 'BLOCKED'}
+                  </Badge></> : <span>Not available here</span>}
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-1 border-t">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t">
                   <span className="text-[11px] text-muted-foreground truncate max-w-[170px]">
-                    Subject: &quot;{tpl.subject}&quot;
+                    {tpl.key === 'staff-security-notice' ? 'Subject: Depends on the account event' : <>Subject: &quot;{tpl.subject}&quot;</>}
                   </span>
                   <Button
                     size="sm"
@@ -165,6 +172,7 @@ export function EmailTemplatesTab({ templates, policies }: EmailTemplatesTabProp
                   >
                     <Eye className="mr-1.5 size-3.5" aria-hidden="true" /> Preview
                   </Button>
+                  {eventType && <EmailTemplateEditor templateKey={tpl.key} eventType={eventType} onPublished={onTemplatesChanged} />}
                 </div>
               </CardContent>
             </Card>
@@ -177,6 +185,7 @@ export function EmailTemplatesTab({ templates, policies }: EmailTemplatesTabProp
         open={Boolean(selectedTemplate)}
         onOpenChange={(open) => {
           if (!open) {
+            previewRequest.current++;
             setSelectedTemplate(null);
             setPreviewData(null);
             setPreviewError('');
@@ -194,13 +203,13 @@ export function EmailTemplatesTab({ templates, policies }: EmailTemplatesTabProp
                     : 'Email Preview'}
                 </DialogTitle>
                 <DialogDescription className="text-xs font-mono">
-                  Template: {selectedTemplate?.key} · Version {selectedTemplate?.version ?? 1}
+                  Template: {selectedTemplate?.key} · Version {previewData?.templateVersion ?? selectedTemplate?.version ?? 1}
                 </DialogDescription>
               </div>
             </div>
 
             {/* Data Source Switcher */}
-            {!selectedTemplate?.key.startsWith('shopper-') && <div className="mt-3 flex flex-wrap items-center gap-3 pt-2 border-t">
+            {!selectedTemplate?.key.startsWith('shopper-') && !selectedTemplate?.key.startsWith('staff-') && !selectedTemplate?.key.startsWith('review-') && <div className="mt-3 flex flex-wrap items-center gap-3 pt-2 border-t">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-medium text-muted-foreground">Data source:</span>
                 <div className="flex rounded-md border bg-background p-0.5 text-xs shadow-2xs">
@@ -209,7 +218,7 @@ export function EmailTemplatesTab({ templates, policies }: EmailTemplatesTabProp
                     onClick={() => {
                       setPreviewMode('fixture');
                       if (selectedTemplate)
-                        void openPreview(selectedTemplate, '', activeFixtureKey);
+                        void openPreview(selectedTemplate, '', activeFixtureKey, 'fixture');
                     }}
                     className={`px-2.5 py-1 rounded font-medium transition-colors ${
                       previewMode === 'fixture'
@@ -240,24 +249,9 @@ export function EmailTemplatesTab({ templates, policies }: EmailTemplatesTabProp
                     onChange={(e) => handleFixtureChange(e.target.value)}
                     className="h-8 text-xs"
                   >
-                    <NativeSelectOption value="multi-item">
-                      Multi-item Order (Fatema · Kurti & Dupatta)
-                    </NativeSelectOption>
-                    <NativeSelectOption value="simple-cod">
-                      Simple COD Order (Tanvir · Minimalist Wallet)
-                    </NativeSelectOption>
-                    <NativeSelectOption value="discounted">
-                      Discounted Order (Sabrina · Jewelry Promo)
-                    </NativeSelectOption>
-                    <NativeSelectOption value="large-order">
-                      Large Order (Dr. Nusrat · Saree & Accessories)
-                    </NativeSelectOption>
-                    <NativeSelectOption value="cancelled">
-                      Cancelled Order (Rafiqul · Cotton Panjabi)
-                    </NativeSelectOption>
-                    <NativeSelectOption value="refunded">
-                      Refunded Order (Mehzabin · Anarkali Gown)
-                    </NativeSelectOption>
+                    {emailSampleFixtures.map((fixture) => (
+                      <NativeSelectOption key={fixture.key} value={fixture.key}>{fixture.label}</NativeSelectOption>
+                    ))}
                   </NativeSelect>
                 </div>
               ) : (
@@ -303,8 +297,10 @@ export function EmailTemplatesTab({ templates, policies }: EmailTemplatesTabProp
                 subject={previewData.subject}
                 html={previewData.html}
                 text={previewData.text}
+                from={diagnostic?.from}
+                replyTo={diagnostic?.replyTo}
                 isSampleFixture={previewData.isSampleFixture}
-                fixtureName={activeFixtureKey}
+                fixtureName={previewData.fixtureKey}
                 recipient={previewData.intendedRecipient}
                 showBanner={true}
               />

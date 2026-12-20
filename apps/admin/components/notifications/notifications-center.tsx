@@ -58,7 +58,7 @@ export function NotificationsCenter() {
       <PageHeader
         eyebrow="Communications & Dispatch"
         title="Notifications Center"
-        description="Unified administration for in-app staff alerts, customer transactional email and SMS deliveries, channel adapters, template authoring, and operational recovery."
+        description="View staff alerts and review notifications across channels. Use Email Operations or SMS Operations for channel-specific delivery and settings."
         actions={<RefreshButton tooltip="Refresh notifications center" />}
       />
 

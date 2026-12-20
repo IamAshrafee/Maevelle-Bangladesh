@@ -12,18 +12,22 @@ import {
 } from '@maevelle/security';
 import type { DatabaseSchema } from './index.js';
 import { appendAuditEvent } from './platform.js';
-import { renderTransactionalEmail, type TransactionalEmailTemplateKey } from './email-templates.js';
+import { isTransactionalEmailTemplateKey } from './email-templates.js';
+import { renderPublishedOrderEmail, securityEmailVersion } from './email-template-versions.js';
+import { finishReviewInvitationChannel, purgeExpiredReviewInvitationPayloads, readReviewInvitationEmail, renderReviewInvitationEmail, renderReviewInvitationSms } from './review-invitation-email.js';
+import { renderReviewResponseEmail } from './review-response-email.js';
 import { reconcileUnmatchedEmailProviderEvents } from './notification-email-operations.js';
 import { readShopperEmailChangeDelivery } from './shopper-change-mail.js';
 import { resolveOrganizationEmailSender, type EmailSenderDefaults } from './email-sender.js';
-import { purgeExpiredStaffVerificationEmail, readStaffVerificationEmail, type StaffVerificationEmailType } from './staff-verification-email.js';
+import { purgeExpiredStaffVerificationEmail, readStaffVerificationEmail, staffVerificationTemplateKey, type StaffVerificationEmailType } from './staff-verification-email.js';
 import {
   isShopperEmailType,
   purgeExpiredShopperAuthEmail,
   renderShopperAuthEmail,
+  shopperEmailTemplateKey,
 } from './shopper-auth-email.js';
 import { normalizeBangladeshPhone } from './sms.js';
-import { renderTransactionalSms, type TransactionalSmsTemplateKey } from './sms-templates.js';
+import { isTransactionalSmsTemplateKey, renderTransactionalSms } from './sms-templates.js';
 import {
   customerDefinitionFor,
   notificationDefinitionsFor,
@@ -40,8 +44,13 @@ export type {
   NotificationEventDefinition,
 } from './notification-event-catalog.js';
 export * from './notification-email-operations.js';
+export * from './notification-channel-policy.js';
+export * from './email-template-versions.js';
+export { staffSecurityNoticeTemplate, renderStaffSecurityNotice } from './staff-security-notice.js';
+export { reviewResponseEmailTemplate, renderReviewResponseEmail } from './review-response-email.js';
+export { purgeExpiredReviewInvitationPayloads, renderReviewInvitationEmail, renderReviewInvitationSms, reviewInvitationEmailTemplate } from './review-invitation-email.js';
 export * from './shopper-auth-email.js';
-export { purgeExpiredStaffVerificationEmail } from './staff-verification-email.js';
+export { purgeExpiredStaffVerificationEmail, isStaffVerificationEmailType, staffVerificationEmailTemplates, renderStaffVerificationEmail, staffVerificationTemplateKey } from './staff-verification-email.js';
 export * from './notification-sms-operations.js';
 
 export class NotificationDomainError extends Error {
@@ -501,10 +510,11 @@ async function createStaffInAppNotifications(
   event: NotificationSourceEvent,
   definition: StaffNotificationEventDefinition,
 ): Promise<number> {
-  const policy = await sql<{ enabled: boolean; automatic_enabled: boolean }>`select
+  const policy = await sql<{ enabled: boolean; automatic_enabled: boolean; delivery_requirement: string }>`select
       coalesce(override.enabled,channel.enabled) enabled,
-      coalesce(override.automatic_enabled,channel.automatic_enabled) automatic_enabled
+      coalesce(override.automatic_enabled,channel.automatic_enabled) automatic_enabled, policy.delivery_requirement
     from notifications.notification_channel_policies channel
+    join notifications.notification_policies policy on policy.notification_type=channel.notification_type
     left join notifications.organization_policy_overrides override
       on override.organization_id=${event.organization_id}
       and override.notification_type=channel.notification_type and override.channel=channel.channel
@@ -526,6 +536,11 @@ async function createStaffInAppNotifications(
     from iam.organization_memberships membership
     where membership.organization_id=${event.organization_id} and membership.status='ACTIVE'
       and (${recipientMembershipId}::uuid is null or membership.id=${recipientMembershipId}::uuid)
+      and (${policy.rows[0].delivery_requirement}='REQUIRED_OPERATIONAL' or not exists (
+        select 1 from notifications.preferences preference where preference.organization_id=membership.organization_id
+          and preference.recipient_type='MEMBERSHIP' and preference.recipient_id=membership.id
+          and preference.notification_type=${definition.notificationType} and preference.channel='IN_APP' and preference.enabled=false
+      ))
       and (
         membership.membership_type='OWNER'
         or exists(
@@ -607,6 +622,22 @@ export async function createNotificationFromOutbox(
         tx,
       );
       return { created: createdCount > 0, createdCount };
+    }
+    let reviewProductUrl: string | undefined;
+    if (rule.notificationType === 'REVIEW_RESPONSE') {
+      const review = await sql<{ handle: string }>`select product.handle from reviews.reviews review
+        join reviews.review_revisions revision on revision.id=review.published_revision_id and revision.organization_id=review.organization_id
+        join reviews.merchant_responses response on response.review_id=review.id and response.organization_id=review.organization_id and response.status='VISIBLE'
+        join catalog.products product on product.id=review.product_id and product.organization_id=review.organization_id
+        where review.organization_id=${event.organization_id}::uuid and review.id=${event.aggregate_id}::uuid
+          and review.lifecycle_status='ACTIVE' and review.visibility_status='VISIBLE' and revision.moderation_status='APPROVED'
+          and product.status='ACTIVE' and product.publication_status='PUBLISHED'
+        for update of review`.execute(tx);
+      if (!review.rows[0]) {
+        await sql`update platform.event_consumer_receipts set status='COMPLETED',processed_at=now(),last_error_code=null,next_retry_at=null where id=${receipt.rows[0].id}::bigint`.execute(tx);
+        return { created: createdCount > 0, createdCount };
+      }
+      reviewProductUrl = `${options.storefrontBaseUrl ?? 'http://localhost:3000'}/products/${encodeURIComponent(review.rows[0].handle)}`;
     }
     if (options.emailSenderDefaults) {
       try {
@@ -694,7 +725,7 @@ export async function createNotificationFromOutbox(
       channel: 'IN_APP' | 'EMAIL' | 'SMS';
       enabled: boolean;
       automatic_enabled: boolean;
-      template_key: TransactionalEmailTemplateKey | TransactionalSmsTemplateKey | null;
+      template_key: string | null;
     }>`select channel_policy.channel,
       coalesce(override.enabled,channel_policy.enabled) enabled,
       coalesce(override.automatic_enabled,channel_policy.automatic_enabled) automatic_enabled,
@@ -743,6 +774,12 @@ export async function createNotificationFromOutbox(
       : false;
     for (const effectivePolicy of policy.rows) {
       const channel = effectivePolicy.channel;
+      if (reviewProductUrl && (channel === 'EMAIL' || channel === 'SMS')) {
+        const prior = await sql`select 1 from notifications.notifications where organization_id=${event.organization_id}::uuid
+          and notification_type='REVIEW_RESPONSE' and channel=${channel} and source_domain='reviews.review' and source_id=${event.aggregate_id}::uuid
+          and status in ('QUEUED','PROCESSING','SENT','ACCEPTED','DELIVERED','DELIVERY_DELAYED','UNKNOWN_PROVIDER_OUTCOME','BOUNCED','COMPLAINED') limit 1`.execute(tx);
+        if (prior.rows.length) continue;
+      }
       const preference = await sql<{
         enabled: boolean;
       }>`select enabled from notifications.preferences where organization_id=${event.organization_id} and recipient_type='CUSTOMER' and recipient_id=${context.customer_id}::uuid and notification_type=${rule.notificationType} and channel=${channel}`.execute(
@@ -790,16 +827,56 @@ export async function createNotificationFromOutbox(
         status = 'PENDING_MANUAL';
         skipReason = 'AUTOMATIC_SENDING_DISABLED';
       }
+      const reviewChannels = eventPayload(event.payload).allowedChannels;
+      if (rule.notificationType === 'REVIEW_REQUEST' && reviewChannels && typeof reviewChannels === 'object') {
+        const channels = reviewChannels as { email?: boolean; sms?: boolean };
+        if ((channel === 'EMAIL' && channels.email === false) || (channel === 'SMS' && channels.sms === false)) {
+          status = 'SUPPRESSED'; skipReason = 'CHANNEL_NOT_ELIGIBLE_AT_CREATION';
+        }
+      }
 
       let revisionId: string | null = null;
       let templateKey: string | null = null;
       let templateVersion: number | null = null;
+      let emailTemplateVersionId: string | null = null;
       let renderedSubject: string | null;
       let renderedBody: string;
       let renderedHtml: string | null = null;
-      let smsMetrics: ReturnType<typeof renderTransactionalSms> | undefined;
-      if (channel === 'EMAIL' && effectivePolicy.template_key) {
-        const rendered = renderTransactionalEmail(effectivePolicy.template_key, {
+      let smsMetrics: ReturnType<typeof renderTransactionalSms> | ReturnType<typeof renderReviewInvitationSms> | undefined;
+      const reviewPayload = (channel === 'EMAIL' || channel === 'SMS') && rule.notificationType === 'REVIEW_REQUEST'
+        ? (await sql<{ expires_at: Date }>`select expires_at from reviews.invitation_delivery_payloads where source_event_id=${event.event_id}::uuid and organization_id=${event.organization_id}::uuid and expires_at>now()`.execute(tx)).rows[0]
+        : undefined;
+      if (reviewProductUrl && channel === 'EMAIL') {
+        const version = await securityEmailVersion(tx, event.organization_id, 'review-response');
+        const rendered = renderReviewResponseEmail(reviewProductUrl, version.copy);
+        templateKey = 'review-response'; templateVersion = version.version; emailTemplateVersionId = version.id;
+        renderedSubject = rendered.subject; renderedBody = rendered.text; renderedHtml = rendered.html;
+      } else if (reviewPayload && channel === 'SMS') {
+        const rendered = renderReviewInvitationSms();
+        if (options.smsRecipientOverride && normalizedPhone.valid && options.smsRecipientOverride !== normalizedPhone.normalized) {
+          status = 'SUPPRESSED'; skipReason = 'REVIEW_SMS_RECIPIENT_OVERRIDE';
+        }
+        smsMetrics = rendered;
+        templateKey = rendered.templateKey; templateVersion = rendered.templateVersion;
+        renderedSubject = null; renderedBody = rendered.renderedText;
+      } else if (reviewPayload && channel === 'EMAIL') {
+        const version = await securityEmailVersion(tx, event.organization_id, 'review-invitation');
+        const rendered = renderReviewInvitationEmail(undefined, version.copy);
+        templateKey = 'review-invitation';
+        templateVersion = version.version;
+        emailTemplateVersionId = version.id;
+        renderedSubject = rendered.subject;
+        renderedBody = rendered.text;
+        renderedHtml = rendered.html;
+      } else if (channel === 'EMAIL' && effectivePolicy.template_key && !isTransactionalEmailTemplateKey(effectivePolicy.template_key)
+        || channel === 'SMS' && effectivePolicy.template_key && !isTransactionalSmsTemplateKey(effectivePolicy.template_key)) {
+        status = 'NOT_APPLICABLE';
+        skipReason = 'TEMPLATE_NOT_CONFIGURED';
+        templateKey = effectivePolicy.template_key;
+        renderedSubject = null;
+        renderedBody = 'A supported template is not configured for this notification.';
+      } else if (channel === 'EMAIL' && effectivePolicy.template_key && isTransactionalEmailTemplateKey(effectivePolicy.template_key)) {
+        const rendered = await renderPublishedOrderEmail(tx, event.organization_id, effectivePolicy.template_key, {
           customerName: context.display_name,
           orderNumber: context.order_number,
           currencyCode: context.currency_code,
@@ -817,18 +894,19 @@ export async function createNotificationFromOutbox(
         });
         templateKey = rendered.templateKey;
         templateVersion = rendered.templateVersion;
+        emailTemplateVersionId = rendered.emailTemplateVersionId;
         renderedSubject = rendered.subject;
         renderedBody = rendered.text;
         renderedHtml = rendered.html;
-      } else if (channel === 'SMS' && effectivePolicy.template_key) {
+      } else if (channel === 'SMS' && effectivePolicy.template_key && isTransactionalSmsTemplateKey(effectivePolicy.template_key)) {
         const rendered = renderTransactionalSms(
-          effectivePolicy.template_key as TransactionalSmsTemplateKey,
+          effectivePolicy.template_key,
           {
             customerName: context.display_name,
             orderNumber: context.order_number,
             currencyCode: context.currency_code,
             totalAmount: context.total_amount,
-            trackingUrl: `${options.storefrontBaseUrl ?? 'http://localhost:3000'}/orders/track`,
+            trackingUrl: reviewProductUrl ?? `${options.storefrontBaseUrl ?? 'http://localhost:3000'}/orders/track`,
           },
         );
         smsMetrics = rendered;
@@ -854,13 +932,13 @@ export async function createNotificationFromOutbox(
         );
       }
       const inserted = await sql<{ id: string }>`insert into notifications.notifications(
-        organization_id,notification_type,intent_id,recipient_type,customer_id,channel,template_revision_id,template_key,template_version,
+        organization_id,notification_type,intent_id,recipient_type,customer_id,channel,template_revision_id,template_key,template_version,email_template_version_id,
         rendered_subject,rendered_body,rendered_html,intended_recipient,effective_recipient,sender_from,reply_to,category,priority,status,skip_reason,
-        idempotency_key,queued_at,source_event_id,source_domain,source_id
+        idempotency_key,queued_at,expires_at,source_event_id,source_domain,source_id
       ) values(
-        ${event.organization_id},${rule.notificationType},${customerIntentId}::uuid,'CUSTOMER',${context.customer_id}::uuid,${channel},${revisionId}::uuid,${templateKey},${templateVersion},
+        ${event.organization_id},${rule.notificationType},${customerIntentId}::uuid,'CUSTOMER',${context.customer_id}::uuid,${channel},${revisionId}::uuid,${templateKey},${templateVersion},${emailTemplateVersionId}::uuid,
         ${renderedSubject},${renderedBody},${renderedHtml},${channel === 'EMAIL' ? normalizedEmail : channel === 'SMS' && normalizedPhone.valid ? normalizedPhone.normalized : null},${channel === 'EMAIL' ? normalizedEmail : channel === 'SMS' && normalizedPhone.valid ? (options.smsRecipientOverride ?? normalizedPhone.normalized) : null},${channel === 'EMAIL' ? (options.senderFrom ?? null) : channel === 'SMS' ? (options.smsSenderId ?? null) : null},${channel === 'EMAIL' ? (options.supportEmail ?? null) : null},${rule.category},${rule.priority},${status},${skipReason},
-        ${`notification:v1:${event.event_id}:${context.customer_id}:${channel}`},${status === 'QUEUED' ? new Date() : null},${event.event_id}::uuid,${event.aggregate_type},${context.order_id}::uuid
+        ${`notification:v1:${event.event_id}:${context.customer_id}:${channel}`},${status === 'QUEUED' ? new Date() : null},${reviewPayload?.expires_at ?? null},${event.event_id}::uuid,${event.aggregate_type},${reviewProductUrl ? event.aggregate_id : context.order_id}::uuid
       ) on conflict(source_event_id,notification_type,recipient_type,coalesce(customer_id,membership_id),channel) where source_event_id is not null do nothing returning id`.execute(
         tx,
       );
@@ -1098,9 +1176,16 @@ export async function listRecipientInboxPage(
     pageSize: number;
     unreadOnly?: boolean;
     category?: NotificationCategory;
+    search?: string;
   },
 ) {
   const offset = (input.page - 1) * input.pageSize;
+  const search = input.search?.trim() || null;
+  const filters = sql`n.organization_id=${input.organizationId} and n.membership_id=${input.membershipId}::uuid
+        and n.channel='IN_APP' and n.status<>'CANCELLED'
+        and (${input.unreadOnly ?? false}=false or n.read_at is null)
+        and (${input.category ?? null}::text is null or n.category=${input.category ?? null})
+        and (${search}::text is null or position(lower(${search}) in lower(concat_ws(' ',n.rendered_subject,n.rendered_body,n.notification_type,n.source_domain,n.source_id::text))) > 0)`;
   const [rows, unread] = await Promise.all([
     sql<Record<string, unknown> & { total_count: string }>`select
         n.id,n.notification_type,n.rendered_subject,n.rendered_body,n.category,n.priority,n.action_path,
@@ -1108,10 +1193,7 @@ export async function listRecipientInboxPage(
       from notifications.notifications n
       join iam.organization_memberships membership on membership.id=n.membership_id
         and membership.organization_id=n.organization_id and membership.status='ACTIVE'
-      where n.organization_id=${input.organizationId} and n.membership_id=${input.membershipId}::uuid
-        and n.channel='IN_APP' and n.status<>'CANCELLED'
-        and (${input.unreadOnly ?? false}=false or n.read_at is null)
-        and (${input.category ?? null}::text is null or n.category=${input.category ?? null})
+      where ${filters}
       order by n.created_at desc,n.id desc limit ${input.pageSize} offset ${offset}`.execute(db),
     sql<{ count: string }>`select count(*)::text as count
       from notifications.notifications n
@@ -1120,7 +1202,11 @@ export async function listRecipientInboxPage(
       where n.organization_id=${input.organizationId} and n.membership_id=${input.membershipId}::uuid
         and n.channel='IN_APP' and n.status<>'CANCELLED' and n.read_at is null`.execute(db),
   ]);
-  const totalItems = Number(rows.rows[0]?.total_count ?? 0);
+  const totalItems = Number(rows.rows[0]?.total_count ?? (input.page > 1
+    ? (await sql<{ count: string }>`select count(*)::text count from notifications.notifications n
+        join iam.organization_memberships membership on membership.id=n.membership_id and membership.organization_id=n.organization_id and membership.status='ACTIVE'
+        where ${filters}`.execute(db)).rows[0]?.count
+    : 0) ?? 0);
   const unreadCount = Number(unread.rows[0]?.count ?? 0);
   return {
     data: rows.rows.map((source) => {
@@ -1174,22 +1260,30 @@ export async function listNotificationHistory(
     notificationType?: string;
     category?: NotificationCategory;
     sourceId?: string;
+    search?: string;
+    issuesOnly?: boolean;
   },
 ) {
   const offset = (input.page - 1) * input.pageSize;
-  const rows = await sql<Record<string, unknown> & { total_count: string }>`select
-      n.id,n.intent_id,n.notification_type,n.recipient_type,n.customer_id,n.membership_id,n.channel,
-      n.category,n.priority,n.status,n.trigger_type,n.provider,n.failure_code,n.skip_reason,n.source_domain,
-      n.source_id,n.scheduled_for::text,n.expires_at::text,n.created_at::text,n.sent_at::text,n.delivered_at::text,
-      count(*) over()::text total_count
-    from notifications.notifications n where n.organization_id=${input.organizationId}
+  const search = input.search?.trim() || null;
+  const filters = sql`n.organization_id=${input.organizationId}
       and (${input.channel ?? null}::text is null or n.channel=${input.channel ?? null})
       and (${input.status ?? null}::text is null or n.status=${input.status ?? null})
       and (${input.notificationType ?? null}::text is null or n.notification_type=${input.notificationType ?? null})
       and (${input.category ?? null}::text is null or n.category=${input.category ?? null})
       and (${input.sourceId ?? null}::uuid is null or n.source_id=${input.sourceId ?? null}::uuid)
+      and (not ${input.issuesOnly === true}::boolean or n.status in ('FAILED','UNKNOWN_PROVIDER_OUTCOME','UNDELIVERABLE','BOUNCED','COMPLAINED','REJECTED','EXPIRED'))
+      and (${search}::text is null or position(lower(${search}) in lower(concat_ws(' ', n.notification_type,n.source_domain,n.source_id::text,n.provider,n.id::text,n.customer_id::text,n.membership_id::text))) > 0)`;
+  const rows = await sql<Record<string, unknown> & { total_count: string }>`select
+      n.id,n.intent_id,n.notification_type,n.recipient_type,n.customer_id,n.membership_id,n.channel,
+      n.category,n.priority,n.status,n.trigger_type,n.provider,n.failure_code,n.skip_reason,n.source_domain,
+      n.source_id,n.scheduled_for::text,n.expires_at::text,n.created_at::text,n.sent_at::text,n.delivered_at::text,
+      count(*) over()::text total_count
+    from notifications.notifications n where ${filters}
     order by n.created_at desc,n.id desc limit ${input.pageSize} offset ${offset}`.execute(db);
-  const totalItems = Number(rows.rows[0]?.total_count ?? 0);
+  const totalItems = Number(rows.rows[0]?.total_count ?? (input.page > 1
+    ? (await sql<{ count: string }>`select count(*)::text count from notifications.notifications n where ${filters}`.execute(db)).rows[0]?.count
+    : 0) ?? 0);
   return {
     data: rows.rows.map((source) => {
       const row = { ...source };
@@ -1254,7 +1348,7 @@ export async function getNotificationDetail(
 ): Promise<
   DetailedNotificationRecord & { canRetry: boolean; canCancel: boolean; canSchedule: boolean }
 > {
-  const row = await sql<DetailedNotificationRecord>`select
+  const row = await sql<DetailedNotificationRecord & { email_retryable: boolean }>`select
       n.id,n.intent_id,n.notification_type,n.recipient_type,n.customer_id,n.membership_id,n.channel,
       n.category,n.priority,n.status,n.trigger_type,n.provider,n.provider_message_id,n.failure_code,
       n.skip_reason,n.source_domain,n.source_id,n.intended_recipient,n.effective_recipient,
@@ -1262,11 +1356,15 @@ export async function getNotificationDetail(
       n.created_at::text,n.sent_at::text,n.delivered_at::text,n.read_at::text,n.cancelled_at::text,
       n.cancellation_reason,n.updated_at::text,
       c.display_name as customer_name,
-      c.email as customer_email,
-      c.phone as customer_phone,
+      (select email.raw_value from customers.customer_emails email where email.organization_id=n.organization_id and email.customer_id=c.id order by email.is_primary desc,email.created_at,email.id limit 1) as customer_email,
+      (select phone.raw_value from customers.customer_phones phone where phone.organization_id=n.organization_id and phone.customer_id=c.id order by phone.is_primary desc,phone.created_at,phone.id limit 1) as customer_phone,
       u.name as membership_user_name,
       u.email as membership_user_email,
       r.revision_number,
+      (n.expires_at is null or n.expires_at>now()) and exists(
+        select 1 from notifications.delivery_attempts latest where latest.notification_id=n.id and latest.retryable
+          and latest.attempt_number=(select max(candidate.attempt_number) from notifications.delivery_attempts candidate where candidate.notification_id=n.id)
+      ) as email_retryable,
       coalesce((select jsonb_agg(
         jsonb_build_object(
           'id', a.id,
@@ -1301,12 +1399,13 @@ export async function getNotificationDetail(
   const item = row.rows[0];
   const status = String(item.status);
   const channel = String(item.channel);
-  const canRetry = status === 'FAILED' && (channel === 'EMAIL' || channel === 'SMS');
+  const canRetry = status === 'FAILED' && (channel === 'SMS' || (channel === 'EMAIL' && item.email_retryable));
   const canCancel =
     ['QUEUED', 'PENDING_MANUAL', 'FAILED'].includes(status) && item.intent_id !== null;
   const canSchedule = ['QUEUED', 'PENDING_MANUAL', 'FAILED'].includes(status);
+  const { email_retryable: _emailRetryable, ...detail } = item;
   return {
-    ...item,
+    ...detail,
     canRetry,
     canCancel,
     canSchedule,
@@ -1477,7 +1576,7 @@ export async function markNotificationRead(
 ) {
   const row = await sql<{
     id: string;
-  }>`update notifications.notifications set status='READ',read_at=coalesce(read_at,now()) where id=${input.notificationId}::uuid and organization_id=${input.organizationId} and recipient_type=${input.recipientType} and coalesce(customer_id,membership_id)=${input.recipientId}::uuid and channel='IN_APP' returning id`.execute(
+  }>`update notifications.notifications set status='READ',read_at=coalesce(read_at,now()) where id=${input.notificationId}::uuid and organization_id=${input.organizationId} and recipient_type=${input.recipientType} and coalesce(customer_id,membership_id)=${input.recipientId}::uuid and channel='IN_APP' and status<>'CANCELLED' returning id`.execute(
     db,
   );
   if (!row.rows[0]) throw new NotificationDomainError('NOT_FOUND', 'Notification was not found.');
@@ -1494,6 +1593,7 @@ export async function deliverPendingEmails(
 ) {
   await purgeExpiredShopperAuthEmail(db);
   await purgeExpiredStaffVerificationEmail(db);
+  await purgeExpiredReviewInvitationPayloads(db);
   await sql`update notifications.notifications n set status='CANCELLED',cancelled_at=now(),cancellation_reason='INTENT_CANCELLED',updated_at=now()
     where n.channel='EMAIL' and n.status in ('QUEUED','FAILED','PENDING_MANUAL')
       and exists(select 1 from notifications.notification_intents intent where intent.id=n.intent_id and intent.organization_id=n.organization_id and intent.status='CANCELLED')`.execute(
@@ -1519,6 +1619,19 @@ export async function deliverPendingEmails(
           or (n.trigger_type='AUTOMATIC' and not coalesce(override.automatic_enabled,channel.automatic_enabled))))`.execute(
     db,
   );
+  await sql`update notifications.notifications n set status='SUPPRESSED',skip_reason='RECIPIENT_PREFERENCE_AT_SEND',updated_at=now()
+    where n.channel='EMAIL' and n.status in ('QUEUED','FAILED') and n.recipient_type='CUSTOMER'
+      and exists(select 1 from notifications.notification_policies policy where policy.notification_type=n.notification_type and policy.delivery_requirement='OPTIONAL')
+      and exists(select 1 from notifications.preferences preference where preference.organization_id=n.organization_id
+        and preference.recipient_type='CUSTOMER' and preference.recipient_id=n.customer_id
+        and preference.notification_type=n.notification_type and preference.channel='EMAIL' and not preference.enabled)`.execute(db);
+  await sql`update notifications.notifications n set status='CANCELLED',cancellation_reason='REVIEW_RESPONSE_NO_LONGER_PUBLIC',cancelled_at=now(),updated_at=now()
+    where n.channel='EMAIL' and n.notification_type='REVIEW_RESPONSE' and n.status in ('QUEUED','FAILED')
+      and not exists(select 1 from reviews.reviews review join reviews.review_revisions revision on revision.id=review.published_revision_id and revision.organization_id=review.organization_id
+        join reviews.merchant_responses response on response.review_id=review.id and response.organization_id=review.organization_id and response.status='VISIBLE'
+        join catalog.products product on product.id=review.product_id and product.organization_id=review.organization_id
+        where review.id=n.source_id and review.organization_id=n.organization_id and review.lifecycle_status='ACTIVE' and review.visibility_status='VISIBLE'
+          and revision.moderation_status='APPROVED' and product.status='ACTIVE' and product.publication_status='PUBLISHED')`.execute(db);
   const stale = await sql<{
     id: string;
     organization_id: string;
@@ -1549,6 +1662,8 @@ export async function deliverPendingEmails(
     shopper_email_change_id: string | null;
     sender_from: string | null;
     reply_to: string | null;
+    email_template_version_id: string | null;
+    template_key: string | null;
   }>`with candidates as (
       select n.id from notifications.notifications n
       where n.channel='EMAIL' and (
@@ -1575,6 +1690,17 @@ export async function deliverPendingEmails(
         and not exists(select 1 from notifications.delivery_attempts a where a.notification_id=n.id and a.status='SENT')
         and not exists(select 1 from notifications.email_suppressions suppression where suppression.organization_id=n.organization_id and suppression.normalized_email=lower(n.intended_recipient) and suppression.active)
         and not exists(select 1 from notifications.notification_intents intent where intent.id=n.intent_id and intent.status='CANCELLED')
+        and (n.notification_type<>'REVIEW_RESPONSE' or exists(select 1 from reviews.reviews review
+          join reviews.review_revisions revision on revision.id=review.published_revision_id and revision.organization_id=review.organization_id
+          join reviews.merchant_responses response on response.review_id=review.id and response.organization_id=review.organization_id and response.status='VISIBLE'
+          join catalog.products product on product.id=review.product_id and product.organization_id=review.organization_id
+          where review.id=n.source_id and review.organization_id=n.organization_id and review.lifecycle_status='ACTIVE' and review.visibility_status='VISIBLE'
+            and revision.moderation_status='APPROVED' and product.status='ACTIVE' and product.publication_status='PUBLISHED'))
+        and not exists(select 1 from notifications.preferences preference join notifications.notification_policies policy
+          on policy.notification_type=n.notification_type and policy.delivery_requirement='OPTIONAL'
+          where preference.organization_id=n.organization_id and preference.recipient_type='CUSTOMER'
+            and preference.recipient_id=n.customer_id and preference.notification_type=n.notification_type
+            and preference.channel='EMAIL' and not preference.enabled)
         and exists(
           select 1 from notifications.notification_channel_policies channel
           left join notifications.organization_policy_overrides override
@@ -1588,7 +1714,7 @@ export async function deliverPendingEmails(
     )
     update notifications.notifications n set status='PROCESSING',processing_started_at=now(),updated_at=now()
     from candidates where n.id=candidates.id
-    returning n.id,n.organization_id,n.rendered_subject,n.rendered_body,n.rendered_html,n.idempotency_key,n.intended_recipient recipient,n.notification_type,n.source_id,n.shopper_email_change_id,n.sender_from,n.reply_to`.execute(
+    returning n.id,n.organization_id,n.rendered_subject,n.rendered_body,n.rendered_html,n.idempotency_key,n.intended_recipient recipient,n.notification_type,n.source_id,n.shopper_email_change_id,n.sender_from,n.reply_to,n.email_template_version_id,n.template_key`.execute(
     db,
   );
   let processed = 0;
@@ -1636,6 +1762,8 @@ export async function deliverPendingEmails(
       ? item.notification_type
       : undefined;
     const staffType: StaffVerificationEmailType | undefined = item.notification_type === 'IAM_EMAIL_VERIFICATION_CODE' || item.notification_type === 'IAM_EMAIL_CHANGE_CODE' ? item.notification_type : undefined;
+    const reviewInvitation = item.notification_type === 'REVIEW_REQUEST';
+    const staffSecurityNotice = item.template_key === 'staff-security-notice' || item.notification_type.startsWith('IAM_');
     let rendered: { subject: string; html: string; text: string } | undefined;
     if (shopperType) {
       const changeNotice = shopperType === 'SHOPPER_EMAIL_CHANGED_NOTICE';
@@ -1661,11 +1789,13 @@ export async function deliverPendingEmails(
           ).rows[0];
       if (payload && adapter.name === 'resend' && effectiveRecipient === item.recipient) {
         try {
-          if (changeNotice) rendered = renderShopperAuthEmail(shopperType);
+          const version = await securityEmailVersion(db, item.organization_id, shopperEmailTemplateKey(shopperType), item.email_template_version_id);
+          if (changeNotice) rendered = renderShopperAuthEmail(shopperType, undefined, version.copy);
           else if (payload.encrypted_link && shopperEmailKey)
             rendered = renderShopperAuthEmail(
               shopperType,
               decryptSecret(payload.encrypted_link, shopperEmailKey),
+              version.copy,
             );
         } catch {
           // Encryption errors are recorded without including the payload.
@@ -1689,7 +1819,8 @@ export async function deliverPendingEmails(
     if (staffType) {
       try {
         if (shopperEmailKey && adapter.name === 'resend' && effectiveRecipient === item.recipient) {
-          rendered = await readStaffVerificationEmail(db, { notificationId: item.id, userId: item.source_id, organizationId: item.organization_id, recipient: item.recipient, type: staffType, encryptionKey: shopperEmailKey });
+          const version = await securityEmailVersion(db, item.organization_id, staffVerificationTemplateKey(staffType), item.email_template_version_id);
+          rendered = await readStaffVerificationEmail(db, { notificationId: item.id, userId: item.source_id, organizationId: item.organization_id, recipient: item.recipient, type: staffType, encryptionKey: shopperEmailKey, copy: version.copy });
         }
       } catch {
         // Do not expose protected verification data in delivery errors.
@@ -1700,10 +1831,30 @@ export async function deliverPendingEmails(
         continue;
       }
     }
+    if (reviewInvitation) {
+      try {
+        if (shopperEmailKey && adapter.name === 'resend' && effectiveRecipient === item.recipient) {
+          const version = await securityEmailVersion(db, item.organization_id, 'review-invitation', item.email_template_version_id);
+          rendered = await readReviewInvitationEmail(db, { notificationId: item.id, organizationId: item.organization_id, recipient: item.recipient, encryptionKey: shopperEmailKey, copy: version.copy });
+        }
+      } catch {
+        // Never include the protected review link in an error or delivery history.
+      }
+      if (!rendered) {
+        await recordNotificationAttempt(db, { organizationId: item.organization_id, notificationId: item.id, provider: adapter.name, outcome: 'FAILED', retryable: false, errorCode: 'REVIEW_INVITATION_DELIVERY_UNAVAILABLE' });
+        processed++;
+        continue;
+      }
+    }
+    if (staffSecurityNotice && effectiveRecipient !== item.recipient) {
+      await recordNotificationAttempt(db, { organizationId: item.organization_id, notificationId: item.id, provider: adapter.name, outcome: 'FAILED', retryable: false, errorCode: 'STAFF_SECURITY_RECIPIENT_OVERRIDE_BLOCKED' });
+      processed++;
+      continue;
+    }
     await sql`update notifications.notifications set effective_recipient=${effectiveRecipient},updated_at=now() where id=${item.id}::uuid`.execute(
       db,
     );
-    await sql`insert into notifications.delivery_events(organization_id,notification_id,event_type,source,metadata) values(${item.organization_id},${item.id}::uuid,'PROCESSING','APPLICATION',${JSON.stringify(shopperType || staffType ? {} : { intendedRecipient: item.recipient, effectiveRecipient })}::jsonb)`.execute(
+    await sql`insert into notifications.delivery_events(organization_id,notification_id,event_type,source,metadata) values(${item.organization_id},${item.id}::uuid,'PROCESSING','APPLICATION',${JSON.stringify(shopperType || staffType || reviewInvitation || staffSecurityNotice ? {} : { intendedRecipient: item.recipient, effectiveRecipient })}::jsonb)`.execute(
       db,
     );
     let result: DeliveryResult;
@@ -1718,7 +1869,7 @@ export async function deliverPendingEmails(
         idempotencyKey: item.idempotency_key,
         ...(item.sender_from ? { senderFrom: item.sender_from } : {}),
         ...(item.reply_to ? { replyTo: item.reply_to } : {}),
-        ...(shopperType || staffType ? { securityMessage: true } : {}),
+        ...(shopperType || staffType || reviewInvitation || staffSecurityNotice ? { securityMessage: true } : {}),
       });
     } catch {
       result = { status: 'UNKNOWN', errorCode: 'ADAPTER_OUTCOME_UNKNOWN' };
@@ -1731,21 +1882,24 @@ export async function deliverPendingEmails(
       ...(result.status === 'SENT'
         ? {
             ...(result.providerReference ? { providerReference: result.providerReference } : {}),
-            ...(!shopperType && !staffType && result.metadata ? { responseMetadata: result.metadata } : {}),
+            ...(!shopperType && !staffType && !reviewInvitation && !staffSecurityNotice && result.metadata ? { responseMetadata: result.metadata } : {}),
           }
         : result.status === 'FAILED'
           ? {
               errorCode: result.errorCode,
               retryable: result.retryable,
-              ...(!shopperType && !staffType && result.metadata ? { responseMetadata: result.metadata } : {}),
+              ...(!shopperType && !staffType && !reviewInvitation && !staffSecurityNotice && result.metadata ? { responseMetadata: result.metadata } : {}),
             }
           : {
               errorCode: result.errorCode,
               ...(result.providerReference ? { providerReference: result.providerReference } : {}),
-              ...(!shopperType && !staffType && result.metadata ? { responseMetadata: result.metadata } : {}),
+              ...(!shopperType && !staffType && !reviewInvitation && !staffSecurityNotice && result.metadata ? { responseMetadata: result.metadata } : {}),
             }),
     });
     if (result.status === 'SENT') {
+      if (reviewInvitation) {
+        await finishReviewInvitationChannel(db, item.id, item.organization_id);
+      }
       if (staffType) await sql`delete from notifications.staff_verification_email_payloads where notification_id=${item.id}::uuid`.execute(db);
       if (shopperType)
         await sql`delete from notifications.shopper_auth_email_payloads where notification_id=${item.id}::uuid`.execute(
@@ -1803,6 +1957,15 @@ export async function setNotificationPreference(
       tx,
     );
   });
+}
+
+export async function listStaffPreferencePolicies(db: Kysely<DatabaseSchema>) {
+  const rows = await sql<{ notification_type: string; delivery_requirement: string; in_app_supported: boolean }>`select
+      policy.notification_type,policy.delivery_requirement,
+      exists(select 1 from notifications.notification_channel_policies channel
+        where channel.notification_type=policy.notification_type and channel.channel='IN_APP') in_app_supported
+    from notifications.notification_policies policy`.execute(db);
+  return rows.rows;
 }
 
 export async function listNotificationPreferences(

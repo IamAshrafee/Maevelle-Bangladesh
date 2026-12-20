@@ -10,6 +10,7 @@ import {
   reconcileUnmatchedEmailProviderEvents,
   purgeExpiredShopperAuthEmail,
   purgeExpiredStaffVerificationEmail,
+  purgeExpiredReviewInvitationPayloads,
   type EmailAdapter,
   type SmsProvider,
   type SmsRuntimeOptions,
@@ -238,6 +239,7 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
           : runJob(async () => {
               await purgeExpiredShopperAuthEmail(options.database.db);
               await purgeExpiredStaffVerificationEmail(options.database.db);
+              await purgeExpiredReviewInvitationPayloads(options.database.db);
               return 0;
             }),
         runJob(() => reconcileUnmatchedEmailProviderEvents(options.database.db)),
@@ -248,6 +250,7 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
                 smsProvider,
                 smsRuntime,
                 options.smsMaxPerTick ?? 20,
+                options.encryptionKey,
               ),
             )
           : Promise.resolve(0),
@@ -345,7 +348,17 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
               ),
             )
           : Promise.resolve(0),
-        runJob(() => dispatchPostDeliveryReviewInvitations(options.database.db)),
+        options.encryptionKey && options.emailStorefrontBaseUrl &&
+        ((options.emailEnabled !== false && emailAdapter.name === 'resend' && !options.allowEmailTestRecipientOverride) ||
+          (smsProvider && smsRuntime?.enabled && smsRuntime.providerConfigured && !smsRuntime.recipientOverride))
+          ? runJob(() => dispatchPostDeliveryReviewInvitations(options.database.db, {
+              encryptionKey: options.encryptionKey!, storefrontBaseUrl: options.emailStorefrontBaseUrl!,
+              emailEnabled: options.emailEnabled !== false && emailAdapter.name === 'resend' && !options.allowEmailTestRecipientOverride,
+              recipientAllowed: (recipient) => emailAdapter.effectiveRecipient(recipient) === recipient,
+              smsEnabled: Boolean(smsProvider && smsRuntime?.enabled && smsRuntime.providerConfigured && !smsRuntime.recipientOverride),
+              smsRecipientAllowed: (recipient) => smsRuntime?.environment === 'production' || Boolean(smsRuntime?.allowedTestRecipients?.includes(recipient)),
+            }))
+          : Promise.resolve(0),
         runJob(() => purgeExpiredNotificationHistory(options.database.db)),
         runJob(() => scheduleDueIntegrityRuns(options.database.db)),
         runJob(() => processIntegrityRuns(options.database.db, `worker:${process.pid}`, 1)),

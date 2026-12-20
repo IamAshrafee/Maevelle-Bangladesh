@@ -36,6 +36,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { fetchApiData, apiRequest } from '@/lib/api';
+import { useAdminContext } from '@/components/admin-capabilities';
 
 import {
   NotificationChannelBadge,
@@ -56,10 +57,15 @@ export function NotificationDeliveryDrawer({
   open,
   onOpenChange,
   onRefreshRequested,
+  onActionCompleted,
 }: NotificationDeliveryDrawerProps) {
+  const context = useAdminContext();
+  const canRetry = context.isOwner || context.capabilities.includes('notifications.retry');
+  const canManage = context.isOwner || context.capabilities.includes('notifications.manage');
   const [detail, setDetail] = useState<NotificationDetailDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const detailRequest = React.useRef(0);
   const [, setCopied] = useState(false);
 
   // Dialog actions state
@@ -77,17 +83,20 @@ export function NotificationDeliveryDrawer({
   const [cancelling, setCancelling] = useState(false);
 
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const loadDetail = useCallback(async (id: string) => {
+    const requestId = ++detailRequest.current;
     setLoading(true);
     setError(null);
+    setDetail(null);
     try {
       const res = await fetchApiData<NotificationDetailDto>(`/admin/notifications/history/${id}`);
-      setDetail(res);
+      if (requestId === detailRequest.current) setDetail(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load notification details.');
+      if (requestId === detailRequest.current) setError(err instanceof Error ? err.message : 'Could not load notification details.');
     } finally {
-      setLoading(false);
+      if (requestId === detailRequest.current) setLoading(false);
     }
   }, []);
 
@@ -96,8 +105,10 @@ export function NotificationDeliveryDrawer({
       void loadDetail(notificationId);
       setActionSuccess(null);
     } else {
+      detailRequest.current++;
       setDetail(null);
     }
+    return () => { detailRequest.current++; };
   }, [open, notificationId, loadDetail]);
 
   const copyToClipboard = (text: string) => {
@@ -109,6 +120,7 @@ export function NotificationDeliveryDrawer({
   const handleRetry = async () => {
     if (!notificationId) return;
     setRetrying(true);
+    setActionError(null);
     try {
       await apiRequest(`/admin/notifications/history/${notificationId}/retry`, {
         method: 'POST',
@@ -118,8 +130,9 @@ export function NotificationDeliveryDrawer({
       setRetryDialogOpen(false);
       void loadDetail(notificationId);
       onRefreshRequested?.();
+      onActionCompleted?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Retry failed.');
+      setActionError(err instanceof Error ? err.message : 'Retry failed.');
     } finally {
       setRetrying(false);
     }
@@ -128,6 +141,7 @@ export function NotificationDeliveryDrawer({
   const handleSchedule = async () => {
     if (!notificationId || !scheduledFor) return;
     setScheduling(true);
+    setActionError(null);
     try {
       await apiRequest(`/admin/notifications/deliveries/${notificationId}/schedule`, {
         method: 'POST',
@@ -140,8 +154,9 @@ export function NotificationDeliveryDrawer({
       setScheduleDialogOpen(false);
       void loadDetail(notificationId);
       onRefreshRequested?.();
+      onActionCompleted?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Scheduling failed.');
+      setActionError(err instanceof Error ? err.message : 'Scheduling failed.');
     } finally {
       setScheduling(false);
     }
@@ -150,6 +165,7 @@ export function NotificationDeliveryDrawer({
   const handleCancel = async () => {
     if (!detail?.intent_id) return;
     setCancelling(true);
+    setActionError(null);
     try {
       await apiRequest(`/admin/notifications/intents/${detail.intent_id}/cancel`, {
         method: 'POST',
@@ -159,8 +175,9 @@ export function NotificationDeliveryDrawer({
       setCancelDialogOpen(false);
       if (notificationId) void loadDetail(notificationId);
       onRefreshRequested?.();
+      onActionCompleted?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Cancellation failed.');
+      setActionError(err instanceof Error ? err.message : 'Cancellation failed.');
     } finally {
       setCancelling(false);
     }
@@ -495,7 +512,7 @@ export function NotificationDeliveryDrawer({
           {detail && (
             <div className="p-3 sm:p-4 border-t border-border bg-card flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                {detail.canRetry && (
+                {detail.canRetry && canRetry && (
                   <Button
                     size="sm"
                     variant="default"
@@ -506,7 +523,7 @@ export function NotificationDeliveryDrawer({
                   </Button>
                 )}
 
-                {detail.canSchedule && (
+                {detail.canSchedule && canManage && (
                   <Button
                     size="sm"
                     variant="outline"
@@ -520,7 +537,7 @@ export function NotificationDeliveryDrawer({
                   </Button>
                 )}
 
-                {detail.canCancel && (
+                {detail.canCancel && canManage && (
                   <Button
                     size="sm"
                     variant="outline"
@@ -545,7 +562,7 @@ export function NotificationDeliveryDrawer({
       </Sheet>
 
       {/* Retry Confirmation Dialog */}
-      <Dialog open={retryDialogOpen} onOpenChange={setRetryDialogOpen}>
+      <Dialog open={retryDialogOpen} onOpenChange={(next) => { setActionError(null); setRetryDialogOpen(next); }}>
         <DialogContent className="sm:max-w-md bg-card border border-border">
           <DialogHeader>
             <DialogTitle>Confirm Delivery Retry</DialogTitle>
@@ -555,6 +572,7 @@ export function NotificationDeliveryDrawer({
           </DialogHeader>
 
           <div className="space-y-3 py-2 text-xs">
+            {actionError && <p role="alert" className="text-destructive">{actionError}</p>}
             {detail?.status === 'UNKNOWN_PROVIDER_OUTCOME' && (
               <div className="p-3 rounded bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300">
                 Warning: Previous outcome was unknown. Retrying may deliver a duplicate message.
@@ -599,7 +617,7 @@ export function NotificationDeliveryDrawer({
       </Dialog>
 
       {/* Schedule Dialog */}
-      <Dialog open={scheduleDialogOpen} onOpenChange={setScheduleDialogOpen}>
+      <Dialog open={scheduleDialogOpen} onOpenChange={(next) => { setActionError(null); setScheduleDialogOpen(next); }}>
         <DialogContent className="sm:max-w-md bg-card border border-border">
           <DialogHeader>
             <DialogTitle>Schedule Delivery</DialogTitle>
@@ -609,6 +627,7 @@ export function NotificationDeliveryDrawer({
           </DialogHeader>
 
           <div className="space-y-3 py-2 text-xs">
+            {actionError && <p role="alert" className="text-destructive">{actionError}</p>}
             <div>
               <Label htmlFor="scheduledFor" className="text-xs">
                 Deliver at (Local Time)
@@ -659,7 +678,7 @@ export function NotificationDeliveryDrawer({
       </Dialog>
 
       {/* Cancel Confirmation Dialog */}
-      <Dialog open={cancelDialogOpen} onOpenChange={setCancelDialogOpen}>
+      <Dialog open={cancelDialogOpen} onOpenChange={(next) => { setActionError(null); setCancelDialogOpen(next); }}>
         <DialogContent className="sm:max-w-md bg-card border border-border">
           <DialogHeader>
             <DialogTitle className="text-destructive">Cancel Notification Intent</DialogTitle>
@@ -669,6 +688,7 @@ export function NotificationDeliveryDrawer({
           </DialogHeader>
 
           <div className="space-y-3 py-2 text-xs">
+            {actionError && <p role="alert" className="text-destructive">{actionError}</p>}
             <div>
               <Label htmlFor="cancelReason" className="text-xs">
                 Reason for Cancellation

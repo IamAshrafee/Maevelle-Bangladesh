@@ -35,6 +35,8 @@ export const smsEventLabels: Readonly<Record<string, string>> = {
   DELIVERY_COMPLETED: 'Order Delivered',
   ORDER_CANCELLED: 'Order Cancelled',
   REFUND_COMPLETED: 'Refund Completed',
+  REVIEW_REQUEST: 'Review invitation',
+  REVIEW_RESPONSE: 'Review response',
 };
 
 export const smsStatusContent: Readonly<

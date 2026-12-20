@@ -1,5 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
+import { encryptSecret, type EncryptionKey } from '@maevelle/security';
+import { normalizeBangladeshPhone } from './sms.js';
 import type { DatabaseSchema } from './index.js';
 import { appendAuditEvent, claimIdempotencyRecord, IdempotencyKeyReuseError } from './platform.js';
 
@@ -465,7 +467,7 @@ export async function createReviewAccess(
     orderLineId: string;
     channel?: 'EMAIL' | 'SMS' | 'MANUAL';
   },
-): Promise<{ token: string; productId: string; customerId: string; expiresAt: string }> {
+): Promise<{ id: string; token: string; productId: string; customerId: string; expiresAt: string }> {
   const eligibility = await checkReviewEligibility(db, {
     organizationId: input.organizationId,
     orderLineId: input.orderLineId,
@@ -483,6 +485,7 @@ export async function createReviewAccess(
   const tokenHash = hash(rawToken);
 
   const inserted = await sql<{
+    id: string;
     expires_at: string;
   }>`
     insert into reviews.review_access_tokens (
@@ -495,13 +498,14 @@ export async function createReviewAccess(
       ${eligibility.productId!}::uuid,
       ${tokenHash},
       now() + interval '30 days',
-      now(),
+      ${input.channel === 'EMAIL' ? null : new Date()},
       ${input.channel ?? 'MANUAL'}
     )
-    returning expires_at::text
+    returning id::text,expires_at::text
   `.execute(db);
 
   return {
+    id: inserted.rows[0]!.id,
     token: rawToken,
     productId: eligibility.productId!,
     customerId: eligibility.customerId!,
@@ -1025,6 +1029,14 @@ export async function moderateReview(
         now()
       )
     `.execute(tx);
+
+    if (input.decision === 'APPROVE' || input.decision === 'RESTORE') {
+      await sql`insert into platform.outbox_events(organization_id,event_type,event_version,aggregate_type,aggregate_id,aggregate_version,payload,occurred_at)
+        select review.organization_id,'reviews.merchant_response.upserted',1,'reviews.review',review.id,1,
+          jsonb_build_object('reviewId',review.id,'responseId',response.id),now()
+        from reviews.reviews review join reviews.merchant_responses response on response.review_id=review.id and response.organization_id=review.organization_id and response.status='VISIBLE'
+        where review.id=${input.reviewId}::uuid and review.organization_id=${input.organizationId}::uuid`.execute(tx);
+    }
 
     return { reviewId: input.reviewId };
   });
@@ -2242,10 +2254,22 @@ export async function dispatchPostDeliveryReviewInvitations(
     organizationId?: string | undefined;
     limit?: number | undefined;
     delayHours?: number | undefined;
+    encryptionKey?: EncryptionKey | undefined;
+    storefrontBaseUrl?: string | undefined;
+    recipientAllowed?: ((recipient: string) => boolean) | undefined;
+    emailEnabled?: boolean | undefined;
+    smsEnabled?: boolean | undefined;
+    smsRecipientAllowed?: ((recipient: string) => boolean) | undefined;
   },
 ): Promise<{ processed: number; created: number }> {
   const limit = Math.min(100, Math.max(1, options?.limit ?? 25));
   const delayHours = Math.max(0, options?.delayHours ?? 24);
+  if (!options?.encryptionKey || !options.storefrontBaseUrl) return { processed: 0, created: 0 };
+  const baseUrl = new URL(options.storefrontBaseUrl);
+  if ((baseUrl.protocol !== 'https:' && !(baseUrl.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(baseUrl.hostname))) || baseUrl.username || baseUrl.password || baseUrl.search || baseUrl.hash)
+    throw new ReviewDomainError('VALIDATION_FAILED', 'A valid Storefront URL is required for review invitations.');
+  const encryptionKey = options.encryptionKey;
+  const storefrontBaseUrl = baseUrl.toString().replace(/\/$/, '');
 
   const eligibleCandidates = await sql<{
     organization_id: string;
@@ -2255,29 +2279,46 @@ export async function dispatchPostDeliveryReviewInvitations(
     customer_id: string;
     product_id: string;
     product_title: string;
+    recipient: string | null;
+    phone: string | null;
+    email_eligible: boolean;
+    sms_eligible: boolean;
   }>`
-    select
+    with candidates as (select
       l.organization_id,
       l.id::text as order_line_id,
       o.id::text as order_id,
       o.order_number,
       o.customer_id::text,
       l.product_id::text,
-      coalesce(l.product_title_snapshot, p.title) as product_title
+      coalesce(l.product_title_snapshot, p.title) as product_title,
+      lower(trim(snapshot.email)) as recipient, snapshot.normalized_phone as phone, o.created_at as order_created_at,
+      (${options.emailEnabled !== false}::boolean
+        and snapshot.email is not null and snapshot.email ~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$'
+        and exists (select 1 from notifications.notification_channel_policies channel left join notifications.organization_policy_overrides override on override.organization_id=l.organization_id and override.notification_type=channel.notification_type and override.channel=channel.channel where channel.notification_type='REVIEW_REQUEST' and channel.channel='EMAIL' and coalesce(override.enabled,channel.enabled) and coalesce(override.automatic_enabled,channel.automatic_enabled))
+        and not exists(select 1 from settings.runtime_settings setting where setting.organization_id=l.organization_id and setting.setting_key='email.enabled' and setting.value_json='false'::jsonb)
+        and not exists(select 1 from platform.operational_controls control where control.organization_id=l.organization_id and control.control_key='email_delivery_enabled' and not control.enabled)
+        and not exists(select 1 from notifications.preferences preference where preference.organization_id=l.organization_id and preference.recipient_type='CUSTOMER' and preference.recipient_id=o.customer_id and preference.notification_type='REVIEW_REQUEST' and preference.channel='EMAIL' and not preference.enabled)
+        and not exists(select 1 from notifications.email_suppressions suppression where suppression.organization_id=o.organization_id and suppression.normalized_email=lower(trim(snapshot.email)) and suppression.active)) as email_eligible,
+      (${options.smsEnabled === true}::boolean and snapshot.normalized_phone is not null
+        and exists (select 1 from notifications.notification_channel_policies channel left join notifications.organization_policy_overrides override on override.organization_id=l.organization_id and override.notification_type=channel.notification_type and override.channel=channel.channel where channel.notification_type='REVIEW_REQUEST' and channel.channel='SMS' and coalesce(override.enabled,channel.enabled) and coalesce(override.automatic_enabled,channel.automatic_enabled))
+        and not exists(select 1 from notifications.preferences preference where preference.organization_id=l.organization_id and preference.recipient_type='CUSTOMER' and preference.recipient_id=o.customer_id and preference.notification_type='REVIEW_REQUEST' and preference.channel='SMS' and not preference.enabled)) as sms_eligible
     from orders.order_lines l
     join orders.orders o on o.id = l.order_id and o.organization_id = l.organization_id
+    join orders.order_customer_snapshots snapshot on snapshot.order_id=o.id and snapshot.organization_id=o.organization_id
     left join catalog.products p on p.id = l.product_id and p.organization_id = l.organization_id
     left join fulfillment.fulfillment_lines fl on fl.order_line_id = l.id and fl.organization_id = l.organization_id
     left join fulfillment.fulfillments f on f.id = fl.fulfillment_id and f.organization_id = l.organization_id
     left join delivery.deliveries d on d.fulfillment_id = f.id and d.organization_id = l.organization_id
     where o.order_status <> 'CANCELLED'
       ${options?.organizationId ? sql`and l.organization_id = ${options.organizationId}` : sql``}
-      and (d.outcome_status = 'DELIVERED' or f.status = 'DISPATCHED')
-      and coalesce(d.delivered_at, f.dispatched_at, f.updated_at) <= now() - (${delayHours} || ' hours')::interval
+      and d.outcome_status = 'DELIVERED'
+      and coalesce(d.delivered_at, d.updated_at) <= now() - (${delayHours} || ' hours')::interval
       and not exists (
         select 1 from reviews.review_access_tokens rat
         where rat.organization_id = l.organization_id
           and rat.order_line_id = l.id
+          and (rat.invitation_sent_at is not null or (rat.revoked_at is null and (rat.expires_at is null or rat.expires_at>now())))
       )
       and not exists (
         select 1 from reviews.reviews r
@@ -2286,20 +2327,41 @@ export async function dispatchPostDeliveryReviewInvitations(
           and r.product_id = l.product_id
           and r.lifecycle_status = 'ACTIVE'
       )
-    order by o.created_at asc
-    limit ${limit}
+      and not exists (select 1 from platform.outbox_events prior
+        join notifications.notifications sent on sent.source_event_id=prior.event_id and sent.organization_id=prior.organization_id
+        where prior.organization_id=l.organization_id and prior.event_type='reviews.invitation.dispatched'
+          and prior.payload->>'orderLineId'=l.id::text and sent.channel in ('EMAIL','SMS')
+          and sent.status in ('SENT','ACCEPTED','DELIVERED','DELIVERY_DELAYED','UNKNOWN_PROVIDER_OUTCOME','BOUNCED','COMPLAINED'))
+    ) select * from candidates where email_eligible or sms_eligible
+    order by order_created_at asc limit ${Math.min(1000, limit * 10)}
   `.execute(db);
 
   let created = 0;
   for (const candidate of eligibleCandidates.rows) {
+    if (created >= limit) break;
+    const emailAllowed = candidate.email_eligible && candidate.recipient !== null && (!options.recipientAllowed || options.recipientAllowed(candidate.recipient));
+    const phone = normalizeBangladeshPhone(candidate.phone);
+    const smsSuppressed = phone.valid && Boolean((await sql`select 1 from notifications.sms_suppressions where organization_id=${candidate.organization_id}::uuid and normalized_phone=${phone.normalized} and active`.execute(db)).rows[0]);
+    const smsAllowed = candidate.sms_eligible && phone.valid && !smsSuppressed && (!options.smsRecipientAllowed || options.smsRecipientAllowed(phone.normalized));
+    if (!emailAllowed && !smsAllowed) continue;
     try {
-      const access = await createReviewAccess(db, {
-        organizationId: candidate.organization_id,
-        orderLineId: candidate.order_line_id,
-        channel: 'EMAIL',
-      });
-
-      await sql`
+      const made = await db.transaction().execute(async (tx) => {
+        await sql`select id from orders.order_lines where id=${candidate.order_line_id}::uuid and organization_id=${candidate.organization_id}::uuid for update`.execute(tx);
+        const exists = await sql`select 1 from reviews.review_access_tokens where organization_id=${candidate.organization_id}::uuid and order_line_id=${candidate.order_line_id}::uuid
+          and (invitation_sent_at is not null or (revoked_at is null and (expires_at is null or expires_at>now())))`.execute(tx);
+        if (exists.rows.length) return false;
+        const previousDelivery = await sql`select 1 from platform.outbox_events prior
+          join notifications.notifications sent on sent.source_event_id=prior.event_id and sent.organization_id=prior.organization_id
+          where prior.organization_id=${candidate.organization_id}::uuid and prior.event_type='reviews.invitation.dispatched'
+            and prior.payload->>'orderLineId'=${candidate.order_line_id} and sent.channel in ('EMAIL','SMS')
+            and sent.status in ('SENT','ACCEPTED','DELIVERED','DELIVERY_DELAYED','UNKNOWN_PROVIDER_OUTCOME','BOUNCED','COMPLAINED')`.execute(tx);
+        if (previousDelivery.rows.length) return false;
+        const access = await createReviewAccess(tx, {
+          organizationId: candidate.organization_id,
+          orderLineId: candidate.order_line_id,
+          channel: 'EMAIL',
+        });
+        const event = await sql<{ event_id: string }>`
         insert into platform.outbox_events (
           organization_id, event_type, event_version, aggregate_type, aggregate_id, aggregate_version, payload, occurred_at
         ) values (
@@ -2312,16 +2374,20 @@ export async function dispatchPostDeliveryReviewInvitations(
             customerId: candidate.customer_id,
             productId: candidate.product_id,
             productTitle: candidate.product_title,
-            token: access.token,
             expiresAt: access.expiresAt,
+            allowedChannels: { email: emailAllowed, sms: smsAllowed },
           })}::jsonb,
           now()
-        )
-      `.execute(db);
-
-      created++;
-    } catch {
-      // Skip if individual line fails eligibility or token generation race
+        ) returning event_id::text
+      `.execute(tx);
+        await sql`insert into reviews.invitation_delivery_payloads(source_event_id,organization_id,access_token_id,encrypted_token,storefront_base_url,expires_at)
+          values(${event.rows[0]!.event_id}::uuid,${candidate.organization_id}::uuid,${access.id}::uuid,${encryptSecret(access.token, encryptionKey)},${storefrontBaseUrl},${access.expiresAt}::timestamptz)`.execute(tx);
+        return true;
+      });
+      if (made) created++;
+    } catch (error) {
+      if (!(error instanceof ReviewDomainError)) throw error;
+      // A candidate can become ineligible while another worker handles it.
     }
   }
 

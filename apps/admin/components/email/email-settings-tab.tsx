@@ -93,7 +93,7 @@ export function EmailSettingsTab({
   // Test email modal state
   const [testModalOpen, setTestModalOpen] = useState(false);
   const [testRecipient, setTestRecipient] = useState('');
-  const [testNotificationType, setTestNotificationType] = useState('ORDER_PLACED_CONFIRMATION');
+  const [testNotificationType, setTestNotificationType] = useState('ORDER_PLACED');
   const [testSending, setTestSending] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
 
@@ -447,16 +447,16 @@ export function EmailSettingsTab({
         </div>
       )}
 
-      {/* 1. Transactional Email Master Switch */}
+      {/* 1. Email sending switch */}
       <SettingsSection
-        title="Transactional Email Dispatch"
-        description="Master switch controlling whether customer notifications are dispatched by background email workers."
+        title="Email Sending"
+        description="Control email sending for this organization."
       >
         <SettingToggle
           id="email-enabled-switch"
-          label="Transactional Email"
-          description="Send transactional emails for customer order receipts, payment notifications, shipping updates, cancellations, and refunds."
-          consequenceHint="When disabled, Maevelle will stop sending new transactional emails. Existing email history remains preserved in the audit log."
+          label="Send emails"
+          description="Allow order, account, security, and team invitation emails to be sent."
+          consequenceHint="When turned off and saved, sending is paused. Existing email history remains available."
           checked={form.enabled}
           onCheckedChange={handleToggleEnabled}
         />
@@ -465,11 +465,11 @@ export function EmailSettingsTab({
       {/* 2. Email Provider Configuration */}
       <SettingsSection
         title="Email Delivery Provider"
-        description="Choose the active transactional dispatch provider and review credential connectivity."
+        description="Review the email provider selected in deployment settings."
       >
         <SettingsCard
           title="Active Dispatch Adapter"
-          description="Select Resend for production cloud deliverability or Local for local development log capture."
+          description="The provider is managed in the deployment settings."
           icon={Server}
           badge={
             <SettingStatusBadge
@@ -796,7 +796,7 @@ export function EmailSettingsTab({
               ) : (
                 <AlertCircle className="size-4 text-muted-foreground" />
               )}
-              <span>Transactional email enabled</span>
+              <span>Email sending enabled</span>
             </div>
           </div>
 
@@ -825,15 +825,14 @@ export function EmailSettingsTab({
       <SettingsConfirmationDialog
         open={disableConfirmOpen}
         onOpenChange={setDisableConfirmOpen}
-        title="Disable Transactional Email?"
-        description="Are you sure you want to turn off transactional email dispatch across Maevelle?"
+        title="Turn off email sending?"
+        description="This change takes effect after you save the settings."
         consequences={[
-          'New customer order confirmation emails will not be sent.',
-          'Payment receipts, refund notifications, and shipping tracking updates will be paused.',
-          'Background workers will skip outbound email dispatches.',
+          'Order, account, security, and invitation emails will be paused.',
+          'Some account emails may expire while sending is paused.',
           'Historical email delivery records will remain intact.',
         ]}
-        confirmLabel="Disable transactional email"
+        confirmLabel="Turn off sending"
         variant="destructive"
         onConfirm={() => {
           setForm((prev) => ({ ...prev, enabled: false }));
@@ -846,7 +845,7 @@ export function EmailSettingsTab({
         open={resetConfirmOpen}
         onOpenChange={setResetConfirmOpen}
         title="Reset Email Settings to Defaults?"
-        description="This will restore all transactional email configuration, mailbox addresses, and testing overrides to system defaults."
+        description="This will restore email settings, mailbox addresses, and testing overrides to their defaults."
         consequences={[
           'Any custom sender addresses or Reply-To addresses will be reverted.',
           'Test recipient overrides will be cleared.',
@@ -883,17 +882,17 @@ export function EmailSettingsTab({
                 }}
                 className="w-full text-xs h-9"
               >
-                <NativeSelectOption value="ORDER_PLACED_CONFIRMATION">
-                  Order Confirmation (ORDER_PLACED_CONFIRMATION)
+                <NativeSelectOption value="ORDER_PLACED">
+                  Order received
                 </NativeSelectOption>
-                <NativeSelectOption value="ORDER_PAYMENT_CONFIRMED">
-                  Payment Receipt (ORDER_PAYMENT_CONFIRMED)
+                <NativeSelectOption value="PAYMENT_VERIFIED">
+                  Payment confirmed
                 </NativeSelectOption>
-                <NativeSelectOption value="ORDER_SHIPPED_DELIVERY">
-                  Order Shipped (ORDER_SHIPPED_DELIVERY)
+                <NativeSelectOption value="ORDER_DISPATCHED">
+                  Order shipped
                 </NativeSelectOption>
-                <NativeSelectOption value="ORDER_REFUND_CONFIRMATION">
-                  Refund Notice (ORDER_REFUND_CONFIRMATION)
+                <NativeSelectOption value="REFUND_COMPLETED">
+                  Refund completed
                 </NativeSelectOption>
               </NativeSelect>
             </div>
@@ -911,7 +910,7 @@ export function EmailSettingsTab({
                 className="text-xs h-9 font-mono"
               />
               <p className="text-[11px] text-muted-foreground">
-                Must belong to the allowed test recipients list in non-production.
+                The recipient must be allowed by the current deployment's test-send settings.
               </p>
             </div>
 

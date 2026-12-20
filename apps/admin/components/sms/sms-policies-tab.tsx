@@ -140,10 +140,11 @@ export function SmsPoliciesTab({
               <PolicyToggle
                 id={`${policy.notification_type}-manual`}
                 label="Manual Send Allowed"
-                description="Lets authorized operators deliberately create this template-based customer communication."
-                checked={policy.manual_allowed}
+                description={policy.notification_type.startsWith('REVIEW_') ? 'Manual sending is not available for review messages.' : 'Lets authorized operators deliberately create this template-based customer communication.'}
+                checked={policy.notification_type.startsWith('REVIEW_') ? false : policy.manual_allowed}
                 disabled={
                   !canManage ||
+                  policy.notification_type.startsWith('REVIEW_') ||
                   saving === policy.notification_type ||
                   reason.trim().length < 3 ||
                   !policy.enabled

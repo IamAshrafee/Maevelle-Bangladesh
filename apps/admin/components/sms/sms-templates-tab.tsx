@@ -160,10 +160,10 @@ export function SmsTemplatesTab({
                     {templatePolicy?.enabled ? 'Enabled' : 'Disabled'}
                   </Badge>
                   <Badge variant="outline">
-                    {templatePolicy?.automatic_enabled ? 'Automatic' : 'Manual Only'}
+                    {templatePolicy?.automatic_enabled ? 'Automatic' : 'Automatic off'}
                   </Badge>
                   <Badge variant="outline">
-                    {templatePolicy?.manual_allowed ? 'Manual Allowed' : 'No Manual Send'}
+                    {template.event.startsWith('REVIEW_') ? 'Manual send unavailable' : templatePolicy?.manual_allowed ? 'Manual Allowed' : 'No Manual Send'}
                   </Badge>
                 </div>
                 <p className="mt-2 font-mono text-[10px] text-muted-foreground">{template.key}</p>
@@ -225,13 +225,14 @@ export function SmsTemplatesTab({
                   id="sms-preview-order"
                   name="sms-preview-order"
                   autoComplete="off"
+                  disabled={selectedEvent.startsWith('REVIEW_')}
                   value={orderId}
                   onChange={(event) => setOrderId(event.target.value)}
                   placeholder="Order number or UUID…"
                 />
                 <Button
                   variant="outline"
-                  disabled={!orderId.trim() || loading}
+                  disabled={!orderId.trim() || loading || selectedEvent.startsWith('REVIEW_')}
                   onClick={() => void renderPreview(true)}
                 >
                   <Eye aria-hidden="true" className="mr-1.5 size-4" />
@@ -239,9 +240,9 @@ export function SmsTemplatesTab({
                 </Button>
               </div>
               <p className="mt-2 text-[11px] text-muted-foreground">
-                The order snapshot supplies the recipient and message data. This action has zero
-                send side effects.
+                {selectedEvent.startsWith('REVIEW_') ? 'Review messages can be previewed with sample data only.' : 'The order snapshot supplies the recipient and message data. This action has zero send side effects.'}
               </p>
+              {selectedEvent === 'REVIEW_REQUEST' && <p className="mt-2 text-[11px] text-muted-foreground">The protected link is omitted. The actual message may need more SMS segments than this preview.</p>}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
               <Button

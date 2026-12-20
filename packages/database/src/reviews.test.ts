@@ -4,6 +4,8 @@ import { sql } from 'kysely';
 
 import { createDatabase } from './index.js';
 import { createOrganization } from './platform.js';
+import { createNotificationFromOutbox, deliverPendingEmails, deliverPendingSms } from './notifications.js';
+import type { SmsProvider, SmsRuntimeOptions } from './sms.js';
 import {
   formatSafeAuthorName,
   getCustomerReviewHistory,
@@ -82,6 +84,42 @@ async function fixture(label: string) {
 }
 
 describe('Reviews', () => {
+  it('notifies a customer once when a merchant response becomes public', async () => {
+    const data = await fixture('response-notifications');
+    const access = await sql<{ customer_id: string }>`select customer_id from reviews.review_access_tokens where organization_id=${data.organizationId}::uuid and token_hash=${tokenHash(data.token)}`.execute(database.db);
+    const customerId = access.rows[0]!.customer_id;
+    const email = `review-buyer-${crypto.randomUUID()}@example.test`;
+    await sql`insert into customers.customer_emails(organization_id,customer_id,raw_value,normalized_value,is_primary) values(${data.organizationId}::uuid,${customerId}::uuid,${email},${email},true)`.execute(database.db);
+    await sql`insert into customers.customer_phones(organization_id,customer_id,raw_value,normalized_value,is_primary) values(${data.organizationId}::uuid,${customerId}::uuid,'01700000000','+8801700000000',true)`.execute(database.db);
+    await sql`insert into notifications.organization_policy_overrides(organization_id,notification_type,channel,enabled,automatic_enabled,manual_allowed) values(${data.organizationId}::uuid,'REVIEW_RESPONSE','SMS',true,true,false)`.execute(database.db);
+    const submitted = await submitReview(database.db, { organizationId: data.organizationId, accessToken: data.token, rating: 5, body: 'Great product', idempotencyKey: crypto.randomUUID() });
+    await upsertMerchantResponse(database.db, { organizationId: data.organizationId, actorId: data.actorId, reviewId: submitted.id, body: 'Thank you for the feedback.' });
+    const first = await sql<{ id: string }>`select id::text from platform.outbox_events where organization_id=${data.organizationId}::uuid and event_type='reviews.merchant_response.upserted' order by id`.execute(database.db);
+    const runtime = { storefrontBaseUrl: 'https://shop.example.test', smsEnabled: true, smsProviderConfigured: true };
+    await createNotificationFromOutbox(database.db, Number(first.rows[0]!.id), runtime);
+    let rows = await sql<{ channel: string; status: string; rendered_body: string }>`select channel,status,rendered_body from notifications.notifications where organization_id=${data.organizationId}::uuid and notification_type='REVIEW_RESPONSE'`.execute(database.db);
+    expect(rows.rows).toHaveLength(0);
+    await moderateReview(database.db, { organizationId: data.organizationId, actorId: data.actorId, reviewId: submitted.id, revisionId: submitted.revisionId, decision: 'APPROVE' });
+    const afterApproval = await sql<{ id: string }>`select id::text from platform.outbox_events where organization_id=${data.organizationId}::uuid and event_type='reviews.merchant_response.upserted' order by id desc limit 1`.execute(database.db);
+    await createNotificationFromOutbox(database.db, Number(afterApproval.rows[0]!.id), runtime);
+    await upsertMerchantResponse(database.db, { organizationId: data.organizationId, actorId: data.actorId, reviewId: submitted.id, body: 'Updated response.' });
+    const edit = await sql<{ id: string }>`select id::text from platform.outbox_events where organization_id=${data.organizationId}::uuid and event_type='reviews.merchant_response.upserted' order by id desc limit 1`.execute(database.db);
+    await createNotificationFromOutbox(database.db, Number(edit.rows[0]!.id), runtime);
+    rows = await sql<{ channel: string; status: string; rendered_body: string }>`select channel,status,rendered_body from notifications.notifications where organization_id=${data.organizationId}::uuid and notification_type='REVIEW_RESPONSE'`.execute(database.db);
+    expect(rows.rows.filter((row) => row.channel === 'EMAIL')).toHaveLength(1);
+    expect(rows.rows.filter((row) => row.channel === 'SMS')).toHaveLength(1);
+    expect(rows.rows.find((row) => row.channel === 'EMAIL')?.rendered_body).toContain('/products/');
+    expect(rows.rows.find((row) => row.channel === 'SMS')?.status).toBe('QUEUED');
+    await moderateReview(database.db, { organizationId: data.organizationId, actorId: data.actorId, reviewId: submitted.id, revisionId: submitted.revisionId, decision: 'HIDE', reason: 'Safety review' });
+    let sends = 0;
+    await deliverPendingEmails(database.db, { name: 'resend', effectiveRecipient: (recipient) => recipient, async send() { sends++; return { status: 'SENT' }; } }, 20, data.organizationId);
+    const sms: SmsProvider = { name: 'mock', capabilities: new Set(['SEND']), async send() { sends++; return { outcome: 'ACCEPTED', providerMessageId: 'synthetic-hidden' }; } };
+    const smsRuntime: SmsRuntimeOptions = { enabled: true, providerConfigured: true, providerName: 'mock', storefrontBaseUrl: 'https://shop.example.test', senderType: 'PROVIDER_DEFAULT', environment: 'test' };
+    await deliverPendingSms(database.db, sms, smsRuntime, 20, undefined, data.organizationId);
+    expect(sends).toBe(0);
+    rows = await sql<{ channel: string; status: string; rendered_body: string }>`select channel,status,rendered_body from notifications.notifications where organization_id=${data.organizationId}::uuid and notification_type='REVIEW_RESPONSE' and channel in ('EMAIL','SMS')`.execute(database.db);
+    expect(rows.rows.every((row) => row.status === 'CANCELLED')).toBe(true);
+  });
   it('keeps customer submissions pending, preserves the published revision during an edit, and rebuilds exact ratings', async () => {
     const data = await fixture('revision');
     const privateAsset = await sql<{

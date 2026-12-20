@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useAdminContext } from '@/components/admin-capabilities';
 import {
   type EmailPolicyDto,
   type EmailDiagnosticsDto,
@@ -55,6 +56,8 @@ const policyExplanations: Record<string, string> = {
 };
 
 export function EmailPoliciesTab({ policies, diagnostic, onRefresh }: EmailPoliciesTabProps) {
+  const adminContext = useAdminContext();
+  const canManage = adminContext.isOwner || adminContext.capabilities.includes('notifications.manage');
   // Selected policy for editing dialog
   const [editingPolicy, setEditingPolicy] = useState<EmailPolicyDto | null>(null);
   const [formEnabled, setFormEnabled] = useState(true);
@@ -113,8 +116,8 @@ export function EmailPoliciesTab({ policies, diagnostic, onRefresh }: EmailPolic
           <div>
             <h3 className="font-semibold text-sm">Global Email Sending is Currently Inactive</h3>
             <p className="mt-0.5 text-xs opacity-90 leading-relaxed">
-              Environment variable <code>EMAIL_ENABLED=false</code> suppresses all outbound customer
-              communications regardless of individual per-event policy toggles.
+              Sending is paused by deployment or organization settings. Email policies alone
+              cannot enable delivery while this pause is active.
             </p>
           </div>
         </div>
@@ -157,14 +160,14 @@ export function EmailPoliciesTab({ policies, diagnostic, onRefresh }: EmailPolic
         <CardContent>
           <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-muted-foreground pt-1">
             <span className="rounded-md bg-background border px-2.5 py-1 text-foreground font-semibold shadow-2xs">
-              1. Global Email: {diagnostic?.enabled ? 'Active ✓' : 'Disabled ✕'}
+              1. Email sending: {diagnostic ? (diagnostic.enabled ? 'Enabled' : 'Paused') : 'Unavailable'}
             </span>
             <ArrowRight
               className="size-3 text-muted-foreground hidden sm:inline"
               aria-hidden="true"
             />
             <span className="rounded-md bg-background border px-2.5 py-1 text-foreground font-semibold shadow-2xs">
-              2. Event Capability: Enabled
+              2. Event policy and supported template
             </span>
             <ArrowRight
               className="size-3 text-muted-foreground hidden sm:inline"
@@ -233,8 +236,7 @@ export function EmailPoliciesTab({ policies, diagnostic, onRefresh }: EmailPolic
                 return (
                   <TableRow
                     key={p.notification_type}
-                    className="hover:bg-muted/30 transition-colors cursor-pointer group"
-                    onClick={() => openEditModal(p)}
+                    className="hover:bg-muted/30 transition-colors group"
                   >
                     {/* Business Event */}
                     <TableCell className="pl-4">
@@ -249,6 +251,7 @@ export function EmailPoliciesTab({ policies, diagnostic, onRefresh }: EmailPolic
                     {/* Template Key */}
                     <TableCell className="font-mono text-xs text-muted-foreground whitespace-nowrap">
                       {p.template_key ?? 'code-backed'}
+                      {p.template_supported === false && <span className="block font-sans text-destructive">Template not available</span>}
                     </TableCell>
 
                     {/* Capability Status */}
@@ -289,7 +292,8 @@ export function EmailPoliciesTab({ policies, diagnostic, onRefresh }: EmailPolic
                             : 'text-[10px]'
                         }
                       >
-                        {p.manual_allowed && p.enabled ? 'Allowed' : 'Blocked'}
+                        {p.notification_type === 'REVIEW_REQUEST' || p.notification_type === 'REVIEW_RESPONSE' || p.template_supported === false
+                          ? 'Unavailable' : p.manual_allowed && p.enabled ? 'Allowed' : 'Blocked'}
                       </Badge>
                     </TableCell>
 
@@ -303,6 +307,7 @@ export function EmailPoliciesTab({ policies, diagnostic, onRefresh }: EmailPolic
                       <Button
                         size="sm"
                         variant="outline"
+                        disabled={!canManage}
                         className="h-8 text-xs"
                         onClick={(e) => {
                           e.stopPropagation();
@@ -342,6 +347,8 @@ export function EmailPoliciesTab({ policies, diagnostic, onRefresh }: EmailPolic
 
           {editingPolicy ? (
             <div className="space-y-4 py-2 text-xs">
+              {error && <p role="alert" className="text-destructive">{error}</p>}
+              {editingPolicy.template_supported === false && <p className="text-destructive">This template is not available. Changing the policy will not enable delivery for this event.</p>}
               {/* Event Context Card */}
               <div className="rounded-lg bg-muted/40 border p-3 space-y-1">
                 <div className="flex justify-between">

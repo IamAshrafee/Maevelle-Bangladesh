@@ -241,7 +241,7 @@ export function EmailOperationsConsole() {
     <AdminPage variant="wide">
       <PageHeader
         eyebrow="Communications & Dispatch"
-        title="Transactional Email Operations"
+        title="Email Operations"
         badge={
           <div className="flex flex-wrap items-center gap-2">
             {diagnostic ? (
@@ -263,7 +263,7 @@ export function EmailOperationsConsole() {
             ) : null}
           </div>
         }
-        description="Authoritative transactional email control center: delivery lifecycles, Resend provider integration, policies, template rendering, safe testing, suppressions, and diagnostics."
+        description="Manage email delivery, templates, sending settings, tests, and delivery issues."
         actions={
           <RefreshButton
             loading={loading || activityLoading || isPending}
@@ -342,7 +342,11 @@ export function EmailOperationsConsole() {
 
         {/* Tab 3: Templates Gallery & Preview */}
         <TabsContent value="templates" className="mt-6">
-          <EmailTemplatesTab templates={templates} policies={policies} />
+          <EmailTemplatesTab templates={templates} policies={policies} diagnostic={diagnostic} onTemplatesChanged={() => {
+            void fetchEmailApi<{ data: EmailTemplateSummary[] }>('/admin/email/templates')
+              .then((result) => setTemplates(result.data))
+              .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Could not refresh templates.'));
+          }} />
         </TabsContent>
 
         {/* Tab 4: Safe Test Lab */}

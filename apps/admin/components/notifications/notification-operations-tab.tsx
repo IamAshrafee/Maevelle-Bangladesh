@@ -65,14 +65,16 @@ export function NotificationOperationsTab() {
 
   // Filters
   const [statusFilter, setStatusFilter] = useState<
-    'ALL_ISSUES' | 'FAILED' | 'UNKNOWN_PROVIDER_OUTCOME' | 'RETRY_WAIT'
+    'ALL_ISSUES' | 'FAILED' | 'UNKNOWN_PROVIDER_OUTCOME'
   >('ALL_ISSUES');
   const [channelFilter, setChannelFilter] = useState<string>('ALL');
   const [search, setSearch] = useState<string>('');
+  const [appliedSearch, setAppliedSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize] = useState(25);
   const [totalItems, setTotalItems] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
+  const failureRequest = React.useRef(0);
 
   // Inspection Drawer
   const [selectedNotificationId, setSelectedNotificationId] = useState<string | null>(null);
@@ -95,6 +97,7 @@ export function NotificationOperationsTab() {
   }, []);
 
   const loadFailures = useCallback(async () => {
+    const requestId = ++failureRequest.current;
     setLoadingFailures(true);
     setFailuresError(null);
     try {
@@ -103,6 +106,8 @@ export function NotificationOperationsTab() {
         pageSize: String(pageSize),
         ...(channelFilter !== 'ALL' ? { channel: channelFilter } : {}),
         ...(statusFilter !== 'ALL_ISSUES' ? { status: statusFilter } : {}),
+        ...(statusFilter === 'ALL_ISSUES' ? { issuesOnly: 'true' } : {}),
+        ...(appliedSearch.trim() ? { search: appliedSearch.trim() } : {}),
       });
 
       const res = await apiRequest<{
@@ -110,30 +115,22 @@ export function NotificationOperationsTab() {
         pagination: { totalItems: number; totalPages: number };
       }>(`/admin/notifications/history?${query.toString()}`);
 
-      // When "ALL_ISSUES" is selected, filter items locally if the backend status filter was not applied
-      const relevant =
-        statusFilter === 'ALL_ISSUES'
-          ? res.data.filter(
-              (item) =>
-                item.status === 'FAILED' ||
-                item.status === 'UNKNOWN_PROVIDER_OUTCOME' ||
-                item.status === 'RETRY_WAIT' ||
-                item.status === 'UNDELIVERABLE' ||
-                item.status === 'BOUNCED' ||
-                item.status === 'COMPLAINED' ||
-                item.status === 'REJECTED',
-            )
-          : res.data;
-
-      setFailures(relevant);
-      setTotalItems(res.pagination.totalItems);
-      setTotalPages(res.pagination.totalPages);
+      if (requestId === failureRequest.current) {
+        setFailures(res.data);
+        setTotalItems(res.pagination.totalItems);
+        setTotalPages(res.pagination.totalPages);
+      }
     } catch (err) {
-      setFailuresError(err instanceof Error ? err.message : 'Failed to load failures.');
+      if (requestId === failureRequest.current) setFailuresError(err instanceof Error ? err.message : 'Failed to load failures.');
     } finally {
-      setLoadingFailures(false);
+      if (requestId === failureRequest.current) setLoadingFailures(false);
     }
-  }, [channelFilter, page, pageSize, statusFilter]);
+  }, [appliedSearch, channelFilter, page, pageSize, statusFilter]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => { setPage(1); setAppliedSearch(search); }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const refreshAll = useCallback(() => {
     void loadDiagnostics();
@@ -148,17 +145,7 @@ export function NotificationOperationsTab() {
     void loadFailures();
   }, [loadFailures]);
 
-  const filteredFailures = failures.filter((item) => {
-    if (!search.trim()) return true;
-    const term = search.toLowerCase();
-    return (
-      item.notification_type.toLowerCase().includes(term) ||
-      (item.customer_id && item.customer_id.toLowerCase().includes(term)) ||
-      (item.membership_id && item.membership_id.toLowerCase().includes(term)) ||
-      (item.provider && item.provider.toLowerCase().includes(term)) ||
-      (item.source_id && item.source_id.toLowerCase().includes(term))
-    );
-  });
+  const filteredFailures = failures;
 
   return (
     <div className="space-y-6">
@@ -204,7 +191,7 @@ export function NotificationOperationsTab() {
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-bold tracking-tight text-foreground tabular-nums font-mono">
-              {loadingDiagnostics ? '—' : (diagnostics?.queued ?? 0)}
+              {loadingDiagnostics || diagnosticsError ? '—' : (diagnostics?.queued ?? '—')}
             </span>
           </div>
           {diagnostics?.oldest_queued_at && (
@@ -229,7 +216,7 @@ export function NotificationOperationsTab() {
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-bold tracking-tight text-foreground tabular-nums font-mono">
-              {loadingDiagnostics ? '—' : (diagnostics?.processing ?? 0)}
+              {loadingDiagnostics || diagnosticsError ? '—' : (diagnostics?.processing ?? '—')}
             </span>
           </div>
           <p className="text-[10px] text-muted-foreground mt-1">Active worker lock</p>
@@ -243,7 +230,7 @@ export function NotificationOperationsTab() {
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-bold tracking-tight text-foreground tabular-nums font-mono">
-              {loadingDiagnostics ? '—' : (diagnostics?.retry_wait ?? 0)}
+              {loadingDiagnostics || diagnosticsError ? '—' : (diagnostics?.retry_wait ?? '—')}
             </span>
           </div>
           <p className="text-[10px] text-muted-foreground mt-1">Backoff delay active</p>
@@ -271,7 +258,7 @@ export function NotificationOperationsTab() {
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-bold tracking-tight text-foreground tabular-nums font-mono">
-              {loadingDiagnostics ? '—' : (diagnostics?.unknown_outcome ?? 0)}
+              {loadingDiagnostics || diagnosticsError ? '—' : (diagnostics?.unknown_outcome ?? '—')}
             </span>
           </div>
           <p className="text-[10px] text-muted-foreground mt-1">Needs verification</p>
@@ -299,7 +286,7 @@ export function NotificationOperationsTab() {
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-bold tracking-tight text-foreground tabular-nums font-mono">
-              {loadingDiagnostics ? '—' : (diagnostics?.dead_letter_events ?? 0)}
+              {loadingDiagnostics || diagnosticsError ? '—' : (diagnostics?.dead_letter_events ?? '—')}
             </span>
           </div>
           <p className="text-[10px] text-muted-foreground mt-1">Exhausted outbox events</p>
@@ -308,15 +295,15 @@ export function NotificationOperationsTab() {
         {/* Unmatched Events */}
         <div className="rounded-lg border border-border bg-card p-3 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-muted-foreground">Unmatched Webhooks</span>
+            <span className="text-xs font-medium text-muted-foreground">Correlated unmatched webhooks</span>
             <ShieldAlert className="size-4 text-muted-foreground" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="text-2xl font-bold tracking-tight text-foreground tabular-nums font-mono">
-              {loadingDiagnostics ? '—' : (diagnostics?.unmatched_provider_events ?? 0)}
+              {loadingDiagnostics || diagnosticsError ? '—' : (diagnostics?.unmatched_provider_events ?? '—')}
             </span>
           </div>
-          <p className="text-[10px] text-muted-foreground mt-1">Orphaned callbacks</p>
+          <p className="text-[10px] text-muted-foreground mt-1">Unassigned callbacks are not counted</p>
         </div>
       </div>
 
@@ -460,7 +447,6 @@ export function NotificationOperationsTab() {
               <option value="ALL_ISSUES">All Pipeline Issues</option>
               <option value="FAILED">Terminal Failed</option>
               <option value="UNKNOWN_PROVIDER_OUTCOME">Unknown Outcome</option>
-              <option value="RETRY_WAIT">Pending Retry Backoff</option>
             </NativeSelect>
 
             {/* Channel Selector */}
@@ -486,6 +472,7 @@ export function NotificationOperationsTab() {
               type="text"
               placeholder="Search recipient, event..."
               value={search}
+              maxLength={120}
               onChange={(e) => setSearch(e.target.value)}
               className="h-8 pl-8 text-xs bg-card"
             />

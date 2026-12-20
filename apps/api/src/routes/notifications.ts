@@ -1,4 +1,4 @@
-import { maskCustomerEmail } from './customer-contact-visibility.js';
+import { maskCustomerEmail, maskCustomerPhone } from './customer-contact-visibility.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { Type } from 'typebox';
 import type { RuntimeConfig } from '@maevelle/config';
@@ -36,6 +36,10 @@ function failure(
   reply: { code: (n: number) => { send: (v: unknown) => unknown } },
   error: unknown,
 ) {
+  if (error instanceof notifications.ChannelPolicyError)
+    return reply.code(error.code === 'NOT_FOUND' ? 404 : 422).send({ error: { code: error.code, message: error.message } });
+  if (error instanceof notifications.EmailTemplateVersionError)
+    return reply.code(error.code === 'NOT_FOUND' ? 404 : error.code === 'CONFLICT' ? 409 : 422).send({ error: { code: error.code, message: error.message } });
   if (error instanceof notifications.NotificationDomainError)
     return reply
       .code(error.code === 'NOT_FOUND' ? 404 : error.code === 'CONFLICT' ? 409 : 422)
@@ -102,6 +106,7 @@ export function registerNotificationRoutes(
           page: Type.Optional(Type.Integer({ minimum: 1, maximum: 100_000 })),
           pageSize: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
           unreadOnly: Type.Optional(Type.Boolean()),
+          search: Type.Optional(Type.String({ maxLength: 120 })),
           category: Type.Optional(
             Type.Union([
               Type.Literal('TRANSACTIONAL'),
@@ -121,6 +126,7 @@ export function registerNotificationRoutes(
         page?: number;
         pageSize?: number;
         unreadOnly?: boolean;
+        search?: string;
         category?: notifications.NotificationCategory;
       };
       return notifications.listRecipientInboxPage(database.db, {
@@ -130,6 +136,7 @@ export function registerNotificationRoutes(
         pageSize: query.pageSize ?? 25,
         ...(query.unreadOnly !== undefined ? { unreadOnly: query.unreadOnly } : {}),
         ...(query.category ? { category: query.category } : {}),
+        ...(query.search?.trim() ? { search: query.search.trim() } : {}),
       });
     },
   );
@@ -179,6 +186,8 @@ export function registerNotificationRoutes(
             ]),
           ),
           sourceId: Type.Optional(Type.String({ format: 'uuid' })),
+          search: Type.Optional(Type.String({ maxLength: 120 })),
+          issuesOnly: Type.Optional(Type.Boolean()),
         }),
       },
     },
@@ -193,6 +202,8 @@ export function registerNotificationRoutes(
         notificationType?: string;
         category?: notifications.NotificationCategory;
         sourceId?: string;
+        search?: string;
+        issuesOnly?: boolean;
       };
       return notifications.listNotificationHistory(database.db, {
         organizationId: a.organizationId,
@@ -203,6 +214,8 @@ export function registerNotificationRoutes(
         ...(query.notificationType ? { notificationType: query.notificationType } : {}),
         ...(query.category ? { category: query.category } : {}),
         ...(query.sourceId ? { sourceId: query.sourceId } : {}),
+        ...(query.search?.trim() ? { search: query.search.trim() } : {}),
+        ...(query.issuesOnly ? { issuesOnly: true } : {}),
       });
     },
   );
@@ -213,13 +226,16 @@ export function registerNotificationRoutes(
       const a = await admin(database, auth, req.headers, 'notifications.view');
       if (!a) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Forbidden.' } });
       try {
-        return {
-          data: await notifications.getNotificationDetail(
+        const data = await notifications.getNotificationDetail(
             database.db,
             a.organizationId,
             (req.params as { notificationId: string }).notificationId,
-          ),
-        };
+          );
+        reply.header('cache-control', 'private, no-store');
+        if (data.source_domain !== 'shopper_auth' || a.capabilities.includes('customers.sensitive.view')) return { data };
+        return { data: { ...data, intended_recipient: maskCustomerEmail(data.intended_recipient),
+          effective_recipient: maskCustomerEmail(data.effective_recipient), customer_email: maskCustomerEmail(data.customer_email),
+          customer_phone: maskCustomerPhone(data.customer_phone), timeline: data.timeline.map((event) => ({ ...event, metadata: {} })) } };
       } catch (error) {
         return failure(reply, error);
       }
@@ -547,6 +563,11 @@ export function registerNotificationRoutes(
       }),
     };
   });
+  app.get('/admin/notifications/preferences/me/policies', async (req, reply) => {
+    const a = await admin(database, auth, req.headers, 'notifications.view');
+    if (!a) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Forbidden.' } });
+    return { data: await notifications.listStaffPreferencePolicies(database.db) };
+  });
   app.post(
     '/admin/notifications/preferences/me',
     {
@@ -559,18 +580,17 @@ export function registerNotificationRoutes(
       },
     },
     async (req, reply) => {
-      const a = await admin(database, auth, req.headers, 'notifications.manage');
+      const a = await admin(database, auth, req.headers, 'notifications.view');
       if (!a) return reply.code(403).send({ error: 'FORBIDDEN' });
       try {
+        const body = req.body as { notificationType: string; channel: 'IN_APP' | 'EMAIL'; enabled: boolean };
+        if (body.channel !== 'IN_APP' || !notifications.notificationEventCatalog.some((definition) => definition.audience === 'STAFF' && definition.notificationType === body.notificationType))
+          return reply.code(422).send({ error: { code: 'VALIDATION_FAILED', message: 'Personal preferences are available only for supported staff inbox alerts.' } });
         await notifications.setNotificationPreference(database.db, {
           organizationId: a.organizationId,
           recipientType: 'MEMBERSHIP',
           recipientId: a.membershipId,
-          ...(req.body as {
-            notificationType: string;
-            channel: 'IN_APP' | 'EMAIL';
-            enabled: boolean;
-          }),
+          ...body,
         });
         return reply.code(204).send();
       } catch (error) {
@@ -822,6 +842,16 @@ export function registerNotificationRoutes(
     if (!a) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Forbidden.' } });
     return { data: await notifications.listEmailPolicies(database.db, a.organizationId) };
   });
+  app.patch('/admin/email/policies/:notificationType/enabled', {
+    schema: { params: Type.Object({ notificationType: Type.String() }), body: Type.Object({ enabled: Type.Boolean(), reason: Type.String({ minLength: 3, maxLength: 500 }) }) },
+  }, async (req, reply) => {
+    const a = await admin(database, auth, req.headers, 'notifications.manage');
+    if (!a) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Forbidden.' } });
+    try {
+      const body = req.body as { enabled: boolean; reason: string };
+      return { data: await notifications.updateNotificationChannelEnabled(database.db, { organizationId: a.organizationId, actorId: a.actorId, notificationType: (req.params as { notificationType: string }).notificationType, channel: 'EMAIL', ...body }) };
+    } catch (error) { return failure(reply, error); }
+  });
   app.patch(
     '/admin/email/policies/:notificationType',
     {
@@ -861,10 +891,39 @@ export function registerNotificationRoutes(
     if (!a) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Forbidden.' } });
     return {
       data: [
-        ...notifications.listTransactionalEmailTemplates(),
-        ...notifications.shopperEmailTemplates,
+        ...(await notifications.listOrderEmailTemplateSummaries(database.db, a.organizationId)),
+        ...(await notifications.listSecurityEmailTemplateSummaries(database.db, a.organizationId, [...notifications.shopperEmailTemplates, ...notifications.staffVerificationEmailTemplates, notifications.staffSecurityNoticeTemplate, notifications.reviewInvitationEmailTemplate, notifications.reviewResponseEmailTemplate])),
       ],
     };
+  });
+  app.get('/admin/email/templates/:key/versions', {
+    schema: { params: Type.Object({ key: Type.String({ maxLength: 80 }) }), querystring: Type.Object({ page: Type.Optional(Type.Integer({ minimum: 1, maximum: 100000 })) }) },
+  }, async (req, reply) => {
+    const a = await admin(database, auth, req.headers, 'notifications.view');
+    if (!a) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Forbidden.' } });
+    try { return { data: await notifications.listOrderEmailTemplateVersions(database.db, a.organizationId, (req.params as { key: string }).key, (req.query as { page?: number }).page ?? 1) }; }
+    catch (error) { return failure(reply, error); }
+  });
+  app.post('/admin/email/templates/:key/versions', {
+    schema: { params: Type.Object({ key: Type.String({ maxLength: 80 }) }), body: Type.Object({
+      subject: Type.String({ minLength: 1, maxLength: 180 }), heading: Type.String({ minLength: 1, maxLength: 160 }),
+      message: Type.String({ minLength: 1, maxLength: 2000 }), cta: Type.String({ minLength: 1, maxLength: 80 }),
+    }, { additionalProperties: false }) },
+  }, async (req, reply) => {
+    const a = await admin(database, auth, req.headers, 'notifications.manage');
+    if (!a) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Forbidden.' } });
+    if (notifications.isSecurityEmailKey((req.params as { key: string }).key) && a.membershipType !== 'OWNER') return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Only an owner can edit security email templates.' } });
+    try { return { data: await notifications.createOrderEmailTemplateDraft(database.db, { organizationId: a.organizationId, actorId: a.actorId, key: (req.params as { key: string }).key, copy: req.body as { subject: string; heading: string; message: string; cta: string } }) }; }
+    catch (error) { return failure(reply, error); }
+  });
+  app.post('/admin/email/templates/:key/versions/:versionId/publish', {
+    schema: { params: Type.Object({ key: Type.String({ maxLength: 80 }), versionId: Type.String({ format: 'uuid' }) }), body: Type.Object({ reason: Type.String({ minLength: 3, maxLength: 500 }) }, { additionalProperties: false }) },
+  }, async (req, reply) => {
+    const a = await admin(database, auth, req.headers, 'notifications.manage');
+    if (!a) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Forbidden.' } });
+    if (notifications.isSecurityEmailKey((req.params as { key: string }).key) && a.membershipType !== 'OWNER') return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Only an owner can publish security email templates.' } });
+    try { return { data: await notifications.publishOrderEmailTemplateVersion(database.db, { organizationId: a.organizationId, actorId: a.actorId, ...(req.params as { key: string; versionId: string }), ...(req.body as { reason: string }) }) }; }
+    catch (error) { return failure(reply, error); }
   });
   app.post(
     '/admin/email/templates/:notificationType/preview',
@@ -874,30 +933,46 @@ export function registerNotificationRoutes(
         body: Type.Object({
           orderId: Type.Optional(Type.String({ maxLength: 80 })),
           fixtureKey: Type.Optional(Type.String({ maxLength: 80 })),
+          previewVersionId: Type.Optional(Type.String({ format: 'uuid' })),
         }),
       },
     },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'notifications.view');
       if (!a) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Forbidden.' } });
-      const body = (req.body ?? {}) as { orderId?: string; fixtureKey?: string };
+      const body = (req.body ?? {}) as { orderId?: string; fixtureKey?: string; previewVersionId?: string };
       const reqOrderId = body.orderId?.trim();
       const reqFixtureKey = body.fixtureKey?.trim();
       const notificationType = (req.params as { notificationType: string }).notificationType;
-      if (notifications.isShopperEmailType(notificationType))
-        return {
-          data: {
-            ...notifications.renderShopperAuthEmail(notificationType),
-            intendedRecipient: null,
-            isSampleFixture: true,
-          },
-        };
       try {
+        if (notificationType === 'REVIEW_RESPONSE') {
+          const version = await notifications.securityEmailVersion(database.db, a.organizationId, 'review-response', body.previewVersionId);
+          return { data: { ...notifications.renderReviewResponseEmail('https://example.test/products/sample-product', version.copy), templateKey: 'review-response', templateVersion: version.version, intendedRecipient: null, isSampleFixture: true } };
+        }
+        if (notificationType === 'STAFF_SECURITY_NOTICE_PREVIEW') {
+          const version = await notifications.securityEmailVersion(database.db, a.organizationId, 'staff-security-notice', body.previewVersionId);
+          return { data: { ...notifications.renderStaffSecurityNotice('Security Alert: Password updated', 'Your account password was updated. Other active sessions were signed out.', version.copy), templateKey: 'staff-security-notice', templateVersion: version.version, intendedRecipient: null, isSampleFixture: true } };
+        }
+        if (notificationType === 'REVIEW_REQUEST') {
+          const version = await notifications.securityEmailVersion(database.db, a.organizationId, 'review-invitation', body.previewVersionId);
+          return { data: { ...notifications.renderReviewInvitationEmail(undefined, version.copy), templateKey: 'review-invitation', templateVersion: version.version, intendedRecipient: null, isSampleFixture: true } };
+        }
+        if (notifications.isStaffVerificationEmailType(notificationType)) {
+          const key = notifications.staffVerificationTemplateKey(notificationType);
+          const version = await notifications.securityEmailVersion(database.db, a.organizationId, key, body.previewVersionId);
+          return { data: { ...notifications.renderStaffVerificationEmail(notificationType, undefined, version.copy), templateKey: key, templateVersion: version.version, intendedRecipient: null, isSampleFixture: true } };
+        }
+        if (notifications.isShopperEmailType(notificationType)) {
+          const key = notifications.shopperEmailTemplateKey(notificationType);
+          const version = await notifications.securityEmailVersion(database.db, a.organizationId, key, body.previewVersionId);
+          return { data: { ...notifications.renderShopperAuthEmail(notificationType, undefined, version.copy), templateVersion: version.version, intendedRecipient: null, isSampleFixture: true } };
+        }
         return {
           data: await notifications.previewOrderEmail(database.db, {
             organizationId: a.organizationId,
             ...(reqOrderId ? { orderId: reqOrderId } : {}),
             ...(reqFixtureKey ? { fixtureKey: reqFixtureKey } : {}),
+            ...(body.previewVersionId ? { previewVersionId: body.previewVersionId } : {}),
             notificationType: (req.params as { notificationType: string }).notificationType,
             options: await getRenderOptions(a.organizationId),
           }),
@@ -1153,7 +1228,7 @@ export function registerNotificationRoutes(
         provider: emailRes.settings.provider,
         shopperEmailReady: await shopperEmailReady(config, database, a.organizationId),
         environment: emailRes.readiness.environment,
-        enabled: emailRes.settings.enabled,
+        enabled: emailRes.readiness.effectiveEnabled,
         from: `${emailRes.settings.fromName} <${emailRes.settings.fromAddress}>`,
         replyTo: emailRes.settings.replyTo,
         providerConfigured: emailRes.readiness.providerConfigured,
@@ -1250,6 +1325,16 @@ export function registerNotificationRoutes(
     return { data: await notifications.listSmsPolicies(database.db, a.organizationId) };
   });
 
+  app.patch('/admin/sms/policies/:notificationType/enabled', {
+    schema: { params: Type.Object({ notificationType: Type.String() }), body: Type.Object({ enabled: Type.Boolean(), reason: Type.String({ minLength: 3, maxLength: 500 }) }) },
+  }, async (req, reply) => {
+    const a = await admin(database, auth, req.headers, 'notifications.sms.configure_policy');
+    if (!a) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Forbidden.' } });
+    try {
+      const body = req.body as { enabled: boolean; reason: string };
+      return { data: await notifications.updateNotificationChannelEnabled(database.db, { organizationId: a.organizationId, actorId: a.actorId, notificationType: (req.params as { notificationType: string }).notificationType, channel: 'SMS', ...body }) };
+    } catch (error) { return failure(reply, error); }
+  });
   app.patch(
     '/admin/sms/policies/:notificationType',
     {
@@ -1288,7 +1373,7 @@ export function registerNotificationRoutes(
   app.get('/admin/sms/templates', async (req, reply) => {
     const a = await admin(database, auth, req.headers, 'notifications.sms.view');
     if (!a) return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Forbidden.' } });
-    return { data: notifications.listTransactionalSmsTemplates() };
+    return { data: [...notifications.listTransactionalSmsTemplates(), { key: 'review-request', version: 1, event: 'REVIEW_REQUEST', description: 'Review invitation with a protected link; sample previews omit the link.' }] };
   });
 
   app.post(
@@ -1318,6 +1403,11 @@ export function registerNotificationRoutes(
         trackingUrl?: string;
       };
       try {
+        if ((req.params as { notificationType: string }).notificationType === 'REVIEW_REQUEST') {
+          const rendered = notifications.renderReviewInvitationSms();
+          const segmentCapacity = rendered.perSegmentLimit * rendered.segmentCount;
+          return { data: { ...rendered, segmentCapacity, unitsRemainingInSegment: Math.max(0, segmentCapacity-rendered.encodingUnitCount), intendedRecipient: null, normalizedRecipient: null, phoneValidation: 'MISSING', isSampleFixture: true } };
+        }
         return {
           data: await notifications.previewOrderSms(database.db, {
             organizationId: a.organizationId,

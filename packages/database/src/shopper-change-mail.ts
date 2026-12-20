@@ -1,7 +1,8 @@
 import { sql, type Kysely } from 'kysely';
 import { encryptSecret, hmacSha256, type EncryptionKey } from '@maevelle/security';
 import type { DatabaseSchema } from './index.js';
-import { renderShopperAuthEmail } from './shopper-auth-email.js';
+import { renderShopperAuthEmail, shopperEmailTemplateKey } from './shopper-auth-email.js';
+import { securityEmailVersion } from './email-template-versions.js';
 
 export type ShopperEmailChangeDelivery = {
   link?: string;
@@ -17,17 +18,18 @@ export async function enqueueShopperEmailChange(
   delivery: ShopperEmailChangeDelivery,
 ) {
   const notice = type === 'SHOPPER_EMAIL_CHANGED_NOTICE';
-  const snapshot = renderShopperAuthEmail(type);
+  const version = await securityEmailVersion(tx, owner.organizationId, shopperEmailTemplateKey(type));
+  const snapshot = renderShopperAuthEmail(type, undefined, version.copy);
   const digest = hmacSha256(delivery.idempotencySecret, type + ':' + change.id);
   const expiry = notice ? new Date(Date.now() + 24 * 60 * 60 * 1000) : change.expiresAt;
   const created = await sql<{ id: string }>`
     insert into notifications.notifications(
       organization_id,notification_type,recipient_type,customer_id,channel,template_key,
-      template_version,rendered_subject,rendered_body,rendered_html,intended_recipient,
+      template_version,email_template_version_id,rendered_subject,rendered_body,rendered_html,intended_recipient,
       category,priority,status,trigger_type,idempotency_key,queued_at,expires_at,source_domain,source_id,shopper_email_change_id
     ) values (
       ${owner.organizationId},${type},'CUSTOMER',${owner.customerId},'EMAIL',
-      ${snapshot.templateKey},1,${snapshot.subject},${snapshot.text},${snapshot.html},
+      ${snapshot.templateKey},${version.version},${version.id}::uuid,${snapshot.subject},${snapshot.text},${snapshot.html},
       ${notice ? change.oldEmail : change.newEmail},'SECURITY','HIGH','QUEUED','AUTOMATIC',
       ${'shopper-auth:' + owner.organizationId + ':' + digest},now(),${expiry},'shopper_auth',${owner.userId},${change.id}
     ) on conflict(idempotency_key) do nothing returning id`.execute(tx);

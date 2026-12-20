@@ -4723,6 +4723,8 @@ export interface EmailTimelineEventDto {
 }
 
 export interface EmailNotificationDetailDto extends EmailNotificationRowDto {
+  readonly sender_from?: string | null;
+  readonly reply_to?: string | null;
   readonly attempts: readonly EmailDeliveryAttemptDto[];
   readonly timeline: readonly EmailTimelineEventDto[];
   readonly rendered_html: string | null;
@@ -4741,6 +4743,7 @@ export interface EmailPolicyDto {
   readonly notification_type: string;
   readonly delivery_requirement: string;
   readonly template_key: string | null;
+  readonly template_supported?: boolean | null;
   readonly enabled: boolean;
   readonly automatic_enabled: boolean;
   readonly manual_allowed: boolean;

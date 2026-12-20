@@ -48,16 +48,19 @@ export function NotificationHistoryTab({
   const [category, setCategory] = useState<string>('ALL');
   const [sourceId] = useState<string>(initialSourceId || '');
   const [search, setSearch] = useState<string>('');
+  const [appliedSearch, setAppliedSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize] = useState(25);
   const [totalItems, setTotalItems] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
+  const requestSequence = React.useRef(0);
 
   // Drawer inspection
   const [selectedNotificationId, setSelectedNotificationId] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const loadHistory = useCallback(async () => {
+    const requestId = ++requestSequence.current;
     setLoading(true);
     setError(null);
     try {
@@ -68,6 +71,7 @@ export function NotificationHistoryTab({
         ...(status !== 'ALL' ? { status } : {}),
         ...(category !== 'ALL' ? { category } : {}),
         ...(sourceId.trim() ? { sourceId: sourceId.trim() } : {}),
+        ...(appliedSearch.trim() ? { search: appliedSearch.trim() } : {}),
       });
 
       const res = await apiRequest<{
@@ -75,15 +79,22 @@ export function NotificationHistoryTab({
         pagination: { totalItems: number; totalPages: number };
       }>(`/admin/notifications/history?${query.toString()}`);
 
-      setItems(res.data);
-      setTotalItems(res.pagination.totalItems);
-      setTotalPages(res.pagination.totalPages);
+      if (requestId === requestSequence.current) {
+        setItems(res.data);
+        setTotalItems(res.pagination.totalItems);
+        setTotalPages(res.pagination.totalPages);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load delivery history.');
+      if (requestId === requestSequence.current) setError(err instanceof Error ? err.message : 'Failed to load delivery history.');
     } finally {
-      setLoading(false);
+      if (requestId === requestSequence.current) setLoading(false);
     }
-  }, [category, channel, page, pageSize, sourceId, status]);
+  }, [appliedSearch, category, channel, page, pageSize, sourceId, status]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => { setPage(1); setAppliedSearch(search); }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     void loadHistory();
@@ -94,18 +105,7 @@ export function NotificationHistoryTab({
     setDrawerOpen(true);
   };
 
-  const filteredItems = React.useMemo(() => {
-    if (!search.trim()) return items;
-    const term = search.toLowerCase().trim();
-    return items.filter(
-      (item) =>
-        item.notification_type.toLowerCase().includes(term) ||
-        item.source_domain.toLowerCase().includes(term) ||
-        item.source_id.toLowerCase().includes(term) ||
-        item.provider?.toLowerCase().includes(term) ||
-        item.id.toLowerCase().includes(term),
-    );
-  }, [items, search]);
+  const filteredItems = items;
 
   return (
     <div className="space-y-4">
@@ -179,6 +179,7 @@ export function NotificationHistoryTab({
               type="search"
               placeholder="Filter by event, provider, ID…"
               value={search}
+              maxLength={120}
               onChange={(e) => setSearch(e.target.value)}
               className="h-8 pl-8 text-xs bg-card"
             />

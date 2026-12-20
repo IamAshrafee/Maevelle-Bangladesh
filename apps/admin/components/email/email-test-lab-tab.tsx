@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Zap, Send, Eye, Mail, ShieldCheck, CheckCircle2, Clock } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -26,6 +26,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { EmailPreviewFrame } from './email-preview-frame';
+import { emailSampleFixtures } from './email-sample-fixtures';
+import { buildEmailPreviewRequest } from './email-preview-request';
 import { EmailStatusBadge } from './email-status-badge';
 import {
   type EmailDiagnosticsDto,
@@ -61,7 +63,7 @@ export function EmailTestLabTab({
   // Test send dialog state
   const [sendModalOpen, setSendModalOpen] = useState(false);
   const [testRecipient, setTestRecipient] = useState(
-    diagnostic?.allowedTestRecipients?.[0] || 'developer@example.com',
+    diagnostic?.allowedTestRecipients?.[0] || '',
   );
   const [customReason, setCustomReason] = useState('Manual verification send from Test Lab');
   const [sending, setSending] = useState(false);
@@ -70,7 +72,7 @@ export function EmailTestLabTab({
   useEffect(() => {
     if (diagnostic?.allowedTestRecipients && diagnostic.allowedTestRecipients.length > 0) {
       setTestRecipient((prev) => {
-        if (!prev || prev === 'developer@example.com') {
+        if (!prev) {
           return diagnostic.allowedTestRecipients![0] ?? prev;
         }
         return prev;
@@ -83,29 +85,35 @@ export function EmailTestLabTab({
   const [previewData, setPreviewData] = useState<EmailPreviewResponse | null>(null);
   const [successMessage, setSuccessMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const previewRequest = useRef(0);
 
   const recentTestEmails = recentEmails.filter((e) => e.trigger_type === 'TEST');
-  const selectedEvent = templateKeyToEventMap[selectedTemplateKey] ?? 'ORDER_CONFIRMED';
+  const selectedEvent = templateKeyToEventMap[selectedTemplateKey];
+
+  useEffect(() => {
+    previewRequest.current++;
+    setPreviewData(null);
+    setPreviewLoading(false);
+  }, [selectedTemplateKey, dataSource, fixtureKey, orderId]);
 
   const loadPreview = async () => {
+    const requestId = ++previewRequest.current;
     setPreviewLoading(true);
     setErrorMessage('');
     try {
+      if (!selectedEvent) throw new Error('This template cannot be previewed here.');
       const response = await fetchEmailApi<{ data: EmailPreviewResponse }>(
         `/admin/email/templates/${selectedEvent}/preview`,
         {
           method: 'POST',
-          body: JSON.stringify({
-            ...(dataSource === 'order' && orderId.trim() ? { orderId: orderId.trim() } : {}),
-            ...(dataSource === 'fixture' && fixtureKey ? { fixtureKey } : {}),
-          }),
+          body: JSON.stringify(buildEmailPreviewRequest(dataSource, orderId, fixtureKey)),
         },
       );
-      setPreviewData(response.data);
+      if (requestId === previewRequest.current) setPreviewData(response.data);
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Could not generate email preview.');
+      if (requestId === previewRequest.current) { setPreviewData(null); setErrorMessage(err instanceof Error ? err.message : 'Could not generate email preview.'); }
     } finally {
-      setPreviewLoading(false);
+      if (requestId === previewRequest.current) setPreviewLoading(false);
     }
   };
 
@@ -114,13 +122,14 @@ export function EmailTestLabTab({
     setErrorMessage('');
     setSuccessMessage('');
     try {
+      if (!selectedEvent) throw new Error('This template cannot be sent from the Test Lab.');
+      const data = buildEmailPreviewRequest(dataSource, orderId, fixtureKey);
       await fetchEmailApi('/admin/email/test-send', {
         method: 'POST',
         body: JSON.stringify({
           notificationType: selectedEvent,
           testRecipient: testRecipient.trim(),
-          ...(dataSource === 'order' && orderId.trim() ? { orderId: orderId.trim() } : {}),
-          ...(dataSource === 'fixture' && fixtureKey ? { fixtureKey } : {}),
+          ...data,
           reason: customReason.trim(),
         }),
       });
@@ -146,7 +155,7 @@ export function EmailTestLabTab({
               <div className="flex flex-wrap items-center gap-2">
                 <Zap className="size-5 text-primary" aria-hidden="true" />
                 <h2 className="text-base sm:text-lg font-bold text-foreground">
-                  Safe Transactional Email Test Lab
+                  Order Email Test Lab
                 </h2>
                 <Badge
                   variant="outline"
@@ -157,8 +166,8 @@ export function EmailTestLabTab({
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground max-w-2xl leading-relaxed">
-                Render and dispatch test copies safely without contacting live shoppers. Uses
-                authoritative Resend integration and logs cryptographic webhook events.
+                Preview order emails and queue test copies to allowed recipients. Test emails use
+                the configured email provider; production tests use sample data.
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -249,7 +258,7 @@ export function EmailTestLabTab({
                 }}
                 className="w-full h-9"
               >
-                {templates.filter((tpl) => !tpl.key.startsWith('shopper-')).map((tpl) => (
+                {templates.filter((tpl) => !tpl.key.startsWith('shopper-') && !tpl.key.startsWith('staff-') && !tpl.key.startsWith('review-')).map((tpl) => (
                   <NativeSelectOption key={tpl.key} value={tpl.key}>
                     {eventDisplayLabels[templateKeyToEventMap[tpl.key] ?? ''] || tpl.key} ({tpl.key}
                     )
@@ -312,24 +321,9 @@ export function EmailTestLabTab({
                     }}
                     className="w-full h-9"
                   >
-                    <NativeSelectOption value="multi-item">
-                      Multi-item Order (Fatema · Kurti & Dupatta)
-                    </NativeSelectOption>
-                    <NativeSelectOption value="simple-cod">
-                      Simple COD Order (Tanvir · Minimalist Wallet)
-                    </NativeSelectOption>
-                    <NativeSelectOption value="discounted">
-                      Discounted Order (Sabrina · Jewelry Promo)
-                    </NativeSelectOption>
-                    <NativeSelectOption value="large-order">
-                      Large Order (Dr. Nusrat · Saree & Accessories)
-                    </NativeSelectOption>
-                    <NativeSelectOption value="cancelled">
-                      Cancelled Order (Rafiqul · Cotton Panjabi)
-                    </NativeSelectOption>
-                    <NativeSelectOption value="refunded">
-                      Refunded Order (Mehzabin · Anarkali Gown)
-                    </NativeSelectOption>
+                    {emailSampleFixtures.map((fixture) => (
+                      <NativeSelectOption key={fixture.key} value={fixture.key}>{fixture.label}</NativeSelectOption>
+                    ))}
                   </NativeSelect>
                 </>
               ) : (
@@ -359,9 +353,11 @@ export function EmailTestLabTab({
               subject={previewData.subject}
               html={previewData.html}
               text={previewData.text}
+              from={diagnostic?.from}
+              replyTo={diagnostic?.replyTo}
               recipient={testRecipient || previewData.intendedRecipient}
               isSampleFixture={previewData.isSampleFixture}
-              fixtureName={fixtureKey}
+              fixtureName={previewData.fixtureKey}
               showBanner={true}
             />
           ) : (
@@ -392,10 +388,10 @@ export function EmailTestLabTab({
           <div className="flex items-center justify-between">
             <div>
               <CardTitle className="text-base">
-                Recent Test Sends Log ({recentTestEmails.length})
+                Test sends on the current activity page ({recentTestEmails.length})
               </CardTitle>
               <CardDescription className="text-xs">
-                History of safe test copies dispatched to allow-listed recipients
+                For the complete history and delivery status, use the Activity tab.
               </CardDescription>
             </div>
             <RefreshButton
@@ -497,7 +493,7 @@ export function EmailTestLabTab({
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Template Event:</span>
                 <span className="font-semibold text-foreground">
-                  {eventDisplayLabels[selectedEvent] || selectedEvent}
+                  {selectedEvent ? (eventDisplayLabels[selectedEvent] || selectedEvent) : 'Unavailable'}
                 </span>
               </div>
               <div className="flex justify-between">

@@ -276,13 +276,12 @@ Phase 03A backend component quotation is implemented with PARTIAL overall accept
 The production email audit is in `areas/notifications/email-audit-2026-12-19.md`.
 Local changes address deployment defaults, security email policies, protected staff
 verification delivery, controlled production test sends, and several Admin and
-diagnostic issues. The work is not deployed or complete. Validate the remaining
+diagnostic issues. The work is not complete. Validate the remaining
 configuration consistency, staff token lifecycle, delivery recovery, browser
 workflows, and live acceptance before release. Migration 3252 can make existing
 queued staff security emails eligible for delivery; inspect the production queue
 and plan the effect before applying it. Preserve production data and verify other
-VPS services around any deployment. The live queued application email has not
-yet been verified as delivered.
+VPS services around any deployment.
 
 New staff verification requests store token hashes. The previous application
 can still run against the new schema, but cannot confirm those new hashed tokens
@@ -291,8 +290,8 @@ after an image rollback; affected staff must request a new code after rollback.
 Local follow-up prevents a disabled deployment from using the local email adapter,
 protects team invitation recipients, and stops permanent or uncertain invitation
 delivery attempts for operator review. Temporary failures retry with backoff.
-The Admin invitation list reports delivery attention and retry states. These
-changes are not deployed. Before rolling back to an older Worker, inspect paused
+The Admin invitation list reports delivery attention and retry states. Before
+rolling back to an older Worker, inspect paused
 invitations: the old code does not implement the same recovery safeguards.
 
 Sender identity now follows organization email settings for new automatic,
@@ -303,3 +302,35 @@ the resulting schema. Review pending invitation attempts before any rollback,
 because the previous Worker does not preserve the new retry behavior.
 Outside production, the Resend adapter now restricts all email recipients to the
 deployment allowlist, including ordinary customer messages and invitations.
+
+Production release `571220cb99d839c297ca13bdcfc567aec6075411` is now running
+with migrations 3252–3254 applied. Public smoke checks passed after an initial
+startup timeout; the shared-service baseline remained unchanged. The queued
+password-change email reached `DELIVERED`. A separate controlled test email
+reached the approved Gmail inbox, and its provider delivery webhook was recorded.
+The owner declined a fresh production backup. See the production guide for image
+IDs and recovery. Other customer and commerce email journeys remain to be
+verified individually before claiming complete module acceptance.
+
+The Email Operations and Notifications Center review is in
+`areas/notifications/email-notifications-workspace-review.md`. The Email
+Operations heading and workspace descriptions have been clarified locally.
+Local work now uses the correct policy fields, reports unavailable policies,
+changes only the selected channel setting with capability checks and audit,
+and shows preview failures instead of invented previews. The Notifications
+channel view reports provider state more accurately and links to the SMS test
+lab. Local order email versions support draft, preview, publish, restore and
+shared rendering for automatic, manual and test messages, with immutable message
+snapshots; migration 3255 and the prior three email migrations have upgrade
+fixtures. Shopper and staff verification copy also supports owner-managed versions
+while preserving the required link/code and warning. The legacy generic templates remain
+separate. Remaining channel journeys, authenticated visual review and production
+release are still open. Staff inbox preferences now distinguish optional and
+required alerts, and history/inbox searches use server-side pagination. Review
+invitation email now has protected payload storage, owner-managed wording, and
+delivery under migration 3256. Review-response email and SMS and protected review-invitation
+SMS are implemented locally with mock delivery; a real SMS provider is still needed. Shared
+staff security email wording is owner-managed while event details and safety guidance remain
+required. Selected Admin screens were checked locally at desktop and mobile widths. Older invitation
+events may contain plaintext review tokens and need a target-specific recovery
+and retention review. These latest changes are not deployed.

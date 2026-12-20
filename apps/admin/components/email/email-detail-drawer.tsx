@@ -309,8 +309,8 @@ export function EmailDetailDrawer({
                   subject={notification.rendered_subject || 'Email Preview'}
                   html={notification.rendered_html}
                   text={notification.rendered_body}
-                  from="Maevelle <orders@maevelle.com>"
-                  replyTo="maevelleBangladesh@gmail.com"
+                  from={notification.sender_from ?? undefined}
+                  replyTo={notification.reply_to ?? undefined}
                   recipient={notification.effective_recipient || notification.intended_recipient}
                   showBanner={false}
                 />

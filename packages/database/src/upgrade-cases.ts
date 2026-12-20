@@ -42,6 +42,74 @@ let repairAssetId = '';
 
 export const upgradeCases: Record<string, UpgradeCase> = {
   ...shopperUpgradeCases,
+  '3252_iam_email_policies': {
+    async before(db) {
+      await sql`insert into notifications.notification_policies(notification_type,delivery_requirement,category,default_priority,contains_sensitive_data)
+        values('IAM_PASSWORD_CHANGED','REQUIRED_OPERATIONAL','SECURITY','HIGH',true) on conflict(notification_type) do nothing`.execute(db);
+      await sql`insert into notifications.notification_channel_policies(notification_type,channel,enabled,automatic_enabled,manual_allowed)
+        values('IAM_PASSWORD_CHANGED','EMAIL',false,false,false) on conflict(notification_type,channel) do update set enabled=false,automatic_enabled=false`.execute(db);
+    },
+    async after(db) {
+      const row = await sql<{ enabled: boolean; automatic_enabled: boolean }>`select enabled,automatic_enabled from notifications.notification_channel_policies
+        where notification_type='IAM_PASSWORD_CHANGED' and channel='EMAIL'`.execute(db);
+      assert.deepEqual(row.rows[0], { enabled: false, automatic_enabled: false });
+      const created = await sql<{ count: string }>`select count(*)::text count from notifications.notification_channel_policies
+        where notification_type in ('IAM_ACCESS_CHANGED','IAM_TWO_FACTOR_ENABLED') and channel in ('EMAIL','IN_APP')`.execute(db);
+      assert.equal(created.rows[0]?.count, '4');
+    },
+  },
+  '3253_staff_verification_email': {
+    async before(db) {
+      const table = await sql<{ present: string | null }>`select to_regclass('notifications.staff_verification_email_payloads')::text present`.execute(db);
+      assert.equal(table.rows[0]?.present, null);
+    },
+    async after(db) {
+      const table = await sql<{ present: string | null }>`select to_regclass('notifications.staff_verification_email_payloads')::text present`.execute(db);
+      assert.ok(table.rows[0]?.present);
+      const policies = await sql<{ count: string }>`select count(*)::text count from notifications.notification_channel_policies
+        where notification_type in ('IAM_EMAIL_VERIFICATION_CODE','IAM_EMAIL_CHANGE_CODE') and channel='EMAIL'`.execute(db);
+      assert.equal(policies.rows[0]?.count, '2');
+    },
+  },
+  '3254_invitation_sender': {
+    async before(db) {
+      const columns = await sql<{ count: string }>`select count(*)::text count from information_schema.columns
+        where table_schema='iam' and table_name='membership_invitations' and column_name in ('delivery_sender_from','delivery_reply_to')`.execute(db);
+      assert.equal(columns.rows[0]?.count, '0');
+    },
+    async after(db) {
+      const columns = await sql<{ count: string }>`select count(*)::text count from information_schema.columns
+        where table_schema='iam' and table_name='membership_invitations' and column_name in ('delivery_sender_from','delivery_reply_to') and is_nullable='YES'`.execute(db);
+      assert.equal(columns.rows[0]?.count, '2');
+    },
+  },
+  '3255_email_template_versions': {
+    async before(db, organizationId) {
+      const customer = await sql<{ id: string }>`insert into customers.customers(organization_id,customer_number,display_name)
+        values(${organizationId}::uuid,'UPGRADE-EMAIL-CUSTOMER','Upgrade customer') returning id`.execute(db);
+      await sql`insert into notifications.notifications(organization_id,notification_type,recipient_type,customer_id,channel,template_key,template_version,rendered_subject,rendered_body,rendered_html,status,source_domain,source_id)
+        values(${organizationId}::uuid,'ORDER_PLACED','CUSTOMER',${customer.rows[0]!.id}::uuid,'EMAIL','order-received',1,'Earlier subject','Earlier body','<p>Earlier body</p>','DELIVERED','upgrade.fixture',${randomUUID()}::uuid)`.execute(db);
+    },
+    async after(db, organizationId) {
+      const existing = await sql<{ rendered_body: string; template_version: number; email_template_version_id: string | null }>`select rendered_body,template_version,email_template_version_id from notifications.notifications
+        where organization_id=${organizationId}::uuid and source_domain='upgrade.fixture'`.execute(db);
+      assert.deepEqual(existing.rows[0], { rendered_body: 'Earlier body', template_version: 1, email_template_version_id: null });
+      const table = await sql<{ present: string | null }>`select to_regclass('notifications.email_template_versions')::text present`.execute(db);
+      assert.ok(table.rows[0]?.present);
+    },
+  },
+  '3256_review_invitation_delivery': {
+    async before(db) {
+      const table = await sql<{ present: string | null }>`select to_regclass('reviews.invitation_delivery_payloads')::text present`.execute(db);
+      assert.equal(table.rows[0]?.present, null);
+    },
+    async after(db, organizationId) {
+      const table = await sql<{ present: string | null }>`select to_regclass('reviews.invitation_delivery_payloads')::text present`.execute(db);
+      assert.ok(table.rows[0]?.present);
+      const existing = await sql<{ rendered_body: string }>`select rendered_body from notifications.notifications where organization_id=${organizationId}::uuid and source_domain='upgrade.fixture'`.execute(db);
+      assert.equal(existing.rows[0]?.rendered_body, 'Earlier body');
+    },
+  },
   '3248_storefront_announcements': announcementsUpgradeCase,
   '3239_reviewed_cost_posting_authorization': historicalCostAuthorizationUpgradeCase,
   '3238_historical_cost_posting': historicalCostUpgradeCase,

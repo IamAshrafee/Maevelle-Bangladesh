@@ -27,17 +27,17 @@ export function EmailPreviewFrame({
   subject,
   html,
   text,
-  from = 'Maevelle <orders@maevelle.com>',
-  replyTo = 'maevelleBangladesh@gmail.com',
+  from = 'Not available',
+  replyTo = 'Not available',
   recipient,
   intendedRecipient,
   supportEmail,
-  isSampleFixture = false,
+  isSampleFixture,
   fixtureName,
   showBanner = true,
   className,
 }: EmailPreviewFrameProps) {
-  const effectiveRecipient = recipient ?? intendedRecipient ?? 'customer@example.com';
+  const effectiveRecipient = recipient ?? intendedRecipient ?? 'Not available';
   const effectiveReplyTo = supportEmail ?? replyTo;
   const [mode, setMode] = useState<'desktop' | 'mobile' | 'text'>('desktop');
   const [copied, setCopied] = useState(false);
@@ -106,18 +106,18 @@ export function EmailPreviewFrame({
         </div>
 
         <div className="flex items-center gap-2">
-          {isSampleFixture ? (
+          {isSampleFixture === true ? (
             <Badge
               variant="outline"
               className="border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 text-[10px]"
             >
               Sample Fixture {fixtureName ? `· ${fixtureName}` : ''}
             </Badge>
-          ) : (
+          ) : isSampleFixture === false ? (
             <Badge variant="secondary" className="text-[10px]">
               Rendered with Real Order Data
             </Badge>
-          )}
+          ) : null}
 
           {mode === 'text' ? (
             <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={copyText}>

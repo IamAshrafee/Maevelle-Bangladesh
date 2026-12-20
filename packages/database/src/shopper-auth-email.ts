@@ -1,6 +1,9 @@
 import { sql, type Kysely } from 'kysely';
 import { encryptSecret, hmacSha256, type EncryptionKey } from '@maevelle/security';
 import type { DatabaseSchema } from './index.js';
+import { securityEmailCopy, type SecurityEmailKey } from './security-email-copy.js';
+import { securityEmailVersion } from './email-template-versions.js';
+import type { TransactionalEmailCopy } from './email-templates.js';
 
 const templates = {
   SHOPPER_ACCOUNT_VERIFICATION: {
@@ -34,6 +37,7 @@ export type ShopperEmailType = keyof typeof templates;
 export function isShopperEmailType(value: string): value is ShopperEmailType {
   return Object.hasOwn(templates, value);
 }
+export function shopperEmailTemplateKey(type: ShopperEmailType): string { return templates[type].key; }
 
 export const shopperEmailTemplates = Object.values(templates).map((template) => ({
   key: template.key,
@@ -42,33 +46,35 @@ export const shopperEmailTemplates = Object.values(templates).map((template) => 
   description: template.message,
 }));
 
-export function renderShopperAuthEmail(type: ShopperEmailType, link?: string) {
-  const template = templates[type];
+export function renderShopperAuthEmail(type: ShopperEmailType, link?: string, custom?: TransactionalEmailCopy) {
+  const definition = templates[type];
+  const template = custom ?? securityEmailCopy(definition.key as SecurityEmailKey);
+  const escape = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
   if (type === 'SHOPPER_EMAIL_CHANGED_NOTICE')
     return {
-      templateKey: template.key,
+      templateKey: definition.key,
       templateVersion: 1,
       subject: template.subject,
-      text: template.message,
-      html: `<p>${template.message}</p>`,
+      text: `${template.message}\n\nIf you did not make this change, contact Maevelle Support through the Storefront immediately.`,
+      html: `<h1>${escape(template.heading)}</h1><p>${escape(template.message)}</p><p>If you did not make this change, contact Maevelle Support through the Storefront immediately.</p>`,
     };
   const safeLink = link?.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
   const action = safeLink
-    ? `<a href="${safeLink}">${template.action}</a>`
-    : `${template.action} (secure link omitted)`;
+    ? `<a href="${safeLink}">${escape(template.cta)}</a>`
+    : `${escape(template.cta)} (secure link omitted)`;
   const footer =
     'This link expires in 15 minutes. If you did not request this email, you can ignore it.';
   return {
-    templateKey: template.key,
+    templateKey: definition.key,
     templateVersion: 1,
     subject: template.subject,
     text: [
       'Maevelle',
       template.message,
-      link ?? `${template.action} (secure link omitted)`,
+      link ?? `${template.cta} (secure link omitted)`,
       footer,
     ].join('\n\n'),
-    html: `<!doctype html><html><body style="font:16px/1.5 Arial,sans-serif;color:#25211d"><main style="max-width:560px;margin:auto;padding:24px"><h1>${template.subject}</h1><p>${template.message}</p><p>${action}</p><p>${footer}</p></main></body></html>`,
+    html: `<!doctype html><html><body style="font:16px/1.5 Arial,sans-serif;color:#25211d"><main style="max-width:560px;margin:auto;padding:24px"><h1>${escape(template.heading)}</h1><p>${escape(template.message).replace(/\r\n|\r|\n/g, '<br>')}</p><p>${action}</p><p>${footer}</p></main></body></html>`,
   };
 }
 
@@ -96,19 +102,20 @@ export async function enqueueShopperAuthEmail(
     actorId?: string;
   },
 ) {
-  const snapshot = renderShopperAuthEmail(input.type);
   const encrypted = encryptSecret(input.link, input.key);
   const digest = hmacSha256(input.idempotencySecret, input.link);
   return db.transaction().execute(async (tx) => {
+    const version = await securityEmailVersion(tx, input.organizationId, templates[input.type].key);
+    const snapshot = renderShopperAuthEmail(input.type, undefined, version.copy);
     const created = await sql<{ id: string }>`
       insert into notifications.notifications(
         organization_id,notification_type,recipient_type,customer_id,channel,template_key,
-        template_version,rendered_subject,rendered_body,rendered_html,intended_recipient,
+        template_version,email_template_version_id,rendered_subject,rendered_body,rendered_html,intended_recipient,
         category,priority,status,trigger_type,triggered_by_actor_id,idempotency_key,
         queued_at,expires_at,source_domain,source_id
       )
       select ${input.organizationId}::uuid,${input.type},'CUSTOMER',account.customer_id,'EMAIL',
-        ${snapshot.templateKey},1,${snapshot.subject},${snapshot.text},${snapshot.html},
+        ${snapshot.templateKey},${version.version},${version.id}::uuid,${snapshot.subject},${snapshot.text},${snapshot.html},
         shopper.email,'SECURITY','HIGH','QUEUED',${input.actorId ? 'MANUAL' : 'AUTOMATIC'},
         ${input.actorId ?? null}::uuid,${`shopper-auth:${input.organizationId}:${digest}`},
         now(),${input.expiresAt},'shopper_auth',shopper.id

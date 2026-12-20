@@ -1,4 +1,6 @@
 import { sql, type Kysely } from 'kysely';
+import { securityEmailVersion } from './email-template-versions.js';
+import { renderStaffSecurityNotice } from './staff-security-notice.js';
 
 import type { DatabaseSchema } from './index.js';
 
@@ -212,15 +214,22 @@ export async function enqueueMemberSecurityNotification(
     readonly sourceId: string;
   },
 ): Promise<void> {
+  const version = await securityEmailVersion(db, input.organizationId, 'staff-security-notice');
+  const email = renderStaffSecurityNotice(input.subject, input.body, version.copy);
   await sql`
     insert into notifications.notifications (
       organization_id, notification_type, recipient_type, membership_id, channel,
-      rendered_subject, rendered_body, intended_recipient, status, queued_at, source_domain, source_id
+      template_key,template_version,email_template_version_id,rendered_subject,rendered_body,rendered_html,intended_recipient,category,status,queued_at,source_domain,source_id
     )
     select ${input.organizationId}::uuid, ${input.notificationType}, 'MEMBERSHIP',
-      membership.id, requested.channel, ${input.subject}, ${input.body},
+      membership.id, requested.channel,
+      case when requested.channel='EMAIL' then 'staff-security-notice' else null end,
+      case when requested.channel='EMAIL' then ${version.version}::integer else null end,
+      case when requested.channel='EMAIL' then ${version.id}::uuid else null end,
+      ${input.subject}, case when requested.channel='EMAIL' then ${email.text} else ${input.body} end,
+      case when requested.channel='EMAIL' then ${email.html} else null end,
       case when requested.channel = 'EMAIL' then user_record.email else null end,
-      'QUEUED', now(), 'iam', ${input.sourceId}::uuid
+      'SECURITY','QUEUED', now(), 'iam', ${input.sourceId}::uuid
     from (values ('IN_APP'), ('EMAIL')) requested(channel)
     join iam.organization_memberships membership
       on membership.id = ${input.membershipId}::uuid

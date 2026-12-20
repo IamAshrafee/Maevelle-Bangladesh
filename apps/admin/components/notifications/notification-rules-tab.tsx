@@ -21,21 +21,26 @@ import {
 import { apiRequest } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { NotificationPriorityBadge } from './notification-status-badge';
+import { useAdminContext } from '@/components/admin-capabilities';
 
 interface PolicyRecord {
-  readonly notificationType: string;
+  readonly notification_type: string;
   readonly enabled: boolean;
-  readonly automaticEnabled: boolean;
-  readonly manualAllowed: boolean;
+  readonly automatic_enabled: boolean;
+  readonly manual_allowed: boolean;
 }
 
 export function NotificationRulesTab() {
+  const adminContext = useAdminContext();
+  const canManageEmail = adminContext.isOwner || adminContext.capabilities.includes('notifications.manage');
+  const canManageSms = adminContext.isOwner || adminContext.capabilities.includes('notifications.sms.configure_policy');
   const [catalog, setCatalog] = useState<readonly NotificationEventCatalogItemDto[]>([]);
   const [emailPolicies, setEmailPolicies] = useState<Record<string, PolicyRecord>>({});
   const [smsPolicies, setSmsPolicies] = useState<Record<string, PolicyRecord>>({});
   const [loading, setLoading] = useState(true);
   const [updatingType, setUpdatingType] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [policyError, setPolicyError] = useState<string | null>(null);
 
   // Filters
   const [audienceFilter, setAudienceFilter] = useState<'ALL' | 'CUSTOMER' | 'STAFF'>('ALL');
@@ -45,32 +50,31 @@ export function NotificationRulesTab() {
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setPolicyError(null);
     try {
       const [catalogRes, emailPolRes, smsPolRes] = await Promise.all([
         apiRequest<{ data: readonly NotificationEventCatalogItemDto[] }>(
           '/admin/notifications/catalog',
         ),
-        apiRequest<{ data: readonly PolicyRecord[] }>('/admin/email/policies').catch(() => ({
-          data: [],
-        })),
-        apiRequest<{ data: readonly PolicyRecord[] }>('/admin/sms/policies').catch(() => ({
-          data: [],
-        })),
+        apiRequest<{ data: readonly PolicyRecord[] }>('/admin/email/policies').then((value) => ({ value, error: false })).catch(() => ({ value: null, error: true })),
+        apiRequest<{ data: readonly PolicyRecord[] }>('/admin/sms/policies').then((value) => ({ value, error: false })).catch(() => ({ value: null, error: true })),
       ]);
 
       setCatalog(catalogRes.data);
 
       const emailMap: Record<string, PolicyRecord> = {};
-      emailPolRes.data.forEach((p) => {
-        emailMap[p.notificationType] = p;
+      emailPolRes.value?.data.forEach((p) => {
+        emailMap[p.notification_type] = p;
       });
       setEmailPolicies(emailMap);
 
       const smsMap: Record<string, PolicyRecord> = {};
-      smsPolRes.data.forEach((p) => {
-        smsMap[p.notificationType] = p;
+      smsPolRes.value?.data.forEach((p) => {
+        smsMap[p.notification_type] = p;
       });
       setSmsPolicies(smsMap);
+      const unavailable = [emailPolRes.error ? 'email' : null, smsPolRes.error ? 'SMS' : null].filter(Boolean);
+      if (unavailable.length) setPolicyError(`Could not load ${unavailable.join(' and ')} policies. Check your access and try again.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load event catalog.');
     } finally {
@@ -83,56 +87,48 @@ export function NotificationRulesTab() {
   }, [loadData]);
 
   const toggleEmailPolicy = async (notificationType: string, current: boolean) => {
+    const policy = emailPolicies[notificationType];
+    if (!policy) return;
+    setPolicyError(null);
     setUpdatingType(`${notificationType}-EMAIL`);
     try {
-      await apiRequest(`/admin/email/policies/${notificationType}`, {
+      const response = await apiRequest<{ data: PolicyRecord }>(`/admin/email/policies/${notificationType}/enabled`, {
         method: 'PATCH',
         body: JSON.stringify({
           enabled: !current,
-          automaticEnabled: !current,
-          manualAllowed: true,
           reason: `Policy updated via Admin Notification Rules.`,
         }),
       });
       setEmailPolicies((prev) => ({
         ...prev,
-        [notificationType]: {
-          notificationType,
-          enabled: !current,
-          automaticEnabled: !current,
-          manualAllowed: true,
-        },
+        [notificationType]: response.data,
       }));
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to update email policy.');
+      setPolicyError(err instanceof Error ? err.message : 'Failed to update email policy.');
     } finally {
       setUpdatingType(null);
     }
   };
 
   const toggleSmsPolicy = async (notificationType: string, current: boolean) => {
+    const policy = smsPolicies[notificationType];
+    if (!policy) return;
+    setPolicyError(null);
     setUpdatingType(`${notificationType}-SMS`);
     try {
-      await apiRequest(`/admin/sms/policies/${notificationType}`, {
+      const response = await apiRequest<{ data: PolicyRecord }>(`/admin/sms/policies/${notificationType}/enabled`, {
         method: 'PATCH',
         body: JSON.stringify({
           enabled: !current,
-          automaticEnabled: !current,
-          manualAllowed: true,
           reason: `Policy updated via Admin Notification Rules.`,
         }),
       });
       setSmsPolicies((prev) => ({
         ...prev,
-        [notificationType]: {
-          notificationType,
-          enabled: !current,
-          automaticEnabled: !current,
-          manualAllowed: true,
-        },
+        [notificationType]: response.data,
       }));
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to update SMS policy.');
+      setPolicyError(err instanceof Error ? err.message : 'Failed to update SMS policy.');
     } finally {
       setUpdatingType(null);
     }
@@ -173,10 +169,9 @@ export function NotificationRulesTab() {
           Authoritative Event Routing & Channel Policy
         </div>
         <p className="text-xs text-muted-foreground leading-relaxed max-w-3xl">
-          Maevelle separates business domain truth from communication side effects. These rules
-          govern which committed outbox events trigger customer and staff notifications.
-          Security-critical events and mandatory commerce confirmations are strictly locked to
-          protect operations.
+          Review which events can send notifications. Email and SMS switches control the channel;
+          automatic and manual sending choices remain unchanged. Manage detailed options in the
+          Email or SMS workspace.
         </p>
       </div>
 
@@ -263,6 +258,8 @@ export function NotificationRulesTab() {
         </div>
       </div>
 
+      {policyError ? <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">{policyError}</div> : null}
+
       {/* Rules Table */}
       <div className="rounded-lg border border-border bg-card overflow-hidden shadow-2xs">
         {loading ? (
@@ -306,10 +303,8 @@ export function NotificationRulesTab() {
                   const emailPolicy = emailPolicies[item.notificationType];
                   const smsPolicy = smsPolicies[item.notificationType];
 
-                  const emailEnabled = emailPolicy
-                    ? emailPolicy.enabled
-                    : item.audience === 'CUSTOMER';
-                  const smsEnabled = smsPolicy ? smsPolicy.enabled : false;
+                  const emailEnabled = emailPolicy?.enabled ?? false;
+                  const smsEnabled = smsPolicy?.enabled ?? false;
 
                   return (
                     <TableRow
@@ -370,19 +365,20 @@ export function NotificationRulesTab() {
 
                       {/* Email Toggle */}
                       <TableCell className="text-center">
-                        {item.audience === 'CUSTOMER' ? (
+                        {item.audience === 'CUSTOMER' && emailPolicy ? (
                           isSecurityLocked ? (
                             <Badge
                               variant="outline"
                               className="text-[10px] gap-1 text-muted-foreground border-border/80"
                             >
-                              <Lock className="size-2.5" /> Enforced
+                              <Lock className="size-2.5" /> {emailEnabled ? 'Enabled' : 'Disabled'}
                             </Badge>
                           ) : (
                             <div className="flex items-center justify-center gap-1.5">
                               <Switch
+                                aria-label={`Email channel for ${item.notificationType.replaceAll('_', ' ')}`}
                                 checked={emailEnabled}
-                                disabled={updatingType === `${item.notificationType}-EMAIL`}
+                                disabled={!canManageEmail || updatingType === `${item.notificationType}-EMAIL`}
                                 onCheckedChange={() =>
                                   toggleEmailPolicy(item.notificationType, emailEnabled)
                                 }
@@ -396,11 +392,12 @@ export function NotificationRulesTab() {
 
                       {/* SMS Toggle */}
                       <TableCell className="text-center">
-                        {item.audience === 'CUSTOMER' ? (
+                        {item.audience === 'CUSTOMER' && smsPolicy ? (
                           <div className="flex items-center justify-center gap-1.5">
                             <Switch
+                              aria-label={`SMS channel for ${item.notificationType.replaceAll('_', ' ')}`}
                               checked={smsEnabled}
-                              disabled={updatingType === `${item.notificationType}-SMS`}
+                              disabled={!canManageSms || updatingType === `${item.notificationType}-SMS`}
                               onCheckedChange={() =>
                                 toggleSmsPolicy(item.notificationType, smsEnabled)
                               }

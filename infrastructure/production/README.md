@@ -249,19 +249,19 @@ delivered in Resend. Resend reported successful `email.sent` and
 `email.delivered` webhook calls with HTTP 204. The existing shared endpoint
 checks returned HTTP 200 after the change.
 
-The test bypassed Maevelle's notification queue. The production Admin
-test-send endpoint rejects test sends, and the existing password-change
-notification remained queued when last checked. The Admin email controls,
+The test bypassed Maevelle's notification queue. At that time, the production
+Admin test-send endpoint rejected test sends, and the password-change
+notification remained queued. The Admin email controls,
 queue processing and a complete application-generated email still need
 verification before considering the email workflow complete. The queued
-`IAM_PASSWORD_CHANGED` notification has no matching email channel policy
+`IAM_PASSWORD_CHANGED` notification had no matching email channel policy
 in the production database. The database had no email settings overrides at
-the time of the check.
+the time of the check. The later release and tracked test are recorded below.
 
-### Email update being prepared locally
+### Email update and release record
 
-The pending email changes are not yet on the VPS. For their release, first
-inspect the queued security messages: migration 3252 makes previously blocked
+Before this email release, the plan required inspection of queued security
+messages: migration 3252 makes previously blocked
 staff security emails eligible for sending. Take and verify a fresh database
 and media backup, rehearse the migrations on a restored copy, and check the
 other VPS services before and after the release. Do not reset the production
@@ -275,6 +275,39 @@ recorded above; it is not a current recovery point. Migrations 3252–3254 are
 additive and have been exercised on local upgrade and fresh databases. Keep
 the previous application images available and stop the worker during migration
 so the existing queued message cannot start sending unexpectedly.
+
+The attempted release of `571220cb99d839c297ca13bdcfc567aec6075411` was
+paused before stopping services or running migrations because automatic
+approval review could not complete. The protected test-recipient allowlist
+was updated, but the running services still use the previous release. A
+read-only preflight found 100 applied migrations and 3252–3254 pending; one
+queued password-change email was addressed to the approved Owner inbox. The
+four recorded shared services and endpoints passed their baseline checks.
+The new source archive and limited-resource image builds are on the VPS at
+`production/releases/571220cb99d839c297ca13bdcfc567aec6075411`. Their image IDs are:
+
+| Service | Image ID |
+| --- | --- |
+| API | `f27cd1c7c0cad3e51a9f3ba6612d604a7ef6eae6b262065f373e07de2c06a347` |
+| Worker | `90b7f9edbe9868b758c7d88e1c8d9360343785ba447ef582aabe354b9be6ae04` |
+| Admin | `99d1406de3af9e730be53184c6df33f47a1289840460a248c7a4a1f729f6a592` |
+
+Recheck the host, service baseline, queue, image IDs and migration status
+before resuming. Stop the Maevelle worker and API during the controlled
+migration; the old API is schema-compatible if migration needs recovery, but
+keep the worker stopped until the queued-message behavior is reviewed. The
+new allowlist takes effect when the API restarts.
+
+The release was subsequently resumed. Migrations 3252–3254 completed (103
+applied, none pending), and the API, worker, and Admin containers were switched
+to the image IDs above. The initial storefront request timed out during startup;
+the storefront recovered and the public deployment smoke checks then passed.
+The previously queued password-change email reached `DELIVERED` status. All
+four recorded shared service process IDs and all four endpoint checks matched
+the baseline. A controlled synthetic test email sent from Admin reached the
+approved Gmail inbox and its matching provider delivery webhook produced a
+`DELIVERED` notification. A release record is stored in the VPS release
+directory. No fresh production backup was taken, at the owner's request.
 
 Resend credentials are managed in the protected deployment environment, not
 the Admin integration form. After rotating the API key, restart the Maevelle

@@ -6,7 +6,7 @@ import { PageSkeleton } from '@/components/ui/page-shell';
 export const metadata: Metadata = {
   title: 'Email Operations · Maevelle Admin',
   description:
-    'Transactional email operations, activity logs, template previews, policies, and deliverability diagnostics.',
+    'Email delivery, activity, templates, settings, and diagnostics.',
 };
 
 export default function EmailOperationsPage() {

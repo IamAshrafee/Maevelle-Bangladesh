@@ -2,8 +2,34 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
 import { decryptSecret, encryptSecret, type EncryptionKey } from '@maevelle/security';
 import type { DatabaseSchema } from './index.js';
+import type { TransactionalEmailCopy } from './email-templates.js';
+import { securityEmailCopy } from './security-email-copy.js';
+import { securityEmailVersion } from './email-template-versions.js';
 
 export type StaffVerificationEmailType = 'IAM_EMAIL_VERIFICATION_CODE' | 'IAM_EMAIL_CHANGE_CODE';
+
+export function isStaffVerificationEmailType(type: string): type is StaffVerificationEmailType {
+  return type === 'IAM_EMAIL_VERIFICATION_CODE' || type === 'IAM_EMAIL_CHANGE_CODE';
+}
+
+export const staffVerificationEmailTemplates = [
+  { key: 'staff-email-verification-code', version: 1, subject: 'Verify your Maevelle administrator email', description: 'Verification code for a staff email address.' },
+  { key: 'staff-email-change-code', version: 1, subject: 'Confirm your new Maevelle administrator email', description: 'Verification code for a staff email change.' },
+];
+
+export function staffVerificationTemplateKey(type: StaffVerificationEmailType): string {
+  return type === 'IAM_EMAIL_CHANGE_CODE' ? 'staff-email-change-code' : 'staff-email-verification-code';
+}
+
+export function renderStaffVerificationEmail(type: StaffVerificationEmailType, token?: string, custom?: TransactionalEmailCopy) {
+  const template = custom ?? securityEmailCopy(type === 'IAM_EMAIL_CHANGE_CODE' ? 'staff-email-change-code' : 'staff-email-verification-code');
+  const subject = template.subject;
+  const code = token ?? 'Secure code omitted';
+  const text = `${template.heading}\n\n${template.message}\n\nVerification code: ${code}\n\nIf you did not request this code, ignore this email.`;
+  const safeCode = code.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  const escape = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+  return { subject, text, html: `<h1>${escape(template.heading)}</h1><p>${escape(template.message).replace(/\r\n|\r|\n/g, '<br>')}</p><p>Verification code: <strong>${safeCode}</strong></p><p>If you did not request this code, ignore this email.</p>` };
+}
 
 export async function purgeExpiredStaffVerificationEmail(
   db: Kysely<DatabaseSchema>,
@@ -38,17 +64,15 @@ export async function enqueueStaffVerificationEmail(
     encryptionKey: EncryptionKey;
   },
 ) {
-  const subject =
-    input.type === 'IAM_EMAIL_CHANGE_CODE'
-      ? 'Confirm your new Maevelle administrator email'
-      : 'Verify your Maevelle administrator email';
+  const version = await securityEmailVersion(db, input.organizationId, staffVerificationTemplateKey(input.type));
+  const snapshot = renderStaffVerificationEmail(input.type, undefined, version.copy);
   const result = await sql<{ id: string }>`
     insert into notifications.notifications
       (organization_id,notification_type,recipient_type,membership_id,channel,
-       rendered_subject,rendered_body,intended_recipient,category,priority,status,
+       template_key,template_version,email_template_version_id,rendered_subject,rendered_body,intended_recipient,category,priority,status,
        queued_at,expires_at,source_domain,source_id)
     select ${input.organizationId}::uuid,${input.type},'MEMBERSHIP',membership.id,'EMAIL',
-      ${subject},'A verification code is available for this account.',${input.recipient},
+      ${staffVerificationTemplateKey(input.type)},${version.version},${version.id}::uuid,${snapshot.subject},${snapshot.text},${input.recipient},
       'SECURITY','HIGH','QUEUED',now(),${input.expiresAt}::timestamptz,'iam_auth',${input.userId}::uuid
     from iam.organization_memberships membership
     where membership.id=${input.membershipId}::uuid
@@ -75,6 +99,7 @@ export async function readStaffVerificationEmail(
     recipient: string;
     type: StaffVerificationEmailType;
     encryptionKey: EncryptionKey;
+    copy?: TransactionalEmailCopy;
   },
 ) {
   const identifier = `${input.type === 'IAM_EMAIL_CHANGE_CODE' ? 'email-change' : 'email-verification'}:${input.userId}`;
@@ -121,15 +146,5 @@ export async function readStaffVerificationEmail(
     )
       return undefined;
   }
-  const subject =
-    input.type === 'IAM_EMAIL_CHANGE_CODE'
-      ? 'Confirm your new Maevelle administrator email'
-      : 'Verify your Maevelle administrator email';
-  const text = `Your Maevelle verification code is: ${token}\n\nIf you did not request this code, ignore this email.`;
-  const safeToken = token.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-  return {
-    subject,
-    text,
-    html: `<p>Your Maevelle verification code is:</p><p><strong>${safeToken}</strong></p><p>If you did not request this code, ignore this email.</p>`,
-  };
+  return renderStaffVerificationEmail(input.type, token, input.copy);
 }

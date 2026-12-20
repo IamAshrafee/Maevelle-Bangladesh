@@ -750,7 +750,6 @@ export function OrderEmailStatus({ orderId }: OrderEmailStatusProps) {
               html={previewData.html}
               text={previewData.text}
               intendedRecipient={eligibility?.customerEmail}
-              supportEmail="maevelleBangladesh@gmail.com"
               templateKey={previewData.templateKey}
               templateVersion={previewData.templateVersion}
               isSampleFixture={false}

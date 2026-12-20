@@ -18,16 +18,6 @@ import {
 import { Button } from '@/components/ui/button';
 import { RefreshButton } from '@/components/ui/refresh-button';
 import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { apiRequest } from '@/lib/api';
 
 
@@ -51,7 +41,8 @@ interface SmsDiagnostics {
   readonly senderType?: string;
   readonly senderId?: string;
   readonly allowedTestRecipients: readonly string[];
-  readonly deliveryReceiptsSupported: boolean;
+  readonly callbackSupported: boolean;
+  readonly pollingSupported: boolean;
 }
 
 export function NotificationChannelsTab() {
@@ -60,17 +51,6 @@ export function NotificationChannelsTab() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Email Test Send Dialog
-  const [emailTestOpen, setEmailTestOpen] = useState(false);
-  const [testEmailRecipient, setTestEmailRecipient] = useState('');
-  const [sendingEmailTest, setSendingEmailTest] = useState(false);
-  const [emailTestSuccess, setEmailTestSuccess] = useState<string | null>(null);
-
-  // SMS Test Send Dialog
-  const [smsTestOpen, setSmsTestOpen] = useState(false);
-  const [testSmsRecipient, setTestSmsRecipient] = useState('');
-  const [sendingSmsTest, setSendingSmsTest] = useState(false);
-  const [smsTestSuccess, setSmsTestSuccess] = useState<string | null>(null);
 
   const loadDiagnostics = useCallback(async () => {
     setLoading(true);
@@ -81,8 +61,10 @@ export function NotificationChannelsTab() {
         apiRequest<{ data: SmsDiagnostics }>('/admin/sms/diagnostics').catch(() => null),
       ]);
 
-      if (emailRes?.data) setEmailDiag(emailRes.data);
-      if (smsRes?.data) setSmsDiag(smsRes.data);
+      setEmailDiag(emailRes?.data ?? null);
+      setSmsDiag(smsRes?.data ?? null);
+      const unavailable = [!emailRes ? 'Email' : null, !smsRes ? 'SMS' : null].filter(Boolean);
+      if (unavailable.length) setError(`${unavailable.join(' and ')} status could not be loaded. Check your access and try again.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load channel diagnostics.');
     } finally {
@@ -94,76 +76,9 @@ export function NotificationChannelsTab() {
     void loadDiagnostics();
   }, [loadDiagnostics]);
 
-  const handleSendTestEmail = async () => {
-    if (!testEmailRecipient.trim()) return;
-    setSendingEmailTest(true);
-    setEmailTestSuccess(null);
-    try {
-      await apiRequest('/admin/email/test-send', {
-        method: 'POST',
-        body: JSON.stringify({
-          notificationType: 'ORDER_CONFIRMED',
-          testRecipient: testEmailRecipient.trim(),
-          reason: 'Manual test send from Channel Management.',
-        }),
-      });
-      setEmailTestSuccess(`Test email dispatched successfully to ${testEmailRecipient.trim()}.`);
-      setEmailTestOpen(false);
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Test send failed. Verify allow-list permissions.');
-    } finally {
-      setSendingEmailTest(false);
-    }
-  };
-
-  const handleSendTestSms = async () => {
-    if (!testSmsRecipient.trim()) return;
-    setSendingSmsTest(true);
-    setSmsTestSuccess(null);
-    try {
-      await apiRequest('/admin/sms/test-lab', {
-        method: 'POST',
-        body: JSON.stringify({
-          orderId: '00000000-0000-0000-0000-000000000000',
-          notificationType: 'ORDER_CONFIRMED',
-          testRecipient: testSmsRecipient.trim(),
-          scenario: 'DELIVERED',
-          idempotencyKey: `test-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          reason: 'Manual test from Channel Management.',
-        }),
-      });
-      setSmsTestSuccess(`Test SMS dispatched to ${testSmsRecipient.trim()}.`);
-      setSmsTestOpen(false);
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'SMS test dispatch failed.');
-    } finally {
-      setSendingSmsTest(false);
-    }
-  };
-
   return (
     <div className="space-y-6">
       {error ? <ErrorState message={error} /> : null}
-      {/* Notifications Success Feedback */}
-      {(emailTestSuccess || smsTestSuccess) && (
-        <div className="p-3.5 rounded-lg border border-emerald-500/30 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 text-xs flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <span>{emailTestSuccess || smsTestSuccess}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setEmailTestSuccess(null);
-              setSmsTestSuccess(null);
-            }}
-            className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
       {/* Overview Banner */}
       <div className="flex items-center justify-between p-4 rounded-lg border border-border bg-card shadow-2xs">
         <div>
@@ -192,17 +107,19 @@ export function NotificationChannelsTab() {
                   <Mail className="size-4" />
                 </div>
                 <div>
-                  <h4 className="font-semibold text-sm text-foreground">Transactional Email</h4>
-                  <span className="text-[11px] text-muted-foreground">Provider: Resend</span>
+                  <h4 className="font-semibold text-sm text-foreground">Email</h4>
+                  <span className="text-[11px] text-muted-foreground">Provider: {emailDiag?.provider || 'Unknown'}</span>
                 </div>
               </div>
 
-              {emailDiag?.providerConfigured ? (
+              {!emailDiag ? (
+                <Badge variant="outline" className="text-xs">Status unavailable</Badge>
+              ) : emailDiag.providerConfigured ? (
                 <Badge
                   variant="outline"
                   className="border-emerald-500/30 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 text-[11px] gap-1"
                 >
-                  <CheckCircle2 className="size-3" /> Operational
+                  <CheckCircle2 className="size-3" /> Credentials configured
                 </Badge>
               ) : (
                 <Badge variant="outline" className="border-amber-500/30 text-amber-700 text-[11px] gap-1">
@@ -225,19 +142,19 @@ export function NotificationChannelsTab() {
               <div className="flex justify-between items-center py-1">
                 <span className="text-muted-foreground">Reply-To Address:</span>
                 <span className="font-medium text-foreground font-mono text-[11px]">
-                  {emailDiag?.replyTo || 'support@maevelle.com.bd'}
+                  {emailDiag?.replyTo || 'Not available'}
                 </span>
               </div>
               <div className="flex justify-between items-center py-1">
                 <span className="text-muted-foreground">Environment:</span>
                 <Badge variant="outline" className="text-[10px] uppercase font-mono">
-                  {emailDiag?.environment || 'development'}
+                  {emailDiag?.environment || 'Unknown'}
                 </Badge>
               </div>
               <div className="flex justify-between items-center py-1">
                 <span className="text-muted-foreground">Webhook Verification:</span>
                 <span className="text-foreground">
-                  {emailDiag?.webhookConfigured ? 'Active (Svix signatures verified)' : 'Not configured'}
+                  {emailDiag?.webhookConfigured ? 'Signing secret configured' : 'Not configured'}
                 </span>
               </div>
               <div className="flex justify-between items-center py-1">
@@ -250,18 +167,8 @@ export function NotificationChannelsTab() {
           </div>
 
           <div className="flex items-center justify-between pt-3 border-t border-border/60">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                if (emailDiag?.allowedTestRecipients[0]) {
-                  setTestEmailRecipient(emailDiag.allowedTestRecipients[0]);
-                }
-                setEmailTestOpen(true);
-              }}
-              className="h-8 text-xs border-border"
-            >
-              <Send className="size-3.5 mr-1" /> Test Send
+            <Button render={<Link href="/email?tab=test-lab" />} variant="outline" size="sm">
+              <Send className="size-3.5 mr-1" /> Email Test Lab
             </Button>
 
             <Link href="/email">
@@ -288,7 +195,9 @@ export function NotificationChannelsTab() {
                 </div>
               </div>
 
-              {smsDiag?.provider === 'mock' ? (
+              {!smsDiag ? (
+                <Badge variant="outline" className="text-xs">Status unavailable</Badge>
+              ) : smsDiag.provider === 'mock' ? (
                 <Badge
                   variant="outline"
                   className="border-amber-500/30 bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 text-[11px] gap-1"
@@ -300,7 +209,7 @@ export function NotificationChannelsTab() {
                   variant="outline"
                   className="border-emerald-500/30 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400 text-[11px] gap-1"
                 >
-                  <CheckCircle2 className="size-3" /> Operational
+                  <CheckCircle2 className="size-3" /> Provider configured
                 </Badge>
               ) : (
                 <Badge variant="outline" className="border-border text-muted-foreground text-[11px]">
@@ -310,7 +219,7 @@ export function NotificationChannelsTab() {
             </div>
 
             <p className="text-xs text-muted-foreground leading-relaxed">
-              Sends instant dispatch and delivery SMS to mobile phones across Bangladesh (+8801XXXXXXXXX).
+              SMS delivery depends on an enabled channel and a configured provider.
             </p>
 
             <div className="space-y-2 pt-2 border-t border-border/60 text-xs">
@@ -327,7 +236,7 @@ export function NotificationChannelsTab() {
               <div className="flex justify-between items-center py-1">
                 <span className="text-muted-foreground">Delivery Receipts:</span>
                 <span className="text-foreground">
-                  {smsDiag?.deliveryReceiptsSupported ? 'Supported' : 'Status Pollable'}
+                  {!smsDiag ? 'Unknown' : smsDiag.callbackSupported ? 'Callbacks supported' : smsDiag.pollingSupported ? 'Status polling supported' : 'Not available'}
                 </span>
               </div>
               <div className="flex justify-between items-center py-1">
@@ -338,19 +247,9 @@ export function NotificationChannelsTab() {
           </div>
 
           <div className="flex items-center justify-between pt-3 border-t border-border/60">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                if (smsDiag?.allowedTestRecipients[0]) {
-                  setTestSmsRecipient(smsDiag.allowedTestRecipients[0]);
-                }
-                setSmsTestOpen(true);
-              }}
-              className="h-8 text-xs border-border"
-            >
-              <Send className="size-3.5 mr-1" /> Test Send
-            </Button>
+            <Link href="/sms?tab=test-lab" className="text-sm text-primary hover:text-primary-hover">
+              Open SMS Test Lab
+            </Link>
 
             <Link href="/sms">
               <Button variant="ghost" size="sm" className="h-8 text-xs text-primary hover:text-primary-hover gap-1">
@@ -457,113 +356,6 @@ export function NotificationChannelsTab() {
         </div>
       </div>
 
-      {/* Test Email Dialog */}
-      <Dialog open={emailTestOpen} onOpenChange={setEmailTestOpen}>
-        <DialogContent className="sm:max-w-md bg-card border border-border">
-          <DialogHeader>
-            <DialogTitle>Send Test Email</DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground">
-              Dispatches a sample Order Confirmation email via Resend to verify deliverability.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-3 py-2 text-xs">
-            <div>
-              <Label htmlFor="testEmail" className="text-xs">
-                Recipient Email
-              </Label>
-              <Input
-                id="testEmail"
-                type="email"
-                value={testEmailRecipient}
-                onChange={(e) => setTestEmailRecipient(e.target.value)}
-                placeholder="test@example.com"
-                className="mt-1 text-xs"
-              />
-            </div>
-            {emailDiag?.allowedTestRecipients && emailDiag.allowedTestRecipients.length > 0 && (
-              <p className="text-[11px] text-muted-foreground">
-                Allowed test recipients: {emailDiag.allowedTestRecipients.join(', ')}
-              </p>
-            )}
-          </div>
-
-          <DialogFooter className="gap-2 sm:gap-0">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={sendingEmailTest}
-              onClick={() => setEmailTestOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="default"
-              size="sm"
-              disabled={sendingEmailTest || !testEmailRecipient.trim()}
-              onClick={handleSendTestEmail}
-              className="bg-primary hover:bg-primary-hover text-primary-foreground"
-            >
-              {sendingEmailTest ? <Loader2 className="size-3.5 animate-spin mr-1" /> : null}
-              Send Test
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Test SMS Dialog */}
-      <Dialog open={smsTestOpen} onOpenChange={setSmsTestOpen}>
-        <DialogContent className="sm:max-w-md bg-card border border-border">
-          <DialogHeader>
-            <DialogTitle>Send Test SMS</DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground">
-              Dispatches a sample test SMS through the SMS gateway runtime.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-3 py-2 text-xs">
-            <div>
-              <Label htmlFor="testSms" className="text-xs">
-                Recipient Bangladesh Mobile
-              </Label>
-              <Input
-                id="testSms"
-                type="tel"
-                value={testSmsRecipient}
-                onChange={(e) => setTestSmsRecipient(e.target.value)}
-                placeholder="01700000000"
-                className="mt-1 text-xs"
-              />
-            </div>
-            {smsDiag?.allowedTestRecipients && smsDiag.allowedTestRecipients.length > 0 && (
-              <p className="text-[11px] text-muted-foreground">
-                Allowed test recipients: {smsDiag.allowedTestRecipients.join(', ')}
-              </p>
-            )}
-          </div>
-
-          <DialogFooter className="gap-2 sm:gap-0">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={sendingSmsTest}
-              onClick={() => setSmsTestOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="default"
-              size="sm"
-              disabled={sendingSmsTest || !testSmsRecipient.trim()}
-              onClick={handleSendTestSms}
-              className="bg-primary hover:bg-primary-hover text-primary-foreground"
-            >
-              {sendingSmsTest ? <Loader2 className="size-3.5 animate-spin mr-1" /> : null}
-              Send SMS Test
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

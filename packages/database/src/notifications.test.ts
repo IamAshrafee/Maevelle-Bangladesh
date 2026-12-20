@@ -50,6 +50,67 @@ async function fixture(label: string) {
 }
 
 describe('notifications and integrations', () => {
+  it('records unsupported review templates without blocking supported notification channels', async () => {
+    const data = await fixture('review-templates');
+    const event = await sql<{ id: string }>`insert into platform.outbox_events(organization_id,event_type,event_version,aggregate_type,aggregate_id,payload,occurred_at)
+      values(${data.organizationId}::uuid,'reviews.invitation.dispatched',1,'reviews.review_invitation',${crypto.randomUUID()}::uuid,${JSON.stringify({ orderId: data.orderId })}::jsonb,now()) returning id::text`.execute(database.db);
+    await notifications.createNotificationFromOutbox(database.db, Number(event.rows[0]!.id));
+    const messages = await sql<{ channel: string; status: string; skip_reason: string | null }>`select channel,status,skip_reason from notifications.notifications where organization_id=${data.organizationId}::uuid and notification_type='REVIEW_REQUEST'`.execute(database.db);
+    expect(messages.rows.find((row) => row.channel === 'IN_APP')?.status).toBe('QUEUED');
+    expect(messages.rows.filter((row) => row.channel !== 'IN_APP')).toEqual(expect.arrayContaining([
+      expect.objectContaining({ channel: 'EMAIL', status: 'NOT_APPLICABLE', skip_reason: 'TEMPLATE_NOT_CONFIGURED' }),
+      expect.objectContaining({ channel: 'SMS', status: 'NOT_APPLICABLE', skip_reason: 'TEMPLATE_NOT_CONFIGURED' }),
+    ]));
+    await expect(notifications.previewOrderEmail(database.db, { organizationId: data.organizationId, notificationType: 'REVIEW_REQUEST', options: { storefrontBaseUrl: 'https://example.test', supportEmail: 'support@example.test' } })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  });
+  it('publishes and restores organization-specific order email versions without changing previous messages', async () => {
+    const data = await fixture('email-versions');
+    const other = await fixture('email-versions-other');
+    const email = `template-operator-${crypto.randomUUID()}@example.test`;
+    const actor = await sql<{ id: string }>`insert into iam.users(name,email,email_normalized)
+      values('Template operator',${email},${email}) returning id`.execute(database.db);
+    const actorId = actor.rows[0]!.id;
+    const base = (await notifications.listOrderEmailTemplateVersions(database.db, data.organizationId, 'order-received')).defaultCopy;
+    const first = await notifications.createOrderEmailTemplateDraft(database.db, { organizationId: data.organizationId, actorId, key: 'order-received', copy: { ...base, heading: 'Our first message' } });
+    const options = { storefrontBaseUrl: 'https://example.test', supportEmail: 'support@example.test' };
+    const draftPreview = await notifications.previewOrderEmail(database.db, { organizationId: data.organizationId, notificationType: 'ORDER_PLACED', previewVersionId: first.id, options });
+    expect(draftPreview.html).toContain('Our first message');
+    expect((await notifications.previewOrderEmail(database.db, { organizationId: data.organizationId, notificationType: 'ORDER_PLACED', options })).html).not.toContain('Our first message');
+    await expect(notifications.publishOrderEmailTemplateVersion(database.db, { organizationId: other.organizationId, actorId, key: 'order-received', versionId: first.id, reason: 'Not our version' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await notifications.publishOrderEmailTemplateVersion(database.db, { organizationId: data.organizationId, actorId, key: 'order-received', versionId: first.id, reason: 'Publish first version' });
+    await notifications.createNotificationFromOutbox(database.db, data.eventId);
+    const manual = await notifications.createManualOrderEmail(database.db, { organizationId: data.organizationId, orderId: data.orderId, notificationType: 'ORDER_PLACED', actorId, idempotencyKey: 'template-manual-1', reason: 'Check published template', options });
+    const test = await notifications.sendTestEmail(database.db, { organizationId: data.organizationId, orderId: data.orderId, notificationType: 'ORDER_PLACED', actorId, testRecipient: 'owner@example.test', options });
+    const manualAndTest = await sql<{ id: string; email_template_version_id: string; rendered_html: string }>`select id,email_template_version_id,rendered_html from notifications.notifications where id in (${manual.id}::uuid,${test.id}::uuid)`.execute(database.db);
+    expect(manualAndTest.rows).toHaveLength(2);
+    expect(manualAndTest.rows.every((row) => row.email_template_version_id === first.id && row.rendered_html.includes('Our first message'))).toBe(true);
+    const history = await notifications.listNotificationHistory(database.db, { organizationId: data.organizationId, page: 1, pageSize: 1, search: 'order_placed' });
+    expect(history.pagination.totalItems).toBeGreaterThan(1);
+    const pastEnd = await notifications.listNotificationHistory(database.db, { organizationId: data.organizationId, page: 999, pageSize: 1, search: 'order_placed' });
+    expect(pastEnd.data).toHaveLength(0);
+    expect(pastEnd.pagination.totalItems).toBe(history.pagination.totalItems);
+    const isolatedHistory = await notifications.listNotificationHistory(database.db, { organizationId: other.organizationId, page: 1, pageSize: 25, search: manual.id });
+    expect(isolatedHistory.pagination.totalItems).toBe(0);
+    await sql`update notifications.notifications set status='FAILED' where id=${manual.id}::uuid`.execute(database.db);
+    expect((await notifications.getNotificationDetail(database.db, data.organizationId, manual.id)).canRetry).toBe(false);
+    const issues = await notifications.listNotificationHistory(database.db, { organizationId: data.organizationId, page: 1, pageSize: 1, issuesOnly: true });
+    expect(issues.pagination.totalItems).toBe(1);
+    expect(issues.data[0]?.id).toBe(manual.id);
+    const second = await notifications.createOrderEmailTemplateDraft(database.db, { organizationId: data.organizationId, actorId, key: 'order-received', copy: { ...base, heading: 'Our second message' } });
+    await notifications.publishOrderEmailTemplateVersion(database.db, { organizationId: data.organizationId, actorId, key: 'order-received', versionId: second.id, reason: 'Publish second version' });
+    const repeated = await notifications.createManualOrderEmail(database.db, { organizationId: data.organizationId, orderId: data.orderId, notificationType: 'ORDER_PLACED', actorId, idempotencyKey: 'template-manual-1', reason: 'Retry original request', options });
+    expect(repeated).toMatchObject({ id: manual.id, created: false });
+    await expect(notifications.createManualOrderEmail(database.db, { organizationId: data.organizationId, orderId: data.orderId, notificationType: 'ORDER_PLACED', actorId, idempotencyKey: 'template-manual-1', reason: 'Different recipient', recipientOverride: 'different@example.test', options })).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect((await notifications.previewOrderEmail(database.db, { organizationId: data.organizationId, notificationType: 'ORDER_PLACED', options })).html).toContain('Our second message');
+    expect((await notifications.previewOrderEmail(database.db, { organizationId: other.organizationId, notificationType: 'ORDER_PLACED', options })).html).not.toContain('Our second message');
+    const snapshot = await sql<{ rendered_html: string; email_template_version_id: string }>`select rendered_html,email_template_version_id from notifications.notifications where organization_id=${data.organizationId}::uuid and channel='EMAIL' and source_event_id is not null`.execute(database.db);
+    expect(snapshot.rows[0]).toMatchObject({ email_template_version_id: first.id });
+    expect(snapshot.rows[0]!.rendered_html).toContain('Our first message');
+    await notifications.publishOrderEmailTemplateVersion(database.db, { organizationId: data.organizationId, actorId, key: 'order-received', versionId: first.id, reason: 'Restore previous wording' });
+    const versions = await notifications.listOrderEmailTemplateVersions(database.db, data.organizationId, 'order-received');
+    expect(versions.versions.find((version) => version.id === first.id)?.status).toBe('PUBLISHED');
+    expect(versions.versions.find((version) => version.id === second.id)?.status).toBe('SUPERSEDED');
+  });
   it('keeps other notifications working when the organization sender is invalid', async () => {
     const data = await fixture('invalid-sender');
     await sql`insert into settings.runtime_settings(organization_id,module,setting_key,value_json)
@@ -645,6 +706,7 @@ describe('notifications and integrations', () => {
       errorCode: 'RESEND_NETWORK_ERROR',
       retryable: true,
     });
+    expect((await notifications.getNotificationDetail(database.db, data.organizationId, manualResult.id)).canRetry).toBe(true);
     await notifications.retryEmailNotification(database.db, {
       organizationId: data.organizationId,
       notificationId: manualResult.id,
@@ -758,6 +820,12 @@ describe('notifications and integrations', () => {
     expect(fixturePreview.html).toContain('<!DOCTYPE html');
     expect(fixturePreview.text).toContain('Maevelle');
     expect(fixturePreview.availableFixtures?.length).toBeGreaterThan(3);
+    await expect(notifications.previewOrderEmail(database.db, {
+      organizationId: data.organizationId,
+      notificationType: 'ORDER_CONFIRMED',
+      fixtureKey: 'not-a-sample',
+      options,
+    })).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
 
     // 2. Real order preview
     const orderPreview = await notifications.previewOrderEmail(database.db, {
@@ -872,6 +940,31 @@ describe('notifications and integrations', () => {
         })
       ).data,
     ).toHaveLength(0);
+  });
+
+  it('honors optional staff inbox preferences without allowing required alerts to be muted', async () => {
+    const data = await fixture('staff-preferences');
+    const email = `staff-pref-${crypto.randomUUID()}@example.test`;
+    const user = await sql<{ id: string }>`insert into iam.users(name,email,email_normalized) values('Staff preference',${email},${email}) returning id`.execute(database.db);
+    const membership = await sql<{ id: string }>`insert into iam.organization_memberships(organization_id,user_id,membership_type,status,activated_at)
+      values(${data.organizationId}::uuid,${user.rows[0]!.id}::uuid,'OWNER','ACTIVE',now()) returning id`.execute(database.db);
+    const recipientId = membership.rows[0]!.id;
+    await expect(notifications.setNotificationPreference(database.db, { organizationId: data.organizationId, recipientType: 'MEMBERSHIP', recipientId, notificationType: 'ORDER_AWAITING_REVIEW', channel: 'IN_APP', enabled: false })).rejects.toMatchObject({ code: 'CONFLICT' });
+    await notifications.setNotificationPreference(database.db, { organizationId: data.organizationId, recipientType: 'MEMBERSHIP', recipientId, notificationType: 'MESSAGING_FOLLOW_UP_DUE', channel: 'IN_APP', enabled: false });
+    const makeEvent = async () => (await sql<{ id: string }>`insert into platform.outbox_events(organization_id,event_type,event_version,aggregate_type,aggregate_id,payload,occurred_at)
+      values(${data.organizationId}::uuid,'messaging.follow_up.due.v1',1,'messaging.conversation',${crypto.randomUUID()}::uuid,'{}'::jsonb,now()) returning id::text`.execute(database.db)).rows[0]!.id;
+    await notifications.createNotificationFromOutbox(database.db, Number(await makeEvent()));
+    expect((await notifications.listRecipientInboxPage(database.db, { organizationId: data.organizationId, membershipId: recipientId, page: 1, pageSize: 20 })).data).toHaveLength(0);
+    await notifications.setNotificationPreference(database.db, { organizationId: data.organizationId, recipientType: 'MEMBERSHIP', recipientId, notificationType: 'MESSAGING_FOLLOW_UP_DUE', channel: 'IN_APP', enabled: true });
+    await notifications.createNotificationFromOutbox(database.db, Number(await makeEvent()));
+    expect((await notifications.listRecipientInboxPage(database.db, { organizationId: data.organizationId, membershipId: recipientId, page: 1, pageSize: 20 })).data).toEqual([expect.objectContaining({ notification_type: 'MESSAGING_FOLLOW_UP_DUE' })]);
+    const found = await notifications.listRecipientInboxPage(database.db, { organizationId: data.organizationId, membershipId: recipientId, page: 1, pageSize: 1, search: 'follow-up' });
+    expect(found.pagination.totalItems).toBe(1);
+    const pastEnd = await notifications.listRecipientInboxPage(database.db, { organizationId: data.organizationId, membershipId: recipientId, page: 2, pageSize: 1, search: 'follow-up' });
+    expect(pastEnd.pagination.totalItems).toBe(1);
+    expect(pastEnd.data).toHaveLength(0);
+    const differentMember = await notifications.listRecipientInboxPage(database.db, { organizationId: data.organizationId, membershipId: crypto.randomUUID(), page: 1, pageSize: 20, search: 'follow-up' });
+    expect(differentMember.pagination.totalItems).toBe(0);
   });
 
   it('blocks blind retry when an email provider outcome is unknown', async () => {

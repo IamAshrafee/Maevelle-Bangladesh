@@ -186,6 +186,8 @@ export const migrations = {
   '3252_iam_email_policies': iamEmailPolicies,
   '3253_staff_verification_email': staffVerificationEmail,
   '3254_invitation_sender': invitationSender,
+  '3255_email_template_versions': emailTemplateVersions,
+  '3256_review_invitation_delivery': reviewInvitationDelivery,
 } satisfies Record<string, Migration>;
 
 export const migrationProvider: MigrationProvider = {
@@ -208,6 +210,8 @@ import * as shopperSupport from './3251_shopper_support.js';
 import * as iamEmailPolicies from './3252_iam_email_policies.js';
 import * as staffVerificationEmail from './3253_staff_verification_email.js';
 import * as invitationSender from './3254_invitation_sender.js';
+import * as emailTemplateVersions from './3255_email_template_versions.js';
+import * as reviewInvitationDelivery from './3256_review_invitation_delivery.js';
 import * as shopperProfileSecurity from './3250_shopper_profile_security.js';
 import * as pendingFinanceCommands from './3246_pending_finance_commands.js';
 import * as financialEvidence from './3245_financial_evidence.js';

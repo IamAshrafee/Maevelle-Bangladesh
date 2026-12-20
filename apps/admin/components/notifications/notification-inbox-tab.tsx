@@ -39,11 +39,13 @@ export function NotificationInboxTab({ onUnreadCountChanged }: NotificationInbox
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [category, setCategory] = useState<string>('ALL');
   const [search, setSearch] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize] = useState(20);
   const [totalItems, setTotalItems] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [unreadCount, setUnreadCount] = useState(0);
+  const requestSequence = React.useRef(0);
 
   // Drawer inspection
   const [selectedNotificationId, setSelectedNotificationId] = useState<string | null>(null);
@@ -51,6 +53,7 @@ export function NotificationInboxTab({ onUnreadCountChanged }: NotificationInbox
   const [markingAll, setMarkingAll] = useState(false);
 
   const loadInbox = useCallback(async () => {
+    const requestId = ++requestSequence.current;
     setLoading(true);
     setError(null);
     try {
@@ -59,6 +62,7 @@ export function NotificationInboxTab({ onUnreadCountChanged }: NotificationInbox
         pageSize: String(pageSize),
         ...(unreadOnly ? { unreadOnly: 'true' } : {}),
         ...(category !== 'ALL' ? { category } : {}),
+        ...(appliedSearch.trim() ? { search: appliedSearch.trim() } : {}),
       });
 
       const res = await apiRequest<{
@@ -67,18 +71,23 @@ export function NotificationInboxTab({ onUnreadCountChanged }: NotificationInbox
         unreadCount?: number;
       }>(`/admin/notifications/inbox?${query.toString()}`);
 
-      setItems(res.data);
-      setTotalItems(res.pagination.totalItems);
-      setTotalPages(res.pagination.totalPages);
-      if (typeof res.unreadCount === 'number') {
-        setUnreadCount(res.unreadCount);
+      if (requestId === requestSequence.current) {
+        setItems(res.data);
+        setTotalItems(res.pagination.totalItems);
+        setTotalPages(res.pagination.totalPages);
+        if (typeof res.unreadCount === 'number') setUnreadCount(res.unreadCount);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load inbox notifications.');
+      if (requestId === requestSequence.current) setError(err instanceof Error ? err.message : 'Failed to load inbox notifications.');
     } finally {
-      setLoading(false);
+      if (requestId === requestSequence.current) setLoading(false);
     }
-  }, [category, page, pageSize, unreadOnly]);
+  }, [appliedSearch, category, page, pageSize, unreadOnly]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => { setPage(1); setAppliedSearch(search); }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     void loadInbox();
@@ -88,15 +97,10 @@ export function NotificationInboxTab({ onUnreadCountChanged }: NotificationInbox
     e?.stopPropagation();
     try {
       await apiRequest(`/admin/notifications/${id}/read`, { method: 'POST' });
-      setItems((prev) =>
-        prev.map((item) =>
-          item.id === id ? { ...item, status: 'READ', read_at: new Date().toISOString() } : item,
-        ),
-      );
-      setUnreadCount((c) => Math.max(0, c - 1));
+      await loadInbox();
       onUnreadCountChanged?.();
-    } catch {
-      // Ignore error
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not mark this notification as read.');
     }
   };
 
@@ -104,13 +108,10 @@ export function NotificationInboxTab({ onUnreadCountChanged }: NotificationInbox
     setMarkingAll(true);
     try {
       await apiRequest('/admin/notifications/inbox/read-all', { method: 'POST' });
-      setItems((prev) =>
-        prev.map((item) => ({ ...item, status: 'READ', read_at: new Date().toISOString() })),
-      );
-      setUnreadCount(0);
+      await loadInbox();
       onUnreadCountChanged?.();
-    } catch {
-      // Ignore error
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not mark notifications as read.');
     } finally {
       setMarkingAll(false);
     }
@@ -121,18 +122,7 @@ export function NotificationInboxTab({ onUnreadCountChanged }: NotificationInbox
     setDrawerOpen(true);
   };
 
-  const filteredItems = React.useMemo(() => {
-    if (!search.trim()) return items;
-    const term = search.toLowerCase().trim();
-    return items.filter(
-      (item) =>
-        item.rendered_subject?.toLowerCase().includes(term) ||
-        item.rendered_body.toLowerCase().includes(term) ||
-        item.notification_type.toLowerCase().includes(term) ||
-        item.source_domain.toLowerCase().includes(term) ||
-        item.source_id.toLowerCase().includes(term),
-    );
-  }, [items, search]);
+  const filteredItems = items;
 
   return (
     <div className="space-y-4">
@@ -197,6 +187,7 @@ export function NotificationInboxTab({ onUnreadCountChanged }: NotificationInbox
               type="search"
               placeholder="Search notifications…"
               value={search}
+              maxLength={120}
               onChange={(e) => setSearch(e.target.value)}
               className="h-8 pl-8 text-xs bg-card"
             />
