@@ -55,6 +55,7 @@ export function registerCatalogProductTypeRoutes(
           version: Type.Integer({ minimum: 1 }),
           name: Type.String({ minLength: 1, maxLength: 120 }),
           status,
+          primaryCategoryId: Type.Optional(Type.Union([uuid, Type.Null()])),
         }),
       },
     },
@@ -71,6 +72,7 @@ export function registerCatalogProductTypeRoutes(
           version: number;
           name: string;
           status: CatalogDefinitionStatus;
+          primaryCategoryId?: string | null;
         };
         await updateManagedCatalogProductType(database.db, {
           ...context,
@@ -78,6 +80,9 @@ export function registerCatalogProductTypeRoutes(
           expectedVersion: body.version,
           name: body.name,
           status: body.status,
+          ...(body.primaryCategoryId !== undefined
+            ? { primaryCategoryId: body.primaryCategoryId }
+            : {}),
         });
         return reply.code(204).send();
       } catch (error) {

@@ -249,6 +249,7 @@ export function registerCatalogRoutes(
         body: Type.Object({
           code: Type.String({ pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$' }),
           name: Type.String({ minLength: 1 }),
+          primaryCategoryId: Type.Optional(Type.Union([organizationIdParameter, Type.Null()])),
         }),
       },
     },
@@ -259,7 +260,7 @@ export function registerCatalogRoutes(
         return reply.code(201).send({
           data: await createManagedCatalogProductType(database.db, {
             ...context,
-            ...(request.body as { code: string; name: string }),
+            ...(request.body as { code: string; name: string; primaryCategoryId?: string | null }),
           }),
         });
       } catch (error) {

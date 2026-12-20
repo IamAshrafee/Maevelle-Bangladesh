@@ -1,8 +1,8 @@
 'use client';
 
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 
-import type { CatalogDefinitionStatusDto } from '@maevelle/contracts';
+import type { CatalogCategoryChoiceDto, CatalogDefinitionStatusDto } from '@maevelle/contracts';
 
 import {
   classificationRequest,
@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/sheet';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { NativeSelect } from '@/components/ui/native-select';
 import {
   Select,
   SelectContent,
@@ -45,10 +46,29 @@ export function ProductTypeDialog(props: {
   const [code, setCode] = useState(item?.code ?? '');
   const [codeEdited, setCodeEdited] = useState(Boolean(item));
   const [status, setStatus] = useState<CatalogDefinitionStatusDto>(item?.status ?? 'ACTIVE');
+  const [categoryId, setCategoryId] = useState(item?.primaryCategoryId ?? '');
+  const [categories, setCategories] = useState<readonly CatalogCategoryChoiceDto[]>([]);
+  const [categoryError, setCategoryError] = useState('');
+  const [categoryLoading, setCategoryLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    classificationRequest<readonly CatalogCategoryChoiceDto[]>('/admin/catalog/categories')
+      .then((choices) => {
+        if (active) setCategories(choices);
+      })
+      .catch(() => {
+        if (active) setCategoryError('Categories could not be loaded. Close this form and try again.');
+      })
+      .finally(() => {
+        if (active) setCategoryLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
 
   const isDirty = item
-    ? name !== item.name || status !== item.status
-    : Boolean(name.trim() || code.trim());
+    ? name !== item.name || status !== item.status || categoryId !== (item.primaryCategoryId ?? '')
+    : Boolean(name.trim() || code.trim() || categoryId);
 
   const { handleOpenChange, discardConfirmDialog } = useFormDialogLifecycle({
     isDirty,
@@ -66,11 +86,16 @@ export function ProductTypeDialog(props: {
         item
           ? classificationRequest<void>(`/admin/catalog/product-types/${item.id}`, {
               method: 'PATCH',
-              body: JSON.stringify({ version: item.version, name, status }),
+              body: JSON.stringify({
+                version: item.version, name, status,
+                ...(categoryId !== (item.primaryCategoryId ?? '')
+                  ? { primaryCategoryId: categoryId || null }
+                  : {}),
+              }),
             })
           : classificationRequest('/admin/catalog/product-types', {
               method: 'POST',
-              body: JSON.stringify({ name, code }),
+              body: JSON.stringify({ name, code, primaryCategoryId: categoryId || null }),
             }),
       code.trim(),
     );
@@ -122,6 +147,27 @@ export function ProductTypeDialog(props: {
                 />
                 <p className="text-xs text-muted-foreground">
                   Permanent integration key. It cannot be changed after creation.
+                </p>
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="product-type-category">Primary category</Label>
+                <NativeSelect
+                  className="w-full"
+                  id="product-type-category"
+                  disabled={categoryLoading || Boolean(categoryError)}
+                  value={categoryId}
+                  onChange={(event) => setCategoryId(event.target.value)}
+                >
+                  <option value="">No primary category</option>
+                  {categoryId && !categories.some((category) => category.id === categoryId) ? (
+                    <option value={categoryId}>Current category is unavailable</option>
+                  ) : null}
+                  {categories.map((category) => (
+                    <option key={category.id} value={category.id}>{category.path}</option>
+                  ))}
+                </NativeSelect>
+                <p className="text-xs text-muted-foreground">
+                  {categoryError || (categoryLoading ? 'Loading categories…' : 'Suggest this category when creating a product of this type.')}
                 </p>
               </div>
               {item ? (
