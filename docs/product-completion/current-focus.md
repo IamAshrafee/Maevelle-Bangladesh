@@ -333,4 +333,6 @@ SMS are implemented locally with mock delivery; a real SMS provider is still nee
 staff security email wording is owner-managed while event details and safety guidance remain
 required. Selected Admin screens were checked locally at desktop and mobile widths. Older invitation
 events may contain plaintext review tokens and need a target-specific recovery
-and retention review. These latest changes are not deployed.
+and retention review. Release 97e14552 is deployed; the production preflight found
+no old review invitation events and no orders. See the production release record
+for verification and remaining live provider checks.

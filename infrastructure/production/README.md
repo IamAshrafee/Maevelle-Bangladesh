@@ -309,6 +309,25 @@ approved Gmail inbox and its matching provider delivery webhook produced a
 `DELIVERED` notification. A release record is stored in the VPS release
 directory. No fresh production backup was taken, at the owner's request.
 
+### Email and notifications workspace release
+
+On 20 December 2026, release `97e14552daa8b0630f1abfeaa564bd2d932bc016`
+was deployed to the API, worker, and Admin. Migrations 3255 and 3256 completed;
+105 migrations were applied with none pending. The release record and previous
+Maevelle service configurations are in the corresponding VPS release directory.
+The owner declined a fresh production backup; the earlier backup is not current.
+Before deployment, the database had no orders and no legacy review-invitation
+events. The previous worker must not be restarted without addressing its older
+review-invitation behavior; image rollback does not reverse migrations.
+
+The first public smoke checks encountered temporary storefront errors while the
+API started. The subsequent full smoke checks passed. The Storefront and Admin
+sign-in screens rendered in a browser. The shared website and a protected client
+backend endpoint returned their pre-deployment status codes, and shared service
+process IDs were unchanged. The worker started normally. This release did not
+include a new production email send test or authenticated Admin workflow check;
+live SMS requires a real provider.
+
 Resend credentials are managed in the protected deployment environment, not
 the Admin integration form. After rotating the API key, restart the Maevelle
 worker. After rotating the webhook signing secret, restart the Maevelle API and

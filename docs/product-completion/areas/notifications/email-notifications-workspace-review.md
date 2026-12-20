@@ -9,7 +9,8 @@ The rule controls now use the actual API fields, report loading failures, and
 change the channel switch without overwriting the automatic or manual flags.
 Template previews report errors and use the selected sample or order; channel
 and sender labels no longer present assumptions as delivery evidence. The SMS
-card links to the existing test lab. These changes have not been deployed.
+card links to the existing test lab. These changes were deployed in release
+`97e14552daa8b0630f1abfeaa564bd2d932bc016`; see the production guide for checks.
 
 Local migration 3255 introduces versioned plain-text copy for the seven order
 email templates. The trusted layout remains code-defined. Draft preview,
@@ -61,8 +62,8 @@ These checks used synthetic data; broader device and production acceptance remai
 open. SMS still needs a real provider to be selected and integrated before live
 SMS can be enabled.
 
-For a future release, apply migrations 3255 and 3256 once before starting the updated
-API or Worker. Older application images can read the additive schema, but they
+Production applied migrations 3255 and 3256 once before starting the updated
+API and Worker. Older application images can read the additive schema, but they
 ignore published custom order copy when creating new messages. A rollback to
 an older Worker therefore sends built-in order copy for newly created messages and
 may render queued security emails with built-in copy. Already queued order emails
@@ -70,8 +71,8 @@ retain their saved rendered content. Preserve the
 database and media volumes, verify other services, and record the actual release
 and health checks. Older workers also create review invitation events with
 plaintext tokens and cannot deliver the new protected invitations; disable that
-job or restore a compatible worker during rollback. No VPS deployment was
-performed for this work.
+job or restore a compatible worker during rollback. Production migration and
+verification details are recorded in the production guide.
 
 ## Intended distinction
 
