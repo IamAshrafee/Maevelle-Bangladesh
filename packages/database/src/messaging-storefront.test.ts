@@ -66,6 +66,29 @@ async function issueVisitor() {
 }
 
 describe('storefront website chat', () => {
+  it('shows a website conversation in the inbox only after the first visitor message', async () => {
+    const { issued, visitor } = await issueVisitor();
+    const inbox = () =>
+      messaging.listConversations(database.db, {
+        organizationId,
+        membershipId,
+        access: 'ALL',
+        search: issued.conversation.id,
+      });
+
+    expect((await inbox()).data).toHaveLength(0);
+    await messaging.sendVisitorMessage(database.db, {
+      visitor,
+      conversationId: issued.conversation.id,
+      idempotencyKey: crypto.randomUUID(),
+      clientMessageId: crypto.randomUUID(),
+      text: 'Hello',
+    });
+    expect((await inbox()).data.map((conversation) => conversation.id)).toEqual([
+      issued.conversation.id,
+    ]);
+  });
+
   it('resumes a durable visitor and converges concurrent starts on one active conversation', async () => {
     const { issued, visitor } = await issueVisitor();
     const resumed = await messaging.createOrResumeVisitorSession(database.db, {

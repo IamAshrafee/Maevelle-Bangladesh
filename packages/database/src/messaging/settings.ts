@@ -526,7 +526,7 @@ export async function processMessagingAssignmentRules(db: Db, limit = 25): Promi
     conversation_id: string;
     channel_kind: string;
     priority: string;
-  }>`select conversation.organization_id,conversation.id conversation_id,conversation.channel_kind,conversation.priority from messaging.conversations conversation where conversation.assignee_membership_id is null and conversation.status in ('NEW','OPEN') and exists(select 1 from messaging.assignment_rules rule where rule.organization_id=conversation.organization_id and rule.is_enabled) order by conversation.created_at,conversation.id limit ${Math.min(Math.max(limit, 1), 100)}`.execute(
+  }>`select conversation.organization_id,conversation.id conversation_id,conversation.channel_kind,conversation.priority from messaging.conversations conversation where conversation.assignee_membership_id is null and conversation.status in ('NEW','OPEN') and (conversation.channel_kind<>'WEBSITE' or conversation.last_inbound_at is not null) and exists(select 1 from messaging.assignment_rules rule where rule.organization_id=conversation.organization_id and rule.is_enabled) order by conversation.created_at,conversation.id limit ${Math.min(Math.max(limit, 1), 100)}`.execute(
     db,
   );
   let applied = 0;

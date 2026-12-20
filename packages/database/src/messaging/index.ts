@@ -456,6 +456,7 @@ export async function listConversations(
     );
   const result = await sql<ConversationRow>`${conversationSelect}${input.membershipId}::uuid
     where c.organization_id=${input.organizationId}::uuid and ${allowed}
+      and (c.channel_kind<>'WEBSITE' or c.last_inbound_at is not null)
       and (${input.status ?? null}::text is null or c.status=${input.status ?? null})
       and (${input.channelKind ?? null}::text is null or cc.channel_kind=${input.channelKind ?? null})
       and (${input.priority ?? null}::text is null or c.priority=${input.priority ?? null})
