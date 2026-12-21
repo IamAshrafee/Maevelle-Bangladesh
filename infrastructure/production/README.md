@@ -4,6 +4,103 @@ These templates target `maevelle.bd` and rootless Podman 4.9 on the shared VPS.
 The private network uses `10.89.42.0/24`, with Caddy on `10.89.42.10`. Check
 for overlap before installing. Host Nginx reaches Caddy through a Unix socket.
 
+## Routine production release
+
+Use this procedure for "deploy", "deploy all the changes", or equivalent
+requests to release the current Maevelle work. The production target is
+`https://maevelle.bd`. The DuckDNS staging environment was retired.
+CircleCI checks the candidate and builds verification images. The live VPS
+release uses the steps below.
+
+### 1. Identify what will ship
+
+- Run `git status --short --branch` and inspect the branch, commits, staged
+  and unstaged diffs, and relevant untracked files. For "all changes",
+  include the intended current project work. Review unrelated edits, local
+  data, secrets, and generated files before selecting the release. Build
+  from one reviewed commit so its full SHA identifies the exact source.
+- Verify the SSH target using the approved host key. Use the existing
+  administrator account for SSH and `maevelle-prod` for application commands.
+  The Git-ignored `var/releases/production-operator-notes.md` may be present
+  on the operator's machine. If access or the shared-service baseline is
+  missing, obtain it through the operator's private handoff.
+- Use the [VPS access commands](#everyday-vps-access) below. Inspect the
+  running image for each service, its revision label, the installed Quadlet
+  files, and the records in `/home/maevelle-prod/production/releases`.
+  For example, `maevelle_run podman inspect --format '{{.Image}}' maevelle-prod-api`
+  shows the API container's image ID. Check services individually because
+  past releases updated different subsets.
+- Compare the candidate against the live revisions for API, Worker, Admin
+  and Storefront. Include dependencies and contracts that affect each image.
+  A Git push, a CI pass, and the most recent runbook entry give different
+  evidence. The running containers establish what is live.
+
+### 2. Prepare the release
+
+- Record service status and HTTP responses for the existing websites and
+  client backends before starting. Keep the current Maevelle image IDs,
+  rendered units, and migration status available for recovery.
+- Run the candidate's relevant checks. Use the matching
+  [Dockerfiles](../docker/) and the build pattern in
+  [the CI image check](../../scripts/ci-verify-images.sh), including the
+  `linux/amd64` target and `org.opencontainers.image.revision` label.
+  Build away from the VPS when practical. Earlier releases built on the VPS
+  from a verified source archive when transfer was too slow, with a separate
+  build service limited to one CPU and 3 GiB of memory.
+- Load or pull the images into `maevelle-prod`'s Podman storage. Verify each
+  image's revision and record its immutable digest or full local image ID.
+  If the release includes migrations, review the migration status using the
+  candidate API image. Define `maevelle_run` using the [VPS access
+  instructions](#everyday-vps-access) and set `api_image` to the verified
+  candidate API image ID or digest before running this status check.
+
+  ```sh
+  maevelle_migrate() {
+    maevelle_run podman run --rm --network maevelle-prod \
+      --env-file /home/maevelle-prod/production/config/.env \
+      "$api_image" node packages/database/dist/src/migrate-cli.js "$@"
+  }
+
+  maevelle_migrate --status
+  ```
+
+- For a risky change, verify a fresh database and media backup and rehearse
+  the change on restored data.
+  Review queued jobs and other side effects that may start after migration.
+  Record the compatible rollback target or forward repair plan.
+
+### 3. Apply only the release changes
+
+- Coordinate with any other release operator so one deployment is active.
+  If there are pending migrations, run `maevelle_migrate` once at the
+  planned point in the release. Run `maevelle_migrate --status` again
+  and confirm the expected migrations were applied.
+- Update the affected `Image=` entries in the installed Quadlet files.
+  Reload the service account's systemd units and restart in the order
+  required by the release. Keep PostgreSQL and media volumes attached.
+  A normal app release leaves the shared host services, DNS, TLS, provider
+  settings, and checkout controls as they were.
+- If preflight, migration, or verification fails, stop and keep the logs.
+  Roll back the affected images only when the previous release is compatible
+  with the current schema and live job behavior. Image rollback leaves applied
+  migrations in place. Recover into a separate database and media directory
+  first if a restore is needed. Replacing production data can overwrite orders.
+
+### 4. Verify and record what is live
+
+- Check applied and pending migrations, image IDs, service status and logs,
+  API readiness, the public storefront and Admin, and the changed workflow.
+  Run `$env:DEPLOYMENT_BASE_URL = 'https://maevelle.bd'; pnpm smoke:deployment`
+  from the repo in PowerShell. Add focused browser checks for affected flows.
+- Repeat the shared website and client checks and compare against the
+  pre-release baseline. Use approved test accounts and recipients for
+  production actions that create data or send messages.
+- Record the time, full candidate SHA, running image IDs and revisions,
+  schema status, backup or recovery point, prior compatible release and
+  verification results in the VPS release directory. Note material release
+  outcomes in this runbook. Report what shipped and what remains pending.
+  Keep credentials, client endpoints, and sensitive output out of Git.
+
 ## How traffic reaches Maevelle
 
 | Part | Location or purpose |
@@ -14,7 +111,7 @@ for overlap before installing. Host Nginx reaches Caddy through a Unix socket.
 | App routes | Caddy sends `/api/*` to the API, `/admin*` to Admin, and other paths to Storefront. The worker runs in the background. |
 | Persistent data | PostgreSQL database `maevelle_prod` lives in the Podman volume `maevelle-prod-postgres`. Uploaded files live in `maevelle-prod-media`. |
 
-## Deployment log
+## Initial deployment record
 
 The read-only preflight recorded 56 GiB free disk space and about 6 GiB available
 memory. The operator recorded the shared website and client endpoint baseline
@@ -106,11 +203,10 @@ configuration.
   hashes matched across the HTTPS cutover. The four shared service process
   IDs and all six internal HTTP responses matched. The existing public website
   and client endpoint also returned HTTP 200 from outside the VPS.
-- This is the first production release. Its exact image IDs and migration
-  record are in `~/production/releases`. No previous production image is
-  available.
+- The initial release record and exact image IDs are in
+  `~/production/releases`. Later releases can replace individual services.
 
-## Setup
+## First-time VPS setup
 
 1. Record the existing website and client endpoint checks. Verify SSH
    access and provision a dedicated Linux account named `maevelle-prod` with
@@ -198,30 +294,6 @@ password file once you have verified the new password.
 sudo -u maevelle-prod cat /home/maevelle-prod/production/config/owner-initial.txt
 ```
 
-## Deploy an update and protect live data
-
-1. Record the current release, migration status, and health of the other
-   VPS services. Build from an identified commit and record the new immutable
-   image IDs. Keep the current images available for recovery.
-2. Take a fresh database and media backup before a risky change. For a
-   schema change, rehearse the migration against a restored copy and check
-   which release can run against the new schema.
-3. Apply any new version-controlled migrations once from the new API image.
-   Stop if migration fails. Update the affected Maevelle units to the new
-   image IDs, reload the user units, and restart them in a compatible order.
-   Keep the existing PostgreSQL and media volumes attached.
-4. Check services and logs, API readiness, the storefront and Admin, and
-   the shared endpoints again. From the repo in PowerShell, run
-   `$env:DEPLOYMENT_BASE_URL = 'https://maevelle.bd'; pnpm smoke:deployment`.
-   Add a check for the workflow the release changed. Record the commit,
-   images, migration status, and results in the release record.
-5. If the app check fails, roll the affected images back only if the previous
-   release supports the current schema. Switching images leaves database
-   migrations in place. For a database problem, first preserve the current
-   state and verify recovery in a separate database and media directory.
-   Restoring live data can overwrite newer orders, so agree on the recovery
-   point before replacing production data.
-
 ## Before opening orders
 
 1. Sign in as Owner and change the temporary password.
@@ -269,9 +341,9 @@ database or storage. Migration 3254 adds nullable invitation sender snapshots;
 the previous application can read that schema, but its older worker does not
 have the new invitation recovery safeguards.
 
-For the upcoming email update, the owner specifically declined a fresh
-production backup. The initial backup and its earlier disposable restore are
-recorded above; it is not a current recovery point. Migrations 3252–3254 are
+For this email release, the owner specifically declined a fresh production
+backup. The initial backup and its disposable restore are historical evidence.
+Migrations 3252–3254 are
 additive and have been exercised on local upgrade and fresh databases. Keep
 the previous application images available and stop the worker during migration
 so the existing queued message cannot start sending unexpectedly.
@@ -279,7 +351,7 @@ so the existing queued message cannot start sending unexpectedly.
 The attempted release of `571220cb99d839c297ca13bdcfc567aec6075411` was
 paused before stopping services or running migrations because automatic
 approval review could not complete. The protected test-recipient allowlist
-was updated, but the running services still use the previous release. A
+was updated while the previous release was still running. A
 read-only preflight found 100 applied migrations and 3252–3254 pending; one
 queued password-change email was addressed to the approved Owner inbox. The
 four recorded shared services and endpoints passed their baseline checks.

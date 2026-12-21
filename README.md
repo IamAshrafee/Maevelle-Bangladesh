@@ -17,5 +17,6 @@ Open the Storefront at `http://localhost:3000` and Admin at
 An empty database also needs an initial Owner via `pnpm bootstrap:owner` before
 staff can sign in; startup does not create accounts or seed sample data.
 
-For the production server setup and change history, see the
-[Maevelle production runbook](infrastructure/production/README.md).
+For an update to the live site, follow the
+[production release procedure](infrastructure/production/README.md#routine-production-release).
+The same runbook records the server setup and previous releases.

@@ -238,6 +238,12 @@ in all frontend work across `apps/admin`:
 
 ## Deployment
 
+- For requests such as "deploy" or "deploy all the changes", start with the
+  [production release procedure](infrastructure/production/README.md#routine-production-release).
+  The production target is `maevelle.bd` on the existing shared VPS. A request
+  to plan or discuss a deployment calls for a review in the repo. An explicit
+  request to deploy authorizes a routine Maevelle release within the requested
+  scope. Verify the live release and Git state before choosing what to ship.
 - Production deployment needs a reviewed host, routing, and release plan. The
   [staging archive](docs/historical/staging/README.md) documents the retired VPS
   environment. CircleCI validates Checkout and application images.
