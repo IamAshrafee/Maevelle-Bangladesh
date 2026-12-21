@@ -419,3 +419,28 @@ and the recipient inbox before using Resend in Admin. The earlier attempt may
 have succeeded. Resending creates a new link and invalidates the old link.
 New messages use the organization's sender settings, falling back to the
 deployment settings. Once a sender is saved on a message, retries retain it.
+
+### Catalog, inbox, and storefront release
+
+On 21 December 2026 at 13:06 UTC, release
+`81826bff44b28916128caca41a0cb4bbfbbf120c` updated the API, Worker, Admin,
+and Storefront. It includes the product type category controls, the empty
+website chat inbox and assignment fix, and the storefront bag and navigation
+changes. The four images were built from the verified source archive on the
+VPS with a one-CPU, 3 GiB limit.
+
+The protected VPS release directory for that commit contains the deployment
+record, full image IDs, and previous app unit files. The previous API, Worker,
+and Admin were from `97e14552`. Storefront was on `708da5b3`. The schema had
+105 migrations applied with zero pending. The release ran no migration.
+The database dump and media archive passed integrity checks before the switch.
+The PostgreSQL and gateway containers kept running.
+
+API readiness, public deployment smoke checks with the published product
+required, and browser checks of Shop, product detail, shopping bag, and
+Admin sign-in passed. Checkout availability remained empty. The shared VPS
+processes and endpoint responses matched the pre-release baseline.
+
+Twenty-six targeted Storefront tests and nine catalog and messaging integration
+tests passed. The same five broader API test failures were reproduced against
+both the previous and new source in disposable PostgreSQL environments.
