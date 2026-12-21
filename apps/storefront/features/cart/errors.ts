@@ -119,7 +119,7 @@ export function cartIssue(error: unknown, now: number, submitted = false): CartI
     return {
       code,
       message:
-        'We could not confirm this action. It may already be saved. Retry the same action to check its result without adding it twice.',
+        'We could not confirm your bag change. It may already be saved. Check the result before trying it again.',
       recovery: 'same-intent',
       retryAt,
     };

@@ -16,7 +16,7 @@ export function CartClearAction() {
   return (
     <>
       <Button
-        variant="outline"
+        variant="ghost"
         disabled={!cart || cartIsBusy(state)}
         onClick={() => {
           if (cart) setObserved({ ownerContext: cart.ownerContext, version: cart.version });
@@ -29,6 +29,7 @@ export function CartClearAction() {
         onClose={() => setObserved(null)}
         title="Clear your bag?"
         confirmLabel="Clear items and coupons"
+        placement="bottom-sheet"
         fallbackFocusId="cart-heading"
         confirmDisabled={changed || cartIsBusy(state)}
         onConfirm={async () => {

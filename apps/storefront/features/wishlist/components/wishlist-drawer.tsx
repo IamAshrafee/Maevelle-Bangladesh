@@ -1,18 +1,14 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { Spinner } from '@/components/ui/spinner';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { useWishlist } from '@/features/wishlist/use-wishlist';
+import { WishlistLoading } from './wishlist-loading';
 const WishlistPageShell = dynamic(
   () => import('./wishlist-page-shell').then((module) => module.WishlistPageShell),
   {
     ssr: false,
-    loading: () => (
-      <div className="flex min-h-40 items-center justify-center">
-        <Spinner label="Loading your Wishlist" variant="primary" />
-      </div>
-    ),
+    loading: () => <WishlistLoading inDrawer label="Loading your wishlist" />,
   },
 );
 

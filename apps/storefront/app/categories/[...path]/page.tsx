@@ -35,9 +35,9 @@ function getCategory(segments: readonly string[]) {
 }
 
 export async function generateMetadata({ params, searchParams }: CategoryRoute) {
-  const [{ path }, rawQuery] = await Promise.all([params, searchParams]);
+  const { path } = await params;
   try {
-    const result = await getCategory(path);
+    const [result, rawQuery] = await Promise.all([getCategory(path), searchParams]);
     if (!result) return { title: 'Category unavailable', robots: { index: false, follow: true } };
     return listingMetadata(
       'CATEGORY',
@@ -52,9 +52,12 @@ export async function generateMetadata({ params, searchParams }: CategoryRoute) 
 }
 
 export default async function CategoryPage({ params, searchParams }: CategoryRoute) {
-  const [{ path }, rawQuery] = await Promise.all([params, searchParams]);
+  const { path } = await params;
   // Validate before any route Suspense fallback commits the HTTP status.
-  const result = await Promise.resolve(getCategory(path)).catch(() => undefined);
+  const [result, rawQuery] = await Promise.all([
+    Promise.resolve(getCategory(path)).catch(() => undefined),
+    searchParams,
+  ]);
   if (result === undefined) {
     return (
       <ListingPageFrame title="Categories" breadcrumbs={[]}>

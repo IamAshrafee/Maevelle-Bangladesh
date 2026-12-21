@@ -14,6 +14,7 @@ export function ConfirmDialog({
   onClose,
   variant = 'danger',
   fallbackFocusId,
+  placement = 'center',
 }: {
   open: boolean;
   title: string;
@@ -24,6 +25,7 @@ export function ConfirmDialog({
   onClose(): void;
   variant?: ButtonVariant;
   fallbackFocusId?: string;
+  placement?: 'center' | 'bottom-sheet';
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
@@ -100,7 +102,11 @@ export function ConfirmDialog({
       }}
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
-      className="fixed inset-0 m-auto max-h-dvh w-11/12 max-w-lg overflow-y-auto rounded-2xl border border-border bg-surface-container-lowest p-6 text-on-surface shadow-modal backdrop:bg-scrim"
+      className={
+        placement === 'bottom-sheet'
+          ? 'fixed inset-x-0 top-auto bottom-0 m-0 max-h-[calc(100dvh-max(1rem,env(safe-area-inset-top)))] w-full max-w-none overflow-y-auto overscroll-contain rounded-t-2xl border border-border bg-surface-container-lowest p-4 pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] text-on-surface shadow-modal backdrop:bg-scrim [@media(min-width:48rem)_and_(min-height:36.001rem)]:inset-0 [@media(min-width:48rem)_and_(min-height:36.001rem)]:m-auto [@media(min-width:48rem)_and_(min-height:36.001rem)]:w-11/12 [@media(min-width:48rem)_and_(min-height:36.001rem)]:max-w-lg [@media(min-width:48rem)_and_(min-height:36.001rem)]:rounded-2xl [@media(min-width:48rem)_and_(min-height:36.001rem)]:p-6'
+          : 'fixed inset-0 m-auto max-h-dvh w-11/12 max-w-lg overflow-y-auto rounded-2xl border border-border bg-surface-container-lowest p-6 text-on-surface shadow-modal backdrop:bg-scrim'
+      }
       onCancel={(event) => {
         event.preventDefault();
         if (!busy) onClose();
@@ -112,7 +118,13 @@ export function ConfirmDialog({
       <div className="mt-3 break-words text-body-md text-on-surface-variant" id={descriptionId}>
         {children}
       </div>
-      <div className="mt-6 flex flex-wrap justify-end gap-3">
+      <div
+        className={
+          placement === 'bottom-sheet'
+            ? 'mt-5 flex flex-col-reverse gap-2 [@media(min-width:48rem)_and_(min-height:36.001rem)]:flex-row [@media(min-width:48rem)_and_(min-height:36.001rem)]:justify-end'
+            : 'mt-6 flex flex-wrap justify-end gap-3'
+        }
+      >
         <Button variant="outline" ref={cancel} disabled={busy} onClick={onClose}>
           Cancel
         </Button>

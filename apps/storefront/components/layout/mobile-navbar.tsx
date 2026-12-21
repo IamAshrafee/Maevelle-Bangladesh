@@ -15,6 +15,8 @@ export type MobileNavbarProps = {
   cartCount?: number | undefined;
   className?: string | undefined;
   onOpenCart?: (() => void) | undefined;
+  onPrepareCart?: (() => void) | undefined;
+  cartOpen?: boolean | undefined;
   organizationId?: string | undefined;
   responsive?: boolean | undefined;
   storeName?: string | undefined;
@@ -24,6 +26,8 @@ export function MobileNavbar({
   cartCount: initialCartCount,
   className,
   onOpenCart,
+  onPrepareCart,
+  cartOpen = false,
   organizationId,
   responsive = true,
   storeName = 'Maevelle',
@@ -253,15 +257,19 @@ export function MobileNavbar({
                 aria-label={cartLabel}
                 data-shopping-bag-trigger
                 aria-haspopup="dialog"
-                className="relative flex h-12 w-12 items-center justify-center rounded-full text-on-surface transition-colors hover:bg-surface-container-low hover:text-primary active:scale-95 cursor-pointer"
+                aria-expanded={cartOpen}
+                className="relative flex h-12 w-12 items-center justify-center rounded-full text-on-surface transition-colors hover:bg-surface-container-low hover:text-primary active:scale-95 motion-reduce:active:scale-100 cursor-pointer"
                 onClick={onOpenCart}
+                onFocus={onPrepareCart}
+                onPointerDown={onPrepareCart}
                 type="button"
               >
                 <ShoppingBagIcon size={22} />
                 {cartCount !== null && cartCount > 0 && (
                   <span
-                    className={`absolute top-1.5 right-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-label-sm text-[10px] font-bold font-mono tabular-nums leading-none text-white shadow-xs transition-transform ${
-                      cartAnimate ? 'scale-125' : 'scale-100'
+                    aria-hidden="true"
+                    className={`absolute top-1.5 right-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-label-sm text-[10px] font-bold font-mono tabular-nums leading-none text-white shadow-xs motion-safe:transition-transform ${
+                      cartAnimate ? 'motion-safe:scale-125' : 'scale-100'
                     }`}
                   >
                     {cartCount}
@@ -272,14 +280,15 @@ export function MobileNavbar({
               <Link
                 aria-label={cartLabel}
                 data-shopping-bag-trigger
-                className="relative flex h-11 w-11 items-center justify-center rounded-full text-on-surface transition-colors hover:bg-surface-container-low hover:text-primary active:scale-95 cursor-pointer"
+                className="relative flex h-11 w-11 items-center justify-center rounded-full text-on-surface transition-colors hover:bg-surface-container-low hover:text-primary active:scale-95 motion-reduce:active:scale-100 cursor-pointer"
                 href="/cart"
               >
                 <ShoppingBagIcon size={22} />
                 {cartCount !== null && cartCount > 0 && (
                   <span
-                    className={`absolute top-1.5 right-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-label-sm text-[10px] font-bold font-mono tabular-nums leading-none text-white shadow-xs transition-transform ${
-                      cartAnimate ? 'scale-125' : 'scale-100'
+                    aria-hidden="true"
+                    className={`absolute top-1.5 right-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-label-sm text-[10px] font-bold font-mono tabular-nums leading-none text-white shadow-xs motion-safe:transition-transform ${
+                      cartAnimate ? 'motion-safe:scale-125' : 'scale-100'
                     }`}
                   >
                     {cartCount}

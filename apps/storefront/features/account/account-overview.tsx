@@ -5,6 +5,8 @@ import Link from 'next/link';
 import type { ShopperAccountOverview } from '@maevelle/contracts';
 import { Money } from '@/components/commerce/price';
 import { AccountSupportButton } from './account-support-button';
+import { AccountLoading } from './account-loading';
+import { accountReadCache } from './account-read-cache';
 import { PrivacyChoices } from '@/components/layout/privacy-choices';
 import { Button } from '@/components/ui/button';
 import { requestWithDeadline } from '@/lib/api/client/deadline';
@@ -49,23 +51,36 @@ export function AccountOverview({
     wishlistStore.getSnapshot,
     wishlistStore.getServerSnapshot,
   );
-  const [summary, setSummary] = useState<Summary>({ kind: 'loading' });
+  const [summary, setSummary] = useState<Summary>(() => {
+    const saved = accountReadCache().read<ShopperAccountOverview>(partition, 'overview');
+    return saved
+      ? { kind: 'ready', overview: { ...saved, paymentAction: null } }
+      : { kind: 'loading' };
+  });
+  const [refreshing, setRefreshing] = useState(true);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const abort = new AbortController();
+    const ticket = accountReadCache().ticket();
     void requestWithDeadline<ShopperAccountOverview>('/api/storefront/v1/account/overview', {
       cache: 'no-store',
       headers: { 'x-shopper-partition': partition },
       signal: abort.signal,
     })
       .then((overview) => {
-        if (!abort.signal.aborted) setSummary({ kind: 'ready', overview });
+        if (!abort.signal.aborted) {
+          accountReadCache().write(partition, 'overview', overview, ticket);
+          setSummary({ kind: 'ready', overview });
+        }
       })
       .catch((cause: unknown) => {
         if (abort.signal.aborted) return;
         if (isOrderSessionError(cause)) recheck();
         else setSummary({ kind: 'unavailable' });
+      })
+      .finally(() => {
+        if (!abort.signal.aborted) setRefreshing(false);
       });
     return () => abort.abort();
   }, [attempt, partition, recheck]);
@@ -115,11 +130,7 @@ export function AccountOverview({
           {error}
         </p>
       )}
-      {summary.kind === 'loading' && (
-        <p className={card} role="status">
-          Loading your account overview…
-        </p>
-      )}
+      {summary.kind === 'loading' && <AccountLoading label="Loading your account overview…" />}
       {summary.kind === 'unavailable' && (
         <div className={card}>
           <p className="mb-3" role="alert">
@@ -136,7 +147,16 @@ export function AccountOverview({
           </Button>
         </div>
       )}
-      {summary.kind === 'ready' && <OverviewSummary overview={summary.overview} action={action} />}
+      {summary.kind === 'ready' && (
+        <>
+          {refreshing && (
+            <p role="status" className="mb-4 text-sm">
+              Checking your account overview…
+            </p>
+          )}
+          <OverviewSummary overview={summary.overview} action={action} />
+        </>
+      )}
       <section aria-labelledby="account-shopping" className="mt-7 border-t border-border pt-5">
         <h2 id="account-shopping" className="font-serif text-2xl font-semibold">
           Shopping

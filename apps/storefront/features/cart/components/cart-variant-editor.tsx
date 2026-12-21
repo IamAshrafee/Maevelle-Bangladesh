@@ -13,17 +13,22 @@ export function CartVariantEditor({
   cart,
   line,
   busy,
+  hasCartIssue = false,
+  onReviewIssue,
 }: {
   cart: CartView;
   line: CartView['lines'][number];
   busy: boolean;
+  hasCartIssue?: boolean;
+  onReviewIssue?: () => void;
 }) {
   const inputId = useId();
-  const select = useRef<HTMLSelectElement>(null);
+  const form = useRef<HTMLFormElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const request = useRef(0);
   const restoreFocus = useRef(false);
+  const focusOnOpen = useRef(false);
   const [options, setOptions] = useState<
     Awaited<ReturnType<typeof loadCartReplacementConfigurations>>
   >([]);
@@ -34,6 +39,7 @@ export function CartVariantEditor({
   );
   const [selectionChanged, setSelectionChanged] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [observedVersion, setObservedVersion] = useState(cart.version);
   const selected = options.find((option) => option.id === target);
   const quantity = wholeQuantity(line.quantity);
@@ -48,7 +54,10 @@ export function CartVariantEditor({
   }
 
   useEffect(() => {
-    if (phase !== 'closed') (select.current ?? closeButton.current)?.focus();
+    if (phase === 'loading' && focusOnOpen.current) {
+      focusOnOpen.current = false;
+      closeButton.current?.focus();
+    }
     if (phase === 'closed' && restoreFocus.current) {
       restoreFocus.current = false;
       trigger.current?.focus();
@@ -57,15 +66,17 @@ export function CartVariantEditor({
 
   function close() {
     request.current++;
-    restoreFocus.current = true;
+    restoreFocus.current = Boolean(form.current?.contains(document.activeElement));
     setPhase('closed');
   }
 
   async function open() {
     const ticket = ++request.current;
+    focusOnOpen.current = phase === 'closed';
     setPhase('loading');
     setTarget('');
     setSelectionChanged(false);
+    setSaveFailed(false);
     setObservedVersion(cart.version);
     try {
       const current = await loadCartReplacementConfigurations(line.productHandle, cart.currency);
@@ -89,6 +100,7 @@ export function CartVariantEditor({
     )
       return;
     setSaving(true);
+    setSaveFailed(false);
     try {
       await cartStore.replaceVariant(line.id, selected.id, String(replacementQuantity), {
         ownerContext: cart.ownerContext,
@@ -96,6 +108,7 @@ export function CartVariantEditor({
       });
       close();
     } catch (error) {
+      setSaveFailed(true);
       if (
         error instanceof StorefrontClientApiError &&
         ['UNAVAILABLE', 'UNPRICED', 'INVALID_CONFIGURATION'].includes(error.code)
@@ -115,6 +128,7 @@ export function CartVariantEditor({
 
   return (
     <form
+      ref={form}
       className="space-y-3 rounded-xl bg-surface-container-low p-3"
       onSubmit={submit}
       onKeyDown={(event) => {
@@ -137,12 +151,14 @@ export function CartVariantEditor({
       )}
       {phase === 'ready' && options.length > 0 && (
         <>
+          <p role="status" className="sr-only">
+            Selections loaded. Choose a new selection.
+          </p>
           <label className="block font-semibold" htmlFor={inputId}>
             Choose a new selection
           </label>
           <select
             id={inputId}
-            ref={select}
             name="variant"
             className="min-h-12 w-full rounded-lg border border-border bg-surface-container-lowest px-3"
             value={target}
@@ -194,6 +210,18 @@ export function CartVariantEditor({
       {selectionChanged && (
         <p role="status">
           This selection changed. Check the latest price and availability before saving.
+        </p>
+      )}
+      {saveFailed && hasCartIssue && onReviewIssue && (
+        <p role="status" className="text-sm text-on-surface-variant">
+          This selection change could not be confirmed.{' '}
+          <button
+            type="button"
+            className="min-h-11 font-semibold text-primary underline underline-offset-4"
+            onClick={onReviewIssue}
+          >
+            Review bag message
+          </button>
         </p>
       )}
       <div className="flex flex-wrap gap-2">

@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
 import { ShopperAccountAccess } from '../shopper-account-access';
+import { AccountLoading } from '../account-loading';
+import { accountReadCache } from '../account-read-cache';
 import { AddressCard, addressHasDeliveryDetails } from './address-card';
 import { AddressEditor } from './address-editor';
 import {
@@ -45,8 +47,11 @@ function AddressBook({
   onSessionChange: () => void;
 }) {
   const router = useRouter();
-  const [items, setItems] = useState<readonly ShopperAddressDto[] | null>(null);
-  const [nextOffset, setNextOffset] = useState<number | null>(null);
+  const [initial] = useState(() =>
+    accountReadCache().read<Awaited<ReturnType<typeof listAddresses>>>(partition, 'addresses'),
+  );
+  const [items, setItems] = useState<readonly ShopperAddressDto[] | null>(initial?.items ?? null);
+  const [nextOffset, setNextOffset] = useState<number | null>(initial?.nextOffset ?? null);
   const [editing, setEditing] = useState<ShopperAddressDto | null | undefined>(
     openEditor ? null : undefined,
   );
@@ -80,9 +85,11 @@ function AddressBook({
     async (offset: number, signal: AbortSignal) => {
       setReading(true);
       setReadError('');
+      const ticket = accountReadCache().ticket();
       try {
         const page = await listAddresses(partition, offset, signal);
         if (signal.aborted) return;
+        if (!offset) accountReadCache().write(partition, 'addresses', page, ticket);
         setItems((previous) =>
           offset && previous
             ? [
@@ -120,6 +127,7 @@ function AddressBook({
     if (!signal || signal.aborted || writeLock.current)
       throw new Error('Wait for the current address request.');
     writeLock.current = true;
+    accountReadCache().invalidate();
     setWriting(true);
     setError('');
     setNotice('');
@@ -248,11 +256,14 @@ function AddressBook({
           />
         </div>
       )}
-      {reading && (
-        <p role="status" className="mb-4">
-          Loading addresses…
-        </p>
-      )}
+      {reading &&
+        (items ? (
+          <p role="status" className="mb-4">
+            Updating addresses…
+          </p>
+        ) : (
+          <AccountLoading label="Loading addresses…" />
+        ))}
       {readError && (
         <div className="mb-4 space-y-2">
           <p role="alert">{readError}</p>
@@ -261,7 +272,7 @@ function AddressBook({
           </Button>
         </div>
       )}
-      {items?.length === 0 && !readError && (
+      {items?.length === 0 && !reading && !readError && (
         <p>Your address book is empty. Add an address to reuse it at checkout.</p>
       )}
       {!!items?.length && !items.some(({ isDefault }) => isDefault) && (

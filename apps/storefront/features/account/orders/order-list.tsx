@@ -1,6 +1,8 @@
 'use client';
 
 import { AccountSupportButton } from '../account-support-button';
+import { AccountLoading } from '../account-loading';
+import { accountReadCache } from '../account-read-cache';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
@@ -55,7 +57,10 @@ function Orders({
   query: string;
 }) {
   const router = useRouter();
-  const [page, setPage] = useState<ShopperOrderPage>();
+  const cacheKey = `orders:${query}`;
+  const [page, setPage] = useState<ShopperOrderPage | undefined>(() =>
+    accountReadCache().read<ShopperOrderPage>(partition, cacheKey),
+  );
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(true);
   const controller = useRef<AbortController | null>(null);
@@ -66,10 +71,14 @@ function Orders({
   }, [recheck]);
   useEffect(() => {
     const abort = new AbortController();
+    const ticket = accountReadCache().ticket();
     controller.current = abort;
     void readShopperOrders<ShopperOrderPage>(`${ordersApi}?${query}`, partition, abort.signal)
       .then((data) => {
-        if (!abort.signal.aborted) setPage(data);
+        if (!abort.signal.aborted) {
+          accountReadCache().write(partition, cacheKey, data, ticket);
+          setPage(data);
+        }
       })
       .catch((failure: unknown) => {
         if (abort.signal.aborted) return;
@@ -86,7 +95,7 @@ function Orders({
       abort.abort();
       controller.current?.abort();
     };
-  }, [partition, query]);
+  }, [partition, query, cacheKey]);
 
   async function load(cursor?: string) {
     if (controller.current) return;
@@ -188,7 +197,12 @@ function Orders({
             </div>
           </article>
         ))}
-        {busy && <p role="status">{page ? 'Loading more orders…' : 'Loading your orders…'}</p>}
+        {busy &&
+          (page ? (
+            <p role="status">Checking your orders…</p>
+          ) : (
+            <AccountLoading label="Loading your orders…" />
+          ))}
         {error && (
           <div role="alert" className="space-y-2">
             <p>{error}</p>
@@ -197,7 +211,7 @@ function Orders({
             </Button>
           </div>
         )}
-        {page?.orders.length === 0 && (
+        {page?.orders.length === 0 && !busy && !error && (
           <div className="rounded-xl border border-border p-6">
             <h2 className="font-semibold">
               {query ? 'No orders match your search' : 'No orders yet'}

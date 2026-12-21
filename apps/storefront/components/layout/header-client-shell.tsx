@@ -7,6 +7,7 @@ import { AnnouncementBar } from '@/components/layout/announcement-bar';
 import { DesktopNavbar } from '@/components/layout/desktop-navbar';
 import { MobileNavbar } from '@/components/layout/mobile-navbar';
 
+const loadCartDrawer = () => import('@/components/commerce/cart-drawer');
 const CartDrawer = dynamic(() =>
   import('@/components/commerce/cart-drawer').then((module) => module.CartDrawer),
 );
@@ -26,17 +27,27 @@ export function HeaderClientShell({
 }: HeaderClientShellProps) {
   const [bagOpen, setBagOpen] = useState<boolean | null>(null);
   const openBag = () => setBagOpen(true);
+  const prepareBag = () => {
+    void loadCartDrawer().catch(() => undefined);
+  };
   return (
     <>
       {announcements.length > 0 && <AnnouncementBar messages={announcements} recheckOnReturn />}
       <div className="lg:hidden">
-        <MobileNavbar organizationId={organizationId} storeName={storeName} onOpenCart={openBag} />
+        <MobileNavbar
+          organizationId={organizationId}
+          storeName={storeName}
+          onOpenCart={openBag}
+          onPrepareCart={prepareBag}
+          cartOpen={bagOpen === true}
+        />
       </div>
       <DesktopNavbar
         organizationId={organizationId}
         categories={categories}
         storeName={storeName}
         onOpenCart={openBag}
+        onPrepareCart={prepareBag}
       />
       {bagOpen !== null && <CartDrawer isOpen={bagOpen} onClose={() => setBagOpen(false)} />}
     </>

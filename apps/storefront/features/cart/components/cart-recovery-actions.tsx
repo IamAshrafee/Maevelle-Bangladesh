@@ -4,7 +4,19 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { cartStore } from '../browser-runtime';
 import { useCartObservation } from '../use-cart-observation';
-import type { CartSnapshot } from '../types';
+import type { CartCommand, CartSnapshot } from '../types';
+
+const actionNames: Record<CartCommand['kind'], string> = {
+  add: 'adding the item',
+  set: 'changing the quantity',
+  replace: 'changing the selection',
+  remove: 'removing the item',
+  clear: 'clearing the bag',
+  'apply-coupon': 'applying the coupon',
+  'remove-coupon': 'removing the coupon',
+  merge: 'combining the bags',
+  'wishlist-transfer': 'adding saved items',
+};
 
 export function CartRecoveryActions({
   state,
@@ -40,16 +52,35 @@ export function CartRecoveryActions({
   return (
     <>
       {pending ? (
-        <div className="mt-3 flex flex-wrap gap-3">
-          <Button
-            disabled={waiting || state.issue?.recovery === 'review'}
-            onClick={() => void act(() => cartStore.retryPending())}
-          >
-            Retry same action
-          </Button>
-          <Button variant="outline" disabled={acting} onClick={() => setConfirmation('stop')}>
-            Stop recovery and review
-          </Button>
+        <div className="mt-3 space-y-2">
+          <p className="text-sm">
+            {state.pending
+              ? `We could not confirm ${actionNames[state.pending.command.kind]}. `
+              : ''}
+            {state.issue?.recovery === 'review'
+              ? 'Review your bag before trying the change again.'
+              : state.issue?.recovery === 'sign-in'
+                ? 'Sign in to check this change, or stop checking and review your bag.'
+                : 'It may already be saved. Checking safely retries the same change so it can finish without applying it twice.'}
+          </p>
+          {clock < retryAt && (
+            <p className="text-sm" role="status">
+              Please wait a moment before checking again.
+            </p>
+          )}
+          <div className="flex flex-wrap gap-3">
+            <Button
+              disabled={
+                waiting || state.issue?.recovery === 'review' || state.issue?.recovery === 'sign-in'
+              }
+              onClick={() => void act(() => cartStore.retryPending())}
+            >
+              Check the result
+            </Button>
+            <Button variant="outline" disabled={acting} onClick={() => setConfirmation('stop')}>
+              Stop checking and review
+            </Button>
+          </div>
         </div>
       ) : null}
       {canReset ? (
@@ -70,11 +101,11 @@ export function CartRecoveryActions({
         onClose={() => setConfirmation(null)}
         title={
           confirmation === 'stop'
-            ? 'Stop recovering this action?'
+            ? 'Stop checking this change?'
             : 'Start a new bag on this browser?'
         }
         confirmLabel={
-          confirmation === 'stop' ? 'Stop recovery' : 'Forget this browser’s bag session'
+          confirmation === 'stop' ? 'Stop checking' : 'Forget this browser’s bag session'
         }
         fallbackFocusId={fallbackFocusId}
         onConfirm={() =>
@@ -86,8 +117,8 @@ export function CartRecoveryActions({
       >
         {confirmation === 'stop' ? (
           <p>
-            The earlier action may already be saved. Stopping recovery does not undo it. Review the
-            bag before repeating an action; a new action could apply the change again.
+            This change may already be saved. Stopping the check does not undo it. Review your bag
+            before trying again; repeating the change could apply it twice.
           </p>
         ) : (
           <p>

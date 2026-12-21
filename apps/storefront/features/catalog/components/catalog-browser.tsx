@@ -4,6 +4,7 @@ import type { CollectionDiscoveryDto, StorefrontDiscoveryResultDto } from '@maev
 import { SearchTracker } from '@/components/analytics/search-tracker';
 import { Money } from '@/components/commerce/price';
 import { CloseIcon } from '@/components/ui/icons';
+import { LinkPending } from '@/components/ui/link-pending';
 import { searchPublicCatalog } from '@/lib/api/server/catalog';
 import { searchAutomaticSource, searchPublicCollection } from '@/lib/api/server/merchandising';
 import {
@@ -229,6 +230,7 @@ export function CatalogResults({
               prefetch={false}
             >
               Previous
+              <LinkPending className="ml-2" label="Opening previous page…" />
             </Link>
           )}
           <span aria-current="page" className="text-label-md tabular-nums">
@@ -242,6 +244,7 @@ export function CatalogResults({
               prefetch={false}
             >
               Next
+              <LinkPending className="ml-2" label="Opening next page…" />
             </Link>
           )}
         </nav>

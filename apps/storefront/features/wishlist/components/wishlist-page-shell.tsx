@@ -4,11 +4,12 @@ import Link from 'next/link';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { cx } from '@/components/ui/classnames';
-import { StorefrontQueryProvider } from '@/lib/query/provider';
+import { WishlistQueryProvider } from '../wishlist-query-provider';
 import { useWishlistCatalog } from '../use-wishlist-catalog';
 import { useWishlist } from '@/features/wishlist/use-wishlist';
 import { emitWishlistObservation } from '@/lib/analytics/wishlist-telemetry';
 import { WishlistDesktopView } from './wishlist-desktop-view';
+import { WishlistLoading } from './wishlist-loading';
 import { WishlistMobileView } from './wishlist-mobile-view';
 import { cartStore } from '@/features/cart/browser-runtime';
 import { cartIssue } from '@/features/cart/errors';
@@ -31,9 +32,9 @@ export interface WishlistPageShellProps {
 
 export function WishlistPageShell(props: WishlistPageShellProps) {
   return (
-    <StorefrontQueryProvider>
+    <WishlistQueryProvider>
       <WishlistPageContent {...props} />
-    </StorefrontQueryProvider>
+    </WishlistQueryProvider>
   );
 }
 
@@ -340,19 +341,7 @@ function WishlistPageContent({
         </div>
       ) : null}
       {mode === 'resolving' ? (
-        <div
-          aria-label="Loading your wishlist"
-          className="mx-auto max-w-7xl space-y-4 px-4 py-8 sm:px-6"
-          role="status"
-        >
-          <div className="h-10 w-44 animate-pulse rounded-lg bg-surface-container-high motion-reduce:animate-none" />
-          {[0, 1, 2].map((index) => (
-            <div
-              className="h-40 animate-pulse rounded-xl bg-surface-container-high motion-reduce:animate-none"
-              key={index}
-            />
-          ))}
-        </div>
+        <WishlistLoading inDrawer={inDrawer} label="Loading your wishlist" />
       ) : mode === 'expired' ? (
         <section
           className="mx-auto my-12 max-w-lg rounded-2xl border border-border bg-surface-container-lowest px-5 py-12 text-center"
@@ -392,21 +381,7 @@ function WishlistPageContent({
             </div>
           ) : null}
           {loadingCatalog ? (
-            <div
-              aria-label="Loading current product details"
-              className="mx-auto max-w-7xl space-y-3 px-4 py-5 sm:px-6"
-              role="status"
-            >
-              <p className="font-body-md text-sm text-on-surface-variant">
-                Loading current product details…
-              </p>
-              {[0, 1].map((index) => (
-                <div
-                  className="h-36 animate-pulse rounded-xl bg-surface-container-high motion-reduce:animate-none"
-                  key={index}
-                />
-              ))}
-            </div>
+            <WishlistLoading inDrawer={inDrawer} label="Loading current product details" />
           ) : null}
           {!loadingCatalog && !loadError && !(inDrawer && sharingOpen) ? (
             <>

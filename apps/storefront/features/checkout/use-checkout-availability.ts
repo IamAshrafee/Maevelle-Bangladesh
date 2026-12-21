@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CheckoutAvailabilityDto } from '@maevelle/contracts';
 import { requestStorefrontClient } from '@/lib/api/client/http';
 import { availableCheckoutMethods } from './availability';
@@ -19,29 +19,38 @@ export function readCheckoutAvailability() {
 
 export function useCheckoutAvailability() {
   const [availability, setAvailability] = useState<CheckoutAvailabilityDto>();
+  const [error, setError] = useState(false);
+  const request = useRef(0);
+  const refresh = useCallback(() => {
+    const ticket = ++request.current;
+    setAvailability(undefined);
+    setError(false);
+    void readCheckoutAvailability().then(
+      (data) => {
+        if (ticket === request.current)
+          setAvailability({ methods: availableCheckoutMethods(data?.methods) });
+      },
+      () => {
+        if (ticket === request.current) {
+          setAvailability(unavailable);
+          setError(true);
+        }
+      },
+    );
+  }, []);
   useEffect(() => {
-    let current = true;
-    const refresh = () => {
-      setAvailability(undefined);
-      void readCheckoutAvailability().then(
-        (data) => {
-          if (current) setAvailability({ methods: availableCheckoutMethods(data?.methods) });
-        },
-        () => {
-          if (current) setAvailability(unavailable);
-        },
-      );
-    };
     refresh();
     addEventListener('focus', refresh);
     return () => {
-      current = false;
+      request.current++;
       removeEventListener('focus', refresh);
     };
-  }, []);
+  }, [refresh]);
 
   return {
     loading: !availability,
+    error,
+    refresh,
     methods: availability?.methods ?? unavailable.methods,
   };
 }

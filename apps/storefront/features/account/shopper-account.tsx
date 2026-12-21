@@ -5,6 +5,7 @@ import { AccountSupportButton } from './account-support-button';
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { AccountLayout } from './account-layout';
+import { AccountChecking } from './account-checking';
 import { AccountOverview } from './account-overview';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -48,7 +49,7 @@ export function ShopperAccount({
   notice?: string | undefined;
 }) {
   const router = useRouter();
-  const { scope, check } = useShopperAuthority();
+  const { scope, check, accountLayoutKnown } = useShopperAuthority();
   const [mode, setMode] = useState(initialMode);
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
@@ -138,6 +139,9 @@ export function ShopperAccount({
       </AccountLayout>
     );
   }
+
+  if (scope.status === 'checking' && accountLayoutKnown)
+    return <AccountChecking section="overview" title="Your account" />;
 
   return (
     <main className="mx-auto min-h-[65vh] max-w-xl px-4 py-10 sm:px-6 sm:py-16">

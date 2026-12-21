@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Container } from '@/components/layout/container';
 import { Breadcrumb, type BreadcrumbItemDef } from '@/components/ui/breadcrumb';
 import { Skeleton } from '@/components/ui/skeleton';
+import { LinkPending } from '@/components/ui/link-pending';
 import { ProductGridSkeleton } from './product-grid';
 import type { StorefrontCategoryDto } from '@maevelle/contracts';
 import { categoryHref } from '../search-params';
@@ -59,11 +60,13 @@ export function CategoryShortcuts({
           prefetch={false}
         >
           {category.name}
+          <LinkPending className="ml-2" label={`Opening ${category.name}…`} />
         </Link>
       ))}
       {showDirectory && (
         <Link className={catalogLinkStyle} href="/categories" prefetch={false}>
           All categories
+          <LinkPending className="ml-2" label="Opening categories…" />
         </Link>
       )}
     </nav>

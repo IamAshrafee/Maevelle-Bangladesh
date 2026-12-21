@@ -61,18 +61,20 @@ export async function generateMetadata({ params }: ProductRoute): Promise<Metada
 
 export default async function ProductPage({ params, searchParams }: ProductRoute) {
   const { handle } = await params;
-  const [context, product] = await Promise.all([
+  const categoriesRequest = loadPublicCategories().catch(() => []);
+  const [context, product, selectedParameters] = await Promise.all([
     loadPublicStorefrontContext(),
     loadPublicProduct(handle),
+    searchParams,
   ]);
   if (!product) notFound();
-  const initialVariant = resolveInitialVariant(product, (await searchParams).variant);
+  const initialVariant = resolveInitialVariant(product, selectedParameters.variant);
   if (product.handle !== handle) permanentRedirect(productHref(product.handle, initialVariant?.id));
 
   const [reviewsData, sizeGuide, categories] = await Promise.all([
     loadPublicProductReviews(product.id, context.organizationId),
     loadPublicSizeGuide(product.handle, context.organizationId),
-    loadPublicCategories().catch(() => []),
+    categoriesRequest,
   ]);
 
   const canonical = absoluteStorefrontUrl(`/products/${encodeURIComponent(product.handle)}`);

@@ -4,6 +4,7 @@ import { permanentRedirect } from 'next/navigation';
 import { Suspense } from 'react';
 import { ChevronRightIcon } from '@/components/ui/icons';
 import { Skeleton } from '@/components/ui/skeleton';
+import { LinkPending } from '@/components/ui/link-pending';
 import { CatalogRetry } from '@/features/catalog/components/catalog-retry';
 import { catalogLinkStyle, ListingPageFrame } from '@/features/catalog/components/listing-layout';
 import {
@@ -44,6 +45,7 @@ async function CategoryDirectory() {
                 className="flex min-h-14 items-center justify-between gap-3 py-3 wrap-anywhere hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
               >
                 {root.name}
+                <LinkPending className="ml-auto" label={`Opening ${root.name}…`} />
                 <ChevronRightIcon aria-hidden="true" className="shrink-0 text-primary" />
               </Link>
             </h2>
@@ -57,6 +59,7 @@ async function CategoryDirectory() {
                       className="inline-flex min-h-12 items-center text-label-md text-on-surface-variant wrap-anywhere hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                     >
                       {child.name}
+                      <LinkPending className="ml-2" label={`Opening ${child.name}…`} />
                     </Link>
                   </li>
                 ))}
@@ -91,6 +94,7 @@ export default async function CategoriesPage({
         </p>
         <Link className={catalogLinkStyle} href="/shop" prefetch={false}>
           <span>Shop All Products</span>
+          <LinkPending className="ml-2" label="Opening Shop All…" />
           <ChevronRightIcon aria-hidden="true" className="ml-1.5 size-4 text-primary" />
         </Link>
       </div>

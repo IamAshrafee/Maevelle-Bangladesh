@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { subscribeShopperTransitions } from '@/lib/auth/shopper-transitions';
 import { ChatCheckIcon } from '@/components/ui/icons';
+import { useChatLauncherPosition } from './use-chat-launcher-position';
 
 import {
   currentChatPageContext,
@@ -20,6 +21,7 @@ const ChatPanel = dynamic(() => import('./chat-panel').then((module) => module.C
 });
 
 export function StorefrontChat() {
+  const launcher = useChatLauncherPosition();
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -68,11 +70,33 @@ export function StorefrontChat() {
       )}
       {/* On phones, keep the tab above the bottom dock when vertical space is tight. */}
       <Button
+        ref={launcher.elementRef}
         aria-expanded={open}
         aria-haspopup="dialog"
+        aria-describedby="chat-launcher-move-hint"
         aria-label={unread ? `Open support chat, ${unread} unread messages` : 'Open support chat'}
-        className="fixed right-[env(safe-area-inset-right,0px)] top-[clamp(max(0.75rem,env(safe-area-inset-top)),calc(50dvh-3.75rem),calc(100dvh-var(--storefront-bottom-clearance,0px)-8rem))] z-30 w-12 flex-col gap-1.5 rounded-r-none px-0 py-3 shadow-floating sm:top-[max(4rem,calc(50dvh-3.75rem),env(safe-area-inset-top))]"
+        className="fixed right-[env(safe-area-inset-right,0px)] top-[clamp(max(0.75rem,env(safe-area-inset-top)),calc(50dvh-3.75rem),calc(100dvh-var(--storefront-bottom-clearance,0px)-8rem))] z-30 w-12 touch-none select-none flex-col gap-1.5 rounded-r-none px-0 py-3 shadow-floating sm:top-[max(4rem,calc(50dvh-3.75rem),env(safe-area-inset-top))]"
+        style={{
+          touchAction: 'none',
+          ...(launcher.position
+            ? {
+                left: launcher.position.x,
+                top: launcher.position.y,
+                right: 'auto',
+                cursor: launcher.dragging ? 'grabbing' : 'grab',
+              }
+            : {}),
+        }}
+        onPointerDown={launcher.onPointerDown}
+        onPointerMove={launcher.onPointerMove}
+        onPointerUp={launcher.finishPointer}
+        onPointerCancel={launcher.finishPointer}
+        onKeyDown={launcher.onKeyDown}
         onClick={(event) => {
+          if (launcher.suppressClick.current) {
+            launcher.suppressClick.current = false;
+            return;
+          }
           event.currentTarget.focus({ preventScroll: true });
           setLoaded(true);
           setOpen(true);
@@ -89,6 +113,9 @@ export function StorefrontChat() {
           </span>
         ) : null}
       </Button>
+      <span id="chat-launcher-move-hint" className="sr-only">
+        Press and hold to move the chat button, or use the arrow keys.
+      </span>
     </>
   );
 }

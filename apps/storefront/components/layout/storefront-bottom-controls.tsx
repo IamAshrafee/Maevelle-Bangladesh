@@ -11,6 +11,7 @@ import { StorefrontChat } from '@/features/chat/chat-root';
 export function StorefrontBottomControls() {
   const pathname = usePathname();
   const controls = useRef<HTMLDivElement>(null);
+  const updateClearance = useRef<(() => void) | null>(null);
   const productPage = pathname?.startsWith('/products/');
 
   useEffect(() => {
@@ -50,6 +51,7 @@ export function StorefrontBottomControls() {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(update);
     };
+    updateClearance.current = schedule;
 
     const observer =
       typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(schedule);
@@ -62,8 +64,13 @@ export function StorefrontBottomControls() {
       document.removeEventListener('focusin', schedule);
       window.removeEventListener('resize', schedule);
       cancelAnimationFrame(frame);
+      updateClearance.current = null;
       root.style.removeProperty(clearanceProperty);
     };
+  }, []);
+
+  useEffect(() => {
+    updateClearance.current?.();
   }, [pathname]);
 
   return (

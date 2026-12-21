@@ -1,20 +1,22 @@
 'use client';
 
-import { CheckoutEntry } from '@/features/checkout/components/checkout-entry';
-
 import Link from 'next/link';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ModalDialog } from '@/components/ui/modal-dialog';
+import { ShoppingBagIcon } from '@/components/ui/icons';
 import { CartLine } from '@/features/cart/components/cart-line';
 import { CartFeedback } from '@/features/cart/components/cart-feedback';
+import { CartDrawerSummary } from '@/features/cart/components/cart-drawer-summary';
+import { CartCheckout } from '@/features/cart/components/cart-checkout';
+import { firstProblemLineIndex } from '@/features/cart/checkout-readiness';
 import { cartStore } from '@/features/cart/browser-runtime';
 import { cartIsBusy, confirmedCartCount, type CartView } from '@/features/cart/types';
 import { useCartObservation } from '@/features/cart/use-cart-observation';
 import { useCartSnapshot } from '@/features/cart/use-cart';
-import { formatMoney } from '@/lib/format/money';
 
 export function CartDrawer({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   const [retained, setRetained] = useState(isOpen);
+  const [checkoutPending, setCheckoutPending] = useState(false);
   useEffect(() => {
     if (isOpen) {
       setRetained(true);
@@ -24,15 +26,50 @@ export function CartDrawer({ isOpen, onClose }: { isOpen: boolean; onClose: () =
     const timer = window.setTimeout(() => setRetained(false), duration);
     return () => window.clearTimeout(timer);
   }, [isOpen]);
-  return isOpen || retained ? <BagDrawerView isOpen={isOpen} onClose={onClose} /> : null;
+  return isOpen || retained || checkoutPending ? (
+    <BagDrawerView
+      isOpen={isOpen}
+      onClose={onClose}
+      checkoutPending={checkoutPending}
+      onCheckoutPendingChange={setCheckoutPending}
+    />
+  ) : null;
 }
 
-function BagDrawerView({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+function BagDrawerView({
+  isOpen,
+  onClose,
+  checkoutPending,
+  onCheckoutPendingChange,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  checkoutPending: boolean;
+  onCheckoutPendingChange: (pending: boolean) => void;
+}) {
   const title = useId();
+  const feedbackId = useId();
+  const navigationGeneration = useRef(0);
+  useEffect(() => {
+    if (!isOpen) return;
+    return () => {
+      navigationGeneration.current++;
+    };
+  }, [isOpen]);
+  const close = () => {
+    navigationGeneration.current++;
+    onClose();
+  };
+  const getContinuationGuard = () => {
+    const generation = navigationGeneration.current;
+    return () => generation === navigationGeneration.current;
+  };
   const snapshot = useCartSnapshot();
   const cart = snapshot.confirmed;
   const count = confirmedCartCount(snapshot);
   const busy = cartIsBusy(snapshot);
+  const issueIndex = firstProblemLineIndex(cart);
+  const issueFocusId = issueIndex >= 0 ? `${title}-line-${issueIndex}` : undefined;
   useCartObservation(snapshot.owner, 'DRAWER', isOpen);
   useEffect(() => {
     if (isOpen) void cartStore.refresh().catch(() => undefined);
@@ -43,37 +80,93 @@ function BagDrawerView({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
       title="Shopping bag"
       headingId={title}
       placement="responsive-sheet"
-      onClose={onClose}
+      swipeToClose
+      onClose={close}
       fallbackFocusSelector="[data-shopping-bag-trigger]"
       description={count === null ? null : <p>Items in bag · {count}</p>}
-      footer={<BagDrawerFooter cart={cart} busy={busy} onClose={onClose} />}
+      footer={
+        <BagDrawerFooter
+          cart={cart}
+          busy={busy}
+          refreshing={snapshot.sync === 'refreshing'}
+          hasIssue={Boolean(snapshot.issue)}
+          empty={
+            snapshot.mode === 'empty' ||
+            Boolean(cart && !cart.lines.length && !cart.appliedCoupons.length)
+          }
+          onClose={close}
+          checkoutPending={checkoutPending}
+          onCheckoutPendingChange={onCheckoutPendingChange}
+          getContinuationGuard={getContinuationGuard}
+          issueFocusId={issueFocusId}
+          feedbackId={feedbackId}
+        />
+      }
     >
-      <CartFeedback surface="drawer" onNavigate={onClose} />
+      {snapshot.issue && (
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-border-subtle bg-surface-container-lowest py-2 text-sm">
+          <span>Your bag needs attention.</span>
+          <button
+            type="button"
+            className="min-h-11 shrink-0 font-semibold text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            onClick={() => document.getElementById(feedbackId)?.focus()}
+          >
+            Review message
+          </button>
+        </div>
+      )}
+      <CartFeedback surface="drawer" onNavigate={close} feedbackId={feedbackId} />
       {cart?.lines.length ? (
-        <div className="divide-y divide-border-subtle" key={cart.ownerContext}>
-          {cart.lines.map((line) => (
-            <CartLine
-              busy={busy}
-              cart={cart}
-              key={line.id}
-              line={line}
-              fallbackFocusId={title}
-              onNavigate={onClose}
-              surface="drawer"
-            />
-          ))}
+        <div key={cart.ownerContext}>
+          <div className="divide-y divide-border-subtle">
+            {cart.lines.map((line, index) => (
+              <CartLine
+                busy={busy}
+                cart={cart}
+                key={line.id}
+                line={line}
+                fallbackFocusId={title}
+                onNavigate={close}
+                focusId={`${title}-line-${index}`}
+                confirmationPlacement="bottom-sheet"
+              />
+            ))}
+          </div>
         </div>
       ) : (
         (cart || snapshot.mode === 'empty') && (
-          <div className="space-y-3 py-6 text-center">
-            <p className="text-sm text-on-surface-variant">There are no items in your bag.</p>
-            <Link
-              className="inline-flex min-h-12 items-center justify-center rounded-xl border border-border-subtle px-4 text-sm font-semibold text-primary transition-[background-color,transform] duration-150 hover:bg-surface-container active:scale-98"
-              href="/categories"
-              onClick={onClose}
+          <div className="flex flex-col items-center gap-3 py-10 text-center">
+            <span
+              aria-hidden="true"
+              className="grid size-14 place-items-center rounded-full bg-primary-subtle text-primary"
             >
-              Continue shopping
-            </Link>
+              <ShoppingBagIcon size={26} />
+            </span>
+            <h3 className="font-serif text-xl font-semibold">
+              {snapshot.issue ? 'Your bag needs attention' : 'Your bag is empty'}
+            </h3>
+            <p className="max-w-xs text-sm text-on-surface-variant">
+              {snapshot.issue
+                ? 'Review the bag message before continuing.'
+                : 'Explore the collection and add something you love.'}
+            </p>
+            {snapshot.issue ? (
+              <button
+                type="button"
+                className="min-h-12 font-semibold text-primary underline underline-offset-4"
+                onClick={() => document.getElementById(feedbackId)?.focus()}
+              >
+                Review bag message
+              </button>
+            ) : (
+              <Link
+                className="mt-1 inline-flex min-h-12 items-center justify-center rounded-xl bg-primary px-5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                href="/shop"
+                onNavigate={close}
+              >
+                Continue shopping
+              </Link>
+            )}
           </div>
         )
       )}
@@ -84,40 +177,63 @@ function BagDrawerView({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
 function BagDrawerFooter({
   cart,
   busy,
+  refreshing,
+  hasIssue,
+  empty,
   onClose,
+  issueFocusId,
+  checkoutPending,
+  onCheckoutPendingChange,
+  getContinuationGuard,
+  feedbackId,
 }: {
   cart: CartView | null;
   busy: boolean;
+  refreshing: boolean;
+  hasIssue: boolean;
+  empty: boolean;
   onClose: () => void;
+  issueFocusId?: string | undefined;
+  checkoutPending: boolean;
+  onCheckoutPendingChange: (pending: boolean) => void;
+  getContinuationGuard: () => () => boolean;
+  feedbackId: string;
 }) {
+  if (empty) return null;
   return (
-    <footer className="shrink-0 space-y-2 border-t border-border-subtle px-4 py-3 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
+    <footer
+      aria-label="Bag checkout actions"
+      className="max-h-[min(40dvh,20rem)] shrink-0 space-y-2 overflow-y-auto overscroll-contain border-t border-border-subtle py-3 pb-[max(1rem,env(safe-area-inset-bottom,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] [@media(max-height:36rem)]:max-h-none [@media(max-height:36rem)]:overflow-visible"
+    >
       {cart && (
-        <p className="flex flex-wrap justify-between gap-x-3 text-sm font-semibold tabular-nums">
-          <span>Merchandise total</span>
-          <span>{formatMoney(cart.merchandiseNet, cart.currency)}</span>
-        </p>
+        <CartDrawerSummary
+          key={cart.ownerContext}
+          cart={cart}
+          busy={busy || checkoutPending}
+          onReviewIssue={() => document.getElementById(feedbackId)?.focus()}
+        />
+      )}
+      {cart && cart.lines.length > 0 && (
+        <CartCheckout
+          cart={cart}
+          busy={busy}
+          refreshing={refreshing}
+          hasIssue={hasIssue}
+          onReviewIssue={() => document.getElementById(feedbackId)?.focus()}
+          firstIssueId={issueFocusId}
+          checkoutPending={checkoutPending}
+          onPendingChange={onCheckoutPendingChange}
+          getContinuationGuard={getContinuationGuard}
+          onContinue={onClose}
+        />
       )}
       <Link
-        className="flex min-h-12 items-center justify-center rounded-xl border border-border px-4 font-semibold text-on-surface transition-colors duration-150 hover:bg-surface-container-low"
+        className="flex min-h-12 items-center justify-center rounded-xl border border-border px-4 font-semibold text-on-surface transition-colors duration-150 hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         href="/cart"
-        onClick={onClose}
+        onNavigate={onClose}
       >
         View bag
       </Link>
-      {cart && cart.lines.length > 0 && (
-        <CheckoutEntry
-          disabled={busy || !cart.commerceReview?.merchandiseReady}
-          handles={Object.fromEntries(
-            cart.lines
-              .filter((line) => line.productHandle)
-              .map((line) => [line.variantId, line.productHandle]),
-          )}
-          label="Checkout"
-          onContinue={onClose}
-          source={{ kind: 'CART', cartId: cart.id, cartRevision: cart.intentRevision }}
-        />
-      )}
     </footer>
   );
 }

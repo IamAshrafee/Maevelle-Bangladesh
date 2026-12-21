@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
 import { cx } from '@/components/ui/classnames';
+import { LinkPending } from '@/components/ui/link-pending';
 import { BellIcon, BoltIcon, ShoppingBagIcon, StarIcon } from '@/components/ui/icons';
 import { Money } from '@/components/commerce/price';
 import { WishlistButton } from '@/components/commerce/wishlist-button';
@@ -238,7 +239,9 @@ export function ProductCard({
             href={href}
             prefetch={false}
             tabIndex={-1}
-          />
+          >
+            <LinkPending className="absolute bottom-3 left-3 rounded-full bg-surface-container-lowest p-2 text-primary shadow-sm" label={`Opening ${title}…`} />
+          </Link>
         ) : null}
         {/* Primary Product Artwork */}
         {currentImage && failedImage !== currentImage ? (
@@ -472,6 +475,7 @@ export function ProductCard({
               prefetch={false}
             >
               {title}
+              <LinkPending className="ml-2 inline-flex" label={`Opening ${title}…`} />
             </Link>
           ) : (
             title

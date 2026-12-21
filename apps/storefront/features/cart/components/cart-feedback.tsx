@@ -10,14 +10,16 @@ import { useCartSnapshot } from '../use-cart';
 export function CartFeedback({
   surface = 'page',
   onNavigate,
+  feedbackId: suppliedFeedbackId,
 }: {
   surface?: 'page' | 'drawer';
   onNavigate?: () => void;
+  feedbackId?: string;
 }) {
   const state = useCartSnapshot();
   const id = useId();
   const drawer = surface === 'drawer';
-  const feedbackId = drawer ? id : 'cart-feedback';
+  const feedbackId = suppliedFeedbackId ?? (drawer ? id : 'cart-feedback');
   const status = useRef<HTMLDivElement>(null);
   const [acting, setActing] = useState(false);
   const [signOutUnconfirmed, setSignOutUnconfirmed] = useState(false);
@@ -36,12 +38,19 @@ export function CartFeedback({
   return (
     <div
       className={
-        drawer ? 'min-w-0 break-words' : 'mx-auto w-full min-w-0 max-w-7xl break-words px-4 sm:px-6'
+        drawer
+          ? 'min-w-0 scroll-mt-16 break-words'
+          : 'mx-auto w-full min-w-0 max-w-7xl scroll-mt-24 break-words px-4 sm:px-6'
       }
       id={feedbackId}
       ref={status}
       tabIndex={-1}
     >
+      {drawer && state.sync === 'refreshing' && state.confirmed && !state.issue && (
+        <p role="status" className="py-3 text-sm text-on-surface-variant">
+          Checking your bag for the latest prices and availability…
+        </p>
+      )}
       {message || ['pending', 'initializing', 'resetting'].includes(state.sync) ? (
         <Notice
           className={drawer ? 'my-3' : undefined}
@@ -56,6 +65,11 @@ export function CartFeedback({
                 ? 'Establishing your bag session…'
                 : 'Saving your bag action…')}
           </p>
+          {drawer && state.issue && state.confirmed && (
+            <p className="mt-2">
+              Showing the last confirmed bag. Prices and availability may have changed.
+            </p>
+          )}
           {!drawer && !state.issue && state.notice === 'Added to your bag.' && (
             <Link
               href="/cart"

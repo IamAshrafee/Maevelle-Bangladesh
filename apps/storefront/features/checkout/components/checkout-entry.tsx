@@ -13,25 +13,30 @@ export function CheckoutEntry({
   handles = {},
   label,
   disabled = false,
+  disabledReason,
   onPendingChange,
   onContinue,
+  getContinuationGuard,
 }: {
   source: CheckoutSourceDto | null;
   handles?: Readonly<Record<string, string>>;
   label: 'Buy now' | 'Checkout';
   disabled?: boolean;
+  disabledReason?: string | undefined;
   onPendingChange?: (pending: boolean) => void;
   onContinue?: () => void;
+  getContinuationGuard?: () => () => boolean;
 }) {
   const router = useRouter(),
     lock = useRef(false);
   const [busy, setBusy] = useState(false),
     [message, setMessage] = useState(''),
     [needsBagReview, setNeedsBagReview] = useState(false);
-  const { methods, loading } = useCheckoutAvailability();
+  const { methods, loading, error: availabilityError, refresh } = useCheckoutAvailability();
   const available = methods.length > 0;
   async function begin() {
     if (lock.current || !source || disabled || !available) return;
+    const canContinue = getContinuationGuard?.();
     lock.current = true;
     setBusy(true);
     onPendingChange?.(true);
@@ -39,12 +44,24 @@ export function CheckoutEntry({
     setNeedsBagReview(false);
     try {
       const currentAvailability = await readCheckoutAvailability().catch(() => null);
+      if (!currentAvailability) {
+        setMessage('We could not check checkout availability. Try again.');
+        return;
+      }
       if (!availableCheckoutMethods(currentAvailability?.methods).length) {
-        setMessage('Checkout is temporarily unavailable. Your bag is saved.');
+        setMessage(
+          source.kind === 'CART'
+            ? 'Checkout is temporarily unavailable. Your bag is saved.'
+            : 'Checkout is temporarily unavailable.',
+        );
         return;
       }
       const { startReview } = await import('../foundation-runtime');
       await startReview(source, handles);
+      if (canContinue && !canContinue()) {
+        setMessage('Your bag is ready for checkout. Select Checkout to continue.');
+        return;
+      }
       onContinue?.();
       router.push('/checkout');
     } catch (error) {
@@ -63,23 +80,42 @@ export function CheckoutEntry({
       onPendingChange?.(false);
     }
   }
-  if (!available && !message)
-    return !loading && label === 'Checkout' ? (
-      <p role="status" className="text-sm text-on-surface-variant">
-        Checkout is temporarily unavailable. Your bag is saved.
-      </p>
-    ) : null;
   return (
     <div className="min-w-0 space-y-2">
-      {available && (
+      <Button
+        variant={label === 'Checkout' ? 'primary' : 'outline'}
+        fullWidth
+        disabled={disabled || !source || !available || loading}
+        loading={busy}
+        onClick={() => void begin()}
+      >
+        {label}
+      </Button>
+      <div role="status" aria-live="polite" className="text-sm text-on-surface-variant">
+        {loading
+          ? 'Checking checkout availability…'
+          : availabilityError
+            ? 'We could not check checkout availability.'
+            : !available
+              ? label === 'Checkout'
+                ? 'Checkout is temporarily unavailable. Your bag is saved.'
+                : 'Checkout is temporarily unavailable.'
+              : null}
+      </div>
+      {disabledReason && (
+        <p role="status" className="text-sm text-on-surface-variant">
+          {disabledReason}
+        </p>
+      )}
+      {availabilityError && (
         <Button
-          variant={label === 'Checkout' ? 'primary' : 'outline'}
-          fullWidth
-          disabled={disabled || !source}
-          loading={busy}
-          onClick={() => void begin()}
+          variant="ghost"
+          onClick={() => {
+            setMessage('');
+            refresh();
+          }}
         >
-          {label}
+          Try checking again
         </Button>
       )}
       {message && (

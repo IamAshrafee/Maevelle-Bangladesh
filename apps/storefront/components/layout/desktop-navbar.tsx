@@ -27,6 +27,7 @@ export type DesktopNavbarProps = {
   categories?: readonly StorefrontCategoryDto[] | undefined;
   className?: string | undefined;
   onOpenCart?: (() => void) | undefined;
+  onPrepareCart?: (() => void) | undefined;
   organizationId?: string | undefined;
   responsive?: boolean | undefined;
   storeName?: string | undefined;
@@ -195,6 +196,7 @@ export function DesktopNavbar({
   cartCount: initialCartCount,
   className,
   onOpenCart,
+  onPrepareCart,
   organizationId,
   responsive = true,
   storeName = 'Maevelle',
@@ -502,6 +504,8 @@ export function DesktopNavbar({
                   aria-haspopup="dialog"
                   className="group relative flex items-center gap-2 rounded-xl bg-surface-container-low px-3.5 py-2 text-on-surface transition-[background-color,color] hover:bg-surface-container hover:text-primary active:scale-98 cursor-pointer select-none"
                   onClick={onOpenCart}
+                  onFocus={onPrepareCart}
+                  onPointerEnter={onPrepareCart}
                   type="button"
                 >
                   <div className="relative">
@@ -643,6 +647,8 @@ export function DesktopNavbar({
                     aria-haspopup="dialog"
                     className="group relative flex items-center gap-1.5 rounded-lg bg-surface-container-low px-3 py-1.5 text-on-surface transition-[background-color,color] hover:bg-surface-container hover:text-primary active:scale-98 cursor-pointer select-none"
                     onClick={onOpenCart}
+                    onFocus={onPrepareCart}
+                    onPointerEnter={onPrepareCart}
                     type="button"
                   >
                     <div className="relative">

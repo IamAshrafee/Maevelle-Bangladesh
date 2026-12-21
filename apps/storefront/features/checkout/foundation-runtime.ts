@@ -15,8 +15,13 @@ import { reviewApi } from './foundation-api';
 import { createReviewController } from './foundation-controller';
 import { createReviewJournal } from './foundation-journal';
 import { EMPTY_REVIEW, type CatalogReferences } from './foundation-types';
+import { createInitiationGate } from './initiation-gate';
 
 let runtime: ReturnType<typeof createRuntime> | undefined;
+const initiateOnce =
+  createInitiationGate<
+    Awaited<ReturnType<ReturnType<typeof createReviewController>['initiate']>>
+  >();
 function createRuntime() {
   const journal = createReviewJournal({
     getItem: (key) => sessionStorage.getItem(key),
@@ -154,7 +159,13 @@ function currentCart(expected?: Extract<CheckoutSourceDto, { kind: 'CART' }>) {
     cart = snapshot.confirmed;
   if (expected && (cart?.id !== expected.cartId || cart.intentRevision !== expected.cartRevision))
     throw new StorefrontClientApiError(409, 'SOURCE_CHANGED', 'Review your current bag.');
-  if (!cart || cartIsBusy(snapshot) || !cart.lines.length || !cart.commerceReview?.merchandiseReady)
+  if (
+    !cart ||
+    cartIsBusy(snapshot) ||
+    snapshot.issue ||
+    !cart.lines.length ||
+    !cart.commerceReview?.merchandiseReady
+  )
     throw new StorefrontClientApiError(422, 'SOURCE_INELIGIBLE', 'Review your current bag.');
   return {
     source: { kind: 'CART' as const, cartId: cart.id, cartRevision: cart.intentRevision },
@@ -166,9 +177,12 @@ function currentCart(expected?: Extract<CheckoutSourceDto, { kind: 'CART' }>) {
   };
 }
 export async function startReview(source: CheckoutSourceDto, handles: CatalogReferences) {
-  const intended = source.kind === 'CART' ? currentCart(source) : { source, handles };
-  const active = instance();
-  return active.action(() => active.controller.initiate(source, intended.handles));
+  if (source.kind === 'CART') currentCart(source);
+  return initiateOnce(source, () => {
+    const intended = source.kind === 'CART' ? currentCart(source) : { source, handles };
+    const active = instance();
+    return active.action(() => active.controller.initiate(source, intended.handles));
+  });
 }
 export const reviewActions = {
   delivery: () => instance().controller.delivery,

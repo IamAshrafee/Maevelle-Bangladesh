@@ -4,23 +4,33 @@ import Link from 'next/link';
 import { ShoppingBagIcon } from '@/components/ui/icons';
 import { CartClearAction } from './cart-clear-action';
 import { CartLine } from './cart-line';
+import { CartLoading } from './cart-loading';
 import { CartSummary } from './cart-summary';
 import { cartIsBusy, confirmedCartCount } from '../types';
-import { useEffect } from 'react';
+import { useEffect, useId } from 'react';
 import { cartStore } from '../browser-runtime';
 import { useCartObservation } from '../use-cart-observation';
 import { useCartSnapshot } from '../use-cart';
+import { formatMoney } from '@/lib/format/money';
+import { useCartCouponAnchor } from '../use-cart-coupon-anchor';
+import { firstProblemLineIndex } from '../checkout-readiness';
 
 export function CartPageView() {
   const snapshot = useCartSnapshot();
+  const itemPrefix = useId();
   useCartObservation(snapshot.owner, 'PAGE', true);
   useEffect(() => {
     void cartStore.refresh().catch(() => undefined);
   }, []);
   const cart = snapshot.confirmed;
+  const cartContext = cart?.ownerContext;
+  useCartCouponAnchor(cartContext);
   const busy = cartIsBusy(snapshot);
   const loading = snapshot.mode === 'loading' || snapshot.mode === 'idle';
   const empty = !cart?.lines.length && !cart?.appliedCoupons.length;
+  const firstIssueIndex = firstProblemLineIndex(cart);
+  const firstIssueId = firstIssueIndex >= 0 ? `${itemPrefix}-line-${firstIssueIndex}` : undefined;
+  const reviewMessage = () => document.getElementById('cart-feedback')?.focus();
 
   return (
     <main className="mx-auto min-h-[60vh] max-w-7xl px-4 py-6 sm:px-6 sm:py-10">
@@ -39,8 +49,30 @@ export function CartPageView() {
             </p>
           )}
         </div>
-        {!empty && <CartClearAction />}
       </header>
+
+      {cart && snapshot.sync === 'refreshing' && (
+        <p role="status" className="mb-4 text-sm text-on-surface-variant">
+          Checking your bag for the latest prices and availability…
+        </p>
+      )}
+
+      {snapshot.issue && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-container-low px-4 py-2 text-sm">
+          <span>
+            {cart
+              ? 'Showing your last confirmed bag. Prices and availability may have changed.'
+              : 'Your bag needs attention before you continue.'}
+          </span>
+          <button
+            type="button"
+            className="min-h-11 font-semibold text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            onClick={reviewMessage}
+          >
+            Review bag message
+          </button>
+        </div>
+      )}
 
       {snapshot.owner === 'account' && (
         <aside className="mb-6 flex flex-wrap items-center justify-between gap-x-4 rounded-2xl border border-border-subtle px-4 py-2 sm:px-6">
@@ -56,7 +88,28 @@ export function CartPageView() {
         </aside>
       )}
 
-      {empty ? (
+      {cart && cart.lines.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-border-subtle bg-surface-container-lowest px-4 py-3 lg:hidden">
+          <div className="text-sm">
+            <p className="text-on-surface-variant">
+              {snapshot.issue ? 'Last confirmed merchandise total' : 'Merchandise total'}
+            </p>
+            <p className="font-semibold tabular-nums">
+              {formatMoney(cart.merchandiseNet, cart.currency)}
+            </p>
+          </div>
+          <a
+            href="#bag-summary"
+            className="inline-flex min-h-12 items-center font-semibold text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          >
+            Review total &amp; checkout
+          </a>
+        </div>
+      )}
+
+      {loading && !cart ? (
+        <CartLoading />
+      ) : empty ? (
         <section className="mx-auto max-w-lg space-y-4 rounded-2xl border border-border-subtle bg-surface-container-lowest p-6 text-center sm:p-10">
           <span className="mx-auto flex size-14 items-center justify-center rounded-full bg-primary-subtle text-primary">
             <ShoppingBagIcon size={26} />
@@ -64,17 +117,37 @@ export function CartPageView() {
           <p className="text-on-surface-variant" role={loading ? 'status' : undefined}>
             {loading
               ? 'Loading your bag…'
-              : cart || snapshot.mode === 'empty'
-                ? 'Your bag is empty.'
-                : 'Review the bag message above to continue.'}
+              : snapshot.issue
+                ? 'Your bag could not be checked. Review the bag message to continue.'
+                : cart || snapshot.mode === 'empty'
+                  ? 'Your bag is empty.'
+                  : 'Your bag is not available right now.'}
           </p>
-          {!loading && (
+          {!loading && !snapshot.issue && (cart || snapshot.mode === 'empty') && (
             <Link
               className="inline-flex min-h-12 items-center font-semibold text-primary underline underline-offset-4"
-              href="/categories"
+              href="/shop"
             >
               Continue shopping
             </Link>
+          )}
+          {!loading && snapshot.issue && (
+            <button
+              type="button"
+              className="min-h-12 font-semibold text-primary underline underline-offset-4"
+              onClick={reviewMessage}
+            >
+              Review bag message
+            </button>
+          )}
+          {!loading && !snapshot.issue && !cart && snapshot.mode !== 'empty' && (
+            <button
+              type="button"
+              className="min-h-12 font-semibold text-primary underline underline-offset-4"
+              onClick={() => void cartStore.reconcile().catch(() => undefined)}
+            >
+              Check bag again
+            </button>
           )}
         </section>
       ) : (
@@ -87,16 +160,23 @@ export function CartPageView() {
               aria-label="Bag items"
               className="min-w-0 divide-y divide-border-subtle rounded-2xl border border-border-subtle bg-surface-container-lowest px-4 sm:px-6"
             >
-              <h2 className="sr-only">Bag items</h2>
+              <header className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <h2 className="font-serif text-xl font-semibold">Bag items</h2>
+                <CartClearAction />
+              </header>
               {cart.lines.length ? (
-                cart.lines.map((line) => (
+                cart.lines.map((line, index) => (
                   <CartLine
                     key={line.id}
                     cart={cart}
                     line={line}
                     busy={busy}
-                    surface="page"
                     fallbackFocusId="cart-heading"
+                    focusId={`${itemPrefix}-line-${index}`}
+                    confirmationPlacement="bottom-sheet"
+                    layout="page"
+                    hasCartIssue={Boolean(snapshot.issue)}
+                    onReviewIssue={reviewMessage}
                   />
                 ))
               ) : (
@@ -105,7 +185,14 @@ export function CartPageView() {
                 </p>
               )}
             </section>
-            <CartSummary cart={cart} busy={busy} />
+            <CartSummary
+              cart={cart}
+              busy={busy}
+              refreshing={snapshot.sync === 'refreshing'}
+              hasIssue={Boolean(snapshot.issue)}
+              onReviewIssue={reviewMessage}
+              firstIssueId={firstIssueId}
+            />
           </div>
         )
       )}

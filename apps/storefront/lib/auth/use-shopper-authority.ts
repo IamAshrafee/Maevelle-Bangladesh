@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
 import { resolveShopperPartition } from './shopper-session';
 import { subscribeShopperTransitions } from './shopper-transitions';
+import { accountReadCache } from '@/features/account/account-read-cache';
 
 type ShopperAuthority =
   | { readonly status: 'checking' | 'guest' | 'expired' | 'unavailable' }
@@ -14,11 +15,13 @@ const checking: ShopperAuthority = { status: 'checking' };
 
 export function useShopperAuthority() {
   const [scope, setScope] = useState<ShopperAuthority>(checking);
+  const [accountLayoutKnown, setAccountLayoutKnown] = useState(false);
   const pending = useRef<{ controller: AbortController; result: Promise<ShopperAuthority> } | null>(
     null,
   );
 
   const suspend = useCallback(() => {
+    accountReadCache().clear();
     pending.current?.controller.abort();
     pending.current = null;
     setScope(checking);
@@ -41,6 +44,8 @@ export function useShopperAuthority() {
       .then((next) => {
         if (controller.signal.aborted) return checking;
         pending.current = null;
+        accountReadCache().authorize(next.status === 'account' ? next.partition : null);
+        setAccountLayoutKnown(next.status === 'account');
         setScope(next);
         return next;
       });
@@ -87,5 +92,5 @@ export function useShopperAuthority() {
     };
   }, [check, suspend]);
 
-  return { scope, check };
+  return { scope, check, accountLayoutKnown };
 }

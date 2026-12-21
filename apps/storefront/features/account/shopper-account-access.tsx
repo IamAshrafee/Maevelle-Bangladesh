@@ -4,6 +4,7 @@ import { useCallback, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { AccountLayout, type AccountSection } from './account-layout';
+import { AccountChecking } from './account-checking';
 import { useShopperAuthority } from '@/lib/auth/use-shopper-authority';
 
 export function ShopperAccountAccess({
@@ -29,6 +30,7 @@ export function ShopperAccountAccess({
         {children(scope.partition, recheck)}
       </AccountLayout>
     );
+  if (scope.status === 'checking') return <AccountChecking section={section} title={title} />;
   return (
     <main className="mx-auto min-h-[65vh] max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
       <>
@@ -36,11 +38,7 @@ export function ShopperAccountAccess({
           Your account
         </Link>
         <h1 className="mt-4 font-serif text-3xl font-semibold">{title}</h1>
-        {scope.status === 'checking' ? (
-          <p className="mt-5" role="status">
-            Checking your session…
-          </p>
-        ) : scope.status === 'unavailable' ? (
+        {scope.status === 'unavailable' ? (
           <div className="mt-5 space-y-3">
             <p role="alert">Your account could not be checked.</p>
             <Button onClick={() => void check()}>Try again</Button>

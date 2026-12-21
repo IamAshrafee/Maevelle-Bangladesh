@@ -34,6 +34,7 @@ export function PdpGallery({
 }: PdpGalleryProps) {
   const lightboxRef = useRef<HTMLDialogElement>(null);
   const [fading, setFading] = useState(false);
+  const [zoomOpen, setZoomOpen] = useState(false);
   const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
 
@@ -148,7 +149,10 @@ export function PdpGallery({
           <button
             type="button"
             aria-label="Inspect close-up"
-            onClick={() => lightboxRef.current?.showModal()}
+            onClick={() => {
+              setZoomOpen(true);
+              lightboxRef.current?.showModal();
+            }}
             className="w-10 h-10 rounded-full bg-surface-bright/90 backdrop-blur-md shadow-sm flex items-center justify-center text-on-surface hover:text-primary active:scale-90 transition-transform duration-150 border-0 cursor-pointer"
           >
             <ZoomInIcon size={19} />
@@ -221,6 +225,7 @@ export function PdpGallery({
       {/* Lightbox dialog */}
       <dialog
         ref={lightboxRef}
+        onClose={() => setZoomOpen(false)}
         className="fixed inset-0 m-auto w-full max-w-2xl max-h-screen bg-transparent backdrop:bg-inverse-surface/80 rounded-xl overflow-hidden shadow-2xl p-0"
         onClick={(e) => {
           if (e.target === e.currentTarget) lightboxRef.current?.close();
@@ -235,7 +240,7 @@ export function PdpGallery({
           >
             <CloseIcon size={20} />
           </button>
-          {current ? (
+          {current && zoomOpen ? (
             <>
               <img
                 src={publicMediaPath(current.id, 'zoom')}

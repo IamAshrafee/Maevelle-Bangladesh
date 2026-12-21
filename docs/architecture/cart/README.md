@@ -1,5 +1,17 @@
 # Shopping Cart
 
+The Storefront drawer, mobile sheet and full bag page share the cart controller,
+item and coupon actions, merchandise totals, pricing note, checkout readiness,
+recovery and revision-bound checkout handoff. The page and drawer retain distinct
+layouts and focus handling. Concurrent checkout initiation shares only the same
+source; a different in-flight source requires review and retry.
+
+Local focused checks cover cart coordination and checkout readiness. Current
+browser, real-device, assistive-technology, keyboard, zoom, rotation, performance
+and owner visual acceptance are still open. Node and pnpm available in the local
+session did not match the repository's required versions; no deployment or live
+acceptance is claimed.
+
 ## Development verification
 
 Use current Cart controller and browser-runtime tests, the Cart API suites, and
