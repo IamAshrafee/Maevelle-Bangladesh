@@ -21,12 +21,16 @@ import {
 import { requestStorefrontApi, StorefrontApiError } from '@/lib/api/server/http';
 
 export const loadPublicStorefrontContext = cache(() =>
-  requestStorefrontApi<StorefrontContextDto>('/storefront/v1/context', { cache: 'no-store' }),
+  requestStorefrontApi<StorefrontContextDto>('/storefront/v1/context', {
+    cache: 'force-cache',
+    next: { revalidate: 30, tags: ['storefront:context'] },
+  }),
 );
 
 export const loadPublicCategories = cache(() =>
   requestStorefrontApi<readonly StorefrontCategoryDto[]>('/storefront/v1/categories', {
-    cache: 'no-store',
+    cache: 'force-cache',
+    next: { revalidate: 120, tags: ['storefront:categories'] },
   }),
 );
 
@@ -35,7 +39,10 @@ export const resolvePublicCategory = cache(async (path: string) => {
   try {
     return await requestStorefrontApi<StorefrontCategoryResolutionDto>(
       `/storefront/v1/categories/resolve?${parameters}`,
-      { cache: 'no-store' },
+      {
+        cache: 'force-cache',
+        next: { revalidate: 120, tags: ['storefront:categories'] },
+      },
     );
   } catch (error) {
     if (error instanceof StorefrontApiError && error.status === 404) return null;
@@ -50,7 +57,8 @@ export async function searchPublicCatalog(
   const parameters = catalogParameters(query);
   if (scope) parameters.set('categoryPath', scope.categoryPath);
   return requestStorefrontApi<StorefrontDiscoveryResultDto>(`/storefront/v1/search?${parameters}`, {
-    cache: 'no-store',
+    cache: 'force-cache',
+    next: { revalidate: 30, tags: ['storefront:catalog'] },
   });
 }
 
@@ -65,7 +73,15 @@ export const loadPublicProduct = cache(
     try {
       return await requestStorefrontApi<StorefrontProductDto>(
         `/storefront/v1/products/${encodeURIComponent(handle)}?${params}`,
-        { cache: 'no-store' },
+        cartCurrency
+          ? { cache: 'no-store' }
+          : {
+              cache: 'force-cache',
+              next: {
+                revalidate: 60,
+                tags: ['storefront:catalog', `storefront:product:${handle}`],
+              },
+            },
       );
     } catch (error) {
       if (error instanceof StorefrontApiError && error.status === 404) return undefined;
@@ -96,7 +112,10 @@ export const loadPublicProductReviews = cache(
     try {
       const page = await requestStorefrontApi<PublicProductReviewsResponseDto>(
         publicReviewsPath(organizationId, productId, defaultPublicReviewFilters, 1),
-        { cache: 'no-store' },
+        {
+          cache: 'force-cache',
+          next: { revalidate: 60, tags: [`storefront:reviews:${productId}`] },
+        },
       );
       return { page, updatedAt: Date.now() };
     } catch {

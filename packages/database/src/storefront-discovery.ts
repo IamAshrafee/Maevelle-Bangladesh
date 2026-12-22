@@ -312,6 +312,8 @@ async function readDiscovery(
         'minimumPrice', amount::text, 'currency', currency_code, 'available', available, 'rank', rank,
         'primaryMediaAssetId', media.assets[1], 'secondaryMediaAssetId', media.assets[2],
         'primaryMediaAlt', media.alt_texts[1],
+        'primaryMediaVersions', media.versions->0,
+        'secondaryMediaVersions', media.versions->1,
         'averageRating', (rating.rating_sum::numeric / nullif(rating.rating_count, 0))::text,
         'reviewCount', coalesce(rating.rating_count, 0),
         'representative', jsonb_build_object(

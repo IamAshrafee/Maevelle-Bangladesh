@@ -48,7 +48,14 @@ afterAll(async () => {
 it('uses the configured public tenant on discovery and preserves the legacy envelope', async () => {
   const legacy = await app.inject(`/storefront/v1/search?organizationId=${publicId}&sort=NEWEST`);
   expect(legacy.statusCode).toBe(200);
-  expect(legacy.headers['cache-control']).toBe('no-store');
+  expect(legacy.headers['cache-control']).toBe('public, max-age=30, stale-while-revalidate=120');
+  expect(legacy.headers.etag).toMatch(/^W\/"[0-9a-f]{24}"$/);
+  const notModified = await app.inject({
+    url: `/storefront/v1/search?organizationId=${publicId}&sort=NEWEST`,
+    headers: { 'if-none-match': String(legacy.headers.etag) },
+  });
+  expect(notModified.statusCode).toBe(304);
+  expect(notModified.body).toBe('');
   expect(legacy.json()).toMatchObject({
     data: { page: 1, pageSize: 24, total: 0, items: [], filters: { availability: [] } },
   });

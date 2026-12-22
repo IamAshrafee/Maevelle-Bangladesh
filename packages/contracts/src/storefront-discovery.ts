@@ -76,6 +76,8 @@ export interface StorefrontDiscoveryCardDto extends StorefrontSearchItemDto {
     readonly matchingOptions?: readonly { name: string; value: string }[];
   };
   readonly primaryMediaAlt?: string | null;
+  readonly primaryMediaVersions?: Readonly<Partial<Record<'thumbnail' | 'card' | 'pdp' | 'zoom', string>>>;
+  readonly secondaryMediaVersions?: Readonly<Partial<Record<'thumbnail' | 'card' | 'pdp' | 'zoom', string>>>;
   readonly pricing: {
     readonly amount: string;
     readonly compareAtAmount: string | null;

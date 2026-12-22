@@ -182,7 +182,8 @@ async function createCollection(handle: string) {
 async function listing(path: string) {
   const response = await app.inject(`${publicBase}${path}`);
   expect(response.statusCode, response.body).toBe(200);
-  expect(response.headers['cache-control']).toBe('no-store');
+  expect(response.headers['cache-control']).toBe('public, max-age=30, stale-while-revalidate=120');
+  expect(response.headers.etag).toMatch(/^W\/"[0-9a-f]{24}"$/);
   return response.json().data;
 }
 
@@ -193,7 +194,8 @@ function ids(data: { items: { id: string }[] }) {
 it('returns a bounded public suggestion projection for prefixes and exact SKUs', async () => {
   const prefix = await app.inject(`${publicBase}/search/suggestions?q=tail`);
   expect(prefix.statusCode, prefix.body).toBe(200);
-  expect(prefix.headers['cache-control']).toBe('no-store');
+  expect(prefix.headers['cache-control']).toBe('public, max-age=30, stale-while-revalidate=120');
+  expect(prefix.headers.etag).toMatch(/^W\/"[0-9a-f]{24}"$/);
   expect(prefix.json()).toEqual({
     data: [{ id: high.id, handle: 'tailored-shirt', title: 'tailored-shirt' }],
   });

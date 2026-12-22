@@ -4688,15 +4688,33 @@ export async function getStorefrontCatalogProduct(
     is_primary: boolean;
     width_px: number | null;
     height_px: number | null;
+    rendition_versions: Partial<Record<'thumbnail' | 'card' | 'pdp' | 'zoom', string>> | null;
   }>`
     select link.asset_id::text as id,link.variant_id::text,link.option_value_id::text,
       link.role,coalesce(link.alt_text_override,asset.alt_text) alt_text,link.is_primary,
-      object.width_px,object.height_px
+      object.width_px,object.height_px,
+      renditions.versions as rendition_versions
     from catalog.product_media link
     join media.media_assets asset
       on asset.id=link.asset_id and asset.organization_id=link.organization_id
     join media.media_objects object
       on object.id=asset.current_object_id and object.organization_id=asset.organization_id
+    left join lateral (
+      select jsonb_object_agg(latest.rendition_key, latest.checksum_sha256) as versions
+      from (
+        select distinct on (rendition.rendition_key)
+          rendition.rendition_key, rendition.checksum_sha256
+        from media.media_renditions rendition
+        where rendition.organization_id=asset.organization_id
+          and rendition.asset_id=asset.id
+          and rendition.source_object_id=asset.current_object_id
+          and asset.asset_type='IMAGE'
+          and rendition.storage_provider<>'url'
+          and rendition.mime_type in ('image/webp','image/avif')
+          and rendition.rendition_key in ('thumbnail','card','pdp','zoom')
+        order by rendition.rendition_key, rendition.created_at desc
+      ) latest
+    ) renditions on true
     where link.organization_id=${organizationId} and link.product_id=${row.id}
       and asset.status in ('READY','ARCHIVED') and asset.visibility_class='PUBLIC'
     order by link.is_primary desc,link.position,link.id
@@ -4831,6 +4849,7 @@ export async function getStorefrontCatalogProduct(
       isPrimary: asset.is_primary,
       width: asset.width_px,
       height: asset.height_px,
+      ...(asset.rendition_versions ? { renditionVersions: asset.rendition_versions } : {}),
     })),
     details: [
       ...keyAttributes.rows.map((attribute) => ({

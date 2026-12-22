@@ -18,6 +18,11 @@ import type {
 import { catalogParameters, type CatalogQuery } from '@/features/catalog/search-params';
 import { requestStorefrontApi, StorefrontApiError } from '@/lib/api/server/http';
 
+const publicMerchandisingCache = {
+  cache: 'force-cache' as const,
+  next: { revalidate: 60, tags: ['storefront:merchandising'] },
+};
+
 export const listPublicCollections = cache(
   async (page = 1, pageSize = 24): Promise<MerchandisingPageDto<PublicCollectionDto>> => {
     const parameters = new URLSearchParams({
@@ -26,7 +31,7 @@ export const listPublicCollections = cache(
     });
     return requestStorefrontApi<MerchandisingPageDto<PublicCollectionDto>>(
       `/storefront/v1/collections?${parameters}`,
-      { cache: 'no-store' },
+      publicMerchandisingCache,
     );
   },
 );
@@ -36,7 +41,7 @@ export const resolvePublicCollection = cache(
     try {
       return await requestStorefrontApi<PublicCollectionResolutionDto>(
         `/storefront/v1/collections/${encodeURIComponent(handle)}`,
-        { cache: 'no-store' },
+        publicMerchandisingCache,
       );
     } catch (error) {
       if (error instanceof StorefrontApiError && error.status === 404) return null;
@@ -53,7 +58,7 @@ export async function searchPublicCollection(
   try {
     return await requestStorefrontApi<CollectionDiscoveryDto>(
       `/storefront/v1/collections/${encodeURIComponent(handle)}/products?${parameters}`,
-      { cache: 'no-store' },
+      publicMerchandisingCache,
     );
   } catch (error) {
     if (error instanceof StorefrontApiError && error.status === 404) return null;
@@ -68,14 +73,14 @@ export async function searchAutomaticSource(
   const parameters = catalogParameters(query);
   return requestStorefrontApi<StorefrontDiscoveryResultDto>(
     `/storefront/v1/merchandising/sources/${encodeURIComponent(source)}?${parameters}`,
-    { cache: 'no-store' },
+    publicMerchandisingCache,
   );
 }
 
 export async function loadPublicHomepageLayout(): Promise<PublicHomepageMerchandisingDto> {
   return requestStorefrontApi<PublicHomepageMerchandisingDto>(
     '/storefront/v1/merchandising/homepage',
-    { cache: 'no-store' },
+    publicMerchandisingCache,
   );
 }
 
@@ -85,7 +90,7 @@ export async function loadPublicHomepageSectionProducts(
   try {
     return await requestStorefrontApi<PublicHomepageProductsDto>(
       `/storefront/v1/merchandising/homepage/sections/${encodeURIComponent(sectionId)}/products`,
-      { cache: 'no-store' },
+      publicMerchandisingCache,
     );
   } catch (error) {
     if (error instanceof StorefrontApiError && error.status === 404) return null;

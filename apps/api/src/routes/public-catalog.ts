@@ -43,19 +43,20 @@ export function registerPublicCatalogRoutes(
     requestedOrganization?: string,
     includeAnnouncements = false,
   ) {
-    reply.header('cache-control', 'no-store');
     const context = await resolveStorefrontContext(
       db,
       storefrontOrganizationCode,
       includeAnnouncements,
     );
     if (!context) {
+      reply.header('cache-control', 'no-store');
       void reply.code(503).send({
         error: { code: 'STOREFRONT_UNAVAILABLE', message: 'The Storefront is not configured.' },
       });
       return;
     }
     if (requestedOrganization && context.organizationId !== requestedOrganization.toLowerCase()) {
+      reply.header('cache-control', 'no-store');
       void notFound(reply);
       return;
     }
@@ -171,6 +172,7 @@ export function registerPublicCatalogRoutes(
       };
       const context = await contextFor(reply, input.organizationId);
       if (!context) return reply;
+      if (input.includeCartQuantity) reply.header('cache-control', 'no-store');
       const handle = (request.params as { handle: string }).handle;
       const currency = input.currency ?? context.currency;
       const product = await getStorefrontCatalogProduct(db, context.organizationId, handle);

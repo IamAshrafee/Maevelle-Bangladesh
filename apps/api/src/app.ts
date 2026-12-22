@@ -1,7 +1,7 @@
 import { registerCommerceObservability } from './commerce-observability.js';
 import { registerWishlistObservability } from './wishlist-observability.js';
 import Fastify, { LogController } from 'fastify';
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import type { FastifyBaseLogger } from 'fastify';
 
@@ -25,6 +25,42 @@ export interface BuildApiOptions {
   readonly shopperAuthEmailSender?: ShopperAuthEmailSender;
   /** In-process test composition, accepted only by Checkout in test runtime. */
   readonly testCheckoutCommerce?: CheckoutCommerce;
+}
+
+/**
+ * Public Cache-Control policy for strictly anonymous catalog/context GET endpoints.
+ * INVARIANT: Never match routes that read shopper cookies, session headers, or
+ * user-specific pricing/discounts — proxies/CDNs may serve `public` responses
+ * across shoppers. Keep `includeCartQuantity=1` excluded as `no-store`.
+ */
+function publicCacheControl(method: string, path: string, query: string): string | null {
+  if (method !== 'GET' && method !== 'HEAD') return null;
+  if (query.includes('includeCartQuantity=1')) return null;
+  if (path === '/storefront/v1/context') {
+    return 'public, max-age=30, stale-while-revalidate=60';
+  }
+  if (/^\/storefront\/v1\/categories(?:\/resolve)?$/.test(path)) {
+    return 'public, max-age=60, stale-while-revalidate=120';
+  }
+  const merchandisingPath = path
+    .replace(/^\/storefront\/v1\/collections\/[^/]+/u, '/storefront/v1/collections/:handle')
+    .replace(
+      /^\/storefront\/v1\/merchandising\/sources\/[^/]+$/u,
+      '/storefront/v1/merchandising/sources/:source',
+    )
+    .replace(
+      /^\/storefront\/v1\/merchandising\/homepage\/sections\/[^/]+\/products$/u,
+      '/storefront/v1/merchandising/homepage/sections/:id/products',
+    );
+  const publicMerchandising =
+    /^\/storefront\/v1\/(?:collections(?:\/:handle(?:\/products)?)?|merchandising\/(?:featured|sources\/:source|homepage(?:\/sections\/:id\/products)?))$/u.test(
+      merchandisingPath,
+    );
+  const publicDiscovery =
+    path === '/storefront/v1/search/suggestions' ||
+    publicMerchandising ||
+    /^\/storefront\/v1\/(?:search|products(?:\/[^/]+)?)$/.test(path);
+  return publicDiscovery ? 'public, max-age=30, stale-while-revalidate=120' : null;
 }
 
 function matchesExpectedOrigin(origin: string, trustedOrigins: readonly string[]): boolean {
@@ -111,7 +147,7 @@ export function buildApi(options: BuildApiOptions) {
     });
     const method = request.method.toUpperCase();
     const origin = request.headers.origin;
-    const path = request.url.split('?', 1)[0] ?? '';
+    const [path = '', rawQuery = ''] = request.url.split('?', 2);
     const merchandisingPath = path
       .replace(/^\/storefront\/v1\/collections\/[^/]+/u, '/storefront/v1/collections/:handle')
       .replace(
@@ -131,7 +167,9 @@ export function buildApi(options: BuildApiOptions) {
       publicSuggestions ||
       publicMerchandising ||
       /^\/storefront\/v1\/(?:search|products|categories(?:\/resolve)?)$/.test(path);
-    if (publicDiscovery) reply.header('cache-control', 'no-store');
+    const cachePolicy = publicCacheControl(method, path, rawQuery);
+    if (cachePolicy) reply.header('cache-control', cachePolicy);
+    else if (publicDiscovery) reply.header('cache-control', 'no-store');
     if (options.config && path === '/storefront/v1/analytics/events') {
       reply.header('cache-control', 'private, no-store');
       if (
@@ -293,6 +331,26 @@ export function buildApi(options: BuildApiOptions) {
         .code(429)
         .send({ error: { code: 'RATE_LIMITED', message: 'Too many attempts.' } });
     }
+  });
+
+  app.addHook('onSend', async (request, reply, payload) => {
+    const method = request.method.toUpperCase();
+    const [path = '', rawQuery = ''] = request.url.split('?', 2);
+    const cachePolicy = publicCacheControl(method, path, rawQuery);
+    if (!cachePolicy || reply.statusCode !== 200) return payload;
+    if (typeof payload !== 'string' && !Buffer.isBuffer(payload)) return payload;
+    const etag = `W/"${createHash('sha256').update(payload).digest('hex').slice(0, 24)}"`;
+    reply.header('etag', etag);
+    if (reply.getHeader('cache-control') === undefined) {
+      reply.header('cache-control', cachePolicy);
+    }
+    const ifNoneMatch = request.headers['if-none-match'];
+    if (ifNoneMatch === etag) {
+      reply.code(304);
+      reply.removeHeader('content-length');
+      return '';
+    }
+    return payload;
   });
 
   app.setErrorHandler((error, request, reply) => {

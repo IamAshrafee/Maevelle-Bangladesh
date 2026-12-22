@@ -983,6 +983,7 @@ export interface StorefrontProductDto {
     isPrimary: boolean;
     width?: number | null;
     height?: number | null;
+    renditionVersions?: Readonly<Partial<Record<MediaRenditionKeyDto, string>>>;
   }[];
   readonly primaryCategory?: {
     readonly id: string;
