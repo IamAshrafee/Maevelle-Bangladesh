@@ -10,6 +10,7 @@ import {
   SHOPPER_TRANSITION_STORAGE,
   SHOPPER_AUTH_STORAGE,
 } from '@/lib/auth/shopper-transitions';
+import { subscribeReturnRevalidation } from '@/lib/browser/return-revalidation';
 
 export function LegacyOrderReceipt() {
   const [receipt, setReceipt] = useState<LegacyOrderReceiptDto | null>(null),
@@ -19,18 +20,21 @@ export function LegacyOrderReceipt() {
   useEffect(() => {
     let generation = 0,
       active: AbortController | undefined,
-      hold = false;
-    async function load() {
+      hold = false,
+      hasReceipt = false;
+    async function load(silent = false) {
       const epoch = ++generation;
       active?.abort();
       active = new AbortController();
-      setReceipt(null);
+      if (!silent || !hasReceipt) {
+        setReceipt(null);
+        setLoading(true);
+      }
       setFailed(false);
       if (hold || document.visibilityState === 'hidden') {
         setLoading(false);
         return;
       }
-      setLoading(true);
       try {
         const result = await requestWithDeadline<LegacyOrderReceiptDto>(
           '/api/storefront/v1/orders/confirmation',
@@ -57,9 +61,10 @@ export function LegacyOrderReceipt() {
           )
         )
           throw new Error('Invalid receipt');
+        hasReceipt = true;
         setReceipt(result);
       } catch {
-        if (epoch === generation) setFailed(true);
+        if (epoch === generation && (!silent || !hasReceipt)) setFailed(true);
       } finally {
         if (epoch === generation) setLoading(false);
       }
@@ -92,8 +97,11 @@ export function LegacyOrderReceipt() {
       },
       options,
     );
-    addEventListener('focus', () => void load(), options);
-    document.addEventListener('visibilitychange', () => void load(), options);
+    subscribeReturnRevalidation({
+      minIntervalMs: 15_000,
+      signal: events.signal,
+      onReturn: () => void load(true),
+    });
     return () => {
       generation++;
       active?.abort();

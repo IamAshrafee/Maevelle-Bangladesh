@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 import type { CheckoutSourceDto } from '@maevelle/contracts';
 import { measureCheckoutInitiation } from '@/lib/analytics/confirmed-commerce';
 import { resolveShopperPartition } from '@/lib/auth/shopper-session';
+import { subscribeReturnRevalidation } from '@/lib/browser/return-revalidation';
 import {
   SHOPPER_TRANSITION_EVENT,
   SHOPPER_TRANSITION_STORAGE,
@@ -85,17 +86,13 @@ function createRuntime() {
       },
       options,
     );
-    addEventListener('focus', refresh, options);
-    addEventListener('pageshow', refresh, options);
-    addEventListener('online', refresh, options);
-    document.addEventListener(
-      'visibilitychange',
-      () => {
-        if (document.visibilityState === 'hidden') controller.suspend();
-        else refresh();
-      },
-      options,
-    );
+    subscribeReturnRevalidation({
+      minIntervalMs: 20_000,
+      signal: events.signal,
+      onHidden: () => controller.suspend(),
+      onReturn: refresh,
+      onOnline: refresh,
+    });
     // Existing Cart channel is an identity hint fallback when storage is blocked.
     let channel: BroadcastChannel | undefined;
     try {

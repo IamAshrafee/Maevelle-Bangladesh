@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CheckoutAvailabilityDto } from '@maevelle/contracts';
 import { requestStorefrontClient } from '@/lib/api/client/http';
+import { subscribeReturnRevalidation } from '@/lib/browser/return-revalidation';
 import { availableCheckoutMethods } from './availability';
 
 const unavailable: CheckoutAvailabilityDto = { methods: [] };
@@ -21,36 +22,47 @@ export function useCheckoutAvailability() {
   const [availability, setAvailability] = useState<CheckoutAvailabilityDto>();
   const [error, setError] = useState(false);
   const request = useRef(0);
-  const refresh = useCallback(() => {
+  const hasData = useRef(false);
+  const refresh = useCallback((silent = false) => {
     const ticket = ++request.current;
-    setAvailability(undefined);
+    // Keep previously confirmed availability visible during background checks.
+    if (!silent || !hasData.current) setAvailability(undefined);
     setError(false);
     void readCheckoutAvailability().then(
       (data) => {
-        if (ticket === request.current)
-          setAvailability({ methods: availableCheckoutMethods(data?.methods) });
+        if (ticket !== request.current) return;
+        const methods = availableCheckoutMethods(data?.methods);
+        hasData.current = true;
+        setAvailability((previous) => {
+          if (previous && JSON.stringify(previous.methods) === JSON.stringify(methods)) {
+            return previous;
+          }
+          return { methods };
+        });
       },
       () => {
-        if (ticket === request.current) {
-          setAvailability(unavailable);
-          setError(true);
-        }
+        if (ticket !== request.current) return;
+        if (!silent || !hasData.current) setAvailability(unavailable);
+        setError(true);
       },
     );
   }, []);
   useEffect(() => {
-    refresh();
-    addEventListener('focus', refresh);
+    refresh(false);
+    const stop = subscribeReturnRevalidation({
+      minIntervalMs: 45_000,
+      onReturn: () => refresh(true),
+    });
     return () => {
       request.current++;
-      removeEventListener('focus', refresh);
+      stop();
     };
   }, [refresh]);
 
   return {
     loading: !availability,
     error,
-    refresh,
+    refresh: useCallback(() => refresh(false), [refresh]),
     methods: availability?.methods ?? unavailable.methods,
   };
 }

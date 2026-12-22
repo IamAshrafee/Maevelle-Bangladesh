@@ -14,6 +14,7 @@ import {
   SHOPPER_TRANSITION_STORAGE,
   SHOPPER_AUTH_STORAGE,
 } from '@/lib/auth/shopper-transitions';
+import { subscribeReturnRevalidation } from '@/lib/browser/return-revalidation';
 
 export function usePrivacyPreferences() {
   const state = useSyncExternalStore(subscribePrivacy, privacyClientState, privacyServerState);
@@ -39,19 +40,17 @@ export function usePrivacyPreferences() {
       invalidatePrivacyPreferences();
       if (!transitioning) void loadPrivacyPreferences();
     };
-    const visibility = () => {
-      if (document.visibilityState === 'visible') refresh();
-      else pauseCommerceConsent();
-    };
+    const stopReturn = subscribeReturnRevalidation({
+      minIntervalMs: 45_000,
+      onHidden: () => pauseCommerceConsent(),
+      onReturn: refresh,
+    });
     window.addEventListener('storage', storage);
-    window.addEventListener('focus', refresh);
     window.addEventListener(SHOPPER_TRANSITION_EVENT, identity);
-    document.addEventListener('visibilitychange', visibility);
     return () => {
+      stopReturn();
       window.removeEventListener('storage', storage);
-      window.removeEventListener('focus', refresh);
       window.removeEventListener(SHOPPER_TRANSITION_EVENT, identity);
-      document.removeEventListener('visibilitychange', visibility);
     };
   }, []);
   return state;

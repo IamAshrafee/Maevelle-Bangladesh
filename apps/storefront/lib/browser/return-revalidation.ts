@@ -1,0 +1,118 @@
+export type ReturnRevalidationOptions = {
+  /** Minimum gap between return-triggered checks for this consumer. */
+  readonly minIntervalMs?: number;
+  /** Coalesces rapid focus + visibilitychange bursts into a single check. */
+  readonly coalesceMs?: number;
+  /** Called once when the page becomes visible again after cooldown. */
+  readonly onReturn: () => void;
+  /** Optional hook when the document becomes hidden. */
+  readonly onHidden?: () => void;
+  /** Optional hook when the browser regains connectivity while visible. */
+  readonly onOnline?: () => void;
+  /** External AbortSignal for automatic cleanup. */
+  readonly signal?: AbortSignal;
+};
+
+/**
+ * Coordinates focus, visibilitychange, pageshow (bfcache only), and online events
+ * into a single coalesced, cooldown-gated callback so returning to a tab never
+ * causes duplicate API bursts.
+ */
+export function subscribeReturnRevalidation({
+  minIntervalMs = 20_000,
+  coalesceMs = 150,
+  onReturn,
+  onHidden,
+  onOnline,
+  signal,
+}: ReturnRevalidationOptions): () => void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return () => undefined;
+  }
+  if (signal?.aborted) {
+    return () => undefined;
+  }
+
+  const internal = new AbortController();
+  const listenerOptions = { signal: internal.signal };
+  let lastRunAt = Date.now();
+  let coalesceTimer: ReturnType<typeof setTimeout> | undefined;
+  let disposed = false;
+
+  const isVisible = () => document.visibilityState === 'visible';
+
+  const clearTimer = () => {
+    if (coalesceTimer !== undefined) {
+      clearTimeout(coalesceTimer);
+      coalesceTimer = undefined;
+    }
+  };
+
+  const runIfAllowed = (bypassCooldown = false) => {
+    if (disposed || !isVisible()) return;
+    const now = Date.now();
+    if (!bypassCooldown && now - lastRunAt < minIntervalMs) return;
+    lastRunAt = now;
+    onReturn();
+  };
+
+  const scheduleReturn = (bypassCooldown = false) => {
+    if (disposed || !isVisible()) return;
+    clearTimer();
+    coalesceTimer = setTimeout(() => {
+      coalesceTimer = undefined;
+      runIfAllowed(bypassCooldown);
+    }, coalesceMs);
+  };
+
+  const handleFocus = () => {
+    scheduleReturn(false);
+  };
+
+  const handleVisibilityChange = () => {
+    if (document.visibilityState === 'hidden') {
+      clearTimer();
+      onHidden?.();
+      return;
+    }
+    scheduleReturn(false);
+  };
+
+  const handlePageShow = (event: PageTransitionEvent) => {
+    // Only re-check on true back-forward cache restores, not ordinary navigations.
+    if (event.persisted) scheduleReturn(true);
+  };
+
+  const handleOnline = () => {
+    if (disposed || !isVisible()) return;
+    lastRunAt = Date.now();
+    if (onOnline) onOnline();
+    else onReturn();
+  };
+
+  const cleanup = () => {
+    if (disposed) return;
+    disposed = true;
+    clearTimer();
+    internal.abort();
+  };
+
+  if (signal) {
+    signal.addEventListener('abort', cleanup, { once: true });
+  }
+
+  const eventTarget =
+    typeof window.addEventListener === 'function'
+      ? window
+      : typeof globalThis.addEventListener === 'function'
+        ? globalThis
+        : null;
+  if (!eventTarget) return () => undefined;
+
+  eventTarget.addEventListener('focus', handleFocus, listenerOptions);
+  document.addEventListener('visibilitychange', handleVisibilityChange, listenerOptions);
+  eventTarget.addEventListener('pageshow', handlePageShow as EventListener, listenerOptions);
+  eventTarget.addEventListener('online', handleOnline, listenerOptions);
+
+  return cleanup;
+}
