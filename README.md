@@ -10,7 +10,9 @@ For local development, start Docker Desktop and run `run_dev.cmd` on Windows or
 `./run_dev.command` on macOS. These launch `pnpm dev`, which waits for PostgreSQL,
 builds the backend workspace packages, and applies pending migrations before
 starting the API, Worker, Admin, and Storefront. Setup failures stop startup;
-existing database data is preserved. Dependencies must already be installed.
+existing database data is preserved. Use Node.js 24.x and pnpm 11.19.0 (the
+versions required by the root `package.json`), with workspace dependencies
+installed using `pnpm install`.
 
 Open the Storefront at `http://localhost:3000` and Admin at
 `http://localhost:3001/admin`. The API listens on `http://127.0.0.1:3002`.
