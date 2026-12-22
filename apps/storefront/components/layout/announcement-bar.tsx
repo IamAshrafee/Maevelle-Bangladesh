@@ -105,7 +105,6 @@ export function AnnouncementBar({
                       {' '}
                       <Link
                         href={link.href}
-                        prefetch={false}
                         className="inline-flex min-h-6 items-center underline underline-offset-2"
                       >
                         {link.label}

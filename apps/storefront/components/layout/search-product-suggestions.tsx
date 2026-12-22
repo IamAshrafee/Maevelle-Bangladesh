@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { StorefrontSearchSuggestionDto } from '@maevelle/contracts';
@@ -23,6 +24,7 @@ export function SearchProductSuggestions(props: ProductSuggestionsProps) {
 }
 
 function ProductSuggestionList({ organizationId, term, onNavigate }: ProductSuggestionsProps) {
+  const router = useRouter();
   const [settled, setSettled] = useState('');
   useEffect(() => {
     const delay = setTimeout(() => setSettled(term), 275);
@@ -73,18 +75,23 @@ function ProductSuggestionList({ organizationId, term, onNavigate }: ProductSugg
 
   return (
     <ul aria-label="Product suggestions" className="space-y-1">
-      {suggestions.data.map((item) => (
+      {suggestions.data.map((item) => {
+        const href = `/products/${encodeURIComponent(item.handle)}`;
+        return (
         <li key={item.id}>
           <Link
-            href={`/products/${encodeURIComponent(item.handle)}`}
+            href={href}
             prefetch={false}
+            onPointerEnter={() => router.prefetch(href)}
+            onFocus={() => router.prefetch(href)}
             onClick={() => onNavigate?.()}
             className="flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-on-surface outline-offset-2 transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-primary"
           >
             {item.title}
           </Link>
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }

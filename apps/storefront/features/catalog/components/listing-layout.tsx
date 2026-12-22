@@ -57,14 +57,13 @@ export function CategoryShortcuts({
           className={catalogLinkStyle}
           href={categoryHref(category.path)}
           key={category.id}
-          prefetch={false}
         >
           {category.name}
           <LinkPending className="ml-2" label={`Opening ${category.name}…`} />
         </Link>
       ))}
       {showDirectory && (
-        <Link className={catalogLinkStyle} href="/categories" prefetch={false}>
+        <Link className={catalogLinkStyle} href="/categories">
           All categories
           <LinkPending className="ml-2" label="Opening categories…" />
         </Link>

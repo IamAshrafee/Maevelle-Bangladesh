@@ -2,21 +2,24 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type FormEvent, useEffect, useRef, useState } from 'react';
 
 import type { StorefrontCategoryDto } from '@maevelle/contracts';
+import { CountBadge } from '@/components/ui/badge';
 import { cx } from '@/components/ui/classnames';
 import {
   ArrowRightIcon,
   ChevronDownIcon,
   CloseIcon,
   HeartIcon,
+  PersonIcon,
   SearchIcon,
   ShoppingBagIcon,
   TruckIcon,
 } from '@/components/ui/icons';
 import { useCartCount } from '@/features/cart/use-cart-count';
-import { useWishlist } from '@/features/wishlist/use-wishlist';
+import { useWishlistSummary } from '@/features/wishlist/use-wishlist';
+import { usePendingFlightCount } from '@/components/commerce/fly-to-target';
 import { SEARCH_PLACEHOLDER } from './search-constants';
 import { SearchDropdownPanel } from './search-dropdown-panel';
 import { categoryHref } from '@/features/catalog/search-params';
@@ -191,6 +194,66 @@ const MEGA_MENUS: Record<string, MegaMenuSection> = {
   },
 };
 
+type AccountLinkMode = 'resolving' | 'guest' | 'account' | 'expired';
+
+function DesktopAccountLink({
+  compact = false,
+  isCurrent,
+  mode,
+}: {
+  compact?: boolean;
+  isCurrent: boolean;
+  mode: AccountLinkMode;
+}) {
+  // Reserve a constant slot width matching the "Sign in" pill so resolving auth
+  // never shifts the search bar, category nav, Wishlist, or Bag horizontally.
+  const slotClass = compact
+    ? 'flex h-8 w-[88px] shrink-0 items-center justify-end'
+    : 'flex h-9 w-[96px] shrink-0 items-center justify-end';
+
+  if (mode === 'account' || mode === 'resolving') {
+    const isSignedIn = mode === 'account';
+    return (
+      <div className={slotClass}>
+        <Link
+          aria-current={isCurrent ? 'page' : undefined}
+          aria-label={isSignedIn ? 'Your account' : 'Account'}
+          className={cx(
+            'group flex shrink-0 items-center justify-center rounded-full ring-1 transition-[background-color,color,box-shadow,opacity] duration-150 select-none cursor-pointer animate-in fade-in',
+            compact ? 'h-8 w-8' : 'h-9 w-9',
+            isSignedIn
+              ? 'bg-primary/10 text-primary ring-primary/25 hover:bg-primary/15 hover:ring-primary/40'
+              : 'bg-surface-container-low text-on-surface-variant ring-border/50 hover:bg-surface-container hover:text-primary',
+            isCurrent && 'ring-primary/50',
+          )}
+          href="/account"
+          title={isSignedIn ? 'Account' : undefined}
+        >
+          <PersonIcon className="transition-transform group-hover:scale-105" size={compact ? 16 : 18} />
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className={slotClass}>
+      <Link
+        aria-current={isCurrent ? 'page' : undefined}
+        aria-label={mode === 'expired' ? 'Sign in again to your account' : 'Sign in or create an account'}
+        className={cx(
+          'group flex shrink-0 items-center whitespace-nowrap text-on-surface transition-[background-color,color,opacity] duration-150 hover:bg-surface-container-low hover:text-primary select-none cursor-pointer animate-in fade-in',
+          compact ? 'gap-1.5 rounded-lg px-2.5 py-1.5' : 'gap-2 rounded-xl px-3 py-2',
+          isCurrent && 'text-primary',
+        )}
+        href="/account"
+      >
+        <PersonIcon className="transition-transform group-hover:scale-105" size={compact ? 18 : 20} />
+        <span className="font-label-md text-xs font-semibold">Sign in</span>
+      </Link>
+    </div>
+  );
+}
+
 export function DesktopNavbar({
   categories,
   cartCount: initialCartCount,
@@ -205,23 +268,34 @@ export function DesktopNavbar({
   const pathname = usePathname();
   const liveCount = useCartCount(initialCartCount);
   const cartCount = initialCartCount !== undefined ? initialCartCount : liveCount;
+  const pendingBagArrivals = usePendingFlightCount('bag');
+  const displayCartCount =
+    cartCount === null ? null : Math.max(0, cartCount - pendingBagArrivals);
   const cartLabel =
     cartCount === null ? 'View shopping bag' : `View shopping bag (${cartCount} items)`;
-  const wishlist = useWishlist();
+  const wishlist = useWishlistSummary();
   const wishlistCount = wishlist.count;
+  const pendingWishlistArrivals = usePendingFlightCount('wishlist');
+  const availableWishlistCount =
+    wishlist.mode === 'resolving' || wishlist.mode === 'expired' ? undefined : wishlistCount;
+  const displayWishlistCount =
+    availableWishlistCount === undefined
+      ? undefined
+      : Math.max(0, availableWishlistCount - pendingWishlistArrivals);
   const wishlistLabel =
-    wishlist.mode === 'resolving' || wishlist.mode === 'expired'
+    availableWishlistCount === undefined
       ? 'View Wishlist (count unavailable)'
-      : `View Wishlist (${wishlistCount} items)`;
+      : `View Wishlist (${availableWishlistCount} items)`;
 
   const { addRecentSearch } = useRecentSearches();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
-  const [isScrolled, setIsScrolled] = useState(false);
-  const isPrimaryRowCollapsed = isScrolled && !isSearchFocused;
+  const [isPrimaryRowHidden, setIsPrimaryRowHidden] = useState(false);
+  const isSearchOverlay = isSearchFocused && isPrimaryRowHidden;
 
+  const primaryRowRef = useRef<HTMLElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchBoxRef = useRef<HTMLDivElement>(null);
   const menuContainerRef = useRef<HTMLDivElement>(null);
@@ -235,52 +309,98 @@ export function DesktopNavbar({
 
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault();
-        searchInputRef.current?.focus();
+        setActiveMenu(null);
         setIsSearchFocused(true);
+        searchInputRef.current?.focus({ preventScroll: true });
       } else if (e.key === '/' && !isInput) {
         e.preventDefault();
-        searchInputRef.current?.focus();
+        setActiveMenu(null);
         setIsSearchFocused(true);
+        searchInputRef.current?.focus({ preventScroll: true });
       } else if (e.key === 'Escape') {
         setActiveMenu(null);
         setIsSearchFocused(false);
+        if (document.activeElement === searchInputRef.current) {
+          searchInputRef.current?.blur();
+        }
       }
     };
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   }, []);
 
-  // Scroll detection with requestAnimationFrame and hysteresis to completely eliminate scroll bounce/jitter
+  // Observe Row 1 leaving the viewport instead of collapsing its height in flow.
+  // Keeping Row 1 at a constant 77px avoids scrollHeight shrinkage and browser
+  // scroll-anchoring adjustments that caused slow-scroll open/close oscillation.
   useEffect(() => {
+    const rowEl = primaryRowRef.current;
+    if (!rowEl || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        // Ignore hidden state when viewport is below the lg breakpoint (display: none).
+        if (entry.boundingClientRect.height === 0) {
+          setIsPrimaryRowHidden(false);
+          return;
+        }
+        setIsPrimaryRowHidden(!entry.isIntersecting);
+      },
+      { threshold: 0 },
+    );
+
+    observer.observe(rowEl);
+    return () => observer.disconnect();
+  }, []);
+
+  // Continuous scroll-linked progress (0 -> 1) written directly to CSS variables
+  // inside requestAnimationFrame so scrolling never triggers React re-renders or
+  // changes Row 1's layout height.
+  useEffect(() => {
+    const rowEl = primaryRowRef.current;
+    const row2El = menuContainerRef.current;
+    if (!rowEl || !row2El) return;
+
+    const reducedMotion =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    let frameId = 0;
     let ticking = false;
-    const COLLAPSE_THRESHOLD = 80;
-    const EXPAND_THRESHOLD = 25;
+    let lastProgress = -1;
 
-    const updateScroll = () => {
-      const scrollY = window.scrollY;
-      setIsScrolled((prev) => {
-        if (!prev && scrollY > COLLAPSE_THRESHOLD) {
-          return true;
-        }
-        if (prev && scrollY < EXPAND_THRESHOLD) {
-          return false;
-        }
-        return prev;
-      });
+    const syncProgress = () => {
       ticking = false;
+      const rect = rowEl.getBoundingClientRect();
+      if (rect.height === 0) return;
+      const next = Math.min(1, Math.max(0, -rect.top / rect.height));
+      // Round slightly so tiny sub-pixel scroll deltas don't trigger redundant writes.
+      const quantized = next <= 0.004 ? 0 : next >= 0.996 ? 1 : Math.round(next * 1000) / 1000;
+      if (quantized === lastProgress) return;
+      lastProgress = quantized;
+      const value = String(quantized);
+      rowEl.style.setProperty('--row1-progress', reducedMotion?.matches ? '0' : value);
+      row2El.style.setProperty('--row1-progress', value);
     };
 
-    const handleScroll = () => {
-      if (!ticking) {
-        window.requestAnimationFrame(updateScroll);
-        ticking = true;
-      }
+    const scheduleSync = () => {
+      if (ticking) return;
+      ticking = true;
+      frameId = window.requestAnimationFrame(syncProgress);
     };
 
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    updateScroll();
+    syncProgress();
+    window.addEventListener('scroll', scheduleSync, { passive: true });
+    window.addEventListener('resize', scheduleSync, { passive: true });
+    reducedMotion?.addEventListener('change', scheduleSync);
 
-    return () => window.removeEventListener('scroll', handleScroll);
+    return () => {
+      window.removeEventListener('scroll', scheduleSync);
+      window.removeEventListener('resize', scheduleSync);
+      reducedMotion?.removeEventListener('change', scheduleSync);
+      if (frameId) window.cancelAnimationFrame(frameId);
+    };
   }, []);
 
   // Close menus/search dropdown when clicking outside
@@ -373,28 +493,40 @@ export function DesktopNavbar({
 
   return (
     <>
+      {/* ROW 1: Constant-height header in normal flow so scrolling never shifts scrollHeight. */}
+      {/* Avoid backdrop-blur on this outer wrapper so fixed search overlay stays viewport-anchored. */}
       <header
-        style={{ overflowAnchor: 'none' }}
+        ref={primaryRowRef}
         className={cx(
-          'sticky top-0 z-40 w-full transition-[background-color,border-color,box-shadow] duration-200',
-          isScrolled
-            ? 'bg-surface/98 backdrop-blur-2xl border-b border-border/80 shadow-[0_4px_20px_rgba(158,42,75,0.06)]'
-            : 'bg-surface/92 backdrop-blur-xl border-b border-border/40 shadow-[0_1px_8px_rgba(158,42,75,0.03)]',
+          'relative h-[77px] w-full',
+          isSearchFocused ? 'z-50' : 'z-40',
           responsive && 'hidden lg:block',
           className,
         )}
+        style={{ '--row1-progress': '0' } as CSSProperties}
       >
-        {/* Keep the search anchor expanded and let its dropdown clear the category row. */}
         <div
           className={cx(
-            'border-b border-border/30 transition-[max-height,opacity,transform] duration-300 ease-out',
-            isPrimaryRowCollapsed
-              ? 'max-h-0 opacity-0 -translate-y-4 pointer-events-none'
-              : 'max-h-[80px] opacity-100 translate-y-0',
-            isSearchFocused ? 'relative z-10 overflow-visible' : 'overflow-hidden',
+            'h-[77px] w-full border-b',
+            isSearchOverlay
+              ? 'fixed inset-x-0 top-0 z-50 border-border/40 bg-surface/98 backdrop-blur-2xl shadow-[0_4px_20px_rgba(158,42,75,0.08)] animate-in slide-in-from-top-2 duration-200'
+              : 'relative border-border/30 bg-surface/92 backdrop-blur-xl',
           )}
         >
-          <div className="mx-auto flex h-[76px] max-w-7xl items-center justify-between gap-8 px-6 lg:px-8">
+          <div
+            className={cx(
+              'mx-auto flex h-[76px] max-w-7xl items-center justify-between gap-8 px-6 lg:px-8',
+              !isSearchFocused && 'will-change-[opacity,transform]',
+            )}
+            style={
+              isSearchFocused
+                ? undefined
+                : {
+                    opacity: 'calc(1 - var(--row1-progress, 0) * 0.92)',
+                    transform: 'translate3d(0, calc(var(--row1-progress, 0) * -14px), 0)',
+                  }
+            }
+          >
             {/* Brand Logo (Left) */}
             <Link
               aria-label={`Shop ${storeName}`}
@@ -423,8 +555,14 @@ export function DesktopNavbar({
                     setTimeout(() => setIsSearchFocused(false), 200);
                   }}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  onClick={() => setIsSearchFocused(true)}
-                  onFocus={() => setIsSearchFocused(true)}
+                  onClick={() => {
+                    setActiveMenu(null);
+                    setIsSearchFocused(true);
+                  }}
+                  onFocus={() => {
+                    setActiveMenu(null);
+                    setIsSearchFocused(true);
+                  }}
                   placeholder={SEARCH_PLACEHOLDER}
                   ref={searchInputRef}
                   type="search"
@@ -471,26 +609,26 @@ export function DesktopNavbar({
               )}
             </div>
 
-            {/* Right Action Utilities (Badged Icons & Cart) */}
+            {/* Right Action Utilities (Account / Sign in, Wishlist & Bag) */}
             <div className="flex items-center gap-4 shrink-0">
-              {/* Favorite / Wishlist Button with Badge */}
-              <Link
-                className="flex min-h-10 items-center rounded-xl px-3 text-xs font-semibold text-on-surface transition-colors hover:bg-surface-container-low hover:text-primary"
-                href="/account"
-              >
-                Account
-              </Link>
+              <DesktopAccountLink
+                isCurrent={pathname === '/account' || pathname.startsWith('/account/')}
+                mode={wishlist.mode}
+              />
               <Link
                 aria-label={wishlistLabel}
+                data-wishlist-target=""
                 className="group relative flex items-center gap-2 rounded-xl px-3 py-2 text-on-surface transition-[background-color,color] hover:bg-surface-container-low hover:text-primary cursor-pointer select-none"
                 href="/wishlist"
               >
                 <div className="relative">
                   <HeartIcon className="transition-transform group-hover:scale-105" size={20} />
-                  {wishlistCount > 0 && (
-                    <span className="absolute -top-1.5 -right-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-secondary-fixed px-1 font-label-sm text-[10px] font-bold font-mono tabular-nums text-on-secondary-fixed shadow-xs">
-                      {wishlistCount > 99 ? '99+' : wishlistCount}
-                    </span>
+                  {displayWishlistCount !== undefined && displayWishlistCount > 0 && (
+                    <CountBadge
+                      aria-hidden="true"
+                      className="absolute -top-1.5 -right-2"
+                      count={displayWishlistCount}
+                    />
                   )}
                 </div>
                 <span className="font-label-md text-xs font-semibold">Wishlist</span>
@@ -513,10 +651,12 @@ export function DesktopNavbar({
                       className="text-primary transition-transform group-hover:scale-105"
                       size={20}
                     />
-                    {cartCount !== null && cartCount > 0 && (
-                      <span className="absolute -top-1.5 -right-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-label-sm text-[10px] font-bold font-mono tabular-nums text-white shadow-xs">
-                        {cartCount}
-                      </span>
+                    {displayCartCount !== null && displayCartCount > 0 && (
+                      <CountBadge
+                        aria-hidden="true"
+                        className="absolute -top-1.5 -right-2"
+                        count={displayCartCount}
+                      />
                     )}
                   </div>
                   <span className="font-label-md text-xs font-semibold">Bag</span>
@@ -533,10 +673,12 @@ export function DesktopNavbar({
                       className="text-primary transition-transform group-hover:scale-105"
                       size={20}
                     />
-                    {cartCount !== null && cartCount > 0 && (
-                      <span className="absolute -top-1.5 -right-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-label-sm text-[10px] font-bold font-mono tabular-nums text-white shadow-xs">
-                        {cartCount}
-                      </span>
+                    {displayCartCount !== null && displayCartCount > 0 && (
+                      <CountBadge
+                        aria-hidden="true"
+                        className="absolute -top-1.5 -right-2"
+                        count={displayCartCount}
+                      />
                     )}
                   </div>
                   <span className="font-label-md text-xs font-semibold">Bag</span>
@@ -545,10 +687,28 @@ export function DesktopNavbar({
             </div>
           </div>
         </div>
+      </header>
 
-        {/* ROW 2: CATEGORY NAVIGATION & INTERACTIVE MEGA-MENU (Height: 48px) */}
-        <div className="relative z-0 bg-surface/90" ref={menuContainerRef}>
-          <div className="mx-auto flex h-12 max-w-7xl items-center justify-between px-6 lg:px-8">
+      {/* ROW 2: Independent sticky category bar (height: 48px) */}
+      <div
+        ref={menuContainerRef}
+        className={cx(
+          'sticky top-0 z-40 w-full border-b transition-[background-color,border-color] duration-200',
+          isPrimaryRowHidden
+            ? 'border-border/80 bg-surface/98 backdrop-blur-2xl'
+            : 'border-border/40 bg-surface/90 backdrop-blur-xl',
+          responsive && 'hidden lg:block',
+          className,
+        )}
+        style={
+          {
+            '--row1-progress': '0',
+            boxShadow:
+              '0 calc(1px + var(--row1-progress, 0) * 3px) calc(8px + var(--row1-progress, 0) * 12px) rgb(158 42 75 / calc(0.03 + var(--row1-progress, 0) * 0.03))',
+          } as CSSProperties
+        }
+      >
+        <div className="mx-auto flex h-12 max-w-7xl items-center justify-between px-6 lg:px-8">
             {/* Category Navigation Links */}
             <nav aria-label="Store categories" className="flex min-w-0 items-center gap-1 sm:gap-2">
               {menuItems.map((item) => {
@@ -605,35 +765,38 @@ export function DesktopNavbar({
               })}
             </nav>
 
-            {/* Right Action Utilities in Row 2 */}
-            <div className="relative flex items-center justify-end h-8 min-w-[210px]">
-              {/* Scrolled State: Wishlist & Bag auto-appear in Row 2 with smooth modern animation */}
+            {/* Right Action Utilities in Row 2 (stacked in one grid cell to avoid width shift) */}
+            <div className="grid h-8 shrink-0 items-center justify-items-end">
+              {/* Scrolled State: Account, Wishlist & Bag appear once Row 1 leaves viewport */}
               <div
+                aria-hidden={!isPrimaryRowHidden || undefined}
+                inert={!isPrimaryRowHidden}
                 className={cx(
-                  'flex items-center gap-2.5 transition-[opacity,transform] duration-200 ease-out',
-                  isScrolled
-                    ? 'opacity-100 translate-y-0 pointer-events-auto'
-                    : 'opacity-0 translate-y-2 pointer-events-none absolute right-0',
+                  'col-start-1 row-start-1 flex items-center gap-2.5 transition-[opacity,transform]',
+                  isPrimaryRowHidden
+                    ? 'opacity-100 translate-y-0 pointer-events-auto duration-[240ms] delay-[60ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
+                    : 'opacity-0 translate-y-2 pointer-events-none duration-[140ms] delay-0 ease-[cubic-bezier(0.4,0,1,1)]',
                 )}
               >
-                {/* Wishlist Link */}
-                <Link
-                  className="flex min-h-9 items-center rounded-lg px-2.5 text-xs font-semibold text-on-surface transition-colors hover:bg-surface-container-low hover:text-primary"
-                  href="/account"
-                >
-                  Account
-                </Link>
+                <DesktopAccountLink
+                  compact
+                  isCurrent={pathname === '/account' || pathname.startsWith('/account/')}
+                  mode={wishlist.mode}
+                />
                 <Link
                   aria-label={wishlistLabel}
+                  data-wishlist-target=""
                   className="group relative flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-on-surface transition-[background-color,color] hover:bg-surface-container-low hover:text-primary cursor-pointer select-none"
                   href="/wishlist"
                 >
                   <div className="relative">
                     <HeartIcon className="transition-transform group-hover:scale-105" size={18} />
-                    {wishlistCount > 0 && (
-                      <span className="absolute -top-1.5 -right-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-secondary-fixed px-1 font-label-sm text-[10px] font-bold font-mono tabular-nums text-on-secondary-fixed shadow-xs">
-                        {wishlistCount > 99 ? '99+' : wishlistCount}
-                      </span>
+                    {displayWishlistCount !== undefined && displayWishlistCount > 0 && (
+                      <CountBadge
+                        aria-hidden="true"
+                        className="absolute -top-1.5 -right-2"
+                        count={displayWishlistCount}
+                      />
                     )}
                   </div>
                   <span className="font-label-md text-xs font-semibold">Wishlist</span>
@@ -656,10 +819,12 @@ export function DesktopNavbar({
                         className="text-primary transition-transform group-hover:scale-105"
                         size={18}
                       />
-                      {cartCount !== null && cartCount > 0 && (
-                        <span className="absolute -top-1.5 -right-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-label-sm text-[10px] font-bold font-mono tabular-nums text-white shadow-xs">
-                          {cartCount}
-                        </span>
+                      {displayCartCount !== null && displayCartCount > 0 && (
+                        <CountBadge
+                          aria-hidden="true"
+                          className="absolute -top-1.5 -right-2"
+                          count={displayCartCount}
+                        />
                       )}
                     </div>
                     <span className="font-label-md text-xs font-semibold">Bag</span>
@@ -676,10 +841,12 @@ export function DesktopNavbar({
                         className="text-primary transition-transform group-hover:scale-105"
                         size={18}
                       />
-                      {cartCount !== null && cartCount > 0 && (
-                        <span className="absolute -top-1.5 -right-2 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-label-sm text-[10px] font-bold font-mono tabular-nums text-white shadow-xs">
-                          {cartCount}
-                        </span>
+                      {displayCartCount !== null && displayCartCount > 0 && (
+                        <CountBadge
+                          aria-hidden="true"
+                          className="absolute -top-1.5 -right-2"
+                          count={displayCartCount}
+                        />
                       )}
                     </div>
                     <span className="font-label-md text-xs font-semibold">Bag</span>
@@ -687,13 +854,15 @@ export function DesktopNavbar({
                 )}
               </div>
 
-              {/* Default Unscrolled State: Track Order & Explore Vault */}
+              {/* Default Unscrolled State: Track Order & All Categories */}
               <div
+                aria-hidden={isPrimaryRowHidden || undefined}
+                inert={isPrimaryRowHidden}
                 className={cx(
-                  'flex items-center gap-4 transition-[opacity,transform] duration-200 ease-out',
-                  !isScrolled
-                    ? 'opacity-100 translate-y-0 pointer-events-auto'
-                    : 'opacity-0 -translate-y-2 pointer-events-none absolute right-0',
+                  'col-start-1 row-start-1 flex items-center gap-4 transition-[opacity,transform]',
+                  !isPrimaryRowHidden
+                    ? 'opacity-100 translate-y-0 pointer-events-auto duration-[240ms] delay-[60ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
+                    : 'opacity-0 -translate-y-2 pointer-events-none duration-[140ms] delay-0 ease-[cubic-bezier(0.4,0,1,1)]',
                 )}
               >
                 <Link
@@ -817,7 +986,6 @@ export function DesktopNavbar({
             </div>
           )}
         </div>
-      </header>
 
       {isSearchFocused && (
         <div
