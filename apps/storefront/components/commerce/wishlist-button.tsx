@@ -3,6 +3,7 @@
 import React from 'react';
 import { cx } from '../ui/classnames';
 import { HeartIcon } from '../ui/icons';
+import { bounceControl, flyDotToTarget, notifyWishlistIfNoTarget } from './fly-to-target';
 
 export type WishlistButtonProps = {
   active?: boolean | null;
@@ -25,11 +26,18 @@ export function WishlistButton({
   size = 'md',
   variant = 'surface',
 }: WishlistButtonProps) {
-  const handleClick = (e: React.MouseEvent) => {
+  const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
     e.stopPropagation();
     if (!disabled && onToggle) {
-      onToggle(!active);
+      const nextActive = !active;
+      bounceControl(e.currentTarget);
+      if (nextActive) {
+        flyDotToTarget('wishlist', e.currentTarget);
+      } else {
+        notifyWishlistIfNoTarget(false);
+      }
+      onToggle(nextActive);
     }
   };
 

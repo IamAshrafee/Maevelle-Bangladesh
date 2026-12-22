@@ -4,9 +4,11 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 
+import { CountBadge } from '@/components/ui/badge';
 import { cx } from '@/components/ui/classnames';
 import { CloseIcon, SearchIcon, ShoppingBagIcon } from '@/components/ui/icons';
 import { useCartCount } from '@/features/cart/use-cart-count';
+import { usePendingFlightCount } from '@/components/commerce/fly-to-target';
 import { SEARCH_PLACEHOLDER } from './search-constants';
 import { SearchDropdownPanel } from './search-dropdown-panel';
 import { useRecentSearches } from './use-recent-searches';
@@ -36,6 +38,9 @@ export function MobileNavbar({
   const router = useRouter();
   const liveCount = useCartCount(initialCartCount);
   const cartCount = initialCartCount !== undefined ? initialCartCount : liveCount;
+  const pendingBagArrivals = usePendingFlightCount('bag');
+  const displayCartCount =
+    cartCount === null ? null : Math.max(0, cartCount - pendingBagArrivals);
   const cartLabel =
     cartCount === null ? 'View shopping bag' : `View shopping bag (${cartCount} items)`;
 
@@ -45,20 +50,10 @@ export function MobileNavbar({
   const [isTabletSearchFocused, setIsTabletSearchFocused] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isScrolled, setIsScrolled] = useState(false);
-  const [cartAnimate, setCartAnimate] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const tabletSearchInputRef = useRef<HTMLInputElement>(null);
   const tabletSearchBoxRef = useRef<HTMLDivElement>(null);
-
-  // Trigger bounce animation when cart count increases
-  useEffect(() => {
-    if (cartCount !== null && cartCount > 0) {
-      setCartAnimate(true);
-      const timer = setTimeout(() => setCartAnimate(false), 300);
-      return () => clearTimeout(timer);
-    }
-  }, [cartCount]);
 
   // Scroll detection for dynamic shadow and frosted glass elevation
   useEffect(() => {
@@ -265,15 +260,12 @@ export function MobileNavbar({
                 type="button"
               >
                 <ShoppingBagIcon size={22} />
-                {cartCount !== null && cartCount > 0 && (
-                  <span
+                {displayCartCount !== null && displayCartCount > 0 && (
+                  <CountBadge
                     aria-hidden="true"
-                    className={`absolute top-1.5 right-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-label-sm text-[10px] font-bold font-mono tabular-nums leading-none text-white shadow-xs motion-safe:transition-transform ${
-                      cartAnimate ? 'motion-safe:scale-125' : 'scale-100'
-                    }`}
-                  >
-                    {cartCount}
-                  </span>
+                    className="absolute top-1.5 right-1.5 motion-safe:transition-transform"
+                    count={displayCartCount}
+                  />
                 )}
               </button>
             ) : (
@@ -284,15 +276,12 @@ export function MobileNavbar({
                 href="/cart"
               >
                 <ShoppingBagIcon size={22} />
-                {cartCount !== null && cartCount > 0 && (
-                  <span
+                {displayCartCount !== null && displayCartCount > 0 && (
+                  <CountBadge
                     aria-hidden="true"
-                    className={`absolute top-1.5 right-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 font-label-sm text-[10px] font-bold font-mono tabular-nums leading-none text-white shadow-xs motion-safe:transition-transform ${
-                      cartAnimate ? 'motion-safe:scale-125' : 'scale-100'
-                    }`}
-                  >
-                    {cartCount}
-                  </span>
+                    className="absolute top-1.5 right-1.5 motion-safe:transition-transform"
+                    count={displayCartCount}
+                  />
                 )}
               </Link>
             )}

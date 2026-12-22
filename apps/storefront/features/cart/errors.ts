@@ -22,7 +22,7 @@ export function cartIssue(error: unknown, now: number, submitted = false): CartI
   if (code === 'ACCOUNT_CART_NOT_READY')
     return {
       code,
-      message: 'Your shopper session changed. Check your shopping bag again.',
+      message: 'Your account just updated. Refresh your bag to continue.',
       recovery: 'refresh',
       retryAt,
     };
@@ -33,31 +33,28 @@ export function cartIssue(error: unknown, now: number, submitted = false): CartI
   )
     return {
       code,
-      message:
-        'Your bag session is unavailable. Sign in again or review your browser cookie settings. We have not created a replacement bag.',
+      message: 'Please sign in again to see your bag. Your saved items are safe.',
       recovery: 'sign-in',
       retryAt,
     };
   if (code === 'WISHLIST_CHANGED')
     return {
       code,
-      message: 'Your wishlist changed. Review your current saved items before trying again.',
+      message: 'Your wishlist just updated. Refresh to see your latest saved items.',
       recovery: 'review',
       retryAt,
     };
   if (code === 'CART_CONTEXT_LIMIT')
     return {
       code,
-      message:
-        'This browser has too many bag sessions. You can deliberately start a new bag here, or clear this site’s bag cookies in browser settings. Stored contents are not deleted or recovered.',
+      message: 'Too many old bags are saved in this browser. Start a fresh bag to continue.',
       recovery: 'review',
       retryAt,
     };
   if (code === 'CART_CONTEXT_REQUIRED')
     return {
       code,
-      message:
-        'More than one shopping bag is available in this browser. Choose a bag to review before continuing.',
+      message: 'You have more than one saved bag. Pick the one you want to use.',
       recovery: 'select',
       retryAt,
     };
@@ -74,40 +71,85 @@ export function cartIssue(error: unknown, now: number, submitted = false): CartI
   )
     return {
       code,
-      message:
-        'Your bag or this action changed. Review the current bag before trying a new action.',
+      message: 'Your bag was updated elsewhere. Check it before trying again.',
       recovery: 'review',
       retryAt,
     };
   if (code === 'RATE_LIMITED')
     return {
       code,
-      message: 'Your bag is receiving too many requests. Wait a moment before retrying.',
+      message: 'Too many tries at once. Please wait a few seconds and try again.',
       recovery: submitted ? 'same-intent' : 'wait',
       retryAt,
     };
   if (['SESSION_ESTABLISHMENT_REQUIRED', 'OWNER_CONTEXT_REQUIRED'].includes(code))
     return {
       code,
-      message:
-        'Your bag session needs to be checked before this action can continue. Nothing has been confirmed.',
+      message: 'Please refresh your bag before trying again.',
       recovery: 'review',
       retryAt,
     };
   if (['INTENT_KEY_REQUIRED', 'INVALID_REQUEST'].includes(code))
     return {
       code,
-      message:
-        'This bag action could not be submitted correctly. Check the bag again; if it continues, contact support.',
+      message: 'Could not complete that request. Please refresh and try again.',
       recovery: 'review',
       retryAt,
     };
   if (code === 'PERSISTENCE_UNAVAILABLE')
     return {
       code,
-      message:
-        'Your browser did not return the bag session cookie. Nothing was added. Allow necessary cookies before trying again.',
+      message: 'Please allow cookies in your browser so we can save your bag.',
       recovery: 'review',
+      retryAt,
+    };
+  if (code === 'UNAVAILABLE')
+    return {
+      code,
+      message: "That's all we have in stock right now.",
+      recovery: 'refresh',
+      retryAt,
+    };
+  if (code === 'INSUFFICIENT_STOCK')
+    return {
+      code,
+      message: 'Only a few left in stock. Please try a smaller quantity.',
+      recovery: 'refresh',
+      retryAt,
+    };
+  if (code === 'LIMIT_EXCEEDED')
+    return {
+      code,
+      message: "You've reached the maximum allowed for this item.",
+      recovery: 'refresh',
+      retryAt,
+    };
+  if (code === 'UNPRICED')
+    return {
+      code,
+      message: "This option isn't ready to order right now.",
+      recovery: 'refresh',
+      retryAt,
+    };
+  if (code === 'INVALID_CONFIGURATION')
+    return {
+      code,
+      message: 'Please pick an option (like size or color) first.',
+      recovery: 'refresh',
+      retryAt,
+    };
+  if (code === 'NOT_FOUND')
+    return {
+      code,
+      message: "We couldn't find that item or code.",
+      recovery: 'refresh',
+      retryAt,
+    };
+  if (code === 'VALIDATION_FAILED')
+    return {
+      code,
+      message: 'Something looked wrong. Please try again.',
+      recovery: 'refresh',
       retryAt,
     };
   const uncertain =
@@ -118,14 +160,13 @@ export function cartIssue(error: unknown, now: number, submitted = false): CartI
   if (uncertain)
     return {
       code,
-      message:
-        'We could not confirm your bag change. It may already be saved. Check the result before trying it again.',
+      message: 'Connection dropped. Check your bag first so nothing gets added twice.',
       recovery: 'same-intent',
       retryAt,
     };
   return {
     code,
-    message: error instanceof Error ? error.message : 'Your bag could not be checked. Try again.',
+    message: error instanceof Error ? error.message : 'Something went wrong. Please try again.',
     recovery: 'refresh',
     retryAt,
   };
@@ -153,4 +194,32 @@ const unavailableOwnerCodes = new Set([
 /** Authority loss has one classification for reads, fresh writes and recovery attempts. */
 export function cartOwnerUnavailable(code: string): boolean {
   return unavailableOwnerCodes.has(code);
+}
+
+const transientIssueCodes = new Set([
+  'UNAVAILABLE',
+  'UNPRICED',
+  'LIMIT_EXCEEDED',
+  'NOT_FOUND',
+  'INVALID_CONFIGURATION',
+  'VALIDATION_FAILED',
+  'INSUFFICIENT_STOCK',
+]);
+
+/**
+ * Action-level rejections where the shopper's bag session is healthy and no write
+ * outcome is uncertain. Surface these as compact auto-dismissing warnings instead
+ * of persistent blocking recovery banners.
+ */
+export function isTransientCartIssue(issue: CartIssue | null | undefined): boolean {
+  if (!issue) return false;
+  if (
+    issue.recovery === 'same-intent' ||
+    issue.recovery === 'sign-in' ||
+    issue.recovery === 'select'
+  ) {
+    return false;
+  }
+  if (issue.recovery === 'wait') return true;
+  return transientIssueCodes.has(issue.code);
 }

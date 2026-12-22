@@ -2,12 +2,20 @@
 
 import Link from 'next/link';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  bounceControl,
+  captureSourceRect,
+  flyDotToTarget,
+  notifyBagAdded,
+} from '@/components/commerce/fly-to-target';
+import { showStorefrontToast } from '@/components/ui/storefront-toast';
 import { Button } from '@/components/ui/button';
 import { cx } from '@/components/ui/classnames';
 import { WishlistQueryProvider } from '../wishlist-query-provider';
 import { useWishlistCatalog } from '../use-wishlist-catalog';
 import { useWishlist } from '@/features/wishlist/use-wishlist';
 import { emitWishlistObservation } from '@/lib/analytics/wishlist-telemetry';
+import { publicMediaPath } from '@/lib/media/url';
 import { WishlistDesktopView } from './wishlist-desktop-view';
 import { WishlistLoading } from './wishlist-loading';
 import { WishlistMobileView } from './wishlist-mobile-view';
@@ -54,6 +62,7 @@ function WishlistPageContent({
     recentlyRemoved,
     undoRemove,
     toastMessage,
+    clearToast,
     mode,
     sync,
     syncMessage,
@@ -77,6 +86,7 @@ function WishlistPageContent({
   const [sharingOpen, setSharingOpen] = useState(false);
   const feedbackId = useId();
   const focusBagFeedback = useRef(false);
+  const bagOriginRect = useRef<DOMRect | null>(null);
   const [selection, setSelection] = useState<WishlistBagSelection | null>(null);
   const [bagFeedback, setBagFeedback] = useState<{
     generation: number;
@@ -85,8 +95,13 @@ function WishlistPageContent({
   const activeSelection = selection?.source.generation === ownerGeneration ? selection : null;
   const feedback = bagFeedback?.generation === ownerGeneration ? bagFeedback : null;
 
-  function chooseForBag(item: WishlistDisplayItem, action: WishlistBagSelection['action']) {
+  function chooseForBag(
+    item: WishlistDisplayItem,
+    action: WishlistBagSelection['action'],
+    sourceEl?: HTMLElement | null,
+  ) {
     focusBagFeedback.current = false;
+    bagOriginRect.current = captureSourceRect(sourceEl);
     setBagFeedback(null);
     setSelection({
       item,
@@ -115,7 +130,7 @@ function WishlistPageContent({
     ) {
       setBagFeedback({
         generation: source.generation,
-        message: 'Your wishlist changed. Review your saved items before trying again.',
+        message: 'Your wishlist just updated. Please check your saved items and try again.',
       });
       return;
     }
@@ -135,6 +150,16 @@ function WishlistPageContent({
         );
       else if (latest.mode === 'guest')
         await cartStore.addGuestSavedItem(variantId, quantity, bag ?? undefined);
+      else return;
+      const imageUrl = item.product?.primaryMediaAssetId
+        ? publicMediaPath(item.product.primaryMediaAssetId, 'thumbnail')
+        : (item.product?.imageUrl ?? item.entry.imageUrl);
+      const qty = Number(quantity) || 1;
+      const flew = flyDotToTarget('bag', bagOriginRect.current, {
+        delta: qty,
+        imageUrl,
+      });
+      if (!flew) notifyBagAdded(qty);
     } catch (error) {
       if (
         wishlistStore.getSnapshot().ownerGeneration === source.generation &&
@@ -146,6 +171,21 @@ function WishlistPageContent({
         });
     }
   }
+
+  useEffect(() => {
+    if (!toastMessage) return;
+    showStorefrontToast({
+      message: toastMessage,
+      icon: recentlyRemoved ? 'heart-outline' : 'heart',
+      ...(recentlyRemoved
+        ? {
+            action: { label: 'Undo', onClick: () => void undoRemove() },
+            durationMs: 4500,
+          }
+        : {}),
+    });
+    clearToast();
+  }, [clearToast, recentlyRemoved, toastMessage, undoRemove]);
 
   useEffect(() => {
     setSharingOpen(false);
@@ -233,8 +273,9 @@ function WishlistPageContent({
                 aria-label={`Add ${item.product.title} to bag`}
                 disabled={sync !== 'synced' || pendingIds.includes(item.entry.id)}
                 onClick={(event) => {
+                  bounceControl(event.currentTarget);
                   event.currentTarget.focus();
-                  chooseForBag(item, 'ADD');
+                  chooseForBag(item, 'ADD', event.currentTarget);
                 }}
               >
                 Add to bag
@@ -247,8 +288,9 @@ function WishlistPageContent({
                   aria-label={`Move ${item.product.title} to bag`}
                   disabled={sync !== 'synced' || pendingIds.includes(item.entry.id)}
                   onClick={(event) => {
+                    bounceControl(event.currentTarget);
                     event.currentTarget.focus();
-                    chooseForBag(item, 'MOVE');
+                    chooseForBag(item, 'MOVE', event.currentTarget);
                   }}
                 >
                   Move to bag
@@ -296,22 +338,6 @@ function WishlistPageContent({
           fallbackFocusId={feedbackId}
         />
       )}
-      {toastMessage ? (
-        <div aria-live="polite" className="mx-auto mt-4 max-w-7xl px-4 sm:px-6">
-          <div className="rounded-xl border border-border bg-inverse-surface px-4 py-3 font-label-md text-xs text-inverse-on-surface shadow-lg">
-            {toastMessage}{' '}
-            {recentlyRemoved ? (
-              <button
-                className="ml-2 min-h-11 font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-                onClick={undoRemove}
-                type="button"
-              >
-                Undo
-              </button>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
       {syncMessage ? (
         <div className="mx-auto mt-4 max-w-7xl px-4 sm:px-6">
           <div

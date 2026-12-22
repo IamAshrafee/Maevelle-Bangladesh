@@ -6,11 +6,13 @@ import { useEffect, useState } from 'react';
 
 import { BottomNavGlass } from '@/components/layout/bottom-nav-glass';
 import { BottomNavSelection } from '@/components/layout/bottom-nav-selection';
+import { CountBadge } from '@/components/ui/badge';
 import { cx } from '@/components/ui/classnames';
 import { GridIcon, HeartIcon, PersonIcon, StorefrontIcon } from '@/components/ui/icons';
 import { WishlistDrawer } from '@/features/wishlist/components/wishlist-drawer';
 import { Spinner } from '@/components/ui/spinner';
-import { useWishlist } from '@/features/wishlist/use-wishlist';
+import { useWishlistSummary } from '@/features/wishlist/use-wishlist';
+import { usePendingFlightCount } from '@/components/commerce/fly-to-target';
 
 const tabs = [
   { id: 'shop', label: 'Shop', href: '/shop', Icon: StorefrontIcon, offset: 'translate-x-0' },
@@ -57,7 +59,8 @@ export function BottomNav({
   responsive = true,
 }: BottomNavProps) {
   const pathname = usePathname();
-  const { count: wishlistCount, mode: wishlistMode } = useWishlist();
+  const { count: wishlistCount, mode: wishlistMode } = useWishlistSummary();
+  const pendingWishlistArrivals = usePendingFlightCount('wishlist');
   const [wishlistOpen, setWishlistOpen] = useState(false);
 
   useEffect(() => {
@@ -82,6 +85,8 @@ export function BottomNav({
   const selection = tabs.find(({ id }) => id === selectedTab);
   const availableCount =
     wishlistMode === 'resolving' || wishlistMode === 'expired' ? undefined : wishlistCount;
+  const displayCount =
+    availableCount === undefined ? undefined : Math.max(0, availableCount - pendingWishlistArrivals);
   const wishlistLabel =
     availableCount === undefined
       ? 'Wishlist, count unavailable'
@@ -114,6 +119,7 @@ export function BottomNav({
                   <button
                     key={tab.id}
                     aria-label={wishlistLabel}
+                    data-wishlist-target=""
                     aria-current={currentTab === tab.id ? 'location' : undefined}
                     aria-haspopup="dialog"
                     aria-expanded={wishlistOpen}
@@ -126,10 +132,11 @@ export function BottomNav({
                   >
                     <span className="relative" aria-hidden="true">
                       <HeartIcon filled={selected} size={21} />
-                      {availableCount !== undefined && availableCount > 0 && (
-                        <span className="absolute -top-1 -right-3 grid min-h-4 min-w-4 place-items-center rounded-full bg-primary px-0.5 font-mono text-[9px] leading-none font-bold text-on-primary tabular-nums ring-1 ring-surface">
-                          {availableCount > 99 ? '99+' : availableCount}
-                        </span>
+                      {displayCount !== undefined && displayCount > 0 && (
+                        <CountBadge
+                          className="absolute -top-1 -right-3 ring-1 ring-surface"
+                          count={displayCount}
+                        />
                       )}
                     </span>
                     {tab.label}

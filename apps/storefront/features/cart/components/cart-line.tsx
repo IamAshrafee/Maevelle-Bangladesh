@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { CartView } from '../types';
+import { beginAnchoredErrorScope, showButtonBubble } from '@/components/commerce/fly-to-target';
 import { QuantityStepper } from '@/components/commerce/quantity-stepper';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -10,6 +11,7 @@ import { ShoppingBagIcon } from '@/components/ui/icons';
 import { formatMoney, wholeQuantity } from '@/lib/format/money';
 import { publicMediaPath } from '@/lib/media/url';
 import { cartStore } from '../browser-runtime';
+import { cartIssue, isTransientCartIssue } from '../errors';
 import { CartVariantEditor } from './cart-variant-editor';
 import { cx } from '@/components/ui/classnames';
 
@@ -46,12 +48,24 @@ export function CartLine({
 }) {
   const [observedVersion, setObservedVersion] = useState<number | null>(null);
   const [actionFailed, setActionFailed] = useState(false);
+  const stepperRef = useRef<HTMLDivElement>(null);
+
   async function updateQuantity(next: number) {
     setActionFailed(false);
+    const endAnchoredScope = beginAnchoredErrorScope();
     try {
       await cartStore.setQuantity(line.id, String(next));
-    } catch {
+    } catch (error) {
+      const parsed = cartIssue(error, Date.now(), true);
+      if (
+        isTransientCartIssue(parsed) &&
+        showButtonBubble(stepperRef.current, parsed.message, { tone: 'danger' })
+      ) {
+        return;
+      }
       setActionFailed(true);
+    } finally {
+      endAnchoredScope();
     }
   }
   const changed = observedVersion !== null && observedVersion !== cart.version;
@@ -157,14 +171,16 @@ export function CartLine({
           (code === 'AVAILABLE' ||
             issue?.action === 'REDUCE_OR_REPLACE_OR_REMOVE' ||
             code === 'INSUFFICIENT_CURRENT_STOCK') && (
-            <QuantityStepper
-              label={`Quantity for ${selection}`}
-              size="touch"
-              value={quantity}
-              max={code === 'AVAILABLE' ? 99 : quantity}
-              disabled={busy}
-              onChange={(next) => void updateQuantity(next)}
-            />
+            <div className="inline-flex" ref={stepperRef}>
+              <QuantityStepper
+                label={`Quantity for ${selection}`}
+                size="touch"
+                value={quantity}
+                max={code === 'AVAILABLE' ? 99 : quantity}
+                disabled={busy}
+                onChange={(next) => void updateQuantity(next)}
+              />
+            </div>
           )}
         <Button
           variant="ghost"

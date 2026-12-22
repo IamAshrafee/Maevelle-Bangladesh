@@ -5,8 +5,10 @@ import './globals.css';
 import { StorefrontBottomControls } from '@/components/layout/storefront-bottom-controls';
 import { StorefrontFooter } from '@/components/layout/storefront-footer';
 import { StorefrontHeader } from '@/components/layout/storefront-header';
+import { StorefrontToastViewport } from '@/components/ui/storefront-toast-viewport';
 import { SkipLink } from '@/components/ui/skip-link';
 import { CartFeedback } from '@/features/cart/components/cart-feedback';
+import { StorefrontQueryProvider } from '@/lib/query/provider';
 import { storefrontPublicBaseUrl } from '@/lib/env/storefront';
 
 // Fastify is a runtime service in the standalone deployment, so routes must not
@@ -27,6 +29,7 @@ const bengaliFont = Noto_Sans_Bengali({
   subsets: ['bengali'],
   variable: '--font-noto-bengali',
   display: 'swap',
+  preload: false,
 });
 
 export const metadata: Metadata = {
@@ -56,13 +59,16 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         suppressHydrationWarning
       >
         <SkipLink>Skip to content</SkipLink>
-        <StorefrontHeader />
-        <CartFeedback />
-        <div id="main-content" tabIndex={-1}>
-          {children}
-        </div>
-        <StorefrontFooter />
-        <StorefrontBottomControls />
+        <StorefrontQueryProvider>
+          <StorefrontHeader />
+          <CartFeedback />
+          <div id="main-content" tabIndex={-1}>
+            {children}
+          </div>
+          <StorefrontFooter />
+          <StorefrontBottomControls />
+          <StorefrontToastViewport />
+        </StorefrontQueryProvider>
       </body>
     </html>
   );

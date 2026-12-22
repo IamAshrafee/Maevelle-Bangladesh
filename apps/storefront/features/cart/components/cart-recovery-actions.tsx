@@ -55,17 +55,17 @@ export function CartRecoveryActions({
         <div className="mt-3 space-y-2">
           <p className="text-sm">
             {state.pending
-              ? `We could not confirm ${actionNames[state.pending.command.kind]}. `
+              ? `We couldn't confirm ${actionNames[state.pending.command.kind]}. `
               : ''}
             {state.issue?.recovery === 'review'
-              ? 'Review your bag before trying the change again.'
+              ? 'Check your bag before trying again.'
               : state.issue?.recovery === 'sign-in'
-                ? 'Sign in to check this change, or stop checking and review your bag.'
-                : 'It may already be saved. Checking safely retries the same change so it can finish without applying it twice.'}
+                ? 'Sign in to check this change, or stop checking and open your bag.'
+                : 'It may already be saved. Checking now won’t add it twice.'}
           </p>
           {clock < retryAt && (
             <p className="text-sm" role="status">
-              Please wait a moment before checking again.
+              Please wait a moment before trying again.
             </p>
           )}
           <div className="flex flex-wrap gap-3">
@@ -90,23 +90,19 @@ export function CartRecoveryActions({
           disabled={waiting}
           onClick={() => setConfirmation('reset')}
         >
-          Start a new bag on this browser
+          Start a fresh bag
         </Button>
       ) : null}
       {state.sync === 'resetting' ? (
-        <p className="mt-3">Waiting for earlier requests and checking this browser’s session…</p>
+        <p className="mt-3">Getting your fresh bag ready…</p>
       ) : null}
       <ConfirmDialog
         open={confirmation !== null}
         onClose={() => setConfirmation(null)}
         title={
-          confirmation === 'stop'
-            ? 'Stop checking this change?'
-            : 'Start a new bag on this browser?'
+          confirmation === 'stop' ? 'Stop checking this update?' : 'Start a fresh bag?'
         }
-        confirmLabel={
-          confirmation === 'stop' ? 'Stop checking' : 'Forget this browser’s bag session'
-        }
+        confirmLabel={confirmation === 'stop' ? 'Stop checking' : 'Start fresh'}
         fallbackFocusId={fallbackFocusId}
         onConfirm={() =>
           act(async () => {
@@ -117,14 +113,13 @@ export function CartRecoveryActions({
       >
         {confirmation === 'stop' ? (
           <p>
-            This change may already be saved. Stopping the check does not undo it. Review your bag
-            before trying again; repeating the change could apply it twice.
+            This update may already be saved. Check your bag first before trying again so nothing
+            gets added twice.
           </p>
         ) : (
           <p>
-            This forgets this browser’s access to its bags. Stored bags are not deleted, and
-            previously inaccessible contents may not return. Close other shopping tabs first. A new
-            bag is created only when you next choose an item.
+            This disconnects your old bag from this browser and starts fresh next time you add an
+            item. Please close other tabs first.
           </p>
         )}
       </ConfirmDialog>

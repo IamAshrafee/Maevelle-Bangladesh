@@ -1,11 +1,15 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { PublicAnnouncementDto, StorefrontCategoryDto } from '@maevelle/contracts';
 import { AnnouncementBar } from '@/components/layout/announcement-bar';
 import { DesktopNavbar } from '@/components/layout/desktop-navbar';
 import { MobileNavbar } from '@/components/layout/mobile-navbar';
+import {
+  dismissStorefrontToast,
+  registerBagDrawerOpener,
+} from '@/components/ui/storefront-toast';
 
 const loadCartDrawer = () => import('@/components/commerce/cart-drawer');
 const CartDrawer = dynamic(() =>
@@ -26,10 +30,17 @@ export function HeaderClientShell({
   storeName = 'Maevelle',
 }: HeaderClientShellProps) {
   const [bagOpen, setBagOpen] = useState<boolean | null>(null);
-  const openBag = () => setBagOpen(true);
+  const openBag = useCallback(() => {
+    dismissStorefrontToast();
+    setBagOpen(true);
+  }, []);
   const prepareBag = () => {
     void loadCartDrawer().catch(() => undefined);
   };
+  useEffect(() => {
+    registerBagDrawerOpener(openBag);
+    return () => registerBagDrawerOpener(null);
+  }, [openBag]);
   return (
     <>
       {announcements.length > 0 && <AnnouncementBar messages={announcements} recheckOnReturn />}

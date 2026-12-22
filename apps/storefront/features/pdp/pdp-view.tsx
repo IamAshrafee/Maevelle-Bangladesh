@@ -6,6 +6,15 @@ import { CheckoutEntry } from '@/features/checkout/components/checkout-entry';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { initialVariantOptions } from './variant-selection';
 import Link from 'next/link';
+import {
+  beginAnchoredErrorScope,
+  bounceControl,
+  captureSourceRect,
+  flyDotToTarget,
+  notifyBagAdded,
+  showButtonBubble,
+} from '@/components/commerce/fly-to-target';
+import { cartIssue, isTransientCartIssue } from '@/features/cart/errors';
 import { QuantityStepper } from '@/components/commerce/quantity-stepper';
 import type {
   PublicSizeGuideDto,
@@ -16,6 +25,7 @@ import { StarIcon } from '@/components/ui/icons';
 import { Breadcrumb, type BreadcrumbItemDef } from '@/components/ui/breadcrumb';
 import { cx } from '@/components/ui/classnames';
 import { ChatProductContext } from '@/features/chat/page-context';
+import { publicMediaPath } from '@/lib/media/url';
 import { PdpGallery } from './pdp-gallery';
 import { PdpCommercialHeader } from './pdp-commercial-header';
 import { PdpVariantSelector } from './pdp-variant-selector';
@@ -82,6 +92,8 @@ export function PdpView({
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const busy = cartBusy || checkoutBusy;
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+  const [justAdded, setJustAdded] = useState(false);
+  const justAddedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isSizeGuideOpen, setIsSizeGuideOpen] = useState(false);
   const sizeDialogRef = useRef<HTMLDialogElement>(null);
 
@@ -268,19 +280,52 @@ export function PdpView({
     setActionFeedback(null);
   }, [cartEpoch]);
 
-  const handleAddToCartClick = async () => {
+  useEffect(() => {
+    return () => {
+      if (justAddedTimerRef.current) clearTimeout(justAddedTimerRef.current);
+    };
+  }, []);
+
+  const handleAddToCartClick = async (sourceEl?: HTMLElement | null) => {
     if (unselectedAxes.length > 0) {
-      setActionFeedback(`Please select ${unselectedAxes[0]?.name ?? 'option'}`);
-      setTimeout(() => setActionFeedback(null), 3000);
+      const msg = `Please pick ${unselectedAxes[0]?.name?.toLowerCase() ?? 'an option'} first.`;
+      if (!showButtonBubble(sourceEl, msg, { tone: 'info', durationMs: 3200 })) {
+        setActionFeedback(msg);
+        setTimeout(() => setActionFeedback(null), 3000);
+      }
       return;
     }
     if (!selectedVariant || !selectedVariant.available || !selectedVariant.price) return;
 
+    const sourceRect = captureSourceRect(sourceEl);
+    bounceControl(sourceEl);
+    const endAnchoredScope = beginAnchoredErrorScope();
+
     try {
       await onAddToCart(selectedVariant.id, quantity);
-      // Committed outcome feedback comes from the shared controller.
-    } catch {
-      // Shared CartFeedback announces the controller error.
+      const activeAsset = shownMedia[activeMedia] ?? shownMedia[0];
+      const flew = flyDotToTarget('bag', sourceRect, {
+        delta: quantity,
+        imageUrl: activeAsset
+          ? publicMediaPath(activeAsset.id, 'thumbnail', activeAsset.renditionVersions?.thumbnail)
+          : undefined,
+      });
+      // Only show the floating toast when no visible Bag icon could receive the flight.
+      if (!flew) notifyBagAdded(quantity);
+      if (justAddedTimerRef.current) clearTimeout(justAddedTimerRef.current);
+      setJustAdded(true);
+      justAddedTimerRef.current = setTimeout(() => {
+        setJustAdded(false);
+        justAddedTimerRef.current = null;
+      }, 1300);
+    } catch (error) {
+      const issue = cartIssue(error, Date.now(), true);
+      if (isTransientCartIssue(issue)) {
+        showButtonBubble(sourceEl, issue.message, { tone: 'danger' });
+      }
+      // Critical recovery issues are handled by CartFeedback.
+    } finally {
+      endAnchoredScope();
     }
   };
 
@@ -349,7 +394,7 @@ export function PdpView({
                 !selectedVariant?.available ||
                 !selectedVariant.price
               }
-              onClick={handleAddToCartClick}
+              onClick={(e) => void handleAddToCartClick(e.currentTarget)}
               className={cx(
                 'flex-1 h-12 rounded-full flex items-center justify-center px-4 font-semibold text-[13.5px] transition-[background-color,transform] duration-150 active:scale-[0.98] border-0 shadow-xs cursor-pointer',
                 unselectedAxes.length === 0 &&
@@ -363,8 +408,8 @@ export function PdpView({
               <span>
                 {busy
                   ? 'Please wait…'
-                  : cartMessage?.includes('Added') || actionFeedback?.includes('Added')
-                    ? 'Added to Bag ✓'
+                  : justAdded || cartMessage?.includes('Added') || actionFeedback?.includes('Added')
+                    ? 'Added ✓'
                     : unselectedAxes.length > 0
                       ? `Select ${unselectedAxes[0]?.name ?? 'Option'}`
                       : !selectedVariant?.available
@@ -427,7 +472,7 @@ export function PdpView({
           onAddToCart={handleAddToCartClick}
           busy={busy}
           available={Boolean(selectedVariant?.available && selectedVariant.price)}
-          cartMessage={actionFeedback ?? cartMessage}
+          cartMessage={justAdded ? 'Added' : (actionFeedback ?? cartMessage)}
           unselectedAxesCount={unselectedAxes.length}
           unselectedAxisName={unselectedAxes[0]?.name ?? ''}
         />
@@ -566,7 +611,7 @@ export function PdpView({
                         !selectedVariant?.available ||
                         !selectedVariant.price
                       }
-                      onClick={handleAddToCartClick}
+                      onClick={(e) => void handleAddToCartClick(e.currentTarget)}
                       className={cx(
                         'flex-1 h-12 rounded-full flex items-center justify-center px-4 font-semibold text-[14px] transition-[background-color,transform] duration-150 active:scale-[0.98] border-0 shadow-xs cursor-pointer',
                         unselectedAxes.length === 0 &&
@@ -580,8 +625,10 @@ export function PdpView({
                       <span>
                         {busy
                           ? 'Please wait…'
-                          : cartMessage?.includes('Added') || actionFeedback?.includes('Added')
-                            ? 'Added to Bag ✓'
+                          : justAdded ||
+                              cartMessage?.includes('Added') ||
+                              actionFeedback?.includes('Added')
+                            ? 'Added ✓'
                             : unselectedAxes.length > 0
                               ? `Select ${unselectedAxes[0]?.name ?? 'Option'}`
                               : !selectedVariant?.available

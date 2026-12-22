@@ -1,5 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react';
 
+import { CountBadge } from '@/components/ui/badge';
 import { cx } from '@/components/ui/classnames';
 
 export type IconButtonVariant = 'surface' | 'ghost' | 'primary' | 'outline';
@@ -56,11 +57,14 @@ export function IconButton({
       <span aria-hidden="true" className="grid size-5 place-items-center">
         {children}
       </span>
-      {badge !== undefined && (
-        <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none text-white shadow-xs">
-          {badge}
-        </span>
-      )}
+      {badge !== undefined &&
+        (typeof badge === 'number' ? (
+          <CountBadge className="absolute top-1 right-1" count={badge} />
+        ) : (
+          <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] leading-none font-bold text-on-primary tabular-nums shadow-xs">
+            {badge}
+          </span>
+        ))}
       {activeIndicator && (
         <span className="absolute top-2 right-2 size-2 rounded-full bg-primary ring-2 ring-surface" />
       )}

@@ -6,6 +6,60 @@ import { FREE_DELIVERY_THRESHOLD, type WishlistCategory, type WishlistItem } fro
 import { requestStorefrontClient } from '@/lib/api/client/http';
 import { emitWishlistObservation } from '@/lib/analytics/wishlist-telemetry';
 
+export function toggleWishlistItem(item: WishlistItem, preferredVariantId?: string | null): boolean {
+  if (wishlistStore.membership(item.id)) {
+    const existing = wishlistStore.getSnapshot().items.find((entry) => entry.id === item.id) ?? item;
+    if (wishlistStore.remove(item.id)) {
+      if (wishlistStore.getSnapshot().mode !== 'account') {
+        void emitWishlistObservation({
+          name: 'WISHLIST_GUEST_REMOVE_OBSERVED',
+          mode: 'GUEST',
+        });
+      }
+      return false;
+    }
+    return Boolean(existing);
+  }
+  const saved = wishlistStore.save(item, preferredVariantId);
+  if (saved && wishlistStore.getSnapshot().mode !== 'account') {
+    void emitWishlistObservation({
+      name: 'WISHLIST_GUEST_SAVE_OBSERVED',
+      mode: 'GUEST',
+    });
+  }
+  return saved;
+}
+
+/** Narrow primitive selector so toggling one product heart does not re-render sibling cards. */
+export function useWishlistItemState(productId: string, disabled = false) {
+  const saved = useSyncExternalStore(
+    wishlistStore.subscribe,
+    () => (disabled ? null : wishlistStore.membership(productId)),
+    () => null,
+  );
+  const pending = useSyncExternalStore(
+    wishlistStore.subscribe,
+    () => (disabled ? false : wishlistStore.getSnapshot().pendingIds.includes(productId)),
+    () => false,
+  );
+  return { saved, pending };
+}
+
+/** Narrow primitive selector for navbar/bottom-nav badge consumers. */
+export function useWishlistSummary() {
+  const count = useSyncExternalStore(
+    wishlistStore.subscribe,
+    () => wishlistStore.getSnapshot().count,
+    () => wishlistStore.getServerSnapshot().count,
+  );
+  const mode = useSyncExternalStore(
+    wishlistStore.subscribe,
+    () => wishlistStore.getSnapshot().mode,
+    () => wishlistStore.getServerSnapshot().mode,
+  );
+  return { count, mode };
+}
+
 export function useWishlist() {
   const wishlist = useSyncExternalStore(
     wishlistStore.subscribe,
@@ -36,13 +90,13 @@ export function useWishlist() {
       showToast(
         saved
           ? wishlist.mode === 'account'
-            ? `Saving “${item.title}” to your account…`
-            : `“${item.title}” saved in this browser`
-          : 'The wishlist is not ready. Try again.',
+            ? `Saving “${item.title}”…`
+            : `Saved “${item.title}”`
+          : "Couldn't save right now. Please try again.",
       );
       return saved;
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Could not save this product.');
+      showToast(error instanceof Error ? error.message : "Couldn't save this item.");
       return false;
     }
   };
@@ -57,12 +111,8 @@ export function useWishlist() {
         });
       }
       setRemoval({ item, ownerGeneration: wishlistStore.getSnapshot().ownerGeneration });
-      showToast(
-        wishlist.mode === 'account'
-          ? `Removing “${item.title}” from your account…`
-          : `“${item.title}” removed from this browser`,
-      );
-    } else showToast('Your browser could not update this wishlist. Try again.');
+      showToast(`Removed “${item.title}”`);
+    } else showToast("Couldn't update your wishlist. Please try again.");
   };
   const toggleWishlist = (item: WishlistItem, preferredVariantId?: string | null) => {
     if (wishlistStore.membership(item.id)) {
@@ -72,8 +122,8 @@ export function useWishlist() {
     return addItem(item, preferredVariantId);
   };
   const clearWishlist = () => {
-    if (wishlistStore.replace([])) showToast('Your wishlist is now empty.');
-    else showToast('Your browser could not update this wishlist. Try again.');
+    if (wishlistStore.replace([])) showToast('Wishlist cleared.');
+    else showToast("Couldn't update your wishlist. Please try again.");
   };
   const undoRemove = async () => {
     if (
@@ -94,14 +144,14 @@ export function useWishlist() {
       );
       if (wishlistStore.getSnapshot().ownerGeneration !== owner) return;
       if (!eligible.some((product) => product.id === removed.id)) {
-        showToast('This product is no longer available to save.');
+        showToast('This item is no longer available.');
         setRemoval(null);
         return;
       }
       if (addItem(removed, removed.preferredVariantId)) setRemoval(null);
     } catch {
       if (wishlistStore.getSnapshot().ownerGeneration === owner)
-        showToast('Could not check this product right now. Try Undo again.');
+        showToast("Couldn't restore that item just now. Try Undo again.");
     }
   };
   const categoryCounts = useMemo(() => {

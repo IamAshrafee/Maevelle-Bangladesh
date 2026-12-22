@@ -9,6 +9,7 @@ import { CartSummary } from './cart-summary';
 import { cartIsBusy, confirmedCartCount } from '../types';
 import { useEffect, useId } from 'react';
 import { cartStore } from '../browser-runtime';
+import { isTransientCartIssue } from '../errors';
 import { useCartObservation } from '../use-cart-observation';
 import { useCartSnapshot } from '../use-cart';
 import { formatMoney } from '@/lib/format/money';
@@ -26,6 +27,7 @@ export function CartPageView() {
   const cartContext = cart?.ownerContext;
   useCartCouponAnchor(cartContext);
   const busy = cartIsBusy(snapshot);
+  const hasCriticalIssue = Boolean(snapshot.issue && !isTransientCartIssue(snapshot.issue));
   const loading = snapshot.mode === 'loading' || snapshot.mode === 'idle';
   const empty = !cart?.lines.length && !cart?.appliedCoupons.length;
   const firstIssueIndex = firstProblemLineIndex(cart);
@@ -53,16 +55,16 @@ export function CartPageView() {
 
       {cart && snapshot.sync === 'refreshing' && (
         <p role="status" className="mb-4 text-sm text-on-surface-variant">
-          Checking your bag for the latest prices and availability…
+          Checking latest prices and stock…
         </p>
       )}
 
-      {snapshot.issue && (
+      {hasCriticalIssue && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-container-low px-4 py-2 text-sm">
           <span>
             {cart
-              ? 'Showing your last confirmed bag. Prices and availability may have changed.'
-              : 'Your bag needs attention before you continue.'}
+              ? 'Showing your last saved bag. Prices or stock may have changed.'
+              : 'Please check the bag message before continuing.'}
           </span>
           <button
             type="button"
@@ -92,7 +94,7 @@ export function CartPageView() {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-border-subtle bg-surface-container-lowest px-4 py-3 lg:hidden">
           <div className="text-sm">
             <p className="text-on-surface-variant">
-              {snapshot.issue ? 'Last confirmed merchandise total' : 'Merchandise total'}
+              {hasCriticalIssue ? 'Last confirmed merchandise total' : 'Merchandise total'}
             </p>
             <p className="font-semibold tabular-nums">
               {formatMoney(cart.merchandiseNet, cart.currency)}
@@ -117,13 +119,13 @@ export function CartPageView() {
           <p className="text-on-surface-variant" role={loading ? 'status' : undefined}>
             {loading
               ? 'Loading your bag…'
-              : snapshot.issue
-                ? 'Your bag could not be checked. Review the bag message to continue.'
+              : hasCriticalIssue
+                ? "Couldn't load your bag right now. Please check the message above."
                 : cart || snapshot.mode === 'empty'
                   ? 'Your bag is empty.'
-                  : 'Your bag is not available right now.'}
+                  : "Your bag isn't available right now."}
           </p>
-          {!loading && !snapshot.issue && (cart || snapshot.mode === 'empty') && (
+          {!loading && !hasCriticalIssue && (cart || snapshot.mode === 'empty') && (
             <Link
               className="inline-flex min-h-12 items-center font-semibold text-primary underline underline-offset-4"
               href="/shop"
@@ -131,7 +133,7 @@ export function CartPageView() {
               Continue shopping
             </Link>
           )}
-          {!loading && snapshot.issue && (
+          {!loading && hasCriticalIssue && (
             <button
               type="button"
               className="min-h-12 font-semibold text-primary underline underline-offset-4"
@@ -140,7 +142,7 @@ export function CartPageView() {
               Review bag message
             </button>
           )}
-          {!loading && !snapshot.issue && !cart && snapshot.mode !== 'empty' && (
+          {!loading && !hasCriticalIssue && !cart && snapshot.mode !== 'empty' && (
             <button
               type="button"
               className="min-h-12 font-semibold text-primary underline underline-offset-4"
@@ -175,7 +177,7 @@ export function CartPageView() {
                     focusId={`${itemPrefix}-line-${index}`}
                     confirmationPlacement="bottom-sheet"
                     layout="page"
-                    hasCartIssue={Boolean(snapshot.issue)}
+                    hasCartIssue={hasCriticalIssue}
                     onReviewIssue={reviewMessage}
                   />
                 ))
@@ -189,7 +191,7 @@ export function CartPageView() {
               cart={cart}
               busy={busy}
               refreshing={snapshot.sync === 'refreshing'}
-              hasIssue={Boolean(snapshot.issue)}
+              hasIssue={hasCriticalIssue}
               onReviewIssue={reviewMessage}
               firstIssueId={firstIssueId}
             />

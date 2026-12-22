@@ -1,9 +1,11 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { beginAnchoredErrorScope, showButtonBubble } from '@/components/commerce/fly-to-target';
 import { Button } from '@/components/ui/button';
 import { formatMoney } from '@/lib/format/money';
 import { cartStore } from '../browser-runtime';
+import { cartIssue, isTransientCartIssue } from '../errors';
 import type { CartView } from '../types';
 
 export function CartCoupons({
@@ -18,6 +20,7 @@ export function CartCoupons({
   const input = useId();
   const feedbackId = useId();
   const container = useRef<HTMLDivElement>(null);
+  const applyButtonRef = useRef<HTMLButtonElement>(null);
   const feedbackElement = useRef<HTMLDivElement>(null);
   const actionFocus = useRef<HTMLElement | null>(null);
   const [feedback, setFeedback] = useState<'applied' | 'removed' | 'error' | null>(null);
@@ -47,12 +50,22 @@ export function CartCoupons({
     if (!code || busy) return;
     rememberActionFocus();
     setFeedback(null);
+    const endAnchoredScope = beginAnchoredErrorScope();
     try {
       await cartStore.applyCoupon(code);
       if (form.isConnected) form.reset();
       setFeedback('applied');
-    } catch {
+    } catch (error) {
+      const issue = cartIssue(error, Date.now(), true);
+      if (
+        isTransientCartIssue(issue) &&
+        showButtonBubble(applyButtonRef.current, issue.message, { tone: 'danger' })
+      ) {
+        return;
+      }
       setFeedback('error');
+    } finally {
+      endAnchoredScope();
     }
   }
 
@@ -91,7 +104,7 @@ export function CartCoupons({
               if (feedback) setFeedback(null);
             }}
           />
-          <Button variant="outline" type="submit" disabled={busy}>
+          <Button ref={applyButtonRef} variant="outline" type="submit" disabled={busy}>
             Apply
           </Button>
         </div>

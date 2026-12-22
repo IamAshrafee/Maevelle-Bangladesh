@@ -12,10 +12,10 @@ export function ProductCard({
   readonly eagerImage: boolean;
 }) {
   const imageUrl = item.primaryMediaAssetId
-    ? publicMediaPath(item.primaryMediaAssetId, 'card')
+    ? publicMediaPath(item.primaryMediaAssetId, 'card', item.primaryMediaVersions?.card)
     : '';
   const secondaryImageUrl = item.secondaryMediaAssetId
-    ? publicMediaPath(item.secondaryMediaAssetId, 'card')
+    ? publicMediaPath(item.secondaryMediaAssetId, 'card', item.secondaryMediaVersions?.card)
     : undefined;
 
   const rating =
@@ -37,7 +37,7 @@ export function ProductCard({
       imageUrl={imageUrl}
       imageSourceSet={
         item.primaryMediaAssetId
-          ? `${publicMediaPath(item.primaryMediaAssetId, 'thumbnail')} 320w, ${imageUrl} 640w`
+          ? `${publicMediaPath(item.primaryMediaAssetId, 'thumbnail', item.primaryMediaVersions?.thumbnail)} 320w, ${imageUrl} 640w`
           : undefined
       }
       imageSizes="(min-width: 80rem) 300px, (min-width: 48rem) 31vw, 46vw"

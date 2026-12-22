@@ -9,6 +9,8 @@ import { cartApi, createCartApi } from './api';
 import { createCartController, type CartController } from './controller';
 import { createCartJournal } from './pending-journal';
 import { resolveCartShopper } from './shopper-authority';
+import { invalidateShopperSessionCache } from '@/lib/auth/shopper-session';
+import { subscribeReturnRevalidation } from '@/lib/browser/return-revalidation';
 import { cartIssue } from './errors';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
 import { EMPTY_CART_SNAPSHOT } from './types';
@@ -48,14 +50,17 @@ function createRuntime() {
   let partition: string | null = null;
   let allowGuest = false;
 
-  function checkOwner(force = false) {
+  function checkOwner(force = false, silent = false) {
     if (authHold) return Promise.resolve();
     if (authorityCheck && !force) return authorityCheck;
     authorityAbort?.abort();
     const abort = new AbortController();
     authorityAbort = abort;
-    authorityResolved = false;
-    controller.ownerTransition(true);
+    const preserveCurrent = silent && authorityResolved;
+    if (!preserveCurrent) {
+      authorityResolved = false;
+      controller.ownerTransition(true);
+    }
     const task = (async () => {
       let next: string | null;
       try {
@@ -81,6 +86,7 @@ function createRuntime() {
         );
         return;
       }
+      const ownerChanged = next !== partition;
       accountExpected = Boolean(next);
       allowGuest = false;
       try {
@@ -88,6 +94,15 @@ function createRuntime() {
         else storage.removeItem(accountMarker);
       } catch {
         /* The active tab still holds the ownership fence. */
+      }
+      if (preserveCurrent && !ownerChanged) {
+        const snapshot = controller.getSnapshot();
+        // Avoid re-hitting 404 carts/current for an already-confirmed empty guest bag on plain focus.
+        if (!next && snapshot.mode === 'empty' && !snapshot.confirmed) return;
+        return controller.refresh();
+      }
+      if (preserveCurrent && ownerChanged) {
+        controller.ownerTransition(true);
       }
       partition = next;
       authorityResolved = true;
@@ -221,6 +236,7 @@ function createRuntime() {
     }
     authorityResolved = false;
     authorityAbort?.abort();
+    invalidateShopperSessionCache();
     controller.ownerTransition(true);
     if (broadcast) {
       post({ kind: 'identity', phase, signedOut });
@@ -332,36 +348,28 @@ function createRuntime() {
         },
         options,
       );
-      addEventListener(
-        'focus',
-        () => {
-          if (!authHold && document.visibilityState === 'visible')
-            void checkOwner().catch(() => undefined);
+      subscribeReturnRevalidation({
+        minIntervalMs: 20_000,
+        signal: events.signal,
+        onHidden: () => {
+          // Cancel in-flight authority check when backgrounded, but preserve confirmed cart UI.
+          authorityAbort?.abort();
         },
-        options,
-      );
-      addEventListener(
-        'pageshow',
-        () => {
-          if (!authHold && document.visibilityState === 'visible')
-            void checkOwner().catch(() => undefined);
+        onReturn: () => {
+          if (!authHold) void checkOwner(false, true).catch(() => undefined);
         },
-        options,
-      );
-      document.addEventListener(
-        'visibilitychange',
-        () => {
-          if (document.visibilityState === 'hidden') {
-            authorityAbort?.abort();
-            authorityResolved = false;
-            controller.ownerTransition(true);
-          } else if (!authHold) void checkOwner(true).catch(() => undefined);
+        onOnline: () => {
+          if (!authHold) void checkOwner(false, true).catch(() => undefined);
         },
-        options,
-      );
-      addEventListener('online', refresh, options);
+      });
       const timer = setInterval(() => {
-        if (!partition) refresh();
+        const current = controller.getSnapshot();
+        if (
+          !partition &&
+          document.visibilityState === 'visible' &&
+          (current.confirmed || current.mode !== 'empty')
+        )
+          refresh();
       }, 30_000);
       cleanup = () => {
         clearTimeout(remoteHoldTimer);

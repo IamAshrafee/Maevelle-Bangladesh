@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 export interface PdpStickyBarProps {
   readonly quantity: number;
   readonly onQuantityChange: (quantity: number) => void;
-  readonly onAddToCart: () => void;
+  readonly onAddToCart: (sourceEl?: HTMLElement | null) => void;
   readonly busy: boolean;
   readonly available: boolean;
   readonly cartMessage?: string;
@@ -28,7 +28,7 @@ export function PdpStickyBar({
       : !available
         ? 'Selection unavailable'
         : cartMessage?.includes('Added')
-          ? 'Added to bag'
+          ? 'Added ✓'
           : 'Add to bag';
 
   return (
@@ -39,7 +39,7 @@ export function PdpStickyBar({
         id="pdp-add-to-bag"
         loading={busy}
         disabled={!available || unselectedAxesCount > 0}
-        onClick={onAddToCart}
+        onClick={(e) => onAddToCart(e.currentTarget)}
       >
         {label}
       </Button>

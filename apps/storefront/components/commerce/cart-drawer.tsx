@@ -10,6 +10,7 @@ import { CartDrawerSummary } from '@/features/cart/components/cart-drawer-summar
 import { CartCheckout } from '@/features/cart/components/cart-checkout';
 import { firstProblemLineIndex } from '@/features/cart/checkout-readiness';
 import { cartStore } from '@/features/cart/browser-runtime';
+import { isTransientCartIssue } from '@/features/cart/errors';
 import { cartIsBusy, confirmedCartCount, type CartView } from '@/features/cart/types';
 import { useCartObservation } from '@/features/cart/use-cart-observation';
 import { useCartSnapshot } from '@/features/cart/use-cart';
@@ -68,6 +69,7 @@ function BagDrawerView({
   const cart = snapshot.confirmed;
   const count = confirmedCartCount(snapshot);
   const busy = cartIsBusy(snapshot);
+  const hasCriticalIssue = Boolean(snapshot.issue && !isTransientCartIssue(snapshot.issue));
   const issueIndex = firstProblemLineIndex(cart);
   const issueFocusId = issueIndex >= 0 ? `${title}-line-${issueIndex}` : undefined;
   useCartObservation(snapshot.owner, 'DRAWER', isOpen);
@@ -89,7 +91,7 @@ function BagDrawerView({
           cart={cart}
           busy={busy}
           refreshing={snapshot.sync === 'refreshing'}
-          hasIssue={Boolean(snapshot.issue)}
+          hasIssue={hasCriticalIssue}
           empty={
             snapshot.mode === 'empty' ||
             Boolean(cart && !cart.lines.length && !cart.appliedCoupons.length)
@@ -103,9 +105,17 @@ function BagDrawerView({
         />
       }
     >
-      {snapshot.issue && (
+      {snapshot.sync === 'refreshing' && snapshot.confirmed && !hasCriticalIssue && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none sticky top-0 z-10 -mb-0.5 h-0.5 w-full overflow-hidden bg-primary/15"
+        >
+          <div className="h-full w-full origin-left bg-primary/60 animate-pulse" />
+        </div>
+      )}
+      {hasCriticalIssue && (
         <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-border-subtle bg-surface-container-lowest py-2 text-sm">
-          <span>Your bag needs attention.</span>
+          <span>Please check your bag message.</span>
           <button
             type="button"
             className="min-h-11 shrink-0 font-semibold text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
@@ -143,14 +153,14 @@ function BagDrawerView({
               <ShoppingBagIcon size={26} />
             </span>
             <h3 className="font-serif text-xl font-semibold">
-              {snapshot.issue ? 'Your bag needs attention' : 'Your bag is empty'}
+              {hasCriticalIssue ? 'Check your bag' : 'Your bag is empty'}
             </h3>
             <p className="max-w-xs text-sm text-on-surface-variant">
-              {snapshot.issue
-                ? 'Review the bag message before continuing.'
+              {hasCriticalIssue
+                ? 'Please read the message above to continue.'
                 : 'Explore the collection and add something you love.'}
             </p>
-            {snapshot.issue ? (
+            {hasCriticalIssue ? (
               <button
                 type="button"
                 className="min-h-12 font-semibold text-primary underline underline-offset-4"

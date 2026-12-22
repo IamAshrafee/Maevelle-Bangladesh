@@ -43,7 +43,7 @@ export async function generateMetadata({ params }: ProductRoute): Promise<Metada
     product.description?.trim() ||
     `Shop ${product.title} from Maevelle Bangladesh.`;
   const images = product.media.map((asset) =>
-    new URL(publicMediaPath(asset.id, 'pdp'), canonical).toString(),
+    new URL(publicMediaPath(asset.id, 'pdp', asset.renditionVersions?.pdp), canonical).toString(),
   );
   return {
     title,
@@ -139,7 +139,7 @@ export default async function ProductPage({ params, searchParams }: ProductRoute
           }}
         />
       )}
-      <StorefrontQueryProvider key={`${context.organizationId}:${product.id}`}>
+      <StorefrontQueryProvider>
         <ProductReviews
           productId={product.id}
           organizationId={context.organizationId}

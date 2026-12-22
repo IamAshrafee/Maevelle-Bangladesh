@@ -41,6 +41,26 @@ export function Badge({ className, variant = 'neutral', ...props }: BadgeProps) 
   );
 }
 
+export type CountBadgeProps = ComponentProps<'span'> & {
+  count: number;
+  max?: number;
+};
+
+export function CountBadge({ className, count, max = 99, ...props }: CountBadgeProps) {
+  return (
+    <span
+      data-count-badge=""
+      className={cx(
+        'flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] leading-none font-bold text-on-primary tabular-nums shadow-xs',
+        className,
+      )}
+      {...props}
+    >
+      {count > max ? `${max}+` : count}
+    </span>
+  );
+}
+
 export type CommerceBadgeVariant = 'scarcity' | 'express' | 'craft' | 'mfs' | 'atelier';
 
 export type CommerceBadgeProps = ComponentProps<'div'> & {

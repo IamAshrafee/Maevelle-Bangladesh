@@ -3,7 +3,8 @@
 import { useRef, useState } from 'react';
 import { CloseIcon, ZoomInIcon } from '@/components/ui/icons';
 import { WishlistButton } from '@/components/commerce/wishlist-button';
-import { publicMediaPath } from '@/lib/media/url';
+import { publicMediaPath, stripMediaVersion } from '@/lib/media/url';
+import type { MediaRenditionKeyDto } from '@maevelle/contracts';
 
 interface MediaAsset {
   readonly id: string;
@@ -11,6 +12,7 @@ interface MediaAsset {
   readonly isPrimary: boolean;
   readonly variantId: string | null;
   readonly optionValueId: string | null;
+  readonly renditionVersions?: Readonly<Partial<Record<MediaRenditionKeyDto, string>>>;
 }
 
 export interface PdpGalleryProps {
@@ -34,6 +36,18 @@ export function PdpGallery({
 }: PdpGalleryProps) {
   const lightboxRef = useRef<HTMLDialogElement>(null);
   const [fading, setFading] = useState(false);
+  const [fallbackUrls, setFallbackUrls] = useState<Record<string, string>>({});
+
+  const retryUnversioned = (event: React.SyntheticEvent<HTMLImageElement>, url: string, fallbackSelector: string) => {
+    const unversioned = !fallbackUrls[url] ? stripMediaVersion(url) : null;
+    if (unversioned) {
+      setFallbackUrls((previous) => ({ ...previous, [url]: unversioned }));
+      return;
+    }
+    event.currentTarget.style.display = 'none';
+    const fallback = event.currentTarget.parentElement?.querySelector(fallbackSelector);
+    if (fallback) (fallback as HTMLElement).style.display = 'flex';
+  };
   const [zoomOpen, setZoomOpen] = useState(false);
   const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
@@ -86,22 +100,24 @@ export function PdpGallery({
       >
         {current ? (
           <>
-            <img
-              key={current.id}
-              src={publicMediaPath(current.id, 'pdp')}
-              alt=""
-              width={960}
-              height={960}
-              onError={(e) => {
-                e.currentTarget.style.display = 'none';
-                const fallback = e.currentTarget.parentElement?.querySelector('[data-gallery-fallback]');
-                if (fallback) (fallback as HTMLElement).style.display = 'flex';
-              }}
-              className={[
-                'w-full h-full object-cover transition-opacity duration-150',
-                fading ? 'opacity-40' : 'opacity-100',
-              ].join(' ')}
-            />
+              {(() => {
+                const versioned = publicMediaPath(current.id, 'pdp', current.renditionVersions?.pdp);
+                return (
+                  <img
+                    key={current.id}
+                    src={fallbackUrls[versioned] ?? versioned}
+                    alt=""
+                    width={960}
+                    height={960}
+                    fetchPriority="high"
+                    onError={(e) => retryUnversioned(e, versioned, '[data-gallery-fallback]')}
+                    className={[
+                      'w-full h-full object-cover transition-opacity duration-150',
+                      fading ? 'opacity-40' : 'opacity-100',
+                    ].join(' ')}
+                  />
+                );
+              })()}
             <div
               data-gallery-fallback
               className="w-full h-full hidden flex-col items-center justify-center bg-gradient-to-br from-[#faf2ee] to-[#eee7e3] text-center p-6 select-none"
@@ -199,18 +215,20 @@ export function PdpGallery({
                   : 'opacity-70 hover:opacity-100 ring-0',
               ].join(' ')}
             >
-              <img
-                src={publicMediaPath(asset.id, 'thumbnail')}
-                alt=""
-                width={96}
-                height={96}
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                  const fallback = e.currentTarget.parentElement?.querySelector('[data-thumb-fallback]');
-                  if (fallback) (fallback as HTMLElement).style.display = 'flex';
-                }}
-                className="w-full h-full object-cover"
-              />
+              {(() => {
+                const versioned = publicMediaPath(asset.id, 'thumbnail', asset.renditionVersions?.thumbnail);
+                return (
+                  <img
+                    src={fallbackUrls[versioned] ?? versioned}
+                    alt=""
+                    width={96}
+                    height={96}
+                    decoding="async"
+                    onError={(e) => retryUnversioned(e, versioned, '[data-thumb-fallback]')}
+                    className="w-full h-full object-cover"
+                  />
+                );
+              })()}
               <div
                 data-thumb-fallback
                 className="w-full h-full hidden items-center justify-center bg-surface-container-high text-primary font-serif font-bold text-sm"
@@ -242,18 +260,19 @@ export function PdpGallery({
           </button>
           {current && zoomOpen ? (
             <>
-              <img
-                src={publicMediaPath(current.id, 'zoom')}
-                alt=""
-                width={1200}
-                height={1200}
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                  const fallback = e.currentTarget.parentElement?.querySelector('[data-lightbox-fallback]');
-                  if (fallback) (fallback as HTMLElement).style.display = 'flex';
-                }}
-                className="w-full h-full object-contain max-h-[90dvh]"
-              />
+              {(() => {
+                const versioned = publicMediaPath(current.id, 'zoom', current.renditionVersions?.zoom);
+                return (
+                  <img
+                    src={fallbackUrls[versioned] ?? versioned}
+                    alt=""
+                    width={1200}
+                    height={1200}
+                    onError={(e) => retryUnversioned(e, versioned, '[data-lightbox-fallback]')}
+                    className="w-full h-full object-contain max-h-[90dvh]"
+                  />
+                );
+              })()}
               <div
                 data-lightbox-fallback
                 className="p-12 text-center text-inverse-on-surface hidden flex-col items-center justify-center"

@@ -1,6 +1,10 @@
 import type { WishlistItemDto, WishlistMergeRequestDto } from '@maevelle/contracts';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
-import { resolveShopperPartition } from '@/lib/auth/shopper-session';
+import {
+  invalidateShopperSessionCache,
+  resolveShopperPartition,
+} from '@/lib/auth/shopper-session';
+import { subscribeReturnRevalidation } from '@/lib/browser/return-revalidation';
 import { SHOPPER_AUTH_STORAGE, subscribeShopperTransitions } from '@/lib/auth/shopper-transitions';
 import type { WishlistItem } from './types';
 import { WISHLIST_CHANGED_EVENT } from './wishlist-events';
@@ -669,8 +673,11 @@ function start() {
       publish({ mode: 'resolving', sync: 'loading', message: null });
     } else void wishlistStore.revalidateSession(true);
   });
-  window.addEventListener('focus', () => void wishlistStore.revalidateSession());
-  window.addEventListener('online', () => void wishlistStore.revalidateSession());
+  subscribeReturnRevalidation({
+    minIntervalMs: 45_000,
+    onReturn: () => void wishlistStore.revalidateSession(),
+    onOnline: () => void wishlistStore.revalidateSession(),
+  });
   void wishlistStore.revalidateSession();
 }
 
@@ -699,7 +706,7 @@ export const wishlistStore = {
     sessionAbort = abort;
     let nextPartition: string | null;
     try {
-      nextPartition = await resolveShopperPartition(abort.signal);
+      nextPartition = await resolveShopperPartition(abort.signal, { force });
     } catch (error) {
       if (epoch !== generation) return;
       if (error instanceof StorefrontClientApiError && error.code === 'SESSION_EXPIRED')
@@ -798,9 +805,11 @@ export const wishlistStore = {
       mergeConflict: false,
     });
     signalAuth();
+    invalidateShopperSessionCache();
   },
   afterSignIn() {
     signalAuth();
+    invalidateShopperSessionCache();
     return this.revalidateSession(true);
   },
   async hydrateSavedState(productIds: readonly string[]) {

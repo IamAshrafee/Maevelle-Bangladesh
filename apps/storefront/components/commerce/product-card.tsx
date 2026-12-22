@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
@@ -9,7 +9,17 @@ import { LinkPending } from '@/components/ui/link-pending';
 import { BellIcon, BoltIcon, ShoppingBagIcon, StarIcon } from '@/components/ui/icons';
 import { Money } from '@/components/commerce/price';
 import { WishlistButton } from '@/components/commerce/wishlist-button';
-import { useWishlist } from '@/features/wishlist/use-wishlist';
+import { stripMediaVersion, stripMediaVersionFromSrcSet } from '@/lib/media/url';
+import {
+  beginAnchoredErrorScope,
+  bounceControl,
+  captureSourceRect,
+  flyDotToTarget,
+  notifyBagAdded,
+  showButtonBubble,
+} from '@/components/commerce/fly-to-target';
+import { cartIssue, isTransientCartIssue } from '@/features/cart/errors';
+import { toggleWishlistItem, useWishlistItemState } from '@/features/wishlist/use-wishlist';
 
 export type ProductCardFinish = {
   color: string;
@@ -60,8 +70,8 @@ export interface ProductCardProps {
   isSoldOut?: boolean | undefined;
   /** Button label for sold-out restock notification (defaults to "Notify Me") */
   notifyMeLabel?: string | undefined;
-  /** Quick-add to bag callback */
-  onAddToCart?: (() => void) | undefined;
+  /** Quick-add to bag callback. Return `false` (or reject) to suppress the fly-to-bag visual. */
+  onAddToCart?: (() => boolean | void | Promise<boolean | void>) | undefined;
   /** Card click callback */
   onClick?: (() => void) | undefined;
   /** Notify-me restock alert callback for sold-out items */
@@ -169,20 +179,54 @@ export function ProductCard({
   variant = 'auto',
 }: ProductCardProps) {
   const router = useRouter();
-  const { membership, toggleWishlist, pendingIds } = useWishlist();
+  const wishlistState = useWishlistItemState(id, Boolean(onWishlistToggle));
   const [callbackWishlist, setCallbackWishlist] = useState(initialWishlist);
-  const saved = onWishlistToggle ? callbackWishlist : membership(id);
-  const wishlistPending = !onWishlistToggle && pendingIds.includes(id);
+  const saved = onWishlistToggle ? callbackWishlist : wishlistState.saved;
+  const wishlistPending = !onWishlistToggle && wishlistState.pending;
   const [selectedFinishIdx, setSelectedFinishIdx] = useState(0);
   const [failedImage, setFailedImage] = useState<string>();
+  const [fallbackImage, setFallbackImage] = useState<Record<string, string>>({});
   const [alternateRequested, setAlternateRequested] = useState(false);
   const [readyAlternate, setReadyAlternate] = useState<string>();
+  const prefetchedHref = useRef<string | undefined>(undefined);
+  const hoverPrefetchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const cancelHoverPrefetch = () => {
+    if (hoverPrefetchTimer.current !== undefined) {
+      clearTimeout(hoverPrefetchTimer.current);
+      hoverPrefetchTimer.current = undefined;
+    }
+  };
+
+  useEffect(() => cancelHoverPrefetch, []);
+
+  const prefetchProduct = () => {
+    cancelHoverPrefetch();
+    if (!href || prefetchedHref.current === href) return;
+    prefetchedHref.current = href;
+    router.prefetch(href);
+  };
+
+  const scheduleHoverPrefetch = () => {
+    if (!href || prefetchedHref.current === href || hoverPrefetchTimer.current !== undefined) return;
+    hoverPrefetchTimer.current = setTimeout(() => {
+      hoverPrefetchTimer.current = undefined;
+      prefetchProduct();
+    }, 100);
+  };
 
   const activeDeliveryPill = deliveryPill || shippingTag;
-  const currentImage =
+  const rawImage =
     finishes && finishes[selectedFinishIdx]?.imageUrl
       ? finishes[selectedFinishIdx].imageUrl
       : imageUrl;
+  const currentImage = fallbackImage[rawImage] ?? rawImage;
+  const resolvedSourceSet =
+    rawImage === imageUrl && imageSourceSet
+      ? fallbackImage[rawImage]
+        ? (stripMediaVersionFromSrcSet(imageSourceSet) ?? undefined)
+        : imageSourceSet
+      : undefined;
 
   const handleWishlistToggle = (active: boolean) => {
     if (onWishlistToggle) {
@@ -191,7 +235,7 @@ export function ProductCard({
       return;
     }
     if (!href?.startsWith('/products/')) return;
-    toggleWishlist({
+    toggleWishlistItem({
       id,
       handle: href.slice('/products/'.length).split('?')[0] ?? '',
       title,
@@ -225,9 +269,15 @@ export function ProductCard({
       )}
       data-product-id={id}
       onClick={handleCardClick}
+      onFocus={prefetchProduct}
+      onTouchStart={prefetchProduct}
       onPointerEnter={(event) => {
-        if (secondaryImageUrl && event.pointerType === 'mouse') setAlternateRequested(true);
+        if (event.pointerType === 'mouse') {
+          scheduleHoverPrefetch();
+          if (secondaryImageUrl) setAlternateRequested(true);
+        }
       }}
+      onPointerLeave={cancelHoverPrefetch}
     >
       {/* 3:4 Aspect Ratio Hero Container */}
       <div className="relative w-full aspect-[3/4] rounded-xl overflow-hidden bg-surface-container-low shadow-[0_4px_16px_rgba(26,22,23,0.04)]">
@@ -256,12 +306,20 @@ export function ProductCard({
                 'group-hover:opacity-0',
             )}
             loading={eagerImage ? 'eager' : 'lazy'}
+            decoding={eagerImage ? 'sync' : 'async'}
             fetchPriority={eagerImage ? 'high' : undefined}
             width={640}
             height={853}
-            sizes={currentImage === imageUrl ? imageSizes : undefined}
-            srcSet={currentImage === imageUrl ? imageSourceSet : undefined}
-            onError={() => setFailedImage(currentImage)}
+            sizes={rawImage === imageUrl ? imageSizes : undefined}
+            srcSet={resolvedSourceSet}
+            onError={() => {
+              const unversioned = !fallbackImage[rawImage] ? stripMediaVersion(rawImage) : null;
+              if (unversioned) {
+                setFallbackImage((previous) => ({ ...previous, [rawImage]: unversioned }));
+                return;
+              }
+              setFailedImage(currentImage);
+            }}
             src={currentImage}
           />
         ) : (
@@ -382,7 +440,31 @@ export function ProductCard({
               className="flex size-full items-center justify-center gap-1.5"
               onClick={(e) => {
                 e.stopPropagation();
-                onAddToCart();
+                const btn = e.currentTarget;
+                const sourceRect = captureSourceRect(btn);
+                bounceControl(btn);
+                const result = onAddToCart();
+                const flyOptions = currentImage ? { imageUrl: currentImage } : undefined;
+                if (result && typeof (result as Promise<unknown>).then === 'function') {
+                  const endAnchoredScope = beginAnchoredErrorScope();
+                  void (result as Promise<boolean | void>).then(
+                    (outcome) => {
+                      endAnchoredScope();
+                      if (outcome !== false && !flyDotToTarget('bag', sourceRect, flyOptions)) {
+                        notifyBagAdded();
+                      }
+                    },
+                    (error: unknown) => {
+                      const issue = cartIssue(error, Date.now(), true);
+                      if (isTransientCartIssue(issue)) {
+                        showButtonBubble(btn, issue.message, { tone: 'danger' });
+                      }
+                      endAnchoredScope();
+                    },
+                  );
+                } else if (result !== false && !flyDotToTarget('bag', sourceRect, flyOptions)) {
+                  notifyBagAdded();
+                }
               }}
               type="button"
             >

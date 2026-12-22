@@ -68,7 +68,7 @@ export function productJsonLd(
     name: product.title,
     description: product.description ?? undefined,
     image: product.media.map((asset) =>
-      new URL(publicMediaPath(asset.id, 'pdp'), canonicalUrl).toString(),
+      new URL(publicMediaPath(asset.id, 'pdp', asset.renditionVersions?.pdp), canonicalUrl).toString(),
     ),
     url: canonicalUrl,
     sku: product.variants.length === 1 ? product.variants[0]?.sku : undefined,
