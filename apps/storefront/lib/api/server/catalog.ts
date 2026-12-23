@@ -97,7 +97,7 @@ export const loadPublicSizeGuide = cache(
         `/storefront/v1/products/${encodeURIComponent(handle)}/size-guide?organizationId=${encodeURIComponent(organizationId)}`,
         {
           cache: 'force-cache',
-          next: { revalidate: 300, tags: [`storefront:catalog:${organizationId}`] },
+          next: { revalidate: 300, tags: ['storefront:catalog', `storefront:catalog:${organizationId}`] },
         },
       );
     } catch {
@@ -114,7 +114,7 @@ export const loadPublicProductReviews = cache(
         publicReviewsPath(organizationId, productId, defaultPublicReviewFilters, 1),
         {
           cache: 'force-cache',
-          next: { revalidate: 60, tags: [`storefront:reviews:${productId}`] },
+          next: { revalidate: 60, tags: ['storefront:reviews', `storefront:reviews:${productId}`] },
         },
       );
       return { page, updatedAt: Date.now() };

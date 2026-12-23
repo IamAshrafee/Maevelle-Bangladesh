@@ -97,6 +97,10 @@ export interface WorkerOptions {
   readonly messagingAdapters?: ChannelAdapterRegistry;
   readonly facebookConfig?: FacebookWorkerConfig;
   readonly instagramConfig?: InstagramWorkerConfig;
+  readonly storefrontRevalidate?: {
+    readonly baseUrl: string;
+    readonly secret: string;
+  };
 }
 
 export interface WorkerRuntime {
@@ -416,6 +420,41 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
           : Promise.resolve(0),
         runJob(() => refreshInstagramAttachmentSecurity(options.database.db)),
       ]);
+      if (
+        options.storefrontRevalidate &&
+        (imports > 0 ||
+          search > 0 ||
+          expiredReservations > 0 ||
+          mediaProcessed > 0 ||
+          externalMediaImported > 0 ||
+          mediaPurged > 0)
+      ) {
+        const tags = ['storefront:catalog', 'storefront:merchandising'];
+        const endpoint = `${options.storefrontRevalidate.baseUrl.replace(/\/+$/u, '')}/internal/revalidate`;
+        void fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-revalidate-secret': options.storefrontRevalidate.secret,
+          },
+          body: JSON.stringify({ tags }),
+          signal: AbortSignal.timeout(3_000),
+        })
+          .then((response) => {
+            if (!response.ok) {
+              logger?.info(
+                { code: 'STOREFRONT_REVALIDATE_FAILED', status: response.status, tags },
+                'Storefront cache revalidation returned non-OK status.',
+              );
+            }
+          })
+          .catch(() => {
+            logger?.info(
+              { code: 'STOREFRONT_REVALIDATE_FAILED', tags },
+              'Storefront cache revalidation request failed.',
+            );
+          });
+      }
       logger?.debug(
         {
           reclaimed,

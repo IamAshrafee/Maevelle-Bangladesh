@@ -74,7 +74,10 @@ function BagDrawerView({
   const issueFocusId = issueIndex >= 0 ? `${title}-line-${issueIndex}` : undefined;
   useCartObservation(snapshot.owner, 'DRAWER', isOpen);
   useEffect(() => {
-    if (isOpen) void cartStore.refresh().catch(() => undefined);
+    if (!isOpen) return;
+    const releaseSurface = cartStore.acquireActiveSurface();
+    void cartStore.refresh().catch(() => undefined);
+    return releaseSurface;
   }, [isOpen]);
   return (
     <ModalDialog

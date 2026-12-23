@@ -25,10 +25,15 @@ let runtime: ReturnType<typeof createRuntime> | null = null;
 function createRuntime() {
   let channel: BroadcastChannel | null = null;
   let clients = 0;
+  let activeSurfaces = 0;
   let cleanup: (() => void) | null = null;
   let started = false,
     authHold = false,
     lastHint = 0;
+  const isHighStakesSurface = () =>
+    activeSurfaces > 0 ||
+    (typeof window !== 'undefined' &&
+      /^\/(?:cart|checkout)(?:\/|$)/.test(window.location.pathname));
   let hintTimer: ReturnType<typeof setTimeout> | undefined;
   const seen = new Set<string>();
   const storage = {
@@ -291,6 +296,15 @@ function createRuntime() {
         ? controller.reconcile()
         : checkOwner(true),
     accountPartition: () => (controller.getSnapshot().owner === 'account' ? partition : null),
+    acquireActiveSurface() {
+      activeSurfaces += 1;
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        activeSurfaces = Math.max(0, activeSurfaces - 1);
+      };
+    },
     start() {
       clients++;
       if (started) return stop;
@@ -349,14 +363,22 @@ function createRuntime() {
         options,
       );
       subscribeReturnRevalidation({
-        minIntervalMs: 20_000,
+        minIntervalMs: () => (isHighStakesSurface() ? 5_000 : 20_000),
         signal: events.signal,
         onHidden: () => {
           // Cancel in-flight authority check when backgrounded, but preserve confirmed cart UI.
           authorityAbort?.abort();
         },
         onReturn: () => {
-          if (!authHold) void checkOwner(false, true).catch(() => undefined);
+          if (authHold) return;
+          const snapshot = controller.getSnapshot();
+          // On active Cart/Drawer/Checkout screens, keep confirmed prices and stock fresh
+          // silently every 5s on return without repeating session checks when already settled.
+          if (isHighStakesSurface() && authorityResolved && (partition !== null || snapshot.confirmed)) {
+            void controller.refresh().catch(() => undefined);
+            return;
+          }
+          void checkOwner(false, true).catch(() => undefined);
         },
         onOnline: () => {
           if (!authHold) void checkOwner(false, true).catch(() => undefined);
@@ -413,6 +435,7 @@ export const cartStore = {
   },
   initialize: () => invoke((c) => c.initialize()),
   refresh: () => instance().refresh(),
+  acquireActiveSurface: () => instance().acquireActiveSurface(),
   reconcile: () => instance().reconcile(),
   addItem: (id: string, quantity: number) => invoke((c) => c.addItem(id, quantity)),
   addGuestSavedItem: (...args: Parameters<CartController['addGuestSavedItem']>) =>

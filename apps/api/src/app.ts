@@ -15,6 +15,7 @@ import type { ShopperAuthEmailSender } from './auth/shopper-auth.js';
 import { rateLimitClientIp } from './rate-limit-client.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import { registerStorefrontRevalidationHook } from './storefront-revalidation.js';
 import type { CheckoutCommerce } from './routes/checkout-commerce.js';
 
 export interface BuildApiOptions {
@@ -352,6 +353,8 @@ export function buildApi(options: BuildApiOptions) {
     }
     return payload;
   });
+
+  registerStorefrontRevalidationHook(app, options.config);
 
   app.setErrorHandler((error, request, reply) => {
     if (isFinanceWriteGuardError(error)) {

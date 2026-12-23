@@ -1,6 +1,6 @@
 export type ReturnRevalidationOptions = {
-  /** Minimum gap between return-triggered checks for this consumer. */
-  readonly minIntervalMs?: number;
+  /** Minimum gap between return-triggered checks for this consumer (or dynamic resolver). */
+  readonly minIntervalMs?: number | (() => number);
   /** Coalesces rapid focus + visibilitychange bursts into a single check. */
   readonly coalesceMs?: number;
   /** Called once when the page becomes visible again after cooldown. */
@@ -51,7 +51,8 @@ export function subscribeReturnRevalidation({
   const runIfAllowed = (bypassCooldown = false) => {
     if (disposed || !isVisible()) return;
     const now = Date.now();
-    if (!bypassCooldown && now - lastRunAt < minIntervalMs) return;
+    const interval = typeof minIntervalMs === 'function' ? minIntervalMs() : minIntervalMs;
+    if (!bypassCooldown && now - lastRunAt < interval) return;
     lastRunAt = now;
     onReturn();
   };

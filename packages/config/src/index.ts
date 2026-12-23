@@ -48,6 +48,8 @@ export interface RuntimeConfig {
   /** Public Storefront tenant resolved by the API; customers never enter an organization UUID. */
   readonly storefrontOrganizationCode: string;
   readonly storefrontBaseUrl: string;
+  readonly storefrontInternalUrl?: string;
+  readonly storefrontRevalidateSecret?: string;
   readonly storefrontInternalApiUrl: string;
   readonly emailEnabled: boolean;
   readonly emailProvider: 'local' | 'resend';
@@ -559,6 +561,17 @@ export function parseConfig(environment: Environment): RuntimeConfig {
       environment.STOREFRONT_BASE_URL ?? 'http://localhost:3000',
       'STOREFRONT_BASE_URL',
     ),
+    ...(environment.STOREFRONT_INTERNAL_URL?.trim()
+      ? {
+          storefrontInternalUrl: httpUrl(
+            environment.STOREFRONT_INTERNAL_URL.trim(),
+            'STOREFRONT_INTERNAL_URL',
+          ),
+        }
+      : {}),
+    ...(environment.STOREFRONT_REVALIDATE_SECRET?.trim()
+      ? { storefrontRevalidateSecret: environment.STOREFRONT_REVALIDATE_SECRET.trim() }
+      : {}),
     storefrontInternalApiUrl:
       environment.STOREFRONT_INTERNAL_API_URL?.trim() || 'http://127.0.0.1:3002',
     emailEnabled,

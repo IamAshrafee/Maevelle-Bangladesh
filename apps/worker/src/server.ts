@@ -115,6 +115,14 @@ export async function startWorker(config: RuntimeConfig = loadConfig()): Promise
           },
         }
       : {}),
+    ...(config.storefrontRevalidateSecret
+      ? {
+          storefrontRevalidate: {
+            baseUrl: config.storefrontInternalUrl ?? config.storefrontBaseUrl,
+            secret: config.storefrontRevalidateSecret,
+          },
+        }
+      : {}),
   });
 
   try {

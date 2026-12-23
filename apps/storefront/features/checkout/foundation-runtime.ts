@@ -87,7 +87,7 @@ function createRuntime() {
       options,
     );
     subscribeReturnRevalidation({
-      minIntervalMs: 20_000,
+      minIntervalMs: 5_000,
       signal: events.signal,
       onHidden: () => controller.suspend(),
       onReturn: refresh,
