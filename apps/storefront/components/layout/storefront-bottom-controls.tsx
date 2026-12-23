@@ -35,7 +35,7 @@ export function StorefrontBottomControls() {
         !(focused instanceof HTMLElement) ||
         !focused.matches(':focus-visible') ||
         dock.contains(focused) ||
-        focused.closest('dialog, [role="dialog"]') ||
+        focused.closest('dialog, [role="dialog"], [data-storefront-bottom-controls]') ||
         !clearance
       )
         return;
@@ -83,10 +83,11 @@ export function StorefrontBottomControls() {
             : 'bottom-[max(0.75rem,env(safe-area-inset-bottom))]',
         )}
         data-storefront-bottom-controls
-        ref={controls}
       >
         <AnalyticsConsent />
-        <BottomNav />
+        <div className="pointer-events-none" ref={controls}>
+          <BottomNav />
+        </div>
       </div>
       <StorefrontChat />
     </>

@@ -25,7 +25,6 @@ const ChatPanel = dynamic(() => import('./chat-panel').then((module) => module.C
 });
 
 const HOLD_FILL_MS = Math.max(120, HOLD_MS - HOLD_FEEDBACK_DELAY_MS);
-const SCROLL_QUIET_RESTORE_MS = 480;
 
 export function StorefrontChat() {
   const pathname = usePathname();
@@ -35,15 +34,10 @@ export function StorefrontChat() {
   const [contextVersion, setContextVersion] = useState(0);
   const [supportRequest, setSupportRequest] = useState<{ orderId?: string } | null>(null);
   const [holdFilled, setHoldFilled] = useState(false);
-  const [isScrolling, setIsScrolling] = useState(false);
-  const [isHovered, setIsHovered] = useState(false);
-  const [isFocused, setIsFocused] = useState(false);
 
   const launcher = useChatLauncherPosition({ disabled: open });
   const isHolding = !open && launcher.phase === 'holding';
   const isDragging = !open && launcher.phase === 'dragging';
-  const isQuiet =
-    !open && isScrolling && !isHolding && !isDragging && !isHovered && !isFocused && unread === 0;
 
   useEffect(() => {
     if (!isHolding) {
@@ -53,28 +47,6 @@ export function StorefrontChat() {
     const frame = requestAnimationFrame(() => setHoldFilled(true));
     return () => cancelAnimationFrame(frame);
   }, [isHolding]);
-
-  // Gently recede while the shopper scrolls so product photography stays unobstructed.
-  useEffect(() => {
-    if (open) {
-      setIsScrolling(false);
-      return;
-    }
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const onScroll = () => {
-      setIsScrolling((current) => (current ? current : true));
-      if (timer !== null) clearTimeout(timer);
-      timer = setTimeout(() => {
-        timer = null;
-        setIsScrolling(false);
-      }, SCROLL_QUIET_RESTORE_MS);
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', onScroll);
-      if (timer !== null) clearTimeout(timer);
-    };
-  }, [open]);
 
   useEffect(
     () =>
@@ -118,7 +90,7 @@ export function StorefrontChat() {
         />
       )}
 
-      {/* Whisper-thin right-edge guide rail shown only while repositioning vertically. */}
+      {/* Subtle right-edge guide rail shown only while repositioning vertically. */}
       {isDragging && launcher.bounds ? (
         <div
           aria-hidden="true"
@@ -128,29 +100,27 @@ export function StorefrontChat() {
             height: `${launcher.bounds.trackHeight}px`,
           }}
         >
-          <span className="h-full w-0.5 rounded-full bg-primary/30" />
+          <span className="h-full w-0.5 rounded-full bg-primary/35" />
         </div>
       ) : null}
 
-      {/* Default position sits calmly in the lower-right thumb zone, clear of hero media and bottom dock. */}
+      {/* Default position sits in easy peripheral reach without blocking center content or the bottom dock. */}
       <div
         aria-hidden={open || undefined}
         className={cx(
           'group fixed right-[env(safe-area-inset-right,0px)] z-30 origin-right',
           launcher.y === null &&
-            'top-[clamp(max(0.75rem,env(safe-area-inset-top)),64dvh,calc(100dvh-var(--storefront-bottom-clearance,0px)-6.5rem))] sm:top-[max(4rem,min(68dvh,calc(100dvh-10rem)),env(safe-area-inset-top))]',
+            'top-[clamp(max(0.75rem,env(safe-area-inset-top)),56dvh,calc(100dvh-var(--storefront-bottom-clearance,0px)-7rem))] sm:top-[max(4rem,min(58dvh,calc(100dvh-9rem)),env(safe-area-inset-top))]',
           open
             ? 'pointer-events-none invisible translate-x-full opacity-0'
-            : isQuiet
-              ? 'visible opacity-55 motion-safe:translate-x-[3px]'
-              : 'visible translate-x-0 opacity-100',
+            : 'visible translate-x-0 opacity-100',
         )}
         data-chat-launcher-anchor
         data-drag-state={open ? 'hidden' : launcher.phase}
         style={{
           ...(launcher.y !== null ? { top: `${launcher.y}px` } : {}),
           transitionProperty: 'transform, opacity',
-          transitionDuration: open ? '0ms' : isQuiet ? '240ms' : '160ms',
+          transitionDuration: open ? '0ms' : '150ms',
           transitionTimingFunction: 'var(--ease-maevelle)',
         }}
       >
@@ -171,7 +141,7 @@ export function StorefrontChat() {
           <div
             aria-hidden="true"
             className={cx(
-              'pointer-events-none absolute right-full top-1/2 mr-2 hidden -translate-y-1/2 translate-x-1 whitespace-nowrap rounded-full border border-border/75 bg-surface-container-lowest/95 px-3 py-1.5 text-label-sm font-semibold text-on-surface opacity-0 shadow-raised backdrop-blur-md transition-[opacity,transform] duration-150 ease-maevelle',
+              'pointer-events-none absolute right-full top-1/2 mr-2.5 hidden -translate-y-1/2 translate-x-1 whitespace-nowrap rounded-full border border-border/80 bg-surface-container-lowest/95 px-3 py-1.5 text-label-sm font-semibold text-primary opacity-0 shadow-floating backdrop-blur-md transition-[opacity,transform] duration-150 ease-maevelle',
               '[@media(hover:hover)_and_(pointer:fine)]:block',
               '[@media(hover:hover)_and_(pointer:fine)]:group-hover:translate-x-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100',
               '[@media(hover:hover)_and_(pointer:fine)]:group-has-[:focus-visible]:translate-x-0 [@media(hover:hover)_and_(pointer:fine)]:group-has-[:focus-visible]:opacity-100',
@@ -190,19 +160,16 @@ export function StorefrontChat() {
           tabIndex={open ? -1 : undefined}
           type="button"
           className={cx(
-            'relative flex w-[34px] sm:w-9 select-none flex-col items-center justify-center gap-1.5 rounded-l-2xl rounded-r-none border border-r-0 pt-2.5 pb-3 pl-[3px] pr-0.5 text-primary',
+            'relative flex w-[38px] sm:w-10 select-none flex-col items-center justify-center gap-1.5 rounded-l-2xl rounded-r-none border border-r-0 border-white/20 bg-primary pt-2.5 pb-3 pl-0.5 text-on-primary ring-1 ring-surface-container-lowest/80',
             // Generous invisible touch hit area without widening the visual edge tab.
-            "before:absolute before:-inset-y-1.5 before:-left-2.5 before:right-0 before:content-['']",
+            "before:absolute before:-inset-y-1 before:-left-2 before:right-0 before:content-['']",
             'transition-[background-color,border-color,color,transform,box-shadow] duration-150 ease-maevelle',
             'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
-            '[@media_not_((prefers-reduced-transparency:reduce)_or_(prefers-contrast:more)_or_(forced-colors:active))]:supports-backdrop-filter:backdrop-blur-md',
             isDragging
-              ? 'border-primary bg-surface-container-lowest shadow-modal ring-2 ring-primary/20'
+              ? 'bg-primary-hover shadow-modal ring-2 ring-primary-fixed'
               : isHolding
-                ? 'border-primary/55 bg-surface-container-lowest shadow-floating ring-2 ring-primary/15'
-                : unread
-                  ? 'border-primary/45 bg-surface-container-lowest shadow-floating hover:border-primary/70'
-                  : 'border-border/85 bg-surface-container-lowest shadow-raised hover:border-primary/45 hover:shadow-floating [@media_not_((prefers-reduced-transparency:reduce)_or_(prefers-contrast:more)_or_(forced-colors:active))]:supports-backdrop-filter:bg-surface-container-lowest/85 [@media_not_((prefers-reduced-transparency:reduce)_or_(prefers-contrast:more)_or_(forced-colors:active))]:supports-backdrop-filter:hover:bg-surface-container-lowest',
+                ? 'bg-primary-hover shadow-floating ring-2 ring-white/75'
+                : 'shadow-floating hover:bg-primary-hover hover:shadow-modal',
           )}
           style={{
             touchAction: 'none',
@@ -213,14 +180,6 @@ export function StorefrontChat() {
             transform: isDragging ? 'scale(1.04)' : isHolding ? 'scale(0.97)' : 'scale(1)',
             cursor: isDragging ? 'ns-resize' : isHolding ? 'grabbing' : 'pointer',
           }}
-          onPointerEnter={(event) => {
-            if (event.pointerType === 'mouse') setIsHovered(true);
-          }}
-          onPointerLeave={(event) => {
-            if (event.pointerType === 'mouse') setIsHovered(false);
-          }}
-          onFocus={() => setIsFocused(true)}
-          onBlur={() => setIsFocused(false)}
           onPointerDown={launcher.onPointerDown}
           onPointerMove={launcher.onPointerMove}
           onPointerUp={launcher.finishPointer}
@@ -243,7 +202,7 @@ export function StorefrontChat() {
           >
             <span
               className={cx(
-                'block h-full w-[2.5px] origin-bottom bg-primary/80',
+                'block h-full w-[2.5px] origin-bottom bg-white/85',
                 isDragging ? 'opacity-100' : isHolding ? 'opacity-90' : 'opacity-0',
               )}
               style={{
@@ -255,35 +214,33 @@ export function StorefrontChat() {
             />
           </span>
 
-          {/* Whisper-quiet single grip indicator for vertical repositioning. */}
+          {/* Subtle single grip handle for vertical repositioning. */}
           <span
             aria-hidden="true"
             className={cx(
-              'h-[2px] w-2.5 rounded-full transition-[background-color,width,opacity] duration-150 ease-maevelle',
+              'h-[2px] rounded-full transition-[background-color,width,opacity] duration-150 ease-maevelle',
               isDragging || isHolding
-                ? 'w-3 bg-primary opacity-100'
-                : 'bg-outline-variant/85 opacity-80 group-hover:w-3 group-hover:bg-primary/65 group-hover:opacity-100',
+                ? 'w-3.5 bg-white opacity-100'
+                : 'w-3 bg-white/45 opacity-90 group-hover:w-3.5 group-hover:bg-white/80 group-hover:opacity-100',
             )}
           />
 
-          <ChatCheckIcon
-            className="transition-transform duration-150 ease-maevelle group-hover:scale-105"
-            size={17}
-          />
+          {/* Soft circular icon well gives the compact tab clear visual identity as live support. */}
           <span
-            className={cx(
-              'text-label-sm font-semibold leading-none tracking-[0.02em] transition-colors duration-150 ease-maevelle [writing-mode:vertical-rl]',
-              unread || isDragging || isHolding
-                ? 'text-primary'
-                : 'text-on-surface-variant group-hover:text-primary',
-            )}
+            aria-hidden="true"
+            className="grid size-7 place-items-center rounded-full bg-white/15 text-on-primary transition-[background-color,transform] duration-150 ease-maevelle group-hover:scale-105 group-hover:bg-white/22"
           >
+            <ChatCheckIcon size={16} />
+          </span>
+
+          <span className="text-caption font-semibold leading-none tracking-[0.04em] text-on-primary [writing-mode:vertical-rl]">
             Chat
           </span>
+
           {unread ? (
             <span
               aria-hidden="true"
-              className="absolute -start-2.5 -top-2 grid min-h-5 min-w-5 place-items-center rounded-full bg-primary px-1 text-label-sm font-bold leading-none text-on-primary tabular-nums shadow-xs ring-2 ring-surface-container-lowest"
+              className="absolute -start-2 -top-2 grid min-h-5 min-w-5 place-items-center rounded-full bg-surface-container-lowest px-1 text-label-sm font-bold leading-none text-primary tabular-nums shadow-xs ring-2 ring-primary"
             >
               {unread > 9 ? '9+' : unread}
             </span>

@@ -1425,3 +1425,24 @@ export function PaperclipIcon({ className, size = 20, ...props }: IconProps) {
     </svg>
   );
 }
+
+export function SendIcon({ className, size = 18, ...props }: IconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      fill="none"
+      height={size}
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.9"
+      viewBox="0 0 24 24"
+      width={size}
+      className={cx('shrink-0', className)}
+      {...props}
+    >
+      <path d="m22 2-7 20-4-9-9-4Z" />
+      <path d="M22 2 11 13" />
+    </svg>
+  );
+}

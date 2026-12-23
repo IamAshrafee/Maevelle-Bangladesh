@@ -1,10 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { type FormEvent, useState } from 'react';
 
 import { cx } from '@/components/ui/classnames';
-import { ArrowRightIcon, ArrowUpIcon, CheckIcon } from '@/components/ui/icons';
+import { ArrowUpIcon, ChatCheckIcon } from '@/components/ui/icons';
+import { openStorefrontChat } from '@/features/chat/page-context';
 import { PrivacyChoices } from './privacy-choices';
 
 export type DesktopFooterProps = {
@@ -13,28 +13,33 @@ export type DesktopFooterProps = {
   storeName?: string | undefined;
 };
 
+const shopLinks = [
+  { href: '/shop', label: 'All Pieces' },
+  { href: '/new-arrivals', label: 'New Arrivals' },
+  { href: '/collections', label: 'Collections' },
+  { href: '/categories', label: 'Categories' },
+  { href: '/sale', label: 'Sale' },
+] as const;
+
+const orderLinks = [
+  { href: '/orders/track', label: 'Track Order' },
+  { href: '/account/orders', label: 'My Orders' },
+  { href: '/account', label: 'My Account' },
+  { href: '/cart', label: 'Shopping Bag' },
+] as const;
+
+const policyLinks = [
+  { href: '/policies/shipping', label: 'Shipping & Delivery' },
+  { href: '/policies/returns', label: 'Returns & Exchanges' },
+  { href: '/policies/privacy', label: 'Privacy Policy' },
+  { href: '/policies/terms', label: 'Terms of Use' },
+] as const;
+
 export function DesktopFooter({
   className,
   responsive = true,
   storeName = 'Maevelle',
 }: DesktopFooterProps) {
-  const [email, setEmail] = useState('');
-  const [subscribed, setSubscribed] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  const handleSubscribe = (e: FormEvent) => {
-    e.preventDefault();
-    if (!email.trim() || isSubmitting) return;
-
-    setIsSubmitting(true);
-    // Simulate brief luxury response transition
-    setTimeout(() => {
-      setIsSubmitting(false);
-      setSubscribed(true);
-      setEmail('');
-    }, 400);
-  };
-
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -43,278 +48,135 @@ export function DesktopFooter({
     <footer
       aria-label="Desktop site footer"
       className={cx(
-        'border-t border-border/40 bg-surface text-on-surface transition-colors duration-150',
+        'border-t border-border-subtle bg-surface text-on-surface',
         responsive && 'hidden lg:block',
         className,
       )}
     >
-      <div className="mx-auto max-w-7xl px-6 lg:px-8 pt-16 pb-12">
-        {/* UPPER ROW: BRAND ESSENCE & MINIMAL ATELIER NEWSLETTER */}
-        <div className="flex flex-col lg:flex-row items-start justify-between gap-10 pb-14 border-b border-border/30">
-          {/* Brand Intro */}
-          <div className="max-w-md space-y-2.5">
+      <div className="mx-auto max-w-7xl px-6 py-10 lg:px-8">
+        {/* MAIN COMPACT 4-COLUMN GRID */}
+        <div className="grid grid-cols-12 gap-8 pb-8">
+          <div className="col-span-4 space-y-3 pr-6">
             <Link
               aria-label={`Shop ${storeName}`}
-              className="inline-flex flex-col group select-none cursor-pointer"
+              className="group inline-flex flex-col select-none"
               href="/shop"
             >
-              <span className="font-serif text-2xl font-semibold leading-none tracking-tight text-primary transition-colors duration-150 group-hover:text-primary-hover">
+              <span className="font-serif text-[1.5rem] leading-none font-semibold tracking-tight text-primary transition-colors duration-150 group-hover:text-primary-hover">
                 {storeName}
               </span>
-              <span className="font-label-sm text-[9.5px] font-medium tracking-[0.28em] text-on-surface-variant/75 uppercase mt-1">
+              <span className="mt-1 text-[9.5px] font-medium tracking-[0.28em] text-on-surface-variant/75 uppercase">
                 Bangladesh
               </span>
             </Link>
-            <p className="text-body-sm text-xs leading-relaxed text-on-surface-variant">
-              Heirloom jewelry, freshwater pearls, and fine mulberry silk handcrafted with
-              contemporary South Asian editorial grace.
+            <p className="max-w-xs text-xs leading-relaxed text-on-surface-variant">
+              Curated fashion, jewelry, and everyday pieces delivered across all 64 districts of
+              Bangladesh.
             </p>
+            <button
+              type="button"
+              onClick={() => openStorefrontChat()}
+              className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-border-subtle bg-surface-container-low/70 px-3.5 text-xs font-medium text-on-surface transition-colors duration-150 hover:border-primary/40 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            >
+              <ChatCheckIcon aria-hidden="true" size={14} className="text-primary" />
+              <span>Need help? Live chat</span>
+            </button>
           </div>
 
-          {/* Minimal Newsletter (Single clean line, zero clutter) */}
-          <div className="w-full max-w-sm space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="font-label-sm text-xs font-semibold uppercase tracking-wider text-on-surface">
-                Maevelle Dispatches
-              </span>
-              <span className="text-[11px] text-on-surface-variant/75">
-                Curated &amp; Private
-              </span>
-            </div>
-            <p className="text-body-sm text-xs text-on-surface-variant">
-              Invitations to new drops, care guides, and seasonal previews.
-            </p>
+          <nav aria-label="Shop links" className="col-span-2 space-y-2.5">
+            <h2 className="text-[11px] font-semibold tracking-[0.14em] text-on-surface uppercase">
+              Shop
+            </h2>
+            <ul className="space-y-1.5 text-xs text-on-surface-variant">
+              {shopLinks.map((item) => (
+                <li key={item.href}>
+                  <Link
+                    className="inline-block py-0.5 transition-colors duration-150 hover:text-primary"
+                    href={item.href}
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
 
-            {subscribed ? (
-              <div className="flex items-center gap-2 py-2 text-xs font-medium text-primary animate-in fade-in duration-200">
-                <CheckIcon size={14} />
-                <span>Thank you. Your invitation has been noted.</span>
-              </div>
-            ) : (
-              <form className="relative flex items-center pt-1" onSubmit={handleSubscribe}>
-                <input
-                  aria-label="Email address for newsletter"
-                  className="h-10 w-full border-b border-border bg-transparent pr-20 text-xs text-on-surface placeholder:text-on-surface-variant/50 transition-[border-color,box-shadow] duration-200 focus:border-primary focus:ring-1 focus:ring-primary/20 focus:outline-none"
-                  disabled={isSubmitting}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Enter your email address…"
-                  required
-                  type="email"
-                  value={email}
-                />
-                <button
-                  aria-label="Subscribe to newsletter"
-                  className="group absolute right-0 flex items-center gap-1 font-label-md text-xs font-semibold text-primary hover:text-primary-hover active:scale-95 transition-[color,transform] duration-150 disabled:opacity-50 cursor-pointer"
-                  disabled={isSubmitting}
-                  type="submit"
-                >
-                  <span>{isSubmitting ? 'Joining…' : 'Join'}</span>
-                  <ArrowRightIcon
-                    className="transition-transform duration-150 group-hover:translate-x-0.5"
-                    size={13}
-                  />
-                </button>
-              </form>
-            )}
-          </div>
+          <nav aria-label="Order links" className="col-span-3 space-y-2.5">
+            <h2 className="text-[11px] font-semibold tracking-[0.14em] text-on-surface uppercase">
+              Orders
+            </h2>
+            <ul className="space-y-1.5 text-xs text-on-surface-variant">
+              {orderLinks.map((item) => (
+                <li key={item.href}>
+                  <Link
+                    className="inline-block py-0.5 transition-colors duration-150 hover:text-primary"
+                    href={item.href}
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+
+          <nav aria-label="Legal policies" className="col-span-3 space-y-2.5">
+            <h2 className="text-[11px] font-semibold tracking-[0.14em] text-on-surface uppercase">
+              Policies
+            </h2>
+            <ul className="space-y-1.5 text-xs text-on-surface-variant">
+              {policyLinks.map((item) => (
+                <li key={item.href}>
+                  <Link
+                    className="inline-block py-0.5 transition-colors duration-150 hover:text-primary"
+                    href={item.href}
+                  >
+                    {item.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
         </div>
 
-        {/* MIDDLE ROW: 3 SPACIOUS MINIMAL LINK GROUPS */}
-        <div className="grid grid-cols-12 gap-8 py-12">
-          {/* Column 1: Collections */}
-          <div className="col-span-4 space-y-3">
-            <span className="block font-label-sm text-xs font-bold uppercase tracking-wider text-on-surface">
-              Collections
-            </span>
-            <ul className="space-y-2 text-xs font-label-md text-on-surface-variant">
-              <li>
-                <Link
-                  className="transition-colors duration-150 hover:text-primary"
-                  href="/collections"
-                >
-                  All Collections
-                </Link>
-              </li>
-              <li>
-                <Link
-                  className="transition-colors duration-150 hover:text-primary"
-                  href="/new-arrivals"
-                >
-                  New Arrivals
-                </Link>
-              </li>
-              <li>
-                <Link className="transition-colors duration-150 hover:text-primary" href="/sale">
-                  Sale &amp; Special Offers
-                </Link>
-              </li>
-              <li>
-                <Link
-                  className="transition-colors duration-150 hover:text-primary"
-                  href="/categories"
-                >
-                  Category Directory
-                </Link>
-              </li>
-              <li>
-                <Link className="transition-colors duration-150 hover:text-primary" href="/shop">
-                  All Pieces
-                </Link>
-              </li>
-            </ul>
-          </div>
-
-          {/* Column 2: Customer Care */}
-          <div className="col-span-4 space-y-3">
-            <span className="block font-label-sm text-xs font-bold uppercase tracking-wider text-on-surface">
-              Customer Care
-            </span>
-            <ul className="space-y-2 text-xs font-label-md text-on-surface-variant">
-              <li>
-                <Link
-                  className="transition-colors duration-150 hover:text-primary"
-                  href="/account/orders"
-                >
-                  My Orders
-                </Link>
-              </li>
-              <li>
-                <Link
-                  className="transition-colors duration-150 hover:text-primary"
-                  href="/orders/track"
-                >
-                  Order Help &amp; Tracking
-                </Link>
-              </li>
-              <li>
-                <Link
-                  className="transition-colors duration-150 hover:text-primary"
-                  href="/policies/shipping"
-                >
-                  Shipping &amp; Delivery
-                </Link>
-              </li>
-              <li>
-                <Link
-                  className="transition-colors duration-150 hover:text-primary"
-                  href="/policies/returns"
-                >
-                  Returns &amp; Refunds
-                </Link>
-              </li>
-              <li>
-                <Link
-                  className="transition-colors duration-150 hover:text-primary"
-                  href="/policies/terms"
-                >
-                  Terms of Purchase
-                </Link>
-              </li>
-            </ul>
-          </div>
-
-          {/* Column 3: Boutique & Concierge */}
-          <div className="col-span-4 space-y-3">
-            <span className="block font-label-sm text-xs font-bold uppercase tracking-wider text-on-surface">
-              Our Boutique
-            </span>
-            <div className="space-y-2 text-xs leading-relaxed text-on-surface-variant font-label-md">
-              <p>
-                <strong className="text-on-surface font-semibold">Online Boutique:</strong> 100%
-                Online E-commerce Store
-              </p>
-              <p>
-                <strong className="text-on-surface font-semibold">Customer Concierge:</strong>{' '}
-                <a
-                  className="tabular-nums text-primary hover:underline transition-colors duration-150"
-                  href="tel:+8801700623835"
-                >
-                  +880 1700-MAEVELLE
-                </a>
-              </p>
-              <p>
-                <strong className="text-on-surface font-semibold">Doorstep Inspection:</strong>{' '}
-                Inspect your items upon delivery before payment across all 64 districts in
-                Bangladesh.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* BOTTOM ROW: COPYRIGHT, REFINED PAYMENTS, LEGAL, & BACK TO TOP */}
-        <div className="flex flex-wrap items-center justify-between gap-4 pt-8 border-t border-border/30 text-xs text-on-surface-variant/80 font-label-sm">
-          {/* Copyright & Region */}
-          <div className="flex items-center gap-2">
+        {/* BOTTOM HAIRLINE BAR */}
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border-subtle pt-5 text-xs text-on-surface-variant">
+          <div className="flex items-center gap-2.5">
             <span>
-              © {new Date().getFullYear()} {storeName} Bangladesh Ltd.
+              © {new Date().getFullYear()} {storeName} Bangladesh
             </span>
-            <span>•</span>
-            <span className="inline-flex items-center gap-1 text-[11px] text-on-surface-variant/70">
-              <span>🇧🇩 Bangladesh (৳ BDT)</span>
+            <span aria-hidden="true" className="text-border">
+              ·
             </span>
+            <span className="text-[11px] text-on-surface-variant/80">৳ BDT</span>
           </div>
 
-          {/* Quiet Payment Badges */}
-          <div className="flex items-center gap-1.5 text-[10.5px]">
-            <span className="rounded-md border border-border/40 bg-surface-container-low px-2 py-0.5 text-on-surface-variant transition-[border-color,background-color] duration-150 hover:border-border hover:bg-surface-container">
+          <div
+            aria-label="Accepted payment methods"
+            className="flex items-center gap-1.5 text-[11px]"
+          >
+            <span className="rounded-full border border-border-subtle bg-surface-container-low px-2.5 py-0.5 text-on-surface-variant">
               Cash on Delivery
             </span>
-            <span className="rounded-md border border-border/40 bg-surface-container-low px-2 py-0.5 font-medium text-primary transition-[border-color,background-color] duration-150 hover:border-border hover:bg-surface-container">
+            <span className="rounded-full border border-border-subtle bg-surface-container-low px-2.5 py-0.5 font-medium text-primary">
               bKash
             </span>
-            <span className="rounded-md border border-border/40 bg-surface-container-low px-2 py-0.5 text-on-surface-variant transition-[border-color,background-color] duration-150 hover:border-border hover:bg-surface-container">
+            <span className="rounded-full border border-border-subtle bg-surface-container-low px-2.5 py-0.5 font-medium text-on-surface-variant">
               Nagad
-            </span>
-            <span className="rounded-md border border-border/40 bg-surface-container-low px-2 py-0.5 text-on-surface-variant transition-[border-color,background-color] duration-150 hover:border-border hover:bg-surface-container">
-              Cards Accepted
             </span>
           </div>
 
-          {/* Legal Links & Back To Top */}
-          <div className="flex items-center gap-5">
-            <nav
-              aria-label="Legal policies"
-              className="flex items-center gap-3.5 text-xs font-label-md"
-            >
-              <Link
-                className="transition-colors duration-150 hover:text-primary"
-                href="/policies/privacy"
-              >
-                Privacy
-              </Link>
-              <Link
-                className="transition-colors duration-150 hover:text-primary"
-                href="/policies/terms"
-              >
-                Terms
-              </Link>
-              <Link
-                className="transition-colors duration-150 hover:text-primary"
-                href="/policies/shipping"
-              >
-                Shipping
-              </Link>
-              <Link
-                className="transition-colors duration-150 hover:text-primary"
-                href="/policies/returns"
-              >
-                Returns
-              </Link>
-            </nav>
-
-            <span className="h-3 w-px bg-border/60" />
-            <PrivacyChoices />
-            <span className="h-3 w-px bg-border/60" />
-
+          <div className="flex items-center gap-4">
+            <PrivacyChoices className="min-h-8" />
+            <span aria-hidden="true" className="h-3 w-px bg-border" />
             <button
               aria-label="Scroll back to top of page"
-              className="group flex items-center gap-1 text-xs font-medium text-on-surface-variant hover:text-primary active:scale-95 transition-[color,transform] duration-150 cursor-pointer"
+              className="group inline-flex min-h-8 cursor-pointer items-center gap-1 text-xs font-medium text-on-surface-variant transition-colors duration-150 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
               onClick={scrollToTop}
               type="button"
             >
-              <span>Back to top</span>
+              <span>Top</span>
               <ArrowUpIcon
-                className="transition-transform duration-200 ease-out group-hover:-translate-y-1"
+                className="transition-transform duration-150 group-hover:-translate-y-0.5"
                 size={12}
               />
             </button>

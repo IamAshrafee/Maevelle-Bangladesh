@@ -76,7 +76,7 @@ export function ModalDialog({
       className={
         sheet
           ? 'fixed inset-x-0 top-auto bottom-0 m-0 max-h-[90dvh] w-full max-w-none translate-y-full overflow-hidden rounded-t-2xl border border-border bg-surface-container-lowest text-on-surface shadow-modal open:flex open:translate-y-0 flex-col backdrop:bg-scrim [@media(min-width:48rem)_and_(min-height:36.001rem)]:inset-y-0 [@media(min-width:48rem)_and_(min-height:36.001rem)]:start-auto [@media(min-width:48rem)_and_(min-height:36.001rem)]:end-0 [@media(min-width:48rem)_and_(min-height:36.001rem)]:h-dvh [@media(min-width:48rem)_and_(min-height:36.001rem)]:max-h-none [@media(min-width:48rem)_and_(min-height:36.001rem)]:max-w-md [@media(min-width:48rem)_and_(min-height:36.001rem)]:rounded-none [@media(min-width:48rem)_and_(min-height:36.001rem)]:translate-x-full [@media(min-width:48rem)_and_(min-height:36.001rem)]:translate-y-0 [@media(min-width:48rem)_and_(min-height:36.001rem)]:open:translate-x-0 [@media(max-height:36rem)]:overflow-y-auto [@media(max-height:36rem)]:overscroll-contain motion-safe:transition-[translate,display,overlay] motion-safe:transition-discrete motion-safe:duration-150 motion-safe:starting:open:translate-y-full motion-safe:[@media(min-width:48rem)_and_(min-height:36.001rem)]:starting:open:translate-x-full motion-safe:[@media(min-width:48rem)_and_(min-height:36.001rem)]:starting:open:translate-y-0'
-          : 'pointer-events-auto fixed inset-x-0 top-auto bottom-0 m-0 max-h-[calc(100dvh-max(1rem,env(safe-area-inset-top)))] w-full max-w-none overflow-y-auto overscroll-contain wrap-anywhere rounded-t-2xl border border-border bg-surface-container-lowest px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-on-surface shadow-modal backdrop:bg-scrim sm:inset-0 sm:m-auto sm:w-11/12 sm:max-w-lg sm:rounded-2xl sm:p-6'
+          : 'pointer-events-auto fixed inset-x-0 top-auto bottom-0 m-0 max-h-[calc(100dvh-max(1rem,env(safe-area-inset-top)))] w-full max-w-none overflow-y-auto overscroll-contain wrap-anywhere rounded-t-3xl border border-border-subtle bg-surface-container-lowest px-5 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-on-surface shadow-modal backdrop:bg-scrim sm:inset-0 sm:m-auto sm:w-11/12 sm:max-w-lg sm:rounded-2xl sm:p-6'
       }
       onClick={(event) => {
         if (sheet && event.target === event.currentTarget) onClose();
@@ -151,13 +151,13 @@ export function ModalDialog({
             className={
               sheet
                 ? 'font-serif text-2xl font-semibold text-balance'
-                : 'font-sans text-xl font-semibold text-balance'
+                : 'font-serif text-[1.375rem] leading-tight font-semibold tracking-[-0.015em] text-balance'
             }
           >
             {title}
           </h2>
           {sheet && description ? (
-            <div id={descriptionId} className="text-body-sm text-on-surface-variant">
+            <div id={descriptionId} className="mt-1 text-body-sm text-on-surface-variant">
               {description}
             </div>
           ) : null}
@@ -167,7 +167,7 @@ export function ModalDialog({
         </IconButton>
       </header>
       {!sheet && description ? (
-        <div id={descriptionId} className="text-body-sm text-on-surface-variant">
+        <div id={descriptionId} className="mt-1.5 text-caption leading-relaxed text-on-surface-variant">
           {description}
         </div>
       ) : null}

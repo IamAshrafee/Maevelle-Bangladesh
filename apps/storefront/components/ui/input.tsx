@@ -26,8 +26,8 @@ export type InputProps = Omit<ComponentPropsWithRef<'input'>, 'size'> & {
 
 const sizeClasses: Record<InputSizeVariant, string> = {
   sm: 'h-9 text-xs px-3',
-  md: 'h-11 text-sm px-3.5',
-  lg: 'h-12 text-sm px-4 min-h-12',
+  md: 'h-11 px-3.5',
+  lg: 'h-12 px-4 min-h-12',
 };
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(

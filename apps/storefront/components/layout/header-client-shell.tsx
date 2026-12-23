@@ -44,16 +44,14 @@ export function HeaderClientShell({
   return (
     <>
       {announcements.length > 0 && <AnnouncementBar messages={announcements} recheckOnReturn />}
-      <div className="lg:hidden">
-        <MobileNavbar
-          categories={categories}
-          organizationId={organizationId}
-          storeName={storeName}
-          onOpenCart={openBag}
-          onPrepareCart={prepareBag}
-          cartOpen={bagOpen === true}
-        />
-      </div>
+      <MobileNavbar
+        categories={categories}
+        organizationId={organizationId}
+        storeName={storeName}
+        onOpenCart={openBag}
+        onPrepareCart={prepareBag}
+        cartOpen={bagOpen === true}
+      />
       <DesktopNavbar
         organizationId={organizationId}
         categories={categories}

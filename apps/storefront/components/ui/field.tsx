@@ -41,26 +41,26 @@ export function Field({
 
   return (
     <div className={cx('grid gap-1.5', className)} {...props}>
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <label
-          className="inline-flex items-center text-xs font-label-md font-semibold text-on-surface tracking-wide"
+          className="inline-flex items-center text-body-sm font-medium text-on-surface"
           htmlFor={id}
         >
           <span>{label}</span>
           {required ? (
-            <span aria-hidden="true" className="ml-1 text-primary font-bold">
+            <span aria-hidden="true" className="ml-0.5 text-primary">
               *
             </span>
           ) : null}
           {optional && !required ? (
-            <span className="ml-1.5 text-[11px] font-normal text-on-surface-variant/60">
+            <span className="ml-1.5 text-caption font-normal text-on-surface-variant/70">
               (Optional)
             </span>
           ) : null}
         </label>
 
         {hint && (
-          <span className="text-[11px] text-on-surface-variant/70">
+          <span className="text-caption text-on-surface-variant/80">
             {hint}
           </span>
         )}
@@ -73,14 +73,14 @@ export function Field({
       })}
 
       {description ? (
-        <p className="m-0 text-xs text-on-surface-variant/80 leading-normal" id={descriptionId}>
+        <p className="m-0 text-caption leading-normal text-on-surface-variant" id={descriptionId}>
           {description}
         </p>
       ) : null}
 
       {error ? (
         <p
-          className="m-0 flex items-center gap-1.5 text-xs font-medium text-error animate-in fade-in duration-150"
+          className="m-0 flex items-center gap-1.5 text-caption font-medium text-error animate-in fade-in duration-150"
           id={errorId}
           role="alert"
         >

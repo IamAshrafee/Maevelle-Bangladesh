@@ -52,19 +52,74 @@ export function MobileNavbar({
   const [isTabletSearchFocused, setIsTabletSearchFocused] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isScrolled, setIsScrolled] = useState(false);
+  const [isHidden, setIsHidden] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const tabletSearchInputRef = useRef<HTMLInputElement>(null);
   const tabletSearchBoxRef = useRef<HTMLDivElement>(null);
+  const lastScrollYRef = useRef(0);
+  const scrollDeltaRef = useRef(0);
+  const keepVisible = isMobileSearchOpen || isTabletSearchFocused || cartOpen;
 
-  // Scroll detection for dynamic shadow and frosted glass elevation
+  // Always show header when search or shopping bag overlay is open.
   useEffect(() => {
-    const handleScroll = () => {
-      setIsScrolled(window.scrollY > 8);
+    if (keepVisible) {
+      setIsHidden(false);
+      scrollDeltaRef.current = 0;
+    }
+  }, [keepVisible]);
+
+  // Smooth rAF-throttled scroll-direction detection: hide on scroll down, reveal on light scroll up.
+  useEffect(() => {
+    lastScrollYRef.current = Math.max(0, window.scrollY);
+    let frame = 0;
+
+    const update = () => {
+      frame = 0;
+      const maxScroll = Math.max(
+        0,
+        document.documentElement.scrollHeight - window.innerHeight,
+      );
+      const currentY = Math.min(maxScroll, Math.max(0, window.scrollY));
+      const diff = currentY - lastScrollYRef.current;
+      lastScrollYRef.current = currentY;
+
+      setIsScrolled(currentY > 8);
+
+      if (keepVisible || currentY <= 48) {
+        scrollDeltaRef.current = 0;
+        setIsHidden(false);
+        return;
+      }
+
+      if (Math.abs(diff) < 1) return;
+
+      // Reset accumulator whenever scroll direction reverses.
+      if ((diff > 0 && scrollDeltaRef.current < 0) || (diff < 0 && scrollDeltaRef.current > 0)) {
+        scrollDeltaRef.current = 0;
+      }
+      scrollDeltaRef.current += diff;
+
+      if (scrollDeltaRef.current >= 14 && currentY > 88) {
+        setIsHidden(true);
+        scrollDeltaRef.current = 0;
+      } else if (scrollDeltaRef.current <= -8) {
+        setIsHidden(false);
+        scrollDeltaRef.current = 0;
+      }
     };
+
+    const handleScroll = () => {
+      if (!frame) frame = window.requestAnimationFrame(update);
+    };
+
+    update();
     window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, [keepVisible]);
 
   // Keyboard navigation: Cmd+K / Ctrl+K opens search, Escape closes search
   useEffect(() => {
@@ -143,8 +198,15 @@ export function MobileNavbar({
   return (
     <>
       <header
+        data-scroll-hidden={isHidden ? 'true' : 'false'}
+        onFocusCapture={() => {
+          if (isHidden) setIsHidden(false);
+        }}
         className={cx(
-          'sticky top-0 z-40 w-full pt-safe transition-[background-color,border-color,box-shadow] duration-200',
+          'sticky top-0 z-40 w-full pt-safe will-change-[translate,opacity] motion-safe:transition-[translate,opacity,background-color,border-color,box-shadow] motion-safe:duration-[320ms] motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]',
+          isHidden
+            ? '-translate-y-[105%] opacity-0 pointer-events-none'
+            : 'translate-y-0 opacity-100',
           isScrolled
             ? 'bg-surface/95 backdrop-blur-xl border-b border-border/70 shadow-[0_2px_12px_rgba(158,42,75,0.06)]'
             : 'bg-surface/90 backdrop-blur-md border-b border-border/40 shadow-[0_1px_6px_rgba(158,42,75,0.03)]',

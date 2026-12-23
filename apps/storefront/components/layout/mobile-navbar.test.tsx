@@ -21,5 +21,9 @@ describe('mobile shopping bag trigger', () => {
       /aria-label="View shopping bag \(2 items\)"[^>]*aria-haspopup="dialog"[^>]*aria-expanded="true"/,
     );
     expect(opened).toContain('motion-safe:transition-transform');
+    expect(closed).toContain('data-scroll-hidden="false"');
+    expect(closed).toContain('translate-y-0');
+    expect(closed).toContain('transition-[translate,opacity');
+    expect(closed).toContain('duration-[320ms]');
   });
 });

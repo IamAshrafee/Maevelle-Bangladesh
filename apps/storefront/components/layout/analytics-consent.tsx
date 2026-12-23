@@ -9,7 +9,6 @@ import { CheckIcon } from '@/components/ui/icons';
 import { ModalDialog } from '@/components/ui/modal-dialog';
 import { Notice } from '@/components/ui/notice';
 import { Spinner } from '@/components/ui/spinner';
-import { Surface } from '@/components/ui/surface';
 import {
   PrivacyChoiceNotice,
   privacyDockPlacement,
@@ -116,13 +115,15 @@ export function AnalyticsConsent() {
         role="status"
       >
         {saved && !open && !showNotice ? (
-          <Surface
-            className="flex w-fit items-center gap-2 px-3 py-2 text-body-sm"
-            variant="raised"
-          >
-            <CheckIcon className="text-primary" size={18} />
-            Privacy choices saved.
-          </Surface>
+          <div className="flex w-fit items-center gap-2 rounded-full border border-border-subtle bg-surface-container-lowest/96 px-3.5 py-2 text-caption font-medium text-on-surface shadow-floating backdrop-blur-md">
+            <span
+              aria-hidden="true"
+              className="flex size-5 shrink-0 items-center justify-center rounded-full bg-success-subtle text-success"
+            >
+              <CheckIcon size={12} strokeWidth="3" />
+            </span>
+            <span>Privacy choices saved.</span>
+          </div>
         ) : !open && quickPolicy && status ? (
           status
         ) : null}
@@ -145,7 +146,7 @@ export function AnalyticsConsent() {
         />
       ) : null}
       <ModalDialog
-        description="Choose what Maevelle can measure. Your choices won’t affect shopping or checkout."
+        description="Choose what Maevelle can measure. Your preferences never affect shopping or checkout."
         fallbackFocusSelector="#main-content"
         id={privacyDialogId}
         onClose={() => setOpen(false)}
@@ -169,15 +170,21 @@ export function AnalyticsConsent() {
                 Optional measurement is paused on this page. Save your choices to apply them.
               </Notice>
             ) : null}
-            <p
-              className={status ? 'flex items-center gap-2 text-body-sm' : 'sr-only'}
-              role="status"
-            >
-              {status ? <Spinner aria-hidden="true" size="sm" /> : null}
-              {status}
-            </p>
+            {status ? (
+              <p
+                className="flex items-center gap-2 text-caption text-on-surface-variant"
+                role="status"
+              >
+                <Spinner aria-hidden="true" size="sm" />
+                <span>{status}</span>
+              </p>
+            ) : null}
             {phase === 'unavailable' ? (
-              <Button onClick={() => void loadPrivacyPreferences()} variant="outline">
+              <Button
+                className="w-full rounded-full sm:w-auto"
+                onClick={() => void loadPrivacyPreferences()}
+                variant="outline"
+              >
                 Reload privacy choices
               </Button>
             ) : null}
@@ -190,13 +197,15 @@ export function AnalyticsConsent() {
               />
             ) : null}
             {pathname !== privacyPolicyPath ? (
-              <Link
-                className="inline-flex min-h-12 items-center rounded-sm text-body-sm text-primary underline underline-offset-4 transition-colors hover:text-primary-hover"
-                href={privacyPolicyPath}
-                onNavigate={() => setOpen(false)}
-              >
-                Read our privacy policy
-              </Link>
+              <div className="border-t border-border-subtle pt-3">
+                <Link
+                  className="inline-flex min-h-9 items-center rounded-sm text-caption font-medium text-primary underline underline-offset-4 transition-colors hover:text-primary-hover"
+                  href={privacyPolicyPath}
+                  onNavigate={() => setOpen(false)}
+                >
+                  Read our full privacy policy
+                </Link>
+              </div>
             ) : null}
           </div>
         ) : null}

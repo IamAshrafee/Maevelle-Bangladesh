@@ -20,8 +20,8 @@ export type SelectProps = ComponentPropsWithRef<'select'> & {
 
 const sizeClasses: Record<SelectSizeVariant, string> = {
   sm: 'h-9 text-xs pl-3 pr-8',
-  md: 'h-11 text-sm pl-3.5 pr-10',
-  lg: 'h-12 text-sm pl-4 pr-10 min-h-12',
+  md: 'h-11 pl-3.5 pr-10',
+  lg: 'h-12 pl-4 pr-10 min-h-12',
 };
 
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select(

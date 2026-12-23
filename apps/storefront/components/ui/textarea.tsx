@@ -39,7 +39,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
         className={cx(
           formControlClassName,
           sizeVariant === 'compact'
-            ? 'min-h-12 resize-none px-3.5 py-3 leading-normal'
+            ? 'min-h-[4.5rem] resize-y px-3.5 py-2.5 leading-relaxed'
             : 'min-h-24 resize-y px-3.5 py-3 leading-relaxed sm:min-h-28',
           hasError && 'border-error focus:border-error focus:ring-error/15',
           className,

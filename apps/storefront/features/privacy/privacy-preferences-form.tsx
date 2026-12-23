@@ -26,6 +26,14 @@ export function PrivacyPreferencesForm({
   const [advertising, setAdvertising] = useState(savedAdvertising);
   const changed = analytics !== savedAnalytics || advertising !== savedAdvertising;
 
+  const activeExpiries = Object.entries(snapshot.purposes).filter(
+    ([purpose, { effectiveDecision, expiresAt }]) =>
+      !(purpose === 'ADVERTISING' && !advertisingAvailable) &&
+      effectiveDecision !== 'UNKNOWN' &&
+      Boolean(expiresAt) &&
+      Date.parse(expiresAt!) > Date.now(),
+  );
+
   return (
     <form
       className="space-y-4"
@@ -34,27 +42,31 @@ export function PrivacyPreferencesForm({
         if (!saving) onSave(analytics, advertising);
       }}
     >
-      <div className="rounded-xl bg-surface-container-low px-4 py-3">
+      {/* Essential category */}
+      <div className="rounded-2xl border border-border-subtle bg-surface-container-low/75 px-4 py-3.5">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-          <p className="text-body-sm font-semibold">Essential features</p>
-          <Badge variant="neutral">Always on</Badge>
+          <p className="text-body-sm font-semibold text-on-surface">Essential features</p>
+          <Badge variant="neutral">Always active</Badge>
         </div>
-        <p className="mt-1 text-body-sm text-on-surface-variant">
-          Keep the store secure and make your bag, checkout, and order support work.
+        <p className="mt-1 text-caption leading-relaxed text-on-surface-variant">
+          Required for security, your shopping bag, checkout, and order tracking.
         </p>
       </div>
 
+      {/* Optional measurement categories */}
       <fieldset className="min-w-0" disabled={saving}>
-        <legend className="mb-2 text-body-sm font-semibold">Optional measurement</legend>
-        <div className="divide-y divide-border-subtle rounded-xl border border-border-subtle">
+        <legend className="mb-2 px-0.5 text-caption font-semibold tracking-[0.08em] text-on-surface-variant uppercase">
+          Optional measurement
+        </legend>
+        <div className="divide-y divide-border-subtle overflow-hidden rounded-2xl border border-border-subtle bg-surface-container-lowest">
           <Checkbox
             aria-describedby={`${detailsId}-analytics`}
             aria-label="Store analytics"
             checked={analytics}
-            className="min-h-12 px-4 py-3 has-[:focus-visible]:z-10 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus"
+            className="min-h-14 px-4 py-3.5 transition-colors hover:bg-surface-container-low/40 has-[:focus-visible]:z-10 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus"
             description={
               <span id={`${detailsId}-analytics`}>
-                Help Maevelle understand how shoppers use the store and what to improve.
+                Helps us understand what shoppers love and improve speed, layout, and stock.
               </span>
             }
             label="Store analytics"
@@ -66,10 +78,10 @@ export function PrivacyPreferencesForm({
               aria-describedby={`${detailsId}-advertising`}
               aria-label="Advertising measurement"
               checked={advertising}
-              className="min-h-12 px-4 py-3 has-[:focus-visible]:z-10 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus"
+              className="min-h-14 px-4 py-3.5 transition-colors hover:bg-surface-container-low/40 has-[:focus-visible]:z-10 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus"
               description={
                 <span id={`${detailsId}-advertising`}>
-                  Help measure how Maevelle’s ads perform.
+                  Helps measure how Maevelle’s ads perform.
                 </span>
               }
               label="Advertising measurement"
@@ -77,62 +89,69 @@ export function PrivacyPreferencesForm({
               onChange={(event) => setAdvertising(event.target.checked)}
             />
           ) : (
-            <div className="px-4 py-3">
+            <div className="px-4 py-3.5">
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                <p className="text-body-sm font-semibold">Advertising measurement</p>
-                <Badge variant="neutral">Currently off</Badge>
+                <p className="text-body-sm font-medium text-on-surface-variant">
+                  Advertising measurement
+                </p>
+                <Badge variant="neutral">Not active</Badge>
               </div>
-              <p className="mt-1 text-body-sm text-on-surface-variant">
-                Maevelle hasn’t enabled this feature.
+              <p className="mt-1 text-caption leading-relaxed text-on-surface-variant/85">
+                Maevelle is not currently using third-party ad measurement.
               </p>
             </div>
           )}
         </div>
       </fieldset>
 
-      <p className="text-body-sm text-on-surface-variant">
-        {snapshot.scope === 'ACCOUNT'
-          ? 'Choices apply to your account and this browser. Other browsers may ask you to confirm.'
-          : 'Choices apply to this browser.'}
-      </p>
-      {changed ? (
-        <p className="text-body-sm font-semibold text-on-surface">Save to apply your changes.</p>
-      ) : null}
-      <div className="flex flex-wrap gap-2">
+      {/* Scope & unsaved cue */}
+      <div className="space-y-1 text-caption text-on-surface-variant">
+        <p>
+          {snapshot.scope === 'ACCOUNT'
+            ? 'Applies to your account and this browser. Other devices may ask you to confirm.'
+            : 'Applies to this browser only. You can change this anytime from the footer.'}
+        </p>
+        {changed ? (
+          <p className="font-semibold text-primary">
+            Unsaved changes — tap Save choices to apply.
+          </p>
+        ) : null}
+      </div>
+
+      {/* Balanced rounded-full actions (stacked on narrow mobile, side-by-side on sm+) */}
+      <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:items-center">
         <Button
           aria-disabled={saving || undefined}
-          className="min-w-0 flex-1 whitespace-normal aria-disabled:opacity-55"
+          className="min-h-11 w-full rounded-full px-5 whitespace-normal aria-disabled:opacity-55 sm:flex-1"
           onClick={() => {
             if (!saving) onSave(false, false);
           }}
+          type="button"
           variant="outline"
         >
           Use essentials only
         </Button>
         <Button
           aria-disabled={saving || undefined}
-          className="min-w-0 flex-1 whitespace-normal aria-disabled:opacity-55"
+          className="min-h-11 w-full rounded-full px-5 whitespace-normal aria-disabled:opacity-55 sm:flex-1"
+          loading={saving}
+          loadingLabel="Saving…"
           type="submit"
         >
           Save choices
         </Button>
       </div>
 
-      {Object.entries(snapshot.purposes).map(([purpose, { effectiveDecision, expiresAt }]) => {
-        if (
-          (purpose === 'ADVERTISING' && !advertisingAvailable) ||
-          effectiveDecision === 'UNKNOWN' ||
-          !expiresAt ||
-          Date.parse(expiresAt) <= Date.now()
-        )
-          return null;
-        return (
-          <p className="text-caption text-on-surface-variant" key={purpose}>
-            {purpose === 'ANALYTICS' ? 'Analytics' : 'Advertising'} choice expires{' '}
-            <time dateTime={expiresAt}>{expiryFormat.format(new Date(expiresAt))}</time>.
-          </p>
-        );
-      })}
+      {activeExpiries.length > 0 ? (
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-on-surface-variant/80">
+          {activeExpiries.map(([purpose, { expiresAt }]) => (
+            <p key={purpose}>
+              {purpose === 'ANALYTICS' ? 'Analytics' : 'Advertising'} choice renews{' '}
+              <time dateTime={expiresAt!}>{expiryFormat.format(new Date(expiresAt!))}</time>
+            </p>
+          ))}
+        </div>
+      ) : null}
     </form>
   );
 }

@@ -61,8 +61,8 @@ export function renderFormattedMessage(text: string) {
   return (
     <p
       className={cx(
-        'whitespace-pre-wrap break-words leading-relaxed',
-        hasBangla && 'font-bangla',
+        'whitespace-pre-wrap break-words font-normal',
+        hasBangla ? 'font-bangla leading-[1.68]' : 'font-sans leading-[1.52]',
       )}
       lang={hasBangla ? 'bn' : undefined}
     >
@@ -117,26 +117,26 @@ export function MessageBubble({
     <article
       className={cx(
         'flex flex-col gap-1',
-        fromCustomer ? 'items-end pl-10' : 'items-start pr-10',
+        fromCustomer ? 'items-end pl-12' : 'items-start pr-12',
         isGrouped ? 'mt-1' : 'mt-3.5',
       )}
     >
       {!fromCustomer && message?.sender.name && !isGrouped ? (
-        <span className="px-1 text-label-sm font-semibold text-on-surface-variant">
+        <span className="px-1 font-sans text-caption font-semibold leading-none tracking-normal text-on-surface-variant">
           {message.sender.name}
         </span>
       ) : null}
       <div
         className={cx(
-          'max-w-full overflow-hidden rounded-2xl px-3.5 py-2.5 text-body-md shadow-xs',
+          'max-w-full overflow-hidden rounded-2xl px-3.5 py-2.5 text-body-md',
           fromCustomer
             ? cx(
                 'bg-primary text-on-primary',
-                isGrouped ? 'rounded-tr-md rounded-br-md' : 'rounded-br-xs',
+                isGrouped ? 'rounded-r-md' : 'rounded-br-sm',
               )
             : cx(
-                'border border-border-subtle bg-surface-container-lowest text-on-surface',
-                isGrouped ? 'rounded-tl-md rounded-bl-md' : 'rounded-bl-xs',
+                'border border-border-subtle bg-surface-container-lowest text-on-surface shadow-xs',
+                isGrouped ? 'rounded-l-md' : 'rounded-bl-sm',
               ),
           pending?.state !== 'sending' && pending ? 'ring-1 ring-warning' : '',
         )}
@@ -200,7 +200,7 @@ export function MessageBubble({
         ) : null}
         {text ? renderFormattedMessage(text) : null}
       </div>
-      <div className="flex items-center gap-2 px-1 text-label-sm text-on-surface-variant tabular-nums">
+      <div className="flex items-center gap-1.5 px-1 font-sans text-label-sm font-normal leading-none tracking-normal text-on-surface-variant/80 tabular-nums">
         <time dateTime={createdAt}>{formatTime(createdAt)}</time>
         {status ? <span>· {status}</span> : null}
       </div>
@@ -387,7 +387,7 @@ function MessageListInner({
           preserveScrollOnPrepend={true}
           role="log"
         >
-          <MessageScrollerContent className="mx-auto flex w-full flex-col gap-2">
+          <MessageScrollerContent className="mx-auto flex w-full flex-col gap-0.5">
             {/* History loader / start marker */}
             {hasMore ? (
               <MessageScrollerItem
@@ -409,7 +409,7 @@ function MessageListInner({
                 messageId="history-start"
                 className="my-2 flex justify-center [contain-intrinsic-size:auto_2rem]"
               >
-                <span className="text-label-sm text-on-surface-variant/65 select-none">
+                <span className="font-sans text-label-sm font-normal leading-none tracking-normal text-on-surface-variant/65 select-none">
                   Beginning of conversation history
                 </span>
               </MessageScrollerItem>
@@ -451,9 +451,9 @@ function MessageListInner({
                     <MessageScrollerItem
                       messageId={`date-${item.key}`}
                       scrollAnchor={false}
-                      className="my-3 flex justify-center [contain-intrinsic-size:auto_2rem]"
+                      className="my-4 flex justify-center [contain-intrinsic-size:auto_2rem]"
                     >
-                      <span className="rounded-full bg-surface-container px-3 py-1 text-label-sm font-medium text-on-surface-variant select-none">
+                      <span className="rounded-full border border-border-subtle/80 bg-surface-container-low px-3 py-1 font-sans text-label-sm font-medium leading-none tracking-[0.01em] text-on-surface-variant select-none">
                         {currentDay}
                       </span>
                     </MessageScrollerItem>
@@ -467,7 +467,7 @@ function MessageListInner({
                       className="my-3 flex items-center gap-3 [contain-intrinsic-size:auto_2rem]"
                     >
                       <div className="h-px flex-1 bg-primary/25" />
-                      <span className="flex items-center gap-1 rounded-full bg-primary-subtle px-3 py-0.5 text-label-sm font-semibold text-primary shadow-xs select-none">
+                      <span className="flex items-center gap-1 rounded-full bg-primary-subtle px-3 py-1 font-sans text-label-sm font-semibold leading-none tracking-normal text-primary shadow-xs select-none">
                         New messages
                       </span>
                       <div className="h-px flex-1 bg-primary/25" />
@@ -494,15 +494,15 @@ function MessageListInner({
           </MessageScrollerContent>
         </MessageScrollerViewport>
 
-        {/* Floating scroll to end button with unread counter */}
+        {/* Floating scroll to end button centered cleanly above the composer */}
         {offscreenUnreadCount > 0 ? (
           <MessageScrollerButton
             direction="end"
-            className="bottom-3 right-4 z-10"
+            className="bottom-3 z-10"
             onClick={handleScrollToEnd}
           >
-            <span className="flex min-h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-label-sm font-semibold text-on-primary shadow-floating transition-transform duration-150 hover:bg-primary-hover active:scale-98">
-              <ChevronDownIcon size={16} />
+            <span className="flex min-h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 font-sans text-caption font-semibold leading-none text-on-primary shadow-floating transition-transform duration-150 hover:bg-primary-hover active:scale-98">
+              <ChevronDownIcon size={15} />
               <span>
                 {offscreenUnreadCount} new message
                 {offscreenUnreadCount > 1 ? 's' : ''}
@@ -512,7 +512,7 @@ function MessageListInner({
         ) : (
           <MessageScrollerButton
             direction="end"
-            className="bottom-3 right-4 z-10"
+            className="bottom-3 z-10"
             onClick={handleScrollToEnd}
           />
         )}

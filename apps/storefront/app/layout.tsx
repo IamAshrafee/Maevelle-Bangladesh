@@ -4,7 +4,7 @@ import { Noto_Sans_Bengali, Playfair_Display, Plus_Jakarta_Sans } from 'next/fon
 import './globals.css';
 import { StorefrontToastViewport } from '@/components/ui/storefront-toast-viewport';
 import { SkipLink } from '@/components/ui/skip-link';
-import { CartFeedback } from '@/features/cart/components/cart-feedback';
+import { GlobalCartFeedback } from '@/features/cart/components/cart-feedback';
 import { StorefrontQueryProvider } from '@/lib/query/provider';
 import { storefrontPublicBaseUrl } from '@/lib/env/storefront';
 
@@ -56,7 +56,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       >
         <SkipLink>Skip to content</SkipLink>
         <StorefrontQueryProvider>
-          <CartFeedback />
+          <GlobalCartFeedback />
           {children}
           <StorefrontToastViewport />
         </StorefrontQueryProvider>

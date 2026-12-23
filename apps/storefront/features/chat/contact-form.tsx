@@ -3,6 +3,7 @@
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { CheckCircleIcon, ChevronDownIcon, PersonIcon } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 
 import type { ContactDetails } from './types';
@@ -29,28 +30,47 @@ export function ContactForm({
 
   if (saved)
     return (
-      <div className="rounded-2xl border border-success/30 bg-success-subtle p-3.5 text-body-sm text-success-foreground">
-        <p className="font-semibold">Contact details saved</p>
-        <p className="mt-0.5 text-label-sm text-success-foreground/80">
-          Our team can use these details to follow up with you.
-        </p>
+      <div className="flex items-start gap-2.5 rounded-2xl border border-success/25 bg-success-subtle px-4 py-3 text-body-sm text-success-foreground">
+        <CheckCircleIcon className="mt-0.5 shrink-0 text-success" size={18} />
+        <div className="min-w-0">
+          <p className="font-sans text-body-sm font-semibold leading-snug">Contact details saved</p>
+          <p className="mt-0.5 font-sans text-caption font-normal leading-snug text-success-foreground/85">
+            Our team can follow up with you even if you close this chat.
+          </p>
+        </div>
       </div>
     );
 
   if (!open)
     return (
       <button
-        className="flex min-h-11 items-center rounded-xl px-2 text-body-sm font-semibold text-primary transition-colors duration-150 hover:bg-primary-subtle active:scale-98"
+        className="group flex w-full items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-surface-container-lowest px-4 py-3 text-left shadow-xs transition-[background-color,border-color,box-shadow] duration-150 ease-maevelle hover:border-border hover:bg-surface-container-low active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         onClick={() => setOpen(true)}
         type="button"
       >
-        Share contact details (optional)
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-surface-container text-on-surface-variant transition-colors duration-150 group-hover:bg-primary-subtle group-hover:text-primary">
+            <PersonIcon size={17} />
+          </span>
+          <div className="min-w-0">
+            <p className="truncate font-sans text-body-sm font-semibold leading-snug text-on-surface">
+              Share contact details
+            </p>
+            <p className="truncate font-sans text-caption font-normal leading-snug text-on-surface-variant">
+              Optional · for follow-up if you leave
+            </p>
+          </div>
+        </div>
+        <ChevronDownIcon
+          className="shrink-0 text-on-surface-variant transition-colors duration-150 group-hover:text-primary"
+          size={16}
+        />
       </button>
     );
 
   return (
     <form
-      className="space-y-3 rounded-2xl border border-border-subtle bg-surface-container-low p-4 shadow-xs"
+      className="space-y-3 rounded-2xl border border-border-subtle bg-surface-container-lowest p-4 shadow-raised"
       onSubmit={(event) => {
         event.preventDefault();
         const trimmedName = details.name.trim();
@@ -88,17 +108,19 @@ export function ContactForm({
       }}
     >
       <div>
-        <h3 className="text-label-md font-semibold text-on-surface">How may we reach you?</h3>
-        <p className="mt-0.5 text-label-sm text-on-surface-variant">
-          Optional. Used by support to follow up if you leave the chat.
+        <h3 className="font-sans text-body-sm font-semibold leading-snug text-on-surface">
+          How may we reach you?
+        </h3>
+        <p className="mt-0.5 font-sans text-caption font-normal leading-snug text-on-surface-variant">
+          Optional. Used only to follow up on this conversation.
         </p>
       </div>
 
-      <label className="block text-label-md font-medium text-on-surface">
+      <label className="block font-sans text-body-sm font-medium text-on-surface">
         Name
         <Input
           autoComplete="name"
-          className="mt-1"
+          className="mt-1 text-base md:text-body-md"
           maxLength={160}
           onChange={(event) => setDetails({ ...details, name: event.target.value })}
           placeholder="Your name"
@@ -106,11 +128,11 @@ export function ContactForm({
         />
       </label>
 
-      <label className="block text-label-md font-medium text-on-surface">
+      <label className="block font-sans text-body-sm font-medium text-on-surface">
         Email
         <Input
           autoComplete="email"
-          className="mt-1"
+          className="mt-1 text-base md:text-body-md"
           maxLength={254}
           onChange={(event) => setDetails({ ...details, email: event.target.value })}
           placeholder="you@example.com"
@@ -119,11 +141,11 @@ export function ContactForm({
         />
       </label>
 
-      <label className="block text-label-md font-medium text-on-surface">
+      <label className="block font-sans text-body-sm font-medium text-on-surface">
         Phone
         <Input
           autoComplete="tel"
-          className="mt-1"
+          className="mt-1 text-base md:text-body-md"
           maxLength={16}
           onChange={(event) => setDetails({ ...details, phone: event.target.value })}
           placeholder="+880 1…"

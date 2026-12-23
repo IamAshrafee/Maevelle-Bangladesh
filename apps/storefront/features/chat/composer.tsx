@@ -2,16 +2,18 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { Button } from '@/components/ui/button';
 import { cx } from '@/components/ui/classnames';
-import { CloseIcon, ImageIcon } from '@/components/ui/icons';
-import { Textarea } from '@/components/ui/textarea';
+import { CloseIcon, ImageIcon, SendIcon } from '@/components/ui/icons';
+import { Spinner } from '@/components/ui/spinner';
 
 import {
   shouldClearComposerDraft,
   type AttachmentDraft,
   type ComposerSubmitOutcome,
 } from './types';
+
+const BANGLA_REGEX = /[\u0980-\u09FF]/;
+const MAX_TEXTAREA_HEIGHT_PX = 136;
 
 function newDraft(file: File): AttachmentDraft {
   return {
@@ -27,6 +29,7 @@ function newDraft(file: File): AttachmentDraft {
 export function Composer({
   acceptsAttachments,
   disabled,
+  draftSeed,
   maximumBytes,
   maximumCount,
   maximumTextLength,
@@ -34,6 +37,7 @@ export function Composer({
 }: {
   readonly acceptsAttachments: boolean;
   readonly disabled: boolean;
+  readonly draftSeed?: { readonly id: number; readonly text: string } | null;
   readonly maximumBytes: number;
   readonly maximumCount: number;
   readonly maximumTextLength: number;
@@ -51,6 +55,7 @@ export function Composer({
   const fileInput = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const attachmentRef = useRef(attachments);
+  const lastSeedIdRef = useRef<number | null>(null);
   attachmentRef.current = attachments;
 
   useEffect(
@@ -59,6 +64,31 @@ export function Composer({
     },
     [],
   );
+
+  // Auto-grow textarea height smoothly up to ~5 lines; hide scrollbar until capped.
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    const nextHeight = Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT_PX);
+    el.style.height = `${nextHeight}px`;
+    el.style.overflowY = el.scrollHeight > MAX_TEXTAREA_HEIGHT_PX ? 'auto' : 'hidden';
+  }, [text]);
+
+  // Apply quick-prompt starter text selected from the welcome state without auto-sending.
+  useEffect(() => {
+    if (!draftSeed || draftSeed.id === lastSeedIdRef.current) return;
+    lastSeedIdRef.current = draftSeed.id;
+    setText(draftSeed.text);
+    setValidation(null);
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      const end = draftSeed.text.length;
+      el.setSelectionRange(end, end);
+    });
+  }, [draftSeed]);
 
   const update = (localId: string, patch: Partial<AttachmentDraft>) => {
     setAttachments((current) =>
@@ -153,30 +183,53 @@ export function Composer({
     }
   }
 
+  const canSend = !disabled && !sending && (text.trim().length > 0 || attachments.length > 0);
+  const hasBangla = BANGLA_REGEX.test(text);
   const isNearLimit = text.length > maximumTextLength - 200;
+  const isAtLimit = text.length >= maximumTextLength;
 
   return (
     <div
       className={cx(
-        'border-t border-border-subtle bg-surface-container-lowest px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] pt-3 transition-colors duration-150 sm:rounded-b-3xl sm:px-4 sm:pb-4',
-        isDraggingOver && 'border-primary/50 bg-primary-subtle/20 ring-2 ring-primary/30',
+        'relative shrink-0 border-t border-border-subtle bg-surface-container-lowest px-3.5 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] pt-3 transition-colors duration-150 md:rounded-b-3xl md:px-4 md:pb-3.5',
+        isDraggingOver && 'border-primary/50 bg-primary-subtle/20',
       )}
       onDragLeave={handleDragLeave}
       onDragOver={handleDragOver}
       onDrop={handleDrop}
     >
+      {isDraggingOver && acceptsAttachments ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-2 z-10 grid place-items-center rounded-2xl border-2 border-dashed border-primary/55 bg-surface-container-lowest/92 text-body-sm font-semibold text-primary backdrop-blur-xs"
+        >
+          Drop images to attach
+        </div>
+      ) : null}
+
       {attachments.length ? (
-        <div className="mb-2.5 flex gap-2 overflow-x-auto pb-1">
+        <div className="mb-2.5 flex gap-2.5 overflow-x-auto pt-1 pb-0.5">
           {attachments.map((attachment) => (
-            <div className="relative w-20 shrink-0" key={attachment.localId}>
+            <div className="relative size-16 shrink-0" key={attachment.localId}>
               <img
                 alt={attachment.file.name}
-                className="aspect-square w-20 rounded-xl border border-border object-cover"
+                className="size-full rounded-xl border border-border/80 object-cover"
                 src={attachment.previewUrl}
               />
+              {attachment.status !== 'selected' ? (
+                <span className="absolute inset-x-1 bottom-1 truncate rounded-md bg-inverse-surface/85 px-1 py-0.5 text-center text-label-sm font-medium leading-none tracking-normal text-inverse-on-surface backdrop-blur-xs">
+                  {attachment.status === 'uploading'
+                    ? 'Uploading'
+                    : attachment.status === 'processing'
+                      ? 'Preparing'
+                      : attachment.status === 'failed'
+                        ? 'Failed'
+                        : attachment.status}
+                </span>
+              ) : null}
               <button
                 aria-label={`Remove ${attachment.file.name}`}
-                className="absolute -right-1 -top-1 grid size-7 place-items-center rounded-full bg-inverse-surface text-inverse-on-surface shadow-sm transition-transform duration-120 hover:scale-105 active:scale-95"
+                className="absolute -right-1.5 -top-1.5 grid size-6 place-items-center rounded-full bg-inverse-surface text-inverse-on-surface shadow-xs ring-2 ring-surface-container-lowest transition-transform duration-120 hover:scale-105 active:scale-95"
                 disabled={sending}
                 onClick={() => {
                   URL.revokeObjectURL(attachment.previewUrl);
@@ -186,25 +239,20 @@ export function Composer({
                 }}
                 type="button"
               >
-                <CloseIcon size={12} />
+                <CloseIcon size={11} />
               </button>
-              <span className="mt-1 block truncate text-label-sm text-on-surface-variant tabular-nums">
-                {attachment.status === 'selected'
-                  ? 'Ready'
-                  : attachment.status === 'uploading'
-                    ? 'Uploading…'
-                    : attachment.status === 'processing'
-                      ? 'Processing…'
-                      : attachment.status === 'failed'
-                        ? 'Failed'
-                        : attachment.status}
-              </span>
             </div>
           ))}
         </div>
       ) : null}
 
-      <div className="flex items-end gap-2">
+      <div
+        className={cx(
+          'flex items-end gap-1.5 rounded-2xl border border-border/85 bg-surface-container-low/65 p-1.5 transition-[background-color,border-color,box-shadow] duration-150 ease-maevelle',
+          'focus-within:border-primary/50 focus-within:bg-surface-container-lowest focus-within:shadow-xs focus-within:ring-2 focus-within:ring-primary/10',
+          disabled && 'opacity-65',
+        )}
+      >
         {acceptsAttachments ? (
           <>
             <input
@@ -222,78 +270,98 @@ export function Composer({
             />
             <button
               aria-label="Attach images"
-              className="grid size-12 shrink-0 place-items-center rounded-xl border border-border-subtle bg-surface-container-low text-primary transition-colors duration-150 hover:bg-primary-subtle active:scale-98 disabled:opacity-50"
+              className="grid size-10 shrink-0 place-items-center rounded-xl text-on-surface-variant transition-[background-color,color,transform] duration-150 hover:bg-primary-subtle/70 hover:text-primary active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-45"
               disabled={disabled || sending || attachments.length >= maximumCount}
               onClick={() => fileInput.current?.click()}
               type="button"
             >
-              <ImageIcon size={22} />
+              <ImageIcon size={20} />
             </button>
           </>
         ) : null}
 
-        <div className="relative min-w-0 flex-1">
-          <Textarea
-            aria-describedby={validation ? 'chat-composer-error' : undefined}
-            aria-label="Message"
-            className="max-h-32 min-h-12 resize-none"
-            disabled={disabled || sending}
-            maxLength={maximumTextLength}
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => {
-              if (
-                event.key === 'Enter' &&
-                !event.shiftKey &&
-                event.nativeEvent.isComposing === false &&
-                window.matchMedia('(pointer: fine)').matches
-              ) {
-                event.preventDefault();
-                void submit();
-              }
-            }}
-            onPaste={handlePaste}
-            placeholder={
-              acceptsAttachments ? 'Type your message or paste an image…' : 'Type your message…'
+        <textarea
+          aria-describedby={validation ? 'chat-composer-error' : undefined}
+          aria-label="Message"
+          className={cx(
+            // 16px on mobile prevents iOS Safari auto-zoom on focus; 14px on desktop matches message bubbles.
+            'min-h-10 max-h-[8.5rem] min-w-0 flex-1 resize-none border-0 bg-transparent px-2 py-[9px] text-base leading-[1.45] text-on-surface placeholder:text-on-surface-variant/65 focus:outline-none disabled:cursor-not-allowed md:text-body-md',
+            hasBangla && 'font-bangla leading-[1.55]',
+          )}
+          disabled={disabled || sending}
+          lang={hasBangla ? 'bn' : undefined}
+          maxLength={maximumTextLength}
+          onChange={(event) => {
+            setText(event.target.value);
+            if (validation) setValidation(null);
+          }}
+          onKeyDown={(event) => {
+            if (
+              event.key === 'Enter' &&
+              !event.shiftKey &&
+              event.nativeEvent.isComposing === false &&
+              window.matchMedia('(pointer: fine)').matches
+            ) {
+              event.preventDefault();
+              void submit();
             }
-            ref={textareaRef}
-            rows={1}
-            sizeVariant="compact"
-            value={text}
-          />
-          {isNearLimit ? (
-            <span className="absolute bottom-1 right-2 text-label-sm text-on-surface-variant tabular-nums">
-              {text.length}/{maximumTextLength}
-            </span>
-          ) : null}
-        </div>
+          }}
+          onPaste={handlePaste}
+          placeholder="Write a message…"
+          ref={textareaRef}
+          rows={1}
+          value={text}
+        />
 
-        <Button
+        <button
+          aria-busy={sending || undefined}
           aria-label="Send message"
-          className="size-12 shrink-0 px-0"
-          disabled={disabled || (!text.trim() && !attachments.length)}
-          loading={sending}
+          className={cx(
+            'grid size-10 shrink-0 place-items-center rounded-xl transition-[background-color,color,transform,box-shadow] duration-150 ease-maevelle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
+            canSend
+              ? 'bg-primary text-on-primary shadow-xs hover:bg-primary-hover active:scale-95'
+              : sending
+                ? 'bg-primary text-on-primary opacity-85 cursor-wait'
+                : 'bg-surface-container text-on-surface-variant/55 cursor-not-allowed',
+          )}
+          disabled={!canSend}
           onClick={() => void submit()}
+          type="button"
         >
-          <span aria-hidden="true" className="font-semibold">
-            Send
-          </span>
-        </Button>
+          {sending ? (
+            <Spinner label="Sending message" size="sm" variant="white" />
+          ) : (
+            <SendIcon className="-translate-x-px translate-y-px" size={17} />
+          )}
+        </button>
       </div>
 
       {validation ? (
-        <p className="mt-2 text-body-sm font-medium text-danger" id="chat-composer-error" role="alert">
+        <p
+          className="mt-2 px-1 text-caption font-medium text-danger"
+          id="chat-composer-error"
+          role="alert"
+        >
           {validation}
         </p>
       ) : null}
 
-      <div className="mt-1.5 flex items-center justify-between text-label-sm text-on-surface-variant">
-        <span>Enter to send · Shift+Enter for new line</span>
-        {attachments.length > 0 ? (
-          <span className="tabular-nums">
-            {attachments.length}/{maximumCount} images
+      {attachments.length > 0 || isNearLimit ? (
+        <div className="mt-1.5 flex items-center justify-between gap-2 px-1 text-label-sm font-normal leading-none tracking-normal text-on-surface-variant tabular-nums">
+          <span>
+            {attachments.length > 0 ? `${attachments.length}/${maximumCount} images` : ''}
           </span>
-        ) : null}
-      </div>
+          {isNearLimit ? (
+            <span className={cx(isAtLimit ? 'font-semibold text-danger' : 'text-warning')}>
+              {text.length}/{maximumTextLength}
+            </span>
+          ) : null}
+        </div>
+      ) : (
+        <p className="mt-1.5 hidden px-1 text-label-sm font-normal leading-none tracking-normal text-on-surface-variant/75 [@media(hover:hover)_and_(pointer:fine)]:block">
+          Enter to send · Shift+Enter for new line
+        </p>
+      )}
     </div>
   );
 }
