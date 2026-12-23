@@ -280,7 +280,7 @@ export function ProductCard({
       onPointerLeave={cancelHoverPrefetch}
     >
       {/* 3:4 Aspect Ratio Hero Container */}
-      <div className="relative w-full aspect-[3/4] rounded-xl overflow-hidden bg-surface-container-low shadow-[0_4px_16px_rgba(26,22,23,0.04)]">
+      <div className="relative w-full aspect-[3/4] rounded-xl overflow-hidden bg-surface-container-low">
         {href ? (
           <Link
             aria-label={`View ${title}`}
@@ -299,6 +299,7 @@ export function ProductCard({
             alt={imageAlt || title}
             className={cx(
               'size-full object-cover transition-[transform,opacity] duration-300 ease-out motion-reduce:transition-none',
+              !isSoldOut && 'group-hover:scale-[1.03] motion-reduce:group-hover:scale-100',
               isSoldOut && 'filter grayscale-[30%]',
               readyAlternate === secondaryImageUrl &&
                 readyAlternate &&
@@ -378,7 +379,7 @@ export function ProductCard({
         {!isSoldOut && activeDeliveryPill ? (
           <div
             className={cx(
-              'absolute bottom-2 left-2 right-2 z-10 px-2 py-1 rounded-md bg-surface-container-lowest/90 backdrop-blur-sm flex items-center gap-1 shadow-2xs',
+              'absolute bottom-2 left-2 right-2 z-10 flex items-center gap-1 rounded-full bg-surface-container-lowest/92 px-2.5 py-1 backdrop-blur-sm shadow-2xs',
               onAddToCart && 'transition-opacity duration-150 group-hover:opacity-0',
             )}
           >
@@ -390,12 +391,12 @@ export function ProductCard({
         ) : !isSoldOut && rating ? (
           <div
             className={cx(
-              'absolute bottom-2 left-2 z-10 px-2 py-0.5 rounded-md bg-surface-container-lowest/90 backdrop-blur-sm flex items-center gap-1 shadow-2xs',
+              'absolute bottom-2 left-2 z-10 flex items-center gap-1 rounded-full bg-surface-container-lowest/92 px-2.5 py-0.5 backdrop-blur-sm shadow-2xs',
               onAddToCart && 'transition-opacity duration-150 group-hover:opacity-0',
             )}
           >
-            <StarIcon className="text-[#B76E2E] fill-[#B76E2E] shrink-0" size={12} />
-            <span className="font-label-sm text-[10px] text-on-surface font-semibold">
+            <StarIcon className="text-warning fill-warning shrink-0" size={12} />
+            <span className="font-label-sm text-[10px] text-on-surface font-semibold tabular-nums">
               {rating.score.toFixed(1)} ({rating.count})
             </span>
           </div>
@@ -404,7 +405,7 @@ export function ProductCard({
         {/* Sold-Out Atelier Scrim & Notify Action */}
         {isSoldOut ? (
           <div className="pointer-events-none absolute inset-0 z-5 bg-inverse-surface/35 backdrop-blur-[1px] flex flex-col items-center justify-center p-3 text-center">
-            <span className="font-label-sm text-[11px] font-bold uppercase tracking-wider text-surface-container-lowest bg-on-surface/80 px-2.5 py-1 rounded shadow-xs">
+            <span className="rounded-full bg-on-surface/80 px-3 py-1 font-label-sm text-[11px] font-bold uppercase tracking-wider text-surface-container-lowest shadow-xs">
               {soldOutLabel}
             </span>
             {onNotifyMe ? (
@@ -476,71 +477,75 @@ export function ProductCard({
       </div>
 
       {/* Product Details Column */}
-      <div className="flex flex-col mt-2.5">
-        {/* Row 1: Finishes Swatches OR Attribute Tag */}
-        <div className="flex items-center justify-between gap-1.5 mb-1 min-h-[16px]">
-          {finishes && finishes.length > 0 ? (
-            <div className="flex items-center gap-1.5">
-              {finishes.map((finish, idx) => (
-                <button
-                  aria-label={finish.name}
-                  className={cx(
-                    'size-2.5 rounded-full transition-[transform,box-shadow] duration-150',
-                    'shadow-[0_0_0_1px_rgba(0,0,0,0.12)]',
-                    selectedFinishIdx === idx
-                      ? 'ring-1 ring-primary/60 ring-offset-1 scale-110'
-                      : 'hover:scale-110 opacity-90 hover:opacity-100',
-                  )}
-                  key={finish.name}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedFinishIdx(idx);
-                  }}
-                  style={{ backgroundColor: finish.color }}
-                  title={finish.name}
-                  type="button"
-                />
-              ))}
-              {finishesCountLabel ? (
-                <span className="font-label-sm text-[10px] text-on-surface-variant ml-0.5">
-                  {finishesCountLabel}
-                </span>
-              ) : null}
-            </div>
-          ) : attributeTag ? (
-            <span
-              className={cx(
-                'font-label-sm text-[10px] font-medium',
-                attributeTag.toLowerCase().includes('gold') ||
-                  attributeTag.toLowerCase().includes('plated') ||
-                  attributeTag.toLowerCase().includes('silk')
-                  ? 'text-tertiary font-semibold'
-                  : attributeTag.toLowerCase().includes('soon') ||
-                      attributeTag.toLowerCase().includes('restock')
-                    ? 'text-outline'
-                    : 'text-on-surface-variant',
-              )}
-            >
-              {attributeTag}
-            </span>
-          ) : (
-            <span />
-          )}
+      <div className="flex flex-col mt-2.5 gap-0.5">
+        {/* Row 1: Finishes Swatches, Attribute Tag, or Desktop Rating (rendered only when populated) */}
+        {(finishes && finishes.length > 0) ||
+        attributeTag ||
+        (rating && activeDeliveryPill && !isSoldOut) ? (
+          <div className="flex items-center justify-between gap-1.5 mb-0.5 min-h-[16px]">
+            {finishes && finishes.length > 0 ? (
+              <div className="flex items-center gap-1.5">
+                {finishes.map((finish, idx) => (
+                  <button
+                    aria-label={finish.name}
+                    className={cx(
+                      'size-2.5 rounded-full transition-[transform,box-shadow] duration-150',
+                      'shadow-[0_0_0_1px_rgba(0,0,0,0.12)]',
+                      selectedFinishIdx === idx
+                        ? 'ring-1 ring-primary/60 ring-offset-1 scale-110'
+                        : 'hover:scale-110 opacity-90 hover:opacity-100',
+                    )}
+                    key={finish.name}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedFinishIdx(idx);
+                    }}
+                    style={{ backgroundColor: finish.color }}
+                    title={finish.name}
+                    type="button"
+                  />
+                ))}
+                {finishesCountLabel ? (
+                  <span className="font-label-sm text-[10px] text-on-surface-variant ml-0.5">
+                    {finishesCountLabel}
+                  </span>
+                ) : null}
+              </div>
+            ) : attributeTag ? (
+              <span
+                className={cx(
+                  'font-label-sm text-[10px] font-medium',
+                  attributeTag.toLowerCase().includes('gold') ||
+                    attributeTag.toLowerCase().includes('plated') ||
+                    attributeTag.toLowerCase().includes('silk')
+                    ? 'text-tertiary font-semibold'
+                    : attributeTag.toLowerCase().includes('soon') ||
+                        attributeTag.toLowerCase().includes('restock')
+                      ? 'text-outline'
+                      : 'text-on-surface-variant',
+                )}
+              >
+                {attributeTag}
+              </span>
+            ) : (
+              <span />
+            )}
 
-          {/* Desktop Star Rating Pill in Row 1 when delivery pill took the image */}
-          {rating && activeDeliveryPill && !isSoldOut ? (
-            <div
-              className={cx(
-                'items-center gap-1 font-label-sm text-[10px] text-on-surface-variant',
-                variant === 'desktop' ? 'flex' : 'hidden md:flex',
-              )}
-            >
-              <StarIcon className="text-[#B76E2E] fill-[#B76E2E] shrink-0" size={11} />
-              <span className="font-bold text-on-surface">{rating.score.toFixed(1)}</span>
-              <span className="text-on-surface-variant/70">({rating.count})</span>
-            </div>
-          ) : null}
-        </div>
+            {/* Desktop Star Rating Pill in Row 1 when delivery pill took the image */}
+            {rating && activeDeliveryPill && !isSoldOut ? (
+              <div
+                className={cx(
+                  'items-center gap-1 font-label-sm text-[10px] text-on-surface-variant tabular-nums',
+                  variant === 'desktop' ? 'flex' : 'hidden md:flex',
+                )}
+              >
+                <StarIcon className="text-warning fill-warning shrink-0" size={11} />
+                <span className="font-bold text-on-surface">{rating.score.toFixed(1)}</span>
+                <span className="text-on-surface-variant/70">({rating.count})</span>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         {/* Row 2: Product Title */}
         <h3
@@ -584,7 +589,7 @@ export function ProductCard({
         <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 wrap-anywhere">
           <span
             className={cx(
-              'font-label-lg text-label-lg font-bold tabular-nums font-mono',
+              'text-price-md font-semibold tabular-nums',
               isSoldOut ? 'text-on-surface-variant' : 'text-on-surface',
             )}
           >
@@ -592,14 +597,18 @@ export function ProductCard({
               'Price unavailable'
             ) : (
               <>
-                {pricePrefix && <span className="font-sans text-body-sm">{pricePrefix} </span>}
+                {pricePrefix && (
+                  <span className="text-body-sm font-normal text-on-surface-variant">
+                    {pricePrefix}{' '}
+                  </span>
+                )}
                 <Money amount={price} currency={currency} />
               </>
             )}
           </span>
 
           {originalPrice ? (
-            <span className="font-body-sm text-[11px] text-outline line-through tabular-nums font-mono">
+            <span className="text-body-sm text-on-surface-variant/70 line-through tabular-nums">
               <Money amount={originalPrice} currency={currency} />
             </span>
           ) : null}

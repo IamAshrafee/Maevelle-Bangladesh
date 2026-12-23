@@ -69,7 +69,7 @@ export function PdpView({
     const items: BreadcrumbItemDef[] = [
       product.primaryCategory
         ? { label: 'Categories', href: '/categories' }
-        : { label: 'Shop All', href: '/shop' },
+        : { label: 'All Pieces', href: '/shop' },
     ];
     if (product.primaryCategory) {
       items.push({
@@ -554,13 +554,13 @@ export function PdpView({
                 {/* 3. Price (Price, Compare-at, Save %, strictly no tax/vat) */}
                 {priceDisplay?.amount && (
                   <div className="flex items-baseline gap-3 flex-wrap">
-                    <span className="text-[26px] font-bold text-primary tabular-nums font-mono">
+                    <span className="text-[26px] font-bold text-primary tabular-nums">
                       {formatTaka(priceDisplay.amount, priceDisplay.currency)}
                     </span>
                     {priceDisplay.compareAtAmount &&
                       Number(priceDisplay.compareAtAmount) > Number(priceDisplay.amount) && (
                         <>
-                          <span className="text-[17px] font-bold text-[#8a7174] line-through tabular-nums font-mono">
+                          <span className="text-[17px] font-semibold text-outline line-through tabular-nums">
                             {formatTaka(priceDisplay.compareAtAmount, priceDisplay.currency)}
                           </span>
                           <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed">

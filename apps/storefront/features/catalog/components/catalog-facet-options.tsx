@@ -2,13 +2,18 @@
 
 import { useId, useState } from 'react';
 import type { StorefrontDiscoveryFacetDto } from '@maevelle/contracts';
-import { Button } from '@/components/ui/button';
+import { cx } from '@/components/ui/classnames';
+import { SearchIcon } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 
-export const catalogChoiceClass =
-  'flex min-h-12 cursor-pointer items-center gap-3 rounded-lg px-2 py-2 text-body-md hover:bg-surface-container-low';
-export const catalogControlClass =
-  'size-5 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus';
+export const catalogChoicePillClass = cx(
+  'inline-flex min-h-9 max-w-full cursor-pointer touch-manipulation items-center gap-1.5 rounded-full bg-surface-container-low px-3.5 py-1.5 text-label-md font-medium text-on-surface select-none pointer-coarse:min-h-10',
+  'transition-[background-color,color,box-shadow,transform] duration-150 ease-maevelle hover:bg-surface-container active:scale-95 motion-reduce:active:scale-100',
+  'peer-checked:bg-primary peer-checked:font-semibold peer-checked:text-white peer-checked:shadow-xs',
+  'peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus',
+);
+
+export const catalogHiddenInputClass = 'peer sr-only';
 
 const visibleOptionLimit = 8;
 
@@ -41,15 +46,26 @@ export function CatalogFacetOptions({
   ).length;
 
   return (
-    <fieldset className="min-w-0 py-4">
+    <fieldset className="min-w-0 py-5">
       <legend className="sr-only">{facet.label}</legend>
-      <p aria-hidden="true" className="text-headline-sm font-semibold wrap-anywhere">
-        {facet.label}
-      </p>
+      <div className="mb-3 flex items-baseline justify-between gap-2">
+        <p aria-hidden="true" className="text-headline-sm font-semibold text-on-surface wrap-anywhere">
+          {facet.label}
+        </p>
+        {checked.size > 0 && (
+          <span className="text-caption font-semibold tabular-nums text-primary">
+            {checked.size} selected
+          </span>
+        )}
+      </div>
+
       {expanded && manyOptions && (
         <Input
           aria-label={`Find a ${facet.label} option`}
-          className="my-2 max-md:text-base pointer-coarse:text-base"
+          className="mb-3 rounded-full max-md:text-base pointer-coarse:text-base"
+          leftIcon={<SearchIcon className="text-on-surface-variant" size={16} />}
+          placeholder={`Search ${facet.label.toLowerCase()}…`}
+          sizeVariant="md"
           type="search"
           autoComplete="off"
           value={query}
@@ -59,56 +75,61 @@ export function CatalogFacetOptions({
           }}
         />
       )}
-      <div id={id}>
+
+      <div className="flex flex-wrap gap-2" id={id}>
         {facet.options.map((option, index) => {
           const active = checked.has(option.value);
           const visible =
             active ||
             (expanded ? normalizeLabel(option.label).includes(needle) : index < visibleOptionLimit);
           return (
-            <div key={option.value} hidden={!visible}>
-              <label className={catalogChoiceClass}>
-                <input
-                  className={catalogControlClass}
-                  name="facet"
-                  value={`${facet.key}=${option.value}`}
-                  type="checkbox"
-                  checked={active}
-                  onChange={(event) => {
-                    const select = event.target.checked;
-                    setChecked((current) => {
-                      const next = new Set(current);
-                      if (select) next.add(option.value);
-                      else next.delete(option.value);
-                      return next;
-                    });
-                  }}
-                />
-                <span className="flex-1 wrap-anywhere">{option.label}</span>
-                <span className="tabular-nums text-on-surface-variant">{option.count}</span>
-              </label>
-            </div>
+            <label className="relative min-w-0" hidden={!visible} key={option.value}>
+              <input
+                className={catalogHiddenInputClass}
+                name="facet"
+                value={`${facet.key}=${option.value}`}
+                type="checkbox"
+                checked={active}
+                onChange={(event) => {
+                  const select = event.target.checked;
+                  setChecked((current) => {
+                    const next = new Set(current);
+                    if (select) next.add(option.value);
+                    else next.delete(option.value);
+                    return next;
+                  });
+                }}
+              />
+              <span className={catalogChoicePillClass}>
+                <span className="wrap-anywhere">{option.label}</span>
+                <span className="text-[11px] font-medium tabular-nums opacity-70">
+                  {option.count}
+                </span>
+              </span>
+            </label>
           );
         })}
       </div>
+
       {expanded && needle && !matchingCount && (
-        <p role="status" className="py-2 text-body-sm text-on-surface-variant">
+        <p role="status" className="pt-2.5 text-body-sm text-on-surface-variant">
           No matching options.
         </p>
       )}
+
       {manyOptions && (
-        <Button
-          type="button"
-          variant="ghost"
+        <button
           aria-controls={id}
           aria-expanded={expanded}
+          className="mt-3 inline-flex min-h-8 cursor-pointer items-center rounded-full px-1 text-label-md font-semibold text-primary underline decoration-primary/40 underline-offset-4 transition-colors duration-150 hover:text-primary-hover hover:decoration-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
           onClick={() => {
             setQuery('');
             setExpanded(!expanded);
           }}
+          type="button"
         >
-          {expanded ? 'Show fewer options' : `Show all ${facet.options.length} options`}
-        </Button>
+          {expanded ? 'Show fewer' : `Show all ${facet.options.length}`}
+        </button>
       )}
     </fieldset>
   );

@@ -179,7 +179,7 @@ export function FilterDrawer({
             <span className="font-headline-sm text-headline-sm font-semibold text-on-surface">
               Price Budget
             </span>
-            <span className="font-price-md text-price-md font-bold font-mono tabular-nums text-primary">
+            <span className="font-price-md text-price-md font-bold tabular-nums text-primary">
               {formatMoney(filters.minPrice)} – {formatMoney(filters.maxPrice)}
             </span>
           </div>
@@ -199,7 +199,7 @@ export function FilterDrawer({
               type="range"
               value={filters.maxPrice}
             />
-            <div className="mt-1.5 flex justify-between font-label-sm text-[11px] font-mono tabular-nums text-on-surface-variant">
+            <div className="mt-1.5 flex justify-between font-label-sm text-[11px] tabular-nums text-on-surface-variant">
               <span>৳500</span>
               <span>৳2,500</span>
               <span>৳5,000+</span>

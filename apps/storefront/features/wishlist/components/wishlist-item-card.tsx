@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { Money } from '@/components/commerce/price';
 import { IconButton } from '@/components/ui/icon-button';
 import { TrashIcon } from '@/components/ui/icons';
+import { catalogQuietLinkStyle } from '@/features/catalog/components/listing-layout';
 import { publicMediaPath } from '@/lib/media/url';
 import type { WishlistDisplayItem } from './wishlist-view-model';
 
@@ -13,45 +14,177 @@ export interface WishlistItemCardProps {
   onRemove: (item: WishlistDisplayItem) => void;
   pending: boolean;
   bagActions?: ReactNode;
-  variant?: 'mobile' | 'desktop';
+  variant?: 'mobile' | 'desktop' | 'sheet';
   onNavigate?: (() => void) | undefined;
 }
 
-export function WishlistItemCard({ item, onRemove, pending, bagActions, variant = 'mobile', onNavigate }: WishlistItemCardProps) {
+export function WishlistItemCard({
+  item,
+  onRemove,
+  pending,
+  bagActions,
+  variant = 'mobile',
+  onNavigate,
+}: WishlistItemCardProps) {
   const { entry, product } = item;
+  const isSheet = variant === 'sheet';
   const title = product?.title ?? 'Product unavailable';
-  const image = product?.imageUrl ?? (product?.primaryMediaAssetId ? publicMediaPath(product.primaryMediaAssetId, 'card') : null);
+  const image =
+    product?.imageUrl ??
+    (product?.primaryMediaAssetId
+      ? publicMediaPath(product.primaryMediaAssetId, isSheet ? 'thumbnail' : 'card')
+      : null);
   const productHref = product?.handle ? `/products/${product.handle}` : null;
-  const artwork = image ? <img alt={title} className="size-full object-cover transition-transform duration-200 motion-reduce:transition-none group-hover:scale-105" loading="lazy" src={image} />
-    : <span className="flex size-full items-center justify-center px-2 text-center font-label-sm text-xs text-on-surface-variant">Image unavailable</span>;
-  return <article aria-label={title} className={`group flex min-w-0 gap-3 rounded-xl border border-border/40 bg-surface-container-lowest p-2 shadow-xs transition-[box-shadow,border-color] duration-150 hover:border-border hover:shadow-sm ${variant === 'desktop' ? 'sm:gap-4 sm:p-4' : ''}`}>
-    <div className={`relative shrink-0 overflow-hidden rounded-lg bg-surface-container-high ${variant === 'desktop' ? 'h-36 w-28 sm:h-40 sm:w-32' : 'h-32 w-24 sm:h-36 sm:w-28'}`}>
-      {productHref ? <Link aria-label={`View ${title}`} className="block size-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus" href={productHref} onClick={() => onNavigate?.()}>{artwork}</Link>
-        : artwork}
-      {product?.categoryName ? <span className="absolute bottom-1 left-1 right-1 truncate rounded bg-surface-container-lowest/90 px-1.5 py-0.5 text-center font-label-sm text-[10px] text-primary">{product.categoryName}</span> : null}
-    </div>
-    <div className="flex min-w-0 flex-1 flex-col justify-between gap-2 py-0.5">
-      <div>
-        <div className="flex items-start justify-between gap-1">
-          <span className={`rounded-full px-2 py-0.5 font-label-sm text-[10px] font-semibold ${!product ? 'bg-surface-container-high text-on-surface-variant' : product.available ? 'bg-success-subtle text-success-foreground' : 'bg-warning-subtle text-warning-foreground'}`}>
-            {!product ? 'Unavailable' : product.available ? 'Available' : 'Out of stock'}
-          </span>
-          <IconButton aria-label={`Remove ${title} from Wishlist`} className="-mr-1 -mt-1" disabled={pending} onClick={() => onRemove(item)} size="sm" variant="ghost"><TrashIcon size={18} /></IconButton>
-        </div>
-        <h2 className="mt-1 font-headline-sm text-headline-sm font-semibold leading-snug text-on-surface [overflow-wrap:anywhere]">
-          {productHref ? <Link className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus hover:text-primary" href={productHref} onClick={() => onNavigate?.()}>{title}</Link> : title}
-        </h2>
-        {product?.description ? <p className="mt-1 line-clamp-2 font-body-sm text-body-sm text-on-surface-variant">{product.description}</p> : null}
-        {!product ? <p className="mt-1 font-body-sm text-body-sm text-on-surface-variant">This product is no longer public.</p> : null}
+
+  const artwork = image ? (
+    <img
+      alt={title}
+      className="size-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
+      loading="lazy"
+      src={image}
+    />
+  ) : (
+    <span className="flex size-full items-center justify-center px-2 text-center text-label-sm text-on-surface-variant">
+      Image unavailable
+    </span>
+  );
+
+  const statusTone = !product
+    ? 'bg-surface-container-high text-on-surface-variant'
+    : product.available
+      ? 'bg-success-subtle text-success-foreground'
+      : 'bg-warning-subtle text-warning-foreground';
+
+  const statusLabel = !product
+    ? 'Unavailable'
+    : product.available
+      ? 'Available'
+      : 'Out of stock';
+
+  return (
+    <article
+      aria-label={title}
+      className={`group flex min-w-0 rounded-2xl border border-border-subtle bg-surface-container-lowest transition-colors duration-150 hover:border-border ${
+        isSheet
+          ? 'gap-3 p-2.5'
+          : variant === 'desktop'
+            ? 'gap-3.5 p-3 sm:gap-5 sm:p-4'
+            : 'gap-3.5 p-3'
+      }`}
+    >
+      <div
+        className={`relative aspect-[3/4] shrink-0 overflow-hidden rounded-xl bg-surface-container-low ${
+          isSheet ? 'w-20' : variant === 'desktop' ? 'w-28 sm:w-32' : 'w-24 sm:w-28'
+        }`}
+      >
+        {productHref ? (
+          <Link
+            aria-label={`View ${title}`}
+            className="block size-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            href={productHref}
+            onClick={() => onNavigate?.()}
+          >
+            {artwork}
+          </Link>
+        ) : (
+          artwork
+        )}
       </div>
-      <div className="flex flex-wrap items-end justify-between gap-2 border-t border-border/30 pt-2">
-        <div>
-          <p className="font-mono text-price-md font-bold tabular-nums text-primary">{product?.price ? <Money amount={product.price} /> : 'Price unavailable'}</p>
-          {entry.preferredVariantId ? <p className="mt-0.5 font-body-sm text-[11px] text-on-surface-variant">{entry.preferredVariantAvailable === false ? 'Saved option unavailable; review on product page' : 'Preferred option saved'}</p> : null}
+
+      <div
+        className={`flex min-w-0 flex-1 flex-col ${isSheet ? 'justify-center gap-1' : 'justify-between gap-2.5'}`}
+      >
+        <div className={isSheet ? 'space-y-1' : 'space-y-1'}>
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pt-0.5">
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold leading-tight ${
+                  isSheet ? '' : 'px-2.5 text-[11px]'
+                } ${statusTone}`}
+              >
+                {statusLabel}
+              </span>
+              {!isSheet && product?.categoryName ? (
+                <span className="truncate text-label-sm font-medium text-on-surface-variant">
+                  {product.categoryName}
+                </span>
+              ) : null}
+            </div>
+            <IconButton
+              aria-label={`Remove ${title} from Wishlist`}
+              className="-mr-1.5 -mt-1.5 shrink-0 text-on-surface-variant hover:text-danger"
+              disabled={pending}
+              onClick={() => onRemove(item)}
+              size="sm"
+              variant="ghost"
+            >
+              <TrashIcon size={isSheet ? 16 : 17} />
+            </IconButton>
+          </div>
+
+          <h2
+            className={`${
+              isSheet ? 'line-clamp-2 text-body-md' : 'text-headline-sm'
+            } font-semibold leading-snug text-on-surface wrap-anywhere`}
+          >
+            {productHref ? (
+              <Link
+                className="transition-colors duration-150 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                href={productHref}
+                onClick={() => onNavigate?.()}
+              >
+                {title}
+              </Link>
+            ) : (
+              title
+            )}
+          </h2>
+
+          {!isSheet && product?.description ? (
+            <p className="line-clamp-2 text-body-sm text-on-surface-variant">
+              {product.description}
+            </p>
+          ) : null}
+
+          {!product ? (
+            <p className="text-caption text-on-surface-variant">
+              This piece is no longer public.
+            </p>
+          ) : null}
+
+          <div className="pt-0.5">
+            <p
+              className={`${
+                isSheet ? 'text-body-md' : 'text-price-md'
+              } font-semibold tabular-nums text-on-surface`}
+            >
+              {product?.price ? <Money amount={product.price} /> : 'Price unavailable'}
+            </p>
+            {entry.preferredVariantId ? (
+              <p className="mt-0.5 text-caption text-on-surface-variant">
+                {entry.preferredVariantAvailable === false
+                  ? 'Saved option unavailable · review on product page'
+                  : 'Preferred option saved'}
+              </p>
+            ) : null}
+          </div>
         </div>
-        {productHref ? <Link className="inline-flex min-h-11 items-center rounded-lg border border-primary/30 bg-surface-container-low px-3 font-label-sm text-xs font-semibold text-primary transition-colors duration-150 hover:bg-primary hover:text-on-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus" href={productHref} onClick={() => onNavigate?.()}>View piece</Link> : null}
+
+        {!isSheet && (bagActions || productHref) && (
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border-subtle pt-2.5">
+            <div className="min-w-0">{bagActions}</div>
+            {productHref ? (
+              <Link
+                className={catalogQuietLinkStyle}
+                href={productHref}
+                onClick={() => onNavigate?.()}
+              >
+                View piece
+              </Link>
+            ) : null}
+          </div>
+        )}
       </div>
-      {bagActions}
-    </div>
-  </article>;
+    </article>
+  );
 }

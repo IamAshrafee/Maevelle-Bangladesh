@@ -43,7 +43,7 @@ export function QuoteComparison({
                     }[key]
                   }
                 </dt>
-                <dd className="flex flex-wrap gap-x-2 font-mono text-xs tabular-nums">
+                <dd className="flex flex-wrap gap-x-2 text-caption tabular-nums">
                   <span>
                     Previously {formatExactMoney(previous.facts[key], previous.facts.currency)}
                   </span>

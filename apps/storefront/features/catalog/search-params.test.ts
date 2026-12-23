@@ -99,7 +99,7 @@ describe('catalog search parameters', () => {
 
   it('uses distinct canonical pages and keeps filter combinations out of the index', () => {
     const metadata = (query: Parameters<typeof listingMetadata>[4]) =>
-      listingMetadata('SHOP', '/shop', 'Shop All', 'Browse products.', query);
+      listingMetadata('SHOP', '/shop', 'All Pieces', 'Browse products.', query);
     expect(metadata({ page: 3 })).toMatchObject({
       alternates: { canonical: '/shop?page=3' },
       robots: { index: true },

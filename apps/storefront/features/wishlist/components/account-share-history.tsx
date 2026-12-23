@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import type { WishlistShareMetadataDto, WishlistSharePageDto } from '@maevelle/contracts';
 import { Button } from '@/components/ui/button';
+import { CopyIcon, ShareIcon, WhatsAppIcon } from '@/components/ui/icons';
 import { Select } from '@/components/ui/select';
 import { requestStorefrontClient, StorefrontClientApiError } from '@/lib/api/client/http';
 import { StorefrontQueryProvider } from '@/lib/query/provider';
@@ -19,6 +20,22 @@ function scopeLost(error: unknown) {
     (error.status === 401 || error.status === 403 || error.code === 'SHOPPER_SCOPE_CHANGED')
   );
 }
+
+function formatExpiryMeta(expiresAt: string, revoked: boolean, expiredFlag?: boolean) {
+  const date = new Date(expiresAt);
+  const formatted = date.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  if (revoked) return `Ended ${formatted}`;
+  const diffDays = Math.ceil((date.getTime() - Date.now()) / 86_400_000);
+  if (expiredFlag || diffDays < 0) return `Expired ${formatted}`;
+  if (diffDays === 0) return `Expires today · ${formatted}`;
+  if (diffDays === 1) return `Expires tomorrow · ${formatted}`;
+  return `Expires in ${diffDays} days · ${formatted}`;
+}
+
 export function AccountShareHistory({ owner, revision = 0 }: { owner: string; revision?: number }) {
   return (
     <StorefrontQueryProvider key={String(revision) + ':' + owner}>
@@ -66,10 +83,12 @@ function AccountSharePages({ owner, onCheckSession }: { owner: string; onCheckSe
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [confirm, setConfirm] = useState<{ id: string; action: 'revoke' | 'rotate' } | null>(null);
+  const [extendingId, setExtendingId] = useState<string | null>(null);
   const [expiry, setExpiry] = useState<Record<string, number>>({});
   const [links, setLinks] = useState<Record<string, string>>({});
   const epoch = useRef(0);
   const expiryIntent = useRef(new Map<string, string>());
+
   useEffect(
     () => () => {
       epoch.current++;
@@ -127,7 +146,6 @@ function AccountSharePages({ owner, onCheckSession }: { owner: string; onCheckSe
             setLinks((old) => ({ ...old, [item.id]: result.viewToken }));
         } catch (error) {
           if (scopeLost(error)) throw error;
-          // A lost response may mean rotation succeeded. Reconcile before offering another attempt.
           if (current === epoch.current) {
             await reload();
             try {
@@ -162,12 +180,14 @@ function AccountSharePages({ owner, onCheckSession }: { owner: string; onCheckSe
           body: JSON.stringify({ expiresAt }),
         });
         expiryIntent.current.delete(item.id);
-      } else
+        setExtendingId(null);
+      } else {
         await requestStorefrontClient(path, {
           method: 'DELETE',
           headers: { ...partition, 'content-type': 'application/json' },
           body: '{}',
         });
+      }
       if (current !== epoch.current) return;
       if (action === 'revoke')
         setLinks((old) => {
@@ -201,177 +221,247 @@ function AccountSharePages({ owner, onCheckSession }: { owner: string; onCheckSe
       if (current === epoch.current) setBusy(null);
     }
   }
-  if (blocked)
+
+  if (blocked) {
     return (
-      <div className="mt-4 space-y-2">
-        <p role="status" className="text-sm">
+      <div className="space-y-3 rounded-2xl bg-surface-container-low p-5">
+        <p className="text-body-sm text-on-surface" role="status">
           Your session changed. Check your account before viewing links.
         </p>
-        <Button variant="outline" onClick={onCheckSession}>
+        <Button className="rounded-full" onClick={onCheckSession} size="sm" variant="outline">
           Check account session
         </Button>
       </div>
     );
+  }
 
   return (
     <section
       aria-labelledby="account-share-history"
-      className="mt-8 border-t border-border/50 pt-6"
+      className="space-y-4 border-t border-border-subtle pt-8"
     >
-      <h3 className="font-serif text-xl text-on-surface" id="account-share-history">
-        Your account links
-      </h3>
-      <p className="mt-1 text-sm text-on-surface-variant">
-        These collections stay separate from later changes to your private wishlist.
-      </p>
+      <div className="space-y-1">
+        <h2
+          className="font-serif text-headline-lg font-semibold text-on-surface"
+          id="account-share-history"
+        >
+          Your account links
+        </h2>
+        <p className="text-body-sm text-on-surface-variant">
+          Shared snapshots stay separate from later changes to your private wishlist.
+        </p>
+      </div>
+
       {message ? (
-        <p aria-live="polite" className="mt-3 text-sm text-on-surface">
+        <p
+          aria-live="polite"
+          className="rounded-2xl bg-surface-container-low px-4 py-2.5 text-body-sm text-on-surface"
+        >
           {message}
         </p>
       ) : null}
+
       {history.isPending && history.fetchStatus !== 'paused' ? (
-        <p role="status" className="mt-4 text-sm">
+        <p className="text-body-sm text-on-surface-variant" role="status">
           Loading links…
         </p>
       ) : null}
+
       {!items.length && history.isSuccess ? (
-        <p className="mt-4 text-sm text-on-surface-variant">No account links yet.</p>
+        <p className="rounded-2xl bg-surface-container-low/65 p-5 text-body-sm text-on-surface-variant">
+          No account links created yet.
+        </p>
       ) : null}
-      <ul className="mt-4 space-y-3">
+
+      <ul className="space-y-3">
         {items.map((item) => {
           const status = item.revoked
             ? 'Revoked'
             : item.expired || new Date(item.expiresAt).getTime() <= Date.now()
               ? 'Expired'
               : 'Active';
+          const badgeClass =
+            status === 'Active'
+              ? 'bg-success-subtle text-success-foreground'
+              : status === 'Expired'
+                ? 'bg-warning-subtle text-warning-foreground'
+                : 'bg-surface-container-high text-on-surface-variant';
           const token = links[item.id];
+          const isExtending = extendingId === item.id;
           return (
             <li
-              className="rounded-xl border border-border bg-surface-container-lowest p-4"
+              className="space-y-3 rounded-2xl border border-border-subtle bg-surface-container-lowest p-4 sm:p-5"
               key={item.id}
             >
-              <div className="flex flex-wrap justify-between gap-2">
-                <p className="font-label-md text-sm font-semibold text-on-surface">
-                  {item.itemCount ?? 'Shared'} pieces · {status}
-                </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${badgeClass}`}
+                  >
+                    {status}
+                  </span>
+                  <p className="text-label-md font-semibold tabular-nums text-on-surface">
+                    {item.itemCount ?? 'Shared'} {item.itemCount === 1 ? 'piece' : 'pieces'}
+                  </p>
+                </div>
                 <time
-                  className="font-mono text-xs tabular-nums text-on-surface-variant"
+                  className="text-caption tabular-nums text-on-surface-variant"
                   dateTime={item.expiresAt}
                 >
-                  Expires {new Date(item.expiresAt).toLocaleString()}
+                  {formatExpiryMeta(item.expiresAt, item.revoked, item.expired)}
                 </time>
               </div>
-              {item.createdAt ? (
-                <p className="mt-1 text-xs text-on-surface-variant">
-                  Created {new Date(item.createdAt).toLocaleDateString()}
-                </p>
+
+              {status === 'Active' && token ? (
+                <div className="flex items-center gap-2 rounded-full bg-surface-container-low py-1 pl-3.5 pr-1">
+                  <span className="min-w-0 flex-1 truncate text-caption text-on-surface-variant">
+                    {shareUrl(token)}
+                  </span>
+                  <Button
+                    className="shrink-0 rounded-full px-3.5"
+                    onClick={() =>
+                      void copyPublicLink(token)
+                        .then(() => setMessage('Link copied.'))
+                        .catch(() => setMessage('Could not copy. Try device sharing.'))
+                    }
+                    size="sm"
+                    variant="primary"
+                  >
+                    <CopyIcon aria-hidden="true" size={13} />
+                    <span>Copy</span>
+                  </Button>
+                </div>
               ) : null}
+
               {status === 'Active' ? (
-                <>
-                  <div className="mt-3 flex flex-wrap gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {token ? (
                       <>
                         <Button
-                          onClick={() =>
-                            void copyPublicLink(token)
-                              .then(() => setMessage('Link copied.'))
-                              .catch(() => setMessage('Could not copy. Try device sharing.'))
-                          }
-                          variant="outline"
-                        >
-                          Copy link
-                        </Button>
-                        <Button
+                          className="rounded-full"
                           onClick={() =>
                             void nativeShare(token).catch((error) => {
                               if (!(error instanceof Error && error.name === 'AbortError'))
                                 setMessage(shareError(error));
                             })
                           }
-                          variant="outline"
+                          size="sm"
+                          variant="tonal"
                         >
-                          Device share
+                          <ShareIcon aria-hidden="true" size={14} />
+                          <span>Share</span>
                         </Button>
                         <a
-                          className="inline-flex min-h-9 items-center px-2 text-xs text-primary underline"
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-surface-container-low px-3 text-body-sm font-semibold text-on-surface transition-colors hover:bg-surface-container hover:text-primary"
                           href={`https://wa.me/?text=${encodeURIComponent(`Here are some Maevelle favorites I thought you'd love. ${shareUrl(token)}`)}`}
                           rel="noreferrer"
                           target="_blank"
                         >
-                          WhatsApp
+                          <WhatsAppIcon aria-hidden="true" size={15} />
+                          <span>WhatsApp</span>
                         </a>
                       </>
                     ) : (
                       <Button
+                        className="rounded-full"
                         disabled={busy !== null}
                         onClick={() => void act(item, 'link')}
-                        variant="outline"
+                        size="sm"
+                        variant="tonal"
                       >
                         Get link
                       </Button>
                     )}
                     <Button
+                      className="rounded-full"
+                      onClick={() => setExtendingId(isExtending ? null : item.id)}
+                      size="sm"
+                      variant="ghost"
+                    >
+                      {isExtending ? 'Hide expiry' : 'Extend'}
+                    </Button>
+                    <Button
+                      className="rounded-full"
                       disabled={busy !== null}
                       onClick={() => setConfirm({ id: item.id, action: 'rotate' })}
+                      size="sm"
                       variant="ghost"
                     >
                       Replace link
                     </Button>
-                    <Button
-                      disabled={busy !== null}
-                      onClick={() => setConfirm({ id: item.id, action: 'revoke' })}
-                      variant="danger"
-                    >
-                      Revoke
-                    </Button>
                   </div>
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <label
-                      className="text-xs text-on-surface-variant"
-                      htmlFor={`expiry-${item.id}`}
-                    >
-                      Extend by
-                    </label>
-                    <Select
-                      className="max-w-32"
-                      id={`expiry-${item.id}`}
-                      onChange={(event) => {
-                        expiryIntent.current.delete(item.id);
-                        setExpiry((old) => ({ ...old, [item.id]: Number(event.target.value) }));
-                      }}
-                      value={expiry[item.id] ?? 30}
-                    >
-                      <option value={7}>7 days</option>
-                      <option value={30}>30 days</option>
-                      <option value={60}>60 days</option>
-                      <option value={90}>90 days</option>
-                    </Select>
-                    <Button
-                      disabled={busy !== null}
-                      onClick={() => void act(item, 'expiry')}
-                      variant="outline"
-                    >
-                      Update expiry
-                    </Button>
-                  </div>
-                </>
+
+                  <Button
+                    className="rounded-full"
+                    disabled={busy !== null}
+                    onClick={() => setConfirm({ id: item.id, action: 'revoke' })}
+                    size="sm"
+                    variant="danger"
+                  >
+                    Revoke
+                  </Button>
+                </div>
               ) : null}
+
+              {status === 'Active' && isExtending ? (
+                <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-surface-container-low p-3">
+                  <label
+                    className="text-caption font-medium text-on-surface-variant"
+                    htmlFor={`expiry-${item.id}`}
+                  >
+                    Extend link by
+                  </label>
+                  <Select
+                    className="w-32 rounded-full"
+                    id={`expiry-${item.id}`}
+                    onChange={(event) => {
+                      expiryIntent.current.delete(item.id);
+                      setExpiry((old) => ({ ...old, [item.id]: Number(event.target.value) }));
+                    }}
+                    sizeVariant="sm"
+                    value={expiry[item.id] ?? 30}
+                  >
+                    <option value={7}>7 days</option>
+                    <option value={30}>30 days</option>
+                    <option value={60}>60 days</option>
+                    <option value={90}>90 days</option>
+                  </Select>
+                  <Button
+                    className="rounded-full"
+                    disabled={busy !== null}
+                    onClick={() => void act(item, 'expiry')}
+                    size="sm"
+                    variant="primary"
+                  >
+                    Save expiry
+                  </Button>
+                </div>
+              ) : null}
+
               {confirm?.id === item.id ? (
-                <div className="mt-3 rounded-lg bg-surface-container-low p-3 text-sm">
+                <div className="space-y-3 rounded-2xl bg-surface-container-low p-4 text-body-sm text-on-surface">
                   <p>
                     {confirm.action === 'rotate'
-                      ? 'Creating a new link will make the previous link stop working. Anyone using the old link will no longer be able to open this collection.'
+                      ? 'Creating a new link stops the previous link from working. Anyone using the old link will lose access.'
                       : 'Revoking prevents future opens. It does not erase what others already viewed or copied, and your private wishlist stays unchanged.'}
                   </p>
-                  <div className="mt-3 flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <Button
+                      className="rounded-full"
                       disabled={busy !== null}
                       onClick={() => void act(item, confirm.action)}
+                      size="sm"
                       variant={confirm.action === 'revoke' ? 'danger' : 'primary'}
                     >
                       Confirm {confirm.action === 'rotate' ? 'new link' : 'revocation'}
                     </Button>
-                    <Button onClick={() => setConfirm(null)} variant="ghost">
+                    <Button
+                      className="rounded-full"
+                      onClick={() => setConfirm(null)}
+                      size="sm"
+                      variant="ghost"
+                    >
                       Cancel
                     </Button>
                   </div>
@@ -381,28 +471,31 @@ function AccountSharePages({ owner, onCheckSession }: { owner: string; onCheckSe
           );
         })}
       </ul>
+
       {history.hasNextPage && !history.isFetchNextPageError ? (
         <Button
-          className="mt-4"
+          className="rounded-full"
           disabled={busy !== null || history.isFetching}
           onClick={() => void history.fetchNextPage({ cancelRefetch: false })}
-          variant="outline"
+          size="sm"
+          variant="tonal"
         >
           Load more links
         </Button>
       ) : null}
+
       {history.isError || history.fetchStatus === 'paused' ? (
-        <div className="mt-4 space-y-2">
-          <p role="status" className="text-sm">
-            Account links could not be loaded.
-          </p>
+        <div className="space-y-2 rounded-2xl bg-warning-subtle p-4 text-body-sm text-warning-foreground">
+          <p role="status">Account links could not be loaded.</p>
           <Button
+            className="rounded-full"
             disabled={history.isFetching || history.fetchStatus === 'paused'}
             onClick={() => {
               if (history.isFetchNextPageError)
                 void history.fetchNextPage({ cancelRefetch: false });
               else void history.refetch();
             }}
+            size="sm"
             variant="outline"
           >
             Retry loading links

@@ -51,7 +51,7 @@ export function CountBadge({ className, count, max = 99, ...props }: CountBadgeP
     <span
       data-count-badge=""
       className={cx(
-        'flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] leading-none font-bold text-on-primary tabular-nums shadow-xs',
+        'flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-none font-bold text-on-primary tabular-nums shadow-xs',
         className,
       )}
       {...props}

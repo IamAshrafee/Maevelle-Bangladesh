@@ -2,8 +2,9 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { CartView } from '../types';
-import { Button } from '@/components/ui/button';
 import { QuantityStepper } from '@/components/commerce/quantity-stepper';
+import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/select';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
 import { formatMoney, wholeQuantity } from '@/lib/format/money';
 import { cartStore } from '../browser-runtime';
@@ -15,12 +16,16 @@ export function CartVariantEditor({
   busy,
   hasCartIssue = false,
   onReviewIssue,
+  triggerClassName,
+  onExpandedChange,
 }: {
   cart: CartView;
   line: CartView['lines'][number];
   busy: boolean;
   hasCartIssue?: boolean;
   onReviewIssue?: () => void;
+  triggerClassName?: string;
+  onExpandedChange?: (expanded: boolean) => void;
 }) {
   const inputId = useId();
   const form = useRef<HTMLFormElement>(null);
@@ -52,6 +57,10 @@ export function CartVariantEditor({
     const existing = cart.lines.find((item) => item.variantId === variantId && item.id !== line.id);
     return existing ? wholeQuantity(existing.quantity) : 0;
   }
+
+  useEffect(() => {
+    onExpandedChange?.(phase !== 'closed');
+  }, [onExpandedChange, phase]);
 
   useEffect(() => {
     if (phase === 'loading' && focusOnOpen.current) {
@@ -121,7 +130,14 @@ export function CartVariantEditor({
 
   if (phase === 'closed')
     return (
-      <Button ref={trigger} variant="ghost" disabled={busy} onClick={() => void open()}>
+      <Button
+        className={triggerClassName ?? 'rounded-full'}
+        ref={trigger}
+        size="sm"
+        variant="tonal"
+        disabled={busy}
+        onClick={() => void open()}
+      >
         Change selection
       </Button>
     );
@@ -129,7 +145,7 @@ export function CartVariantEditor({
   return (
     <form
       ref={form}
-      className="space-y-3 rounded-xl bg-surface-container-low p-3"
+      className="space-y-3 rounded-2xl bg-surface-container-low/80 p-4"
       onSubmit={submit}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && !saving) {
@@ -154,13 +170,14 @@ export function CartVariantEditor({
           <p role="status" className="sr-only">
             Selections loaded. Choose a new selection.
           </p>
-          <label className="block font-semibold" htmlFor={inputId}>
+          <label className="block text-label-md font-semibold text-on-surface" htmlFor={inputId}>
             Choose a new selection
           </label>
-          <select
+          <Select
+            className="max-md:text-base pointer-coarse:text-base"
             id={inputId}
             name="variant"
-            className="min-h-12 w-full rounded-lg border border-border bg-surface-container-lowest px-3"
+            sizeVariant="lg"
             value={target}
             onChange={(event) => {
               const variantId = event.target.value;
@@ -178,19 +195,20 @@ export function CartVariantEditor({
                 {option.label} · {formatMoney(option.unitPrice, cart.currency)}
               </option>
             ))}
-          </select>
+          </Select>
           {selected && maxQuantity > 0 && (
             <div className="space-y-2">
-              <p className="text-sm font-semibold">Replacement quantity</p>
+              <p className="text-label-md font-semibold text-on-surface">Replacement quantity</p>
               <QuantityStepper
                 label="Replacement quantity"
-                size="touch"
+                size="lg"
                 value={replacementQuantity}
+                variant="pill"
                 max={maxQuantity}
                 disabled={busy || saving || stale || selectionChanged}
                 onChange={setReplacementQuantity}
               />
-              <p role="status" className="text-sm text-on-surface-variant">
+              <p role="status" className="text-caption text-on-surface-variant">
                 {existingQuantity > 0
                   ? `Matching items will combine into one line of ${combined}.`
                   : `Your new selection will have ${replacementQuantity}.`}{' '}
@@ -199,25 +217,29 @@ export function CartVariantEditor({
             </div>
           )}
           {selected && maxQuantity === 0 && (
-            <p role="status" className="text-sm text-on-surface-variant">
+            <p role="status" className="text-caption text-on-surface-variant">
               Your bag already has the maximum available quantity of this selection. Choose another
               option or reduce the matching line first.
             </p>
           )}
         </>
       )}
-      {stale && <p role="status">Your bag changed. Check the current selections before saving.</p>}
+      {stale && (
+        <p className="text-caption text-on-surface-variant" role="status">
+          Your bag changed. Check the current selections before saving.
+        </p>
+      )}
       {selectionChanged && (
-        <p role="status">
+        <p className="text-caption text-on-surface-variant" role="status">
           This selection changed. Check the latest price and availability before saving.
         </p>
       )}
       {saveFailed && hasCartIssue && onReviewIssue && (
-        <p role="status" className="text-sm text-on-surface-variant">
+        <p role="status" className="text-caption text-on-surface-variant">
           This selection change could not be confirmed.{' '}
           <button
             type="button"
-            className="min-h-11 font-semibold text-primary underline underline-offset-4"
+            className="min-h-9 cursor-pointer font-semibold text-primary underline underline-offset-4"
             onClick={onReviewIssue}
           >
             Review bag message
@@ -227,6 +249,8 @@ export function CartVariantEditor({
       <div className="flex flex-wrap gap-2">
         {phase === 'ready' && options.length > 0 && (
           <Button
+            className="rounded-full"
+            size="sm"
             type="submit"
             disabled={
               !selected || busy || stale || selectionChanged || replacementQuantity > maxQuantity
@@ -237,11 +261,24 @@ export function CartVariantEditor({
           </Button>
         )}
         {(stale || selectionChanged || phase === 'error') && (
-          <Button variant="outline" disabled={busy || saving} onClick={() => void open()}>
+          <Button
+            className="rounded-full"
+            size="sm"
+            variant="outline"
+            disabled={busy || saving}
+            onClick={() => void open()}
+          >
             Check selections
           </Button>
         )}
-        <Button ref={closeButton} variant="ghost" disabled={saving} onClick={close}>
+        <Button
+          className="rounded-full"
+          ref={closeButton}
+          size="sm"
+          variant="ghost"
+          disabled={saving}
+          onClick={close}
+        >
           Close editor
         </Button>
       </div>

@@ -18,8 +18,8 @@ import {
 } from '../search-params';
 import {
   CatalogFacetOptions,
-  catalogChoiceClass,
-  catalogControlClass,
+  catalogChoicePillClass,
+  catalogHiddenInputClass,
 } from './catalog-facet-options';
 
 type FilterSheetProps = {
@@ -32,8 +32,8 @@ type FilterSheetProps = {
 };
 
 const priceFields = [
-  { name: 'minimumPrice', label: 'Minimum (৳)' },
-  { name: 'maximumPrice', label: 'Maximum (৳)' },
+  { name: 'minimumPrice', label: 'Minimum', placeholder: '0' },
+  { name: 'maximumPrice', label: 'Maximum', placeholder: 'Any' },
 ] as const;
 const facetPriority = ['option:size', 'color', 'option:color'];
 const pricePattern = new RegExp(`^${catalogMoneyPattern}$`, 'u');
@@ -72,6 +72,13 @@ export function CatalogFilterSheet({
   const orderedFacets = [...facets].sort(
     (left, right) => facetOrder(left.key) - facetOrder(right.key),
   );
+  const activeCount =
+    Number(Boolean(draft.availability)) +
+    Number(Boolean(draft.minimumPrice || draft.maximumPrice)) +
+    (draft.facet?.length ?? 0);
+  const subtitle = activeCount
+    ? `${activeCount} ${activeCount === 1 ? 'filter' : 'filters'} active`
+    : 'Refine your selection';
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -116,15 +123,19 @@ export function CatalogFilterSheet({
 
   return (
     <BottomSheet
+      className="sm:max-w-lg lg:max-w-md"
+      desktopVariant="side"
       isOpen={open}
       onClose={close}
+      subtitle={subtitle}
       title="Filters"
       contentClassName="touch-pan-y overscroll-y-contain"
       footer={
-        <div className="grid grid-cols-[auto_1fr] gap-3">
+        <div className="grid grid-cols-[auto_1fr] gap-2.5">
           <Button
+            className="rounded-full px-5"
             type="button"
-            variant="outline"
+            variant="tonal"
             onClick={() => {
               setResetCount((n) => n + 1);
               setError('');
@@ -133,7 +144,7 @@ export function CatalogFilterSheet({
           >
             Clear all
           </Button>
-          <Button type="submit" form={id}>
+          <Button className="rounded-full" form={id} type="submit" variant="primary">
             Apply filters
           </Button>
         </div>
@@ -143,96 +154,114 @@ export function CatalogFilterSheet({
         id={id}
         key={resetCount}
         onSubmit={submit}
-        className="min-w-0 divide-y divide-border px-4 sm:px-6"
+        className="min-w-0 divide-y divide-border-subtle px-4 sm:px-6"
       >
-        <fieldset className="min-w-0 py-4">
-          <legend className="sr-only">Price</legend>
-          <p aria-hidden="true" className="mb-3 text-headline-sm font-semibold">
-            Price
+        <fieldset className="min-w-0 py-5">
+          <legend className="sr-only">Price range in Taka</legend>
+          <p aria-hidden="true" className="mb-3 text-headline-sm font-semibold text-on-surface">
+            Price range
           </p>
           <div className="grid grid-cols-2 gap-3">
-            {priceFields.map(({ name, label }) => (
-              <label className="min-w-0 space-y-1.5 text-label-md" key={name}>
-                <span>{label}</span>
+            {priceFields.map(({ name, label, placeholder }) => (
+              <label className="min-w-0 space-y-1.5" key={name}>
+                <span className="block text-label-sm font-medium text-on-surface-variant">
+                  {label}
+                </span>
                 <Input
                   autoComplete="off"
-                  className="max-md:text-base pointer-coarse:text-base"
+                  className="tabular-nums max-md:text-base pointer-coarse:text-base"
                   defaultValue={draft[name]}
                   hasError={priceError?.field === name}
                   aria-describedby={priceError?.field === name ? `${id}-price-error` : undefined}
                   inputMode="decimal"
+                  leftIcon={
+                    <span className="text-label-md font-semibold text-on-surface-variant">৳</span>
+                  }
                   maxLength={21}
                   name={name}
                   onChange={() => setPriceError(null)}
+                  placeholder={placeholder}
                   sizeVariant="lg"
                 />
               </label>
             ))}
           </div>
           {priceError && (
-            <p id={`${id}-price-error`} role="alert" className="mt-2 text-body-sm text-error">
+            <p id={`${id}-price-error`} role="alert" className="mt-2.5 text-body-sm text-error">
               {priceError.message}
             </p>
           )}
         </fieldset>
+
         {(choices.some(([value]) => availability[value] > 0) || draft.availability) && (
-          <fieldset className="min-w-0 py-4">
+          <fieldset className="min-w-0 py-5">
             <legend className="sr-only">Availability</legend>
-            <p aria-hidden="true" className="text-headline-sm font-semibold">
+            <p aria-hidden="true" className="mb-3 text-headline-sm font-semibold text-on-surface">
               Availability
             </p>
-            <label className={catalogChoiceClass}>
-              <input
-                className={catalogControlClass}
-                name="availability"
-                value=""
-                type="radio"
-                defaultChecked={!draft.availability}
-              />
-              Any availability
-            </label>
-            {choices
-              .filter(([value]) => availability[value] > 0 || draft.availability === value)
-              .map(([value, label]) => (
-                <label className={catalogChoiceClass} key={value}>
-                  <input
-                    className={catalogControlClass}
-                    name="availability"
-                    value={value}
-                    type="radio"
-                    defaultChecked={draft.availability === value}
-                  />
-                  <span className="flex-1 wrap-anywhere">{label}</span>
-                  <span className="tabular-nums text-on-surface-variant">
-                    {availability[value]}
-                  </span>
-                </label>
-              ))}
+            <div className="flex flex-wrap gap-2">
+              <label className="relative">
+                <input
+                  className={catalogHiddenInputClass}
+                  name="availability"
+                  value=""
+                  type="radio"
+                  defaultChecked={!draft.availability}
+                />
+                <span className={catalogChoicePillClass}>All</span>
+              </label>
+              {choices
+                .filter(([value]) => availability[value] > 0 || draft.availability === value)
+                .map(([value, label]) => (
+                  <label className="relative" key={value}>
+                    <input
+                      className={catalogHiddenInputClass}
+                      name="availability"
+                      value={value}
+                      type="radio"
+                      defaultChecked={draft.availability === value}
+                    />
+                    <span className={catalogChoicePillClass}>
+                      <span className="wrap-anywhere">{label}</span>
+                      <span className="text-[11px] font-medium tabular-nums opacity-70">
+                        {availability[value]}
+                      </span>
+                    </span>
+                  </label>
+                ))}
+            </div>
           </fieldset>
         )}
+
         {orderedFacets.map((facet) => (
           <CatalogFacetOptions key={facet.key} facet={facet} selected={selected} />
         ))}
+
         {unavailableSelections.length > 0 && (
-          <fieldset className="min-w-0 py-4">
+          <fieldset className="min-w-0 py-5">
             <legend className="sr-only">Unavailable selections</legend>
-            <p aria-hidden="true" className="text-headline-sm font-semibold">
-              Unavailable selections
+            <p aria-hidden="true" className="mb-3 text-headline-sm font-semibold text-on-surface">
+              Currently unavailable
             </p>
-            {unavailableSelections.map((value) => (
-              <label key={value} className={catalogChoiceClass}>
-                <input
-                  className={catalogControlClass}
-                  defaultChecked
-                  name="facet"
-                  type="checkbox"
-                  value={value}
-                />
-                <span className="wrap-anywhere">{value.slice(value.indexOf('=') + 1)}</span>
-              </label>
-            ))}
+            <div className="flex flex-wrap gap-2">
+              {unavailableSelections.map((value) => (
+                <label className="relative" key={value}>
+                  <input
+                    className={catalogHiddenInputClass}
+                    defaultChecked
+                    name="facet"
+                    type="checkbox"
+                    value={value}
+                  />
+                  <span className={catalogChoicePillClass}>
+                    <span className="wrap-anywhere">{value.slice(value.indexOf('=') + 1)}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
           </fieldset>
         )}
+
         {error && (
           <p role="alert" className="py-3 text-body-sm text-error">
             {error}

@@ -51,7 +51,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
         {...props}
       />
       {(showCharacterCount || effectiveMax) && (
-        <div className="flex justify-end pr-1 text-[11px] font-mono text-on-surface-variant/70 tabular-nums">
+        <div className="flex justify-end pr-1 text-[11px] text-on-surface-variant/75 tabular-nums">
           <span>{currentLength}</span>
           {effectiveMax && <span>/{effectiveMax}</span>}
         </div>

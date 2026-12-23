@@ -273,7 +273,7 @@ export function SizeGuideDialog({
                             return (
                               <td
                                 key={column.id}
-                                className="px-3 py-3 font-mono text-sm tabular-nums text-on-surface-variant"
+                                className="px-3 py-3 text-body-md tabular-nums text-on-surface-variant"
                               >
                                 {value ? formatValue(value, displayUnit) : '—'}
                               </td>

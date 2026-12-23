@@ -107,51 +107,52 @@
 
   /* Typography Scales */
   --text-display: clamp(2.25rem, 8vw, 4.75rem);
-  --text-display--line-height: 1.02;
-  --text-display--letter-spacing: -0.035em;
+  --text-display--line-height: 1.05;
+  --text-display--letter-spacing: -0.03em;
   --text-display-hero: 2.25rem;
   --text-display-hero--line-height: 2.75rem;
   --text-display-hero--letter-spacing: -0.02em;
   --text-display-hero-mobile: 1.75rem;
-  --text-display-hero-mobile--line-height: 2.125rem;
-  --text-display-hero-mobile--letter-spacing: -0.01em;
+  --text-display-hero-mobile--line-height: 2.1875rem;
+  --text-display-hero-mobile--letter-spacing: -0.015em;
   --text-headline-lg: 1.75rem;
   --text-headline-lg--line-height: 2.25rem;
-  --text-headline-lg--letter-spacing: -0.01em;
+  --text-headline-lg--letter-spacing: -0.015em;
   --text-headline-lg-mobile: 1.375rem;
-  --text-headline-lg-mobile--line-height: 1.75rem;
-  --text-headline-lg-mobile--letter-spacing: 0em;
+  --text-headline-lg-mobile--line-height: 1.8125rem;
+  --text-headline-lg-mobile--letter-spacing: -0.01em;
   --text-headline-md: 1.125rem;
   --text-headline-md--line-height: 1.5rem;
   --text-headline-md--letter-spacing: -0.01em;
   --text-headline-sm: 1rem;
   --text-headline-sm--line-height: 1.375rem;
-  --text-headline-sm--letter-spacing: 0em;
+  --text-headline-sm--letter-spacing: -0.005em;
   --text-body-lg: 1rem;
-  --text-body-lg--line-height: 1.5rem;
+  --text-body-lg--line-height: 1.55;
   --text-body-lg--letter-spacing: 0em;
   --text-body-md: 0.875rem;
-  --text-body-md--line-height: 1.25rem;
+  --text-body-md--line-height: 1.5;
   --text-body-md--letter-spacing: 0em;
-  --text-body-sm: 0.75rem;
-  --text-body-sm--line-height: 1rem;
-  --text-body-sm--letter-spacing: 0.01em;
+  --text-body-sm: 0.8125rem;
+  --text-body-sm--line-height: 1.45;
+  --text-body-sm--letter-spacing: 0em;
   --text-label: 0.875rem;
   --text-label--line-height: 1.35;
+  --text-label--letter-spacing: 0.005em;
   --text-label-md: 0.8125rem;
-  --text-label-md--line-height: 1rem;
-  --text-label-md--letter-spacing: 0.02em;
+  --text-label-md--line-height: 1.125rem;
+  --text-label-md--letter-spacing: 0.01em;
   --text-label-sm: 0.6875rem;
-  --text-label-sm--line-height: 0.875rem;
-  --text-label-sm--letter-spacing: 0.04em;
+  --text-label-sm--line-height: 0.9375rem;
+  --text-label-sm--letter-spacing: 0.03em;
   --text-caption: 0.75rem;
-  --text-caption--line-height: 1.4;
+  --text-caption--line-height: 1.45;
   --text-price-lg: 1.25rem;
   --text-price-lg--line-height: 1.5rem;
-  --text-price-lg--letter-spacing: -0.01em;
+  --text-price-lg--letter-spacing: -0.015em;
   --text-price-md: 0.9375rem;
-  --text-price-md--line-height: 1.125rem;
-  --text-price-md--letter-spacing: 0em;
+  --text-price-md--line-height: 1.25rem;
+  --text-price-md--letter-spacing: -0.005em;
 
   /* Shape */
   --radius-xs: 0.25rem;
@@ -194,25 +195,30 @@
   --duration-sheet-backdrop-out: 200ms;
 }
 
-/* Next/font variables live on <body>; inline mapping resolves them at use-site. */
+/* Next/font variables live on <body>; inline mapping resolves them at use-site.
+ * Keep --font-noto-bengali in every fallback stack so the Taka sign (৳, U+09F3)
+ * and Bangla text never fall back to mismatched OS system fonts. */
 @theme inline {
   --font-sans:
     var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, system-ui, sans-serif;
-  --font-serif: var(--font-playfair), Georgia, 'Times New Roman', serif;
+  --font-serif:
+    var(--font-playfair), Georgia, var(--font-noto-bengali), 'Times New Roman', serif;
   --font-bangla: var(--font-noto-bengali), var(--font-plus-jakarta), ui-sans-serif, sans-serif;
-  --font-display-hero: var(--font-playfair), Georgia, serif;
-  --font-display-hero-mobile: var(--font-playfair), Georgia, serif;
-  --font-headline-lg: var(--font-playfair), Georgia, serif;
-  --font-headline-lg-mobile: var(--font-playfair), Georgia, serif;
-  --font-headline-md: var(--font-plus-jakarta), sans-serif;
-  --font-headline-sm: var(--font-plus-jakarta), sans-serif;
-  --font-body-lg: var(--font-plus-jakarta), sans-serif;
-  --font-body-md: var(--font-plus-jakarta), sans-serif;
-  --font-body-sm: var(--font-plus-jakarta), sans-serif;
-  --font-price-lg: var(--font-plus-jakarta), sans-serif;
-  --font-price-md: var(--font-plus-jakarta), sans-serif;
-  --font-label-md: var(--font-plus-jakarta), sans-serif;
-  --font-label-sm: var(--font-plus-jakarta), sans-serif;
+  --font-display-hero: var(--font-playfair), Georgia, var(--font-noto-bengali), serif;
+  --font-display-hero-mobile: var(--font-playfair), Georgia, var(--font-noto-bengali), serif;
+  --font-headline-lg: var(--font-playfair), Georgia, var(--font-noto-bengali), serif;
+  --font-headline-lg-mobile: var(--font-playfair), Georgia, var(--font-noto-bengali), serif;
+  --font-headline-md:
+    var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, sans-serif;
+  --font-headline-sm:
+    var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, sans-serif;
+  --font-body-lg: var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, sans-serif;
+  --font-body-md: var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, sans-serif;
+  --font-body-sm: var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, sans-serif;
+  --font-price-lg: var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, sans-serif;
+  --font-price-md: var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, sans-serif;
+  --font-label-md: var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, sans-serif;
+  --font-label-sm: var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, sans-serif;
 }
 
 :root {
@@ -243,6 +249,42 @@
 
 @utility pt-safe {
   padding-top: env(safe-area-inset-top, 0px);
+}
+
+/*
+ * Zero-layout-shift hairline progress bar (NProgress-style trickle progression).
+ * Uses GPU-only transform/opacity and a subtle luxury sheen while active.
+ */
+@keyframes maevelle-activity-sheen {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.activity-bar-fill {
+  background-image: linear-gradient(
+    90deg,
+    var(--color-primary) 0%,
+    var(--color-primary-container) 50%,
+    var(--color-secondary-container) 80%,
+    var(--color-primary) 100%
+  );
+  background-size: 200% 100%;
+  transform-origin: left center;
+  will-change: transform, opacity;
+}
+
+.activity-bar-fill-running {
+  animation: maevelle-activity-sheen 1.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .activity-bar-fill-running {
+    animation: none !important;
+  }
 }
 
 /*
@@ -285,6 +327,20 @@
   }
   .bottom-sheet-surface[data-state='open'] {
     transform: translateY(100%);
+  }
+}
+
+@media (min-width: 1024px) {
+  .bottom-sheet-surface[data-desktop='side'] {
+    transform: translateX(100%);
+  }
+  .bottom-sheet-surface[data-desktop='side'][data-state='open'] {
+    transform: translateX(0%);
+  }
+  @starting-style {
+    .bottom-sheet-surface[data-desktop='side'][data-state='open'] {
+      transform: translateX(100%);
+    }
   }
 }
 

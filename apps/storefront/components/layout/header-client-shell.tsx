@@ -46,6 +46,7 @@ export function HeaderClientShell({
       {announcements.length > 0 && <AnnouncementBar messages={announcements} recheckOnReturn />}
       <div className="lg:hidden">
         <MobileNavbar
+          categories={categories}
           organizationId={organizationId}
           storeName={storeName}
           onOpenCart={openBag}

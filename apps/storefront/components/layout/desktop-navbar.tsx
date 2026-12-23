@@ -469,7 +469,7 @@ export function DesktopNavbar({
         { id: 'new-arrivals', label: 'New Arrivals', path: '/new-arrivals', isNew: true },
         { id: 'sale', label: 'Sale', path: '/sale', badge: 'Sale' },
         { id: 'directory', label: 'Categories', path: '/categories' },
-        { id: 'all', label: 'Shop All', path: '/shop' },
+        { id: 'all', label: 'All Pieces', path: '/shop' },
       ]
     : [
         {
@@ -488,7 +488,7 @@ export function DesktopNavbar({
         { id: 'new-arrivals', label: 'New Arrivals', path: '/new-arrivals', isNew: true },
         { id: 'sale', label: 'Sale', path: '/sale', badge: 'Sale' },
         { id: 'directory', label: 'Categories', path: '/categories' },
-        { id: 'all', label: 'Shop All', path: '/shop' },
+        { id: 'all', label: 'All Pieces', path: '/shop' },
       ];
 
   return (
@@ -515,7 +515,7 @@ export function DesktopNavbar({
         >
           <div
             className={cx(
-              'mx-auto flex h-[76px] max-w-7xl items-center justify-between gap-8 px-6 lg:px-8',
+              'mx-auto grid h-[76px] max-w-7xl grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-6 px-6 lg:px-8 xl:grid-cols-[1fr_minmax(0,33rem)_1fr]',
               !isSearchFocused && 'will-change-[opacity,transform]',
             )}
             style={
@@ -530,7 +530,7 @@ export function DesktopNavbar({
             {/* Brand Logo (Left) */}
             <Link
               aria-label={`Shop ${storeName}`}
-              className="group flex flex-col select-none shrink-0 cursor-pointer"
+              className="group flex shrink-0 cursor-pointer flex-col justify-self-start select-none"
               href="/shop"
             >
               <span className="font-serif text-[30px] font-semibold leading-none tracking-[-0.02em] text-primary transition-colors group-hover:text-primary-hover">
@@ -542,7 +542,7 @@ export function DesktopNavbar({
             </Link>
 
             {/* Prominent Search Bar (Center) with Live Dropdown & Backdrop */}
-            <div className="relative flex-1 max-w-xl z-40" ref={searchBoxRef}>
+            <div className="relative z-40 w-full max-w-xl justify-self-center" ref={searchBoxRef}>
               <form className="relative w-full" onSubmit={handleSearchSubmit}>
                 <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-on-surface-variant/70 transition-colors">
                   <SearchIcon size={18} />
@@ -600,6 +600,7 @@ export function DesktopNavbar({
               {isSearchFocused && (
                 <div className="absolute left-0 right-0 top-full mt-2.5 z-50 animate-in fade-in-0 zoom-in-95 slide-in-from-top-2 duration-150">
                   <SearchDropdownPanel
+                    categories={categories}
                     organizationId={organizationId}
                     onClose={() => setIsSearchFocused(false)}
                     onSelectTerm={handleSelectSearchSuggestion}
@@ -610,7 +611,7 @@ export function DesktopNavbar({
             </div>
 
             {/* Right Action Utilities (Account / Sign in, Wishlist & Bag) */}
-            <div className="flex items-center gap-4 shrink-0">
+            <div className="flex shrink-0 items-center gap-4 justify-self-end">
               <DesktopAccountLink
                 isCurrent={pathname === '/account' || pathname.startsWith('/account/')}
                 mode={wishlist.mode}
@@ -968,7 +969,7 @@ export function DesktopNavbar({
                         <h4 className="font-headline-sm text-sm font-semibold text-on-surface group-hover:text-primary transition-colors">
                           {MEGA_MENUS[activeMenu].featured.title}
                         </h4>
-                        <span className="font-price-md text-sm font-bold font-mono text-primary">
+                        <span className="font-price-md text-body-md font-bold tabular-nums text-primary">
                           {MEGA_MENUS[activeMenu].featured.price}
                         </span>
                       </div>

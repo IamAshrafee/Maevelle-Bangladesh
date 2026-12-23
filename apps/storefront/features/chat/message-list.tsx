@@ -200,7 +200,7 @@ export function MessageBubble({
         ) : null}
         {text ? renderFormattedMessage(text) : null}
       </div>
-      <div className="flex items-center gap-2 px-1 text-label-sm text-on-surface-variant font-mono tabular-nums">
+      <div className="flex items-center gap-2 px-1 text-label-sm text-on-surface-variant tabular-nums">
         <time dateTime={createdAt}>{formatTime(createdAt)}</time>
         {status ? <span>· {status}</span> : null}
       </div>
@@ -409,7 +409,7 @@ function MessageListInner({
                 messageId="history-start"
                 className="my-2 flex justify-center [contain-intrinsic-size:auto_2rem]"
               >
-                <span className="font-mono text-label-sm text-on-surface-variant/60 select-none">
+                <span className="text-label-sm text-on-surface-variant/65 select-none">
                   Beginning of conversation history
                 </span>
               </MessageScrollerItem>

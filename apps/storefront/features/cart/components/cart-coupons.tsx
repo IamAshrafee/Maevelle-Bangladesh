@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { beginAnchoredErrorScope, showButtonBubble } from '@/components/commerce/fly-to-target';
 import { Button } from '@/components/ui/button';
+import { ChevronDownIcon } from '@/components/ui/icons';
 import { formatMoney } from '@/lib/format/money';
 import { cartStore } from '../browser-runtime';
 import { cartIssue, isTransientCartIssue } from '../errors';
@@ -18,12 +19,31 @@ export function CartCoupons({
   onReviewIssue?: () => void;
 }) {
   const input = useId();
+  const panelId = useId();
   const feedbackId = useId();
   const container = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const applyButtonRef = useRef<HTMLButtonElement>(null);
   const feedbackElement = useRef<HTMLDivElement>(null);
   const actionFocus = useRef<HTMLElement | null>(null);
+  const [expanded, setExpanded] = useState(() => cart.appliedCoupons.length > 0);
   const [feedback, setFeedback] = useState<'applied' | 'removed' | 'error' | null>(null);
+  const isOpen = expanded || cart.appliedCoupons.length > 0 || feedback !== null;
+
+  // Auto-open when navigated directly to #cart-coupons
+  useEffect(() => {
+    const syncFromHash = () => {
+      if (window.location.hash === '#cart-coupons') setExpanded(true);
+    };
+    syncFromHash();
+    window.addEventListener('hashchange', syncFromHash);
+    window.addEventListener('popstate', syncFromHash);
+    return () => {
+      window.removeEventListener('hashchange', syncFromHash);
+      window.removeEventListener('popstate', syncFromHash);
+    };
+  }, []);
+
   useEffect(() => {
     if (!feedback) return;
     const previous = actionFocus.current;
@@ -43,6 +63,15 @@ export function CartCoupons({
     actionFocus.current =
       active instanceof HTMLElement && container.current?.contains(active) ? active : null;
   }
+
+  function handleToggle() {
+    const next = !isOpen;
+    setExpanded(next);
+    if (next) {
+      requestAnimationFrame(() => inputRef.current?.focus());
+    }
+  }
+
   async function applyCoupon(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -82,85 +111,119 @@ export function CartCoupons({
 
   return (
     <div ref={container} className="space-y-3">
-      <form className="space-y-2" onSubmit={applyCoupon} aria-busy={busy || undefined}>
-        <label className="block text-sm font-semibold" htmlFor={input}>
-          Coupon code
-        </label>
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            id={input}
-            name="couponCode"
-            aria-describedby={feedback ? feedbackId : undefined}
-            className="min-h-12 min-w-0 flex-1 basis-32 rounded-xl border border-border bg-surface px-3 text-base"
-            autoComplete="off"
-            autoCapitalize="characters"
-            spellCheck={false}
-            minLength={2}
-            maxLength={64}
-            pattern="[A-Za-z0-9_\-]+"
-            required
-            disabled={busy}
-            onChange={() => {
-              if (feedback) setFeedback(null);
-            }}
-          />
-          <Button ref={applyButtonRef} variant="outline" type="submit" disabled={busy}>
-            Apply
-          </Button>
-        </div>
-      </form>
-      {feedback && (
-        <div
-          id={feedbackId}
-          ref={feedbackElement}
-          tabIndex={-1}
-          role="status"
-          className="scroll-mb-[var(--storefront-bottom-clearance,0px)] text-sm text-on-surface-variant"
-        >
-          {feedback === 'applied'
-            ? 'Coupon selected. Check its current discount below.'
-            : feedback === 'removed'
-              ? 'Coupon removed.'
-              : 'Check the bag message before trying this coupon change again.'}
-          {feedback === 'error' && onReviewIssue && (
-            <button
-              type="button"
-              className="ml-1 min-h-11 font-semibold text-primary underline underline-offset-4"
-              onClick={onReviewIssue}
+      <button
+        aria-controls={panelId}
+        aria-expanded={isOpen}
+        className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 text-left text-body-sm font-medium text-on-surface-variant transition-colors duration-150 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        onClick={handleToggle}
+        type="button"
+      >
+        <span>Have a coupon code?</span>
+        <ChevronDownIcon
+          aria-hidden="true"
+          className={`shrink-0 transition-transform duration-150 ${isOpen ? 'rotate-180 text-primary' : ''}`}
+          size={16}
+        />
+      </button>
+
+      {isOpen && (
+        <div className="space-y-3 pt-0.5" id={panelId}>
+          <form className="space-y-2" onSubmit={applyCoupon} aria-busy={busy || undefined}>
+            <label className="sr-only" htmlFor={input}>
+              Coupon code
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={inputRef}
+                id={input}
+                name="couponCode"
+                placeholder="Enter code"
+                aria-describedby={feedback ? feedbackId : undefined}
+                className="min-h-11 min-w-0 flex-1 basis-32 rounded-full border border-border-subtle bg-surface-container-lowest px-4 text-base text-on-surface placeholder:text-on-surface-variant/70 transition-colors focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus sm:text-body-sm"
+                autoComplete="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                minLength={2}
+                maxLength={64}
+                pattern="[A-Za-z0-9_\-]+"
+                required
+                disabled={busy}
+                onChange={() => {
+                  if (feedback) setFeedback(null);
+                }}
+              />
+              <Button
+                className="min-h-11 rounded-full px-5"
+                ref={applyButtonRef}
+                variant="outline"
+                type="submit"
+                disabled={busy}
+              >
+                Apply
+              </Button>
+            </div>
+          </form>
+
+          {feedback && (
+            <div
+              id={feedbackId}
+              ref={feedbackElement}
+              tabIndex={-1}
+              role="status"
+              className="scroll-mb-[var(--storefront-bottom-clearance,0px)] text-caption text-on-surface-variant"
             >
-              Review message
-            </button>
+              {feedback === 'applied'
+                ? 'Coupon selected. Check its current discount below.'
+                : feedback === 'removed'
+                  ? 'Coupon removed.'
+                  : 'Check the bag message before trying this coupon change again.'}
+              {feedback === 'error' && onReviewIssue && (
+                <button
+                  type="button"
+                  className="ml-1 min-h-9 font-semibold text-primary underline underline-offset-4"
+                  onClick={onReviewIssue}
+                >
+                  Review message
+                </button>
+              )}
+            </div>
+          )}
+
+          {cart.appliedCoupons.length > 0 && (
+            <ul aria-label="Selected coupons" className="space-y-2">
+              {cart.appliedCoupons.map((code) => {
+                const benefit = cart.commerceReview?.coupons.find((coupon) => coupon.code === code);
+                return (
+                  <li
+                    className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-2xl bg-surface-container-lowest px-3.5 py-2"
+                    key={code}
+                  >
+                    <div className="min-w-0 break-all text-caption">
+                      <p className="font-semibold tracking-wide text-on-surface">{code}</p>
+                      <p className="text-on-surface-variant">
+                        {benefit?.status === 'EFFECTIVE'
+                          ? `${formatMoney(benefit.discount, cart.currency)} current discount`
+                          : benefit
+                            ? 'Selected · No current discount'
+                            : 'Selected'}
+                      </p>
+                    </div>
+                    <Button
+                      className="rounded-full text-on-surface-variant hover:text-danger"
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Remove coupon ${code}`}
+                      disabled={busy}
+                      onClick={() => void removeCoupon(code)}
+                    >
+                      Remove
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </div>
-      )}
-      {cart.appliedCoupons.length > 0 && (
-        <ul aria-label="Selected coupons" className="divide-y divide-border-subtle">
-          {cart.appliedCoupons.map((code) => {
-            const benefit = cart.commerceReview?.coupons.find((coupon) => coupon.code === code);
-            return (
-              <li className="flex flex-wrap items-center justify-between gap-x-3 py-1" key={code}>
-                <div className="min-w-0 break-all text-sm">
-                  <p className="font-semibold">{code}</p>
-                  <p className="text-on-surface-variant">
-                    {benefit?.status === 'EFFECTIVE'
-                      ? `${formatMoney(benefit.discount, cart.currency)} current discount`
-                      : benefit
-                        ? 'Selected · No current discount'
-                        : 'Selected'}
-                  </p>
-                </div>
-                <Button
-                  variant="ghost"
-                  aria-label={`Remove coupon ${code}`}
-                  disabled={busy}
-                  onClick={() => void removeCoupon(code)}
-                >
-                  Remove
-                </Button>
-              </li>
-            );
-          })}
-        </ul>
       )}
     </div>
   );

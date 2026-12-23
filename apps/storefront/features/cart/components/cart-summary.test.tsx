@@ -58,7 +58,7 @@ describe('full bag checkout states', () => {
     expect(html).toContain('<button disabled="">Checkout</button>');
     expect(html).toContain('Check the bag message before checkout.');
     expect(html).toContain('Review bag message');
-    expect(html).toContain('Delivery and any other checkout charges have yet');
+    expect(html).toContain('Delivery charge and options are confirmed in Checkout.');
   });
 
   it('explains refresh and unavailable merchandise', () => {

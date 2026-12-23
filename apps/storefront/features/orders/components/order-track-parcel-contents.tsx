@@ -72,7 +72,7 @@ export function OrderTrackParcelContents({ consignment }: OrderTrackParcelConten
                 <span className="font-sans text-[11px] text-on-surface-variant">
                   Qty: {wholeQuantity(item.quantity)}
                 </span>
-                <span className="font-mono text-xs sm:text-sm font-bold text-primary tabular-nums">
+                <span className="text-caption sm:text-body-sm font-bold text-primary tabular-nums">
                   {formatMoney(item.netPrice)}
                 </span>
               </div>
@@ -94,7 +94,7 @@ export function OrderTrackParcelContents({ consignment }: OrderTrackParcelConten
           <span className="font-sans text-[11px] text-on-surface-variant block">
             Original Order total
           </span>
-          <span className="font-mono text-base sm:text-lg text-on-surface font-bold tabular-nums">
+          <span className="text-base sm:text-lg text-on-surface font-bold tabular-nums">
             {formatMoney(consignment.originalPayable)}
           </span>
         </div>

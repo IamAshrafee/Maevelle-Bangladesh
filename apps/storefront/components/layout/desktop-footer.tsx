@@ -77,7 +77,7 @@ export function DesktopFooter({
               <span className="font-label-sm text-xs font-semibold uppercase tracking-wider text-on-surface">
                 Maevelle Dispatches
               </span>
-              <span className="text-[11px] text-on-surface-variant/70 font-mono">
+              <span className="text-[11px] text-on-surface-variant/75">
                 Curated &amp; Private
               </span>
             </div>
@@ -158,7 +158,7 @@ export function DesktopFooter({
               </li>
               <li>
                 <Link className="transition-colors duration-150 hover:text-primary" href="/shop">
-                  Shop All Products
+                  All Pieces
                 </Link>
               </li>
             </ul>
@@ -173,9 +173,17 @@ export function DesktopFooter({
               <li>
                 <Link
                   className="transition-colors duration-150 hover:text-primary"
+                  href="/account/orders"
+                >
+                  My Orders
+                </Link>
+              </li>
+              <li>
+                <Link
+                  className="transition-colors duration-150 hover:text-primary"
                   href="/orders/track"
                 >
-                  Track Your Order
+                  Order Help &amp; Tracking
                 </Link>
               </li>
               <li>
@@ -183,7 +191,7 @@ export function DesktopFooter({
                   className="transition-colors duration-150 hover:text-primary"
                   href="/policies/shipping"
                 >
-                  Dhaka 24-Hour Express Shipping
+                  Shipping &amp; Delivery
                 </Link>
               </li>
               <li>
@@ -191,7 +199,7 @@ export function DesktopFooter({
                   className="transition-colors duration-150 hover:text-primary"
                   href="/policies/returns"
                 >
-                  7-Day Returns &amp; Exchanges
+                  Returns &amp; Refunds
                 </Link>
               </li>
               <li>
@@ -199,15 +207,7 @@ export function DesktopFooter({
                   className="transition-colors duration-150 hover:text-primary"
                   href="/policies/terms"
                 >
-                  Care Guide &amp; Authenticity
-                </Link>
-              </li>
-              <li>
-                <Link
-                  className="transition-colors duration-150 hover:text-primary"
-                  href="/reviews/submit"
-                >
-                  Write a Review
+                  Terms of Purchase
                 </Link>
               </li>
             </ul>
@@ -226,7 +226,7 @@ export function DesktopFooter({
               <p>
                 <strong className="text-on-surface font-semibold">Customer Concierge:</strong>{' '}
                 <a
-                  className="font-mono tabular-nums text-primary hover:underline transition-colors duration-150"
+                  className="tabular-nums text-primary hover:underline transition-colors duration-150"
                   href="tel:+8801700623835"
                 >
                   +880 1700-MAEVELLE

@@ -10,11 +10,11 @@ export type HeadingVariant =
   | 'heading-sm';
 
 const headingVariants: Record<HeadingVariant, string> = {
-  display: 'font-serif text-3xl sm:text-4xl lg:text-5xl font-semibold tracking-tight text-primary text-balance',
-  'heading-xl': 'font-serif text-2xl sm:text-3xl font-semibold tracking-tight text-on-surface text-balance',
-  'heading-lg': 'font-serif text-xl sm:text-2xl font-semibold tracking-tight text-on-surface text-balance',
-  'heading-md': 'font-sans text-lg sm:text-xl font-semibold tracking-tight text-on-surface text-balance',
-  'heading-sm': 'font-sans text-sm sm:text-base font-semibold text-on-surface text-pretty',
+  display: 'font-serif text-display-hero-mobile sm:text-display-hero font-semibold text-primary text-balance',
+  'heading-xl': 'font-serif text-headline-lg-mobile sm:text-headline-lg font-semibold text-on-surface text-balance',
+  'heading-lg': 'font-serif text-headline-lg-mobile sm:text-2xl font-semibold tracking-tight text-on-surface text-balance',
+  'heading-md': 'font-sans text-headline-md font-semibold text-on-surface text-balance',
+  'heading-sm': 'font-sans text-headline-sm font-semibold text-on-surface text-pretty',
 };
 
 export type HeadingProps = Omit<ComponentProps<'h2'>, 'children'> & {
@@ -44,11 +44,11 @@ export function Heading({
 export type TextSize = 'lead' | 'body-lg' | 'body-md' | 'body-sm' | 'caption';
 
 const textSizes: Record<TextSize, string> = {
-  lead: 'text-base sm:text-lg text-on-surface-variant font-normal leading-relaxed',
-  'body-lg': 'text-base text-on-surface-variant leading-relaxed',
-  'body-md': 'text-sm text-on-surface-variant leading-relaxed',
-  'body-sm': 'text-xs text-on-surface-variant leading-relaxed',
-  caption: 'text-[11px] text-on-surface-variant/75 leading-normal',
+  lead: 'text-body-lg sm:text-lg text-on-surface-variant font-normal leading-relaxed',
+  'body-lg': 'text-body-lg text-on-surface-variant',
+  'body-md': 'text-body-md text-on-surface-variant',
+  'body-sm': 'text-body-sm text-on-surface-variant',
+  caption: 'text-caption text-on-surface-variant/80',
 };
 
 export type TextProps = ComponentProps<'p'> & {
@@ -98,13 +98,13 @@ export function Money({
   ...props
 }: MoneyProps) {
   return (
-    <span className={cx('inline-flex items-baseline gap-1.5 font-mono tabular-nums', className)} {...props}>
+    <span className={cx('inline-flex items-baseline gap-1.5 tabular-nums', className)} {...props}>
       <span className="font-semibold text-primary">
         {currency}
         {amount}
       </span>
       {compareAtAmount && (
-        <span className="text-xs text-on-surface-variant/60 line-through">
+        <span className="text-caption text-on-surface-variant/65 line-through">
           {currency}
           {compareAtAmount}
         </span>

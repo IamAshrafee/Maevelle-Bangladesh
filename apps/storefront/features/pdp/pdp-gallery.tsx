@@ -177,7 +177,7 @@ export function PdpGallery({
 
         {/* Slide counter */}
         {total > 1 && (
-          <div className="absolute bottom-4 right-4 px-2.5 py-1 rounded-full bg-inverse-surface/75 text-inverse-on-surface text-[11px] font-semibold tracking-wide backdrop-blur-sm pointer-events-none font-mono tabular-nums">
+          <div className="absolute bottom-4 right-4 px-2.5 py-1 rounded-full bg-inverse-surface/75 text-inverse-on-surface text-[11px] font-semibold tracking-wide backdrop-blur-sm pointer-events-none tabular-nums">
             {activeIndex + 1} / {total}
           </div>
         )}

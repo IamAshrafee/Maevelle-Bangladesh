@@ -1,23 +1,61 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type {
   StorefrontDiscoveryFacetDto,
   StorefrontDiscoveryResultDto,
   StorefrontDiscoverySortDto,
 } from '@maevelle/contracts';
-import { Button } from '@/components/ui/button';
-import { Select } from '@/components/ui/select';
-import { CatalogFilterSheet } from './catalog-filter-sheet';
+import { SortControl, type SortControlOption } from '@/components/commerce/sort-control';
+import { cx } from '@/components/ui/classnames';
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  ClockIcon,
+  FilterIcon,
+  SparklesIcon,
+} from '@/components/ui/icons';
 import { catalogHref, clearCatalogFilters, type CatalogQuery } from '../search-params';
+import { CatalogFilterSheet } from './catalog-filter-sheet';
+import { useCatalogTransition } from './catalog-transition';
+import { formatPieceCount } from './listing-layout';
 
-const sorts = [
-  ['RECOMMENDED', 'Recommended'],
-  ['NEWEST', 'Newest'],
-  ['PRICE_ASC', 'Price: low to high'],
-  ['PRICE_DESC', 'Price: high to low'],
-] as const;
+const baseSortOptions: readonly SortControlOption<StorefrontDiscoverySortDto>[] = [
+  {
+    id: 'RECOMMENDED',
+    title: 'Recommended',
+    subtitle: 'Curated order and featured highlights',
+    icon: SparklesIcon,
+  },
+  {
+    id: 'NEWEST',
+    title: 'Newest',
+    subtitle: 'Most recently published pieces',
+    icon: ClockIcon,
+  },
+  {
+    id: 'PRICE_ASC',
+    title: 'Price: Low to High',
+    shortLabel: 'Price: Low–High',
+    subtitle: 'Most accessible finds first',
+    icon: ArrowUpIcon,
+  },
+  {
+    id: 'PRICE_DESC',
+    title: 'Price: High to Low',
+    shortLabel: 'Price: High–Low',
+    subtitle: 'Statement pieces first',
+    icon: ArrowDownIcon,
+  },
+];
+
+const relevanceSortOption: SortControlOption<StorefrontDiscoverySortDto> = {
+  id: 'RELEVANCE',
+  title: 'Relevance',
+  subtitle: 'Closest match to your search',
+  icon: SparklesIcon,
+};
 
 export function CatalogToolbar({
   pathname,
@@ -26,6 +64,9 @@ export function CatalogToolbar({
   total,
   facets,
   availability,
+  shortcuts,
+  showCount = true,
+  sortSubtitle = 'Catalog',
 }: {
   readonly pathname: string;
   readonly query: CatalogQuery;
@@ -33,69 +74,129 @@ export function CatalogToolbar({
   readonly total: number;
   readonly facets: readonly StorefrontDiscoveryFacetDto[];
   readonly availability: StorefrontDiscoveryResultDto['filters']['availabilityCounts'];
+  readonly shortcuts?: ReactNode;
+  readonly showCount?: boolean;
+  readonly sortSubtitle?: string;
 }) {
   const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const { pending, startTransition } = useCatalogTransition();
   const [sheet, setSheet] = useState({ open: false, session: 0 });
+
+  const showRelevance = Boolean(query.query || sort === 'RELEVANCE');
+  const sortOptions = showRelevance ? [relevanceSortOption, ...baseSortOptions] : baseSortOptions;
+  const resetSort: StorefrontDiscoverySortDto = showRelevance ? 'RELEVANCE' : 'RECOMMENDED';
+
   const filterCount =
     Number(Boolean(query.availability)) +
     Number(Boolean(query.minimumPrice || query.maximumPrice)) +
     (query.facet?.length ?? 0);
-  const close = () => setSheet((current) => ({ ...current, open: false }));
+
+  const closeFilter = () => setSheet((current) => ({ ...current, open: false }));
 
   function navigate(next: CatalogQuery) {
     const href = catalogHref(pathname, next, { page: undefined });
-    if (href !== catalogHref(pathname, query))
+    if (href !== catalogHref(pathname, query)) {
       startTransition(() => router.push(href, { scroll: false }));
+    }
   }
+
+  const hasShortcuts = Boolean(shortcuts);
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-y border-border py-3">
-        <p role="status" className="text-label-md text-on-surface-variant">
-          {pending
-            ? 'Updating products…'
-            : `${total.toLocaleString('en-BD')} ${total === 1 ? 'product' : 'products'}`}
-        </p>
-        <div className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-2 sm:w-auto">
-          <Button
-            variant="outline"
-            aria-haspopup="dialog"
+      {/* Static calm bar across all viewports (no floating sticky row on mobile).
+          On desktop (lg+), category pills sit left and Filter/Sort sit right on one combined row. */}
+      <div
+        className={cx(
+          'flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-4',
+          !hasShortcuts && 'lg:justify-between',
+        )}
+      >
+        {hasShortcuts ? (
+          <div className="min-w-0 flex-1">{shortcuts}</div>
+        ) : (
+          <p
+            role="status"
+            aria-live="polite"
+            className={cx(
+              'min-w-0 truncate text-label-md font-medium tabular-nums text-on-surface-variant',
+              !pending && !showCount && 'hidden lg:block',
+            )}
+          >
+            {pending ? 'Updating…' : showCount ? formatPieceCount(total) : ''}
+          </p>
+        )}
+
+        {hasShortcuts && (
+          <span aria-hidden="true" className="hidden h-5 w-px shrink-0 bg-border-subtle lg:block" />
+        )}
+
+        <div
+          className={cx(
+            'flex items-center gap-2',
+            hasShortcuts
+              ? 'w-full justify-between lg:w-auto lg:shrink-0 lg:justify-end'
+              : !pending && !showCount
+                ? 'w-full justify-between lg:w-auto lg:shrink-0 lg:justify-end'
+                : 'shrink-0 justify-end',
+          )}
+        >
+          {hasShortcuts && pending && (
+            <span
+              role="status"
+              aria-live="polite"
+              className="sr-only lg:not-sr-only lg:mr-1 lg:text-caption lg:font-medium lg:text-on-surface-variant"
+            >
+              Updating…
+            </span>
+          )}
+          <button
+            aria-disabled={pending || undefined}
             aria-expanded={sheet.open}
-            aria-disabled={pending}
+            aria-haspopup="dialog"
+            aria-label={`Open filters${filterCount > 0 ? ` (${filterCount} active)` : ''}`}
+            className={cx(
+              'inline-flex min-h-10 shrink-0 cursor-pointer touch-manipulation items-center gap-1.5 rounded-full bg-surface-container-low px-3.5 text-label-md font-semibold text-on-surface sm:gap-2 sm:px-4 pointer-coarse:min-h-11',
+              'transition-[background-color,color,transform] duration-150 ease-maevelle hover:bg-surface-container active:scale-95 motion-reduce:active:scale-100',
+              'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
+              pending && 'cursor-wait opacity-60',
+            )}
             onClick={(event) => {
               if (pending) return;
               event.currentTarget.focus({ preventScroll: true });
               setSheet((current) => ({ open: true, session: current.session + 1 }));
             }}
+            type="button"
           >
-            Filters{filterCount ? ` (${filterCount})` : ''}
-          </Button>
-          <Select
-            aria-label="Sort products"
-            sizeVariant="lg"
-            className="max-md:text-base pointer-coarse:text-base"
-            value={sort}
+            <FilterIcon aria-hidden="true" className="text-primary" size={15} />
+            <span>Filter</span>
+            {filterCount > 0 && (
+              <span className="flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-[10px] leading-none font-bold tabular-nums text-white">
+                {filterCount}
+              </span>
+            )}
+          </button>
+
+          <SortControl<StorefrontDiscoverySortDto>
+            ariaLabel="Sort products"
             disabled={pending}
-            onChange={(event) =>
-              navigate({ ...query, sort: event.target.value as StorefrontDiscoverySortDto })
-            }
-          >
-            {(query.query || sort === 'RELEVANCE') && <option value="RELEVANCE">Relevance</option>}
-            {sorts.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </Select>
+            drawerSubtitle={sortSubtitle}
+            drawerTitle="Sort Pieces"
+            itemCount={total}
+            onChange={(nextSort) => navigate({ ...query, sort: nextSort })}
+            options={sortOptions}
+            resetValue={resetSort}
+            value={sort}
+          />
         </div>
       </div>
+
       <CatalogFilterSheet
         key={sheet.session}
         open={sheet.open}
-        close={close}
+        close={closeFilter}
         apply={(filters) => {
-          close();
+          closeFilter();
           navigate({ ...clearCatalogFilters(query), ...filters });
         }}
         query={query}

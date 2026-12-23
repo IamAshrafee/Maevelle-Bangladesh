@@ -1,20 +1,29 @@
 import Link from 'next/link';
+import { StatePageCard } from '@/components/layout/state-page-card';
+import { SearchIcon } from '@/components/ui/icons';
+import {
+  catalogPillLinkStyle,
+  catalogPrimaryPillLinkStyle,
+} from '@/features/catalog/components/listing-layout';
+
 export default function NotFound() {
   return (
-    <main>
-      <section className="catalog-message missing-state">
-        <p className="eyebrow">404 · Not found</p>
-        <h1>This page has moved on</h1>
-        <p>The product, collection, or page does not exist or is no longer public.</p>
-        <div>
-          <Link className="button-link dark" href="/categories">
+    <StatePageCard
+      actions={
+        <>
+          <Link className={catalogPrimaryPillLinkStyle} href="/categories" prefetch={false}>
             Browse categories
           </Link>
-          <Link className="button-secondary button-link" href="/shop">
-            Shop all
+          <Link className={catalogPillLinkStyle} href="/shop" prefetch={false}>
+            Explore catalog
           </Link>
-        </div>
-      </section>
-    </main>
+        </>
+      }
+      description="The product, collection, or page you were looking for does not exist or is no longer available."
+      eyebrow="404 · Not found"
+      icon={<SearchIcon size={24} />}
+      title="This page has moved on"
+      tone="brand"
+    />
   );
 }

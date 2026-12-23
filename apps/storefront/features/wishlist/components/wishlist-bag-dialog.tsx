@@ -2,7 +2,9 @@
 
 import Link from 'next/link';
 import { useEffect, useId, useState } from 'react';
+import { QuantityStepper } from '@/components/commerce/quantity-stepper';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Select } from '@/components/ui/select';
 import { loadCartConfigurations } from '@/features/cart/configurations';
 import type { CartView, WishlistTransfer } from '@/features/cart/types';
 import { formatMoney } from '@/lib/format/money';
@@ -32,12 +34,11 @@ export function WishlistBagDialog({
   const product = item.product!;
   const preferred = item.entry.preferredVariantId;
   const optionId = useId();
-  const quantityId = useId();
   const [options, setOptions] = useState<Awaited<ReturnType<typeof loadCartConfigurations>>>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [target, setTarget] = useState('');
-  const [quantity, setQuantity] = useState('1');
+  const [quantity, setQuantity] = useState(1);
 
   useEffect(() => {
     let cancelled = false;
@@ -58,7 +59,7 @@ export function WishlistBagDialog({
   const blockedPreference = Boolean(source.partition && preferred && options && !saved);
   const selected = saved ?? options?.find(({ id }) => id === target);
   const label = action === 'MOVE' ? 'Move to bag' : 'Add to bag';
-  const validQuantity = /^[1-9][0-9]?$/.test(quantity);
+  const validQuantity = Number.isInteger(quantity) && quantity >= 1 && quantity <= 99;
 
   return (
     <ConfirmDialog
@@ -69,20 +70,26 @@ export function WishlistBagDialog({
       variant="primary"
       fallbackFocusId={fallbackFocusId}
       onClose={onClose}
-      onConfirm={() => (selected ? onSubmit(selected.id, quantity) : Promise.resolve())}
+      onConfirm={() => (selected ? onSubmit(selected.id, String(quantity)) : Promise.resolve())}
     >
-      <div className="space-y-3">
-        <p>
+      <div className="space-y-4">
+        <p className="text-body-sm text-on-surface-variant">
           {action === 'MOVE'
             ? 'This piece leaves your Wishlist after it is moved to your bag.'
-            : 'This piece stays in your Wishlist.'}
+            : 'This piece stays saved in your Wishlist.'}
         </p>
-        {!options && !failed && <p role="status">Loading current selections…</p>}
+
+        {!options && !failed && (
+          <p className="text-body-sm text-on-surface-variant" role="status">
+            Loading current selections…
+          </p>
+        )}
+
         {failed && (
-          <p role="alert">
+          <p className="text-body-sm text-danger" role="alert">
             Selections could not be loaded.{' '}
             <button
-              className="min-h-11 underline"
+              className="min-h-10 font-semibold text-primary underline underline-offset-4"
               type="button"
               onClick={() => {
                 setFailed(false);
@@ -93,30 +100,41 @@ export function WishlistBagDialog({
             </button>
           </p>
         )}
+
         {blockedPreference ? (
-          <p role="status">
+          <p className="rounded-2xl bg-warning-subtle p-3.5 text-body-sm text-warning-foreground" role="status">
             Your saved selection is unavailable.{' '}
-            <Link className="underline" href={`/products/${product.handle}`}>
+            <Link
+              className="font-semibold underline underline-offset-4"
+              href={`/products/${product.handle}`}
+            >
               View current options
             </Link>
-            . You can keep this piece saved while shopping for another selection.
+            . You can keep this piece saved while shopping for another option.
           </p>
         ) : options?.length === 0 ? (
-          <p role="status">No selection is currently available. This piece stays saved.</p>
-        ) : saved ? (
-          <p>
-            {saved.label} · {formatMoney(saved.unitPrice, saved.currency)}
+          <p className="text-body-sm text-on-surface-variant" role="status">
+            No selection is currently available. This piece stays saved.
           </p>
+        ) : saved ? (
+          <div className="rounded-2xl bg-surface-container-low px-4 py-3 text-body-md font-medium text-on-surface">
+            <span>{saved.label}</span>
+            <span className="mx-2 text-border-strong">·</span>
+            <span className="font-semibold tabular-nums">
+              {formatMoney(saved.unitPrice, saved.currency)}
+            </span>
+          </div>
         ) : options?.length ? (
-          <>
-            <label className="block font-semibold" htmlFor={optionId}>
+          <div className="space-y-1.5">
+            <label className="block text-label-md font-semibold text-on-surface" htmlFor={optionId}>
               Choose a selection
             </label>
-            <select
-              className="min-h-12 w-full rounded-lg border border-border bg-surface px-3 text-base"
+            <Select
+              className="max-md:text-base pointer-coarse:text-base"
               id={optionId}
-              value={target}
               onChange={(event) => setTarget(event.target.value)}
+              sizeVariant="lg"
+              value={target}
             >
               <option value="">Choose an option</option>
               {options.map((option) => (
@@ -124,27 +142,34 @@ export function WishlistBagDialog({
                   {option.label} · {formatMoney(option.unitPrice, option.currency)}
                 </option>
               ))}
-            </select>
-          </>
+            </Select>
+          </div>
         ) : null}
+
         {selected && !blockedPreference && (
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="font-semibold" htmlFor={quantityId}>
-              Quantity
-            </label>
-            <input
-              className="min-h-12 w-20 rounded-lg border border-border bg-surface px-3 text-base tabular-nums"
-              id={quantityId}
-              inputMode="numeric"
-              maxLength={2}
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <span className="text-label-md font-semibold text-on-surface">Quantity</span>
+            <QuantityStepper
+              label={`Quantity for ${product.title}`}
+              max={99}
+              min={1}
+              onChange={setQuantity}
+              size="lg"
               value={quantity}
-              onChange={(event) => setQuantity(event.target.value)}
+              variant="pill"
             />
-            {!validQuantity && <span role="status">Enter 1 to 99.</span>}
           </div>
         )}
-        <p className="text-sm">Your bag checks current price and stock when you confirm.</p>
-        {disabled && <p role="status">Check your current Wishlist and bag before confirming.</p>}
+
+        <p className="text-caption text-on-surface-variant">
+          Your bag checks current price and stock when you confirm.
+        </p>
+
+        {disabled && (
+          <p className="text-caption font-medium text-warning" role="status">
+            Check your current Wishlist and bag before confirming.
+          </p>
+        )}
       </div>
     </ConfirmDialog>
   );

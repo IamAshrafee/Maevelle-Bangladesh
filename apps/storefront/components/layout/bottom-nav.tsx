@@ -76,7 +76,7 @@ export function BottomNav({
     return () => desktop.removeEventListener('change', closeOnDesktop);
   }, [responsive]);
 
-  if (pathname?.startsWith('/checkout') || pathname?.startsWith('/products')) {
+  if (pathname?.startsWith('/products') || pathname === '/cart') {
     return null;
   }
 

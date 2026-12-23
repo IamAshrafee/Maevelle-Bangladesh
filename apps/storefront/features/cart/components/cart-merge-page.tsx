@@ -4,8 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { CartMergeGuestContextDto, CartMergePreviewDto } from '@maevelle/contracts';
+import { Container } from '@/components/layout/container';
 import { Button } from '@/components/ui/button';
+import { ArrowLeftIcon } from '@/components/ui/icons';
 import { Notice } from '@/components/ui/notice';
+import { Skeleton } from '@/components/ui/skeleton';
 import { cartStore } from '../browser-runtime';
 import { cartIssue } from '../errors';
 import { listMergeGuests, previewMerge } from '../merge-api';
@@ -19,30 +22,47 @@ export function CartMergePage() {
   const partition = cartStore.accountPartition();
   const canReview = partition && !['expired', 'error', 'unavailable'].includes(state.mode);
   return (
-    <main className="mx-auto min-h-[60vh] max-w-3xl space-y-5 px-4 py-6 sm:px-6 sm:py-10">
-      <Link
-        href="/cart"
-        className="inline-flex min-h-12 items-center font-semibold text-primary underline underline-offset-4"
-      >
-        Back to your bag
-      </Link>
-      <header className="space-y-2">
-        <h1 className="font-serif text-3xl font-semibold">Review a guest bag</h1>
-        <p className="text-on-surface-variant">
-          Choose which bag to review. You can keep shopping with your account bag and decide later.
-        </p>
-      </header>
-      {canReview ? (
-        <MergeWorkspace key={partition} partition={partition} />
-      ) : state.mode === 'loading' || state.mode === 'idle' ? (
-        <p role="status">Checking your shopper session…</p>
-      ) : state.pending || (partition && state.issue?.recovery !== 'sign-in') ? (
-        <p role="status">Check the bag message above to continue.</p>
-      ) : (
-        <Link href="/account" className="inline-flex min-h-12 items-center text-primary underline">
-          Go to your account
-        </Link>
-      )}
+    <main className="min-h-[60vh] bg-surface">
+      <Container className="py-6 sm:py-8 md:py-10">
+        <div className="max-w-3xl space-y-6">
+          <header className="space-y-3 border-b border-border-subtle pb-5">
+            <Link
+              href="/cart"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-surface-container-low px-3.5 text-label-md font-semibold text-on-surface transition-colors duration-150 hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            >
+              <ArrowLeftIcon aria-hidden="true" size={15} />
+              <span>Back to your bag</span>
+            </Link>
+            <div className="space-y-1.5">
+              <h1 className="font-serif text-[1.75rem] leading-[1.15] font-semibold tracking-[-0.02em] text-on-surface sm:text-[2.25rem]">
+                Review a guest bag
+              </h1>
+              <p className="text-body-sm leading-relaxed text-on-surface-variant">
+                Choose which bag to review. You can keep shopping with your account bag and decide
+                later.
+              </p>
+            </div>
+          </header>
+          {canReview ? (
+            <MergeWorkspace key={partition} partition={partition} />
+          ) : state.mode === 'loading' || state.mode === 'idle' ? (
+            <p className="text-body-sm text-on-surface-variant" role="status">
+              Checking your shopper session…
+            </p>
+          ) : state.pending || (partition && state.issue?.recovery !== 'sign-in') ? (
+            <p className="text-body-sm text-on-surface-variant" role="status">
+              Check the bag message above to continue.
+            </p>
+          ) : (
+            <Link
+              href="/account"
+              className="inline-flex min-h-11 items-center rounded-full bg-primary px-6 text-label-md font-semibold text-white transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            >
+              Go to your account
+            </Link>
+          )}
+        </div>
+      </Container>
     </main>
   );
 }
@@ -188,7 +208,11 @@ function MergeWorkspace({ partition }: { partition: string }) {
             Check for guest bags again
           </Button>
         ) : (
-          <p role="status">Looking for guest bags…</p>
+          <div aria-busy="true" className="flex flex-wrap gap-2" role="status">
+            <span className="sr-only">Looking for guest bags…</span>
+            <Skeleton variant="button" className="h-11 w-40 rounded-full" />
+            <Skeleton variant="button" className="h-11 w-40 rounded-full" />
+          </div>
         )
       ) : guests.length === 0 ? (
         <Notice variant="info" title="No guest bags found">
@@ -200,7 +224,7 @@ function MergeWorkspace({ partition }: { partition: string }) {
             Guest bags on this browser
           </h2>
           {!state.confirmed && state.mode === 'empty' && (
-            <p className="text-sm text-on-surface-variant">
+            <p className="text-body-sm text-on-surface-variant">
               Reviewing will start an empty account bag for you.
             </p>
           )}
@@ -208,11 +232,11 @@ function MergeWorkspace({ partition }: { partition: string }) {
             {guests.map((guest, index) => (
               <Button
                 key={guest.cartId}
-                variant={selected?.cartId === guest.cartId ? 'secondary' : 'outline'}
+                variant={selected?.cartId === guest.cartId ? 'primary' : 'outline'}
                 aria-pressed={selected?.cartId === guest.cartId}
                 disabled={locked}
                 onClick={() => void inspect(guest)}
-                className="min-h-12"
+                className="min-h-11 rounded-full px-5"
               >
                 Review guest bag {index + 1}
               </Button>
@@ -221,21 +245,23 @@ function MergeWorkspace({ partition }: { partition: string }) {
         </section>
       )}
       {review && !state.pending && <CartMergePlan review={review} />}
-      {review && !state.pending && review.status === 'READY' && (
-        <Button
-          className="min-h-12"
-          disabled={locked || Boolean(stale)}
-          onClick={() => void confirm()}
+      <div className="flex flex-wrap items-center gap-3">
+        {review && !state.pending && review.status === 'READY' && (
+          <Button
+            className="min-h-12 rounded-full px-6"
+            disabled={locked || Boolean(stale)}
+            onClick={() => void confirm()}
+          >
+            Merge into my account bag
+          </Button>
+        )}
+        <Link
+          href="/cart"
+          className="inline-flex min-h-11 items-center rounded-full px-4 text-label-md font-semibold text-primary transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         >
-          Merge into my account bag
-        </Button>
-      )}
-      <Link
-        href="/cart"
-        className="inline-flex min-h-12 items-center font-semibold text-primary underline underline-offset-4"
-      >
-        Keep bags separate
-      </Link>
+          Keep bags separate
+        </Link>
+      </div>
     </div>
   );
 }

@@ -53,6 +53,7 @@ export interface GuestCartViewDto {
   readonly calculationFingerprint: string;
   readonly lines: readonly {
     id: string;
+    productId?: string;
     variantId: string;
     sku: string;
     productTitle: string;

@@ -76,11 +76,11 @@ export function PdpCommercialHeader({
       {/* Price hierarchy */}
       {price?.type === 'exact' ? (
         <div className="flex items-baseline gap-2.5 pt-1 flex-wrap">
-          <span className="text-[22px] font-bold leading-tight text-[#9e2a4b] tabular-nums font-mono">
+          <span className="text-[22px] font-bold leading-tight text-primary-container tabular-nums">
             {formatTaka(price.amount, price.currency)}
           </span>
           {price.compareAtAmount && Number(price.compareAtAmount) > Number(price.amount) && (
-            <span className="text-[16px] font-bold text-[#8a7174] line-through tabular-nums font-mono">
+            <span className="text-[16px] font-semibold text-outline line-through tabular-nums">
               {formatTaka(price.compareAtAmount, price.currency)}
             </span>
           )}

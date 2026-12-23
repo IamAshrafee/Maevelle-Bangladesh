@@ -10,6 +10,8 @@ export type StorefrontRouteKind =
   | 'PRODUCT'
   | 'SEARCH'
   | 'CART'
+  | 'WISHLIST'
+  | 'SHARED_WISHLIST'
   | 'SHOPPER_ACCOUNT'
   | 'CHECKOUT'
   | 'ORDER_CONFIRMATION'
@@ -102,6 +104,20 @@ export const storefrontSeoPolicy: Readonly<Record<StorefrontRouteKind, Storefron
     follow: true,
     includeInSitemap: false,
     canonical: 'SELF',
+    structuredData: [],
+  },
+  WISHLIST: {
+    index: false,
+    follow: false,
+    includeInSitemap: false,
+    canonical: 'NONE',
+    structuredData: [],
+  },
+  SHARED_WISHLIST: {
+    index: false,
+    follow: false,
+    includeInSitemap: false,
+    canonical: 'NONE',
     structuredData: [],
   },
   SHOPPER_ACCOUNT: {

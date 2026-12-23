@@ -8,33 +8,50 @@ import { readCheckoutAvailability, useCheckoutAvailability } from '../use-checko
 import { availableCheckoutMethods } from '../availability';
 import { reviewIssue } from '../foundation-errors';
 
-export function CheckoutEntry({
-  source,
-  handles = {},
-  label,
-  disabled = false,
-  disabledReason,
-  onPendingChange,
-  onContinue,
-  getContinuationGuard,
-}: {
-  source: CheckoutSourceDto | null;
-  handles?: Readonly<Record<string, string>>;
-  label: 'Buy now' | 'Checkout';
-  disabled?: boolean;
-  disabledReason?: string | undefined;
-  onPendingChange?: (pending: boolean) => void;
-  onContinue?: () => void;
-  getContinuationGuard?: () => () => boolean;
-}) {
-  const router = useRouter(),
-    lock = useRef(false);
-  const [busy, setBusy] = useState(false),
-    [message, setMessage] = useState(''),
-    [needsBagReview, setNeedsBagReview] = useState(false);
+export type CheckoutEntryController = {
+  readonly available: boolean;
+  readonly availabilityError: boolean;
+  readonly busy: boolean;
+  readonly loading: boolean;
+  readonly message: string;
+  readonly needsBagReview: boolean;
+  readonly begin: (args: {
+    source: CheckoutSourceDto | null;
+    handles?: Readonly<Record<string, string>>;
+    disabled?: boolean;
+    onPendingChange?: (pending: boolean) => void;
+    onContinue?: () => void;
+    getContinuationGuard?: () => () => boolean;
+  }) => Promise<void>;
+  readonly retryAvailability: () => void;
+  readonly reviewBag: (onContinue?: () => void) => void;
+};
+
+/** Single authoritative controller shared across responsive Checkout triggers on one page. */
+export function useCheckoutEntryController(): CheckoutEntryController {
+  const router = useRouter();
+  const lock = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [needsBagReview, setNeedsBagReview] = useState(false);
   const { methods, loading, error: availabilityError, refresh } = useCheckoutAvailability();
   const available = methods.length > 0;
-  async function begin() {
+
+  async function begin({
+    source,
+    handles = {},
+    disabled = false,
+    onPendingChange,
+    onContinue,
+    getContinuationGuard,
+  }: {
+    source: CheckoutSourceDto | null;
+    handles?: Readonly<Record<string, string>>;
+    disabled?: boolean;
+    onPendingChange?: (pending: boolean) => void;
+    onContinue?: () => void;
+    getContinuationGuard?: () => () => boolean;
+  }) {
     if (lock.current || !source || disabled || !available) return;
     const canContinue = getContinuationGuard?.();
     lock.current = true;
@@ -80,59 +97,189 @@ export function CheckoutEntry({
       onPendingChange?.(false);
     }
   }
+
+  function retryAvailability() {
+    setMessage('');
+    refresh();
+  }
+
+  function reviewBag(onContinue?: () => void) {
+    void cartStore.refresh().catch(() => undefined);
+    setNeedsBagReview(false);
+    setMessage('');
+    onContinue?.();
+    router.push('/cart');
+  }
+
+  return {
+    available,
+    availabilityError,
+    busy,
+    loading,
+    message,
+    needsBagReview,
+    begin,
+    retryAvailability,
+    reviewBag,
+  };
+}
+
+export function CheckoutEntry({
+  source,
+  handles = {},
+  label,
+  disabled = false,
+  disabledReason,
+  onPendingChange,
+  onContinue,
+  getContinuationGuard,
+  controller: externalController,
+  compact = false,
+}: {
+  source: CheckoutSourceDto | null;
+  handles?: Readonly<Record<string, string>>;
+  label: 'Buy now' | 'Checkout';
+  disabled?: boolean;
+  disabledReason?: string | undefined;
+  onPendingChange?: (pending: boolean) => void;
+  onContinue?: () => void;
+  getContinuationGuard?: () => () => boolean;
+  controller?: CheckoutEntryController | null;
+  compact?: boolean;
+}) {
+  if (externalController) {
+    return (
+      <CheckoutEntryView
+        compact={compact}
+        controller={externalController}
+        disabled={disabled}
+        disabledReason={disabledReason}
+        getContinuationGuard={getContinuationGuard}
+        handles={handles}
+        label={label}
+        onContinue={onContinue}
+        onPendingChange={onPendingChange}
+        source={source}
+      />
+    );
+  }
   return (
-    <div className="min-w-0 space-y-2">
+    <StandaloneCheckoutEntry
+      compact={compact}
+      disabled={disabled}
+      disabledReason={disabledReason}
+      getContinuationGuard={getContinuationGuard}
+      handles={handles}
+      label={label}
+      onContinue={onContinue}
+      onPendingChange={onPendingChange}
+      source={source}
+    />
+  );
+}
+
+function StandaloneCheckoutEntry(props: {
+  source: CheckoutSourceDto | null;
+  handles: Readonly<Record<string, string>>;
+  label: 'Buy now' | 'Checkout';
+  disabled: boolean;
+  disabledReason: string | undefined;
+  onPendingChange: ((pending: boolean) => void) | undefined;
+  onContinue: (() => void) | undefined;
+  getContinuationGuard: (() => () => boolean) | undefined;
+  compact: boolean;
+}) {
+  const controller = useCheckoutEntryController();
+  return <CheckoutEntryView {...props} controller={controller} />;
+}
+
+function CheckoutEntryView({
+  source,
+  handles,
+  label,
+  disabled,
+  disabledReason,
+  onPendingChange,
+  onContinue,
+  getContinuationGuard,
+  controller,
+  compact,
+}: {
+  source: CheckoutSourceDto | null;
+  handles: Readonly<Record<string, string>>;
+  label: 'Buy now' | 'Checkout';
+  disabled: boolean;
+  disabledReason: string | undefined;
+  onPendingChange: ((pending: boolean) => void) | undefined;
+  onContinue: (() => void) | undefined;
+  getContinuationGuard: (() => () => boolean) | undefined;
+  controller: CheckoutEntryController;
+  compact: boolean;
+}) {
+  const { available, availabilityError, busy, loading, message, needsBagReview } = controller;
+  const statusText = loading
+    ? 'Checking checkout availability…'
+    : availabilityError
+      ? 'We could not check checkout availability.'
+      : !available
+        ? label === 'Checkout'
+          ? 'Checkout is temporarily unavailable. Your bag is saved.'
+          : 'Checkout is temporarily unavailable.'
+        : null;
+
+  return (
+    <div className={compact ? 'min-w-0' : 'min-w-0 space-y-2'}>
       <Button
+        className={
+          label === 'Checkout'
+            ? compact
+              ? 'min-h-11 min-w-36 rounded-full px-6'
+              : 'min-h-12 rounded-full'
+            : undefined
+        }
         variant={label === 'Checkout' ? 'primary' : 'outline'}
-        fullWidth
+        fullWidth={!compact}
         disabled={disabled || !source || !available || loading}
         loading={busy}
-        onClick={() => void begin()}
+        onClick={() =>
+          void controller.begin({
+            source,
+            handles,
+            disabled,
+            ...(onPendingChange ? { onPendingChange } : {}),
+            ...(onContinue ? { onContinue } : {}),
+            ...(getContinuationGuard ? { getContinuationGuard } : {}),
+          })
+        }
       >
         {label}
       </Button>
-      <div role="status" aria-live="polite" className="text-sm text-on-surface-variant">
-        {loading
-          ? 'Checking checkout availability…'
-          : availabilityError
-            ? 'We could not check checkout availability.'
-            : !available
-              ? label === 'Checkout'
-                ? 'Checkout is temporarily unavailable. Your bag is saved.'
-                : 'Checkout is temporarily unavailable.'
-              : null}
-      </div>
-      {disabledReason && (
-        <p role="status" className="text-sm text-on-surface-variant">
+      {!compact && statusText && (
+        <p role="status" aria-live="polite" className="text-caption text-on-surface-variant">
+          {statusText}
+        </p>
+      )}
+      {!compact && disabledReason && (
+        <p role="status" className="text-caption text-on-surface-variant">
           {disabledReason}
         </p>
       )}
-      {availabilityError && (
-        <Button
-          variant="ghost"
-          onClick={() => {
-            setMessage('');
-            refresh();
-          }}
-        >
+      {!compact && availabilityError && (
+        <Button className="rounded-full" size="sm" variant="ghost" onClick={controller.retryAvailability}>
           Try checking again
         </Button>
       )}
-      {message && (
-        <p role="status" className="text-sm text-on-surface-variant">
+      {!compact && message && (
+        <p role="status" className="text-caption text-on-surface-variant">
           {message}
         </p>
       )}
-      {needsBagReview && (
+      {!compact && needsBagReview && (
         <Button
+          className="rounded-full"
+          size="sm"
           variant="ghost"
-          onClick={() => {
-            void cartStore.refresh().catch(() => undefined);
-            setNeedsBagReview(false);
-            setMessage('');
-            onContinue?.();
-            router.push('/cart');
-          }}
+          onClick={() => controller.reviewBag(onContinue)}
         >
           Review bag
         </Button>

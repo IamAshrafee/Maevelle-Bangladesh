@@ -156,6 +156,7 @@ export async function evaluateCart<Expiry extends Date | null>(
     const gross = parseMoney(line.gross);
     return {
       id: line.id,
+      ...(line.visible ? { productId: line.product_id } : {}),
       variantId: line.variant_id,
       sku: line.visible && line.configured ? line.sku : '',
       productTitle: line.visible ? line.product_title : 'Unavailable item',

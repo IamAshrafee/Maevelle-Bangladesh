@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 
+import type { StorefrontCategoryDto } from '@maevelle/contracts';
 import { CountBadge } from '@/components/ui/badge';
 import { cx } from '@/components/ui/classnames';
 import { CloseIcon, SearchIcon, ShoppingBagIcon } from '@/components/ui/icons';
@@ -15,6 +16,7 @@ import { useRecentSearches } from './use-recent-searches';
 
 export type MobileNavbarProps = {
   cartCount?: number | undefined;
+  categories?: readonly StorefrontCategoryDto[] | undefined;
   className?: string | undefined;
   onOpenCart?: (() => void) | undefined;
   onPrepareCart?: (() => void) | undefined;
@@ -26,6 +28,7 @@ export type MobileNavbarProps = {
 
 export function MobileNavbar({
   cartCount: initialCartCount,
+  categories,
   className,
   onOpenCart,
   onPrepareCart,
@@ -34,7 +37,6 @@ export function MobileNavbar({
   responsive = true,
   storeName = 'Maevelle',
 }: MobileNavbarProps) {
-  const pathname = usePathname();
   const router = useRouter();
   const liveCount = useCartCount(initialCartCount);
   const cartCount = initialCartCount !== undefined ? initialCartCount : liveCount;
@@ -138,7 +140,6 @@ export function MobileNavbar({
     setIsTabletSearchFocused(false);
   };
 
-  if (pathname?.startsWith('/checkout')) return null;
   return (
     <>
       <header
@@ -220,6 +221,7 @@ export function MobileNavbar({
             {isTabletSearchFocused && (
               <div className="absolute left-0 right-0 top-full mt-2 z-50 animate-in fade-in-0 zoom-in-95 slide-in-from-top-2 duration-150">
                 <SearchDropdownPanel
+                  categories={categories}
                   organizationId={organizationId}
                   onClose={() => setIsTabletSearchFocused(false)}
                   onSelectTerm={handleSelectSuggestion}
@@ -339,6 +341,7 @@ export function MobileNavbar({
 
             <div className="mt-3">
               <SearchDropdownPanel
+                categories={categories}
                 organizationId={organizationId}
                 isMobile
                 onClose={() => setIsMobileSearchOpen(false)}

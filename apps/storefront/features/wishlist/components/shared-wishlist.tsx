@@ -3,14 +3,23 @@
 import Link from 'next/link';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ProductCard } from '@/components/commerce/product-card';
-import { publicMediaPath } from '@/lib/media/url';
-import { requestStorefrontClient } from '@/lib/api/client/http';
+import { Container } from '@/components/layout/container';
+import { StatePageCard } from '@/components/layout/state-page-card';
 import { Button } from '@/components/ui/button';
+import { HeartIcon, RefreshCwIcon } from '@/components/ui/icons';
+import { Spinner } from '@/components/ui/spinner';
+import {
+  catalogPrimaryPillLinkStyle,
+  catalogQuietLinkStyle,
+  formatPieceCount,
+} from '@/features/catalog/components/listing-layout';
+import { requestStorefrontClient } from '@/lib/api/client/http';
+import { publicMediaPath } from '@/lib/media/url';
+import { emitWishlistObservation } from '@/lib/analytics/wishlist-telemetry';
 import type { WishlistPublicShareDto, WishlistSharedProductDto } from '@maevelle/contracts';
 import { useWishlist } from '../use-wishlist';
 import { wishlistStore } from '../wishlist-store';
 import { recipientNoPendingFeedback } from '../recipient-save-feedback';
-import { emitWishlistObservation } from '@/lib/analytics/wishlist-telemetry';
 
 type Product = WishlistSharedProductDto;
 
@@ -38,6 +47,7 @@ function SharedWishlistCollection({ token }: { readonly token: string }) {
   const [state, setState] = useState<'loading' | 'unavailable' | 'error' | 'ready'>('loading');
   const [message, setMessage] = useState('');
   const { addItem, isInWishlist, ownerGeneration, mode, sync, pendingIds } = useWishlist();
+
   useEffect(() => {
     if (!savingOne) return;
     if (savingOne.owner !== ownerGeneration) {
@@ -59,6 +69,7 @@ function SharedWishlistCollection({ token }: { readonly token: string }) {
     );
     setSavingOne(null);
   }, [savingOne, ownerGeneration, pendingIds, isInWishlist, sync]);
+
   useEffect(() => {
     if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
       setState('unavailable');
@@ -91,6 +102,7 @@ function SharedWishlistCollection({ token }: { readonly token: string }) {
     })();
     return () => controller.abort();
   }, [retryKey, token]);
+
   useEffect(() => {
     if (state !== 'ready' || (mode !== 'guest' && mode !== 'account')) return;
     void emitWishlistObservation({
@@ -98,6 +110,7 @@ function SharedWishlistCollection({ token }: { readonly token: string }) {
       mode: mode === 'account' ? 'ACCOUNT' : 'GUEST',
     });
   }, [state, mode]);
+
   function save(product: Product) {
     void emitWishlistObservation({
       name: 'WISHLIST_SAVE_ONE_INITIATED',
@@ -130,6 +143,7 @@ function SharedWishlistCollection({ token }: { readonly token: string }) {
       );
     } else setMessage(`Could not save “${product.title}”. Try again.`);
   }
+
   async function saveAll() {
     if (savingAll) return;
     void emitWishlistObservation({
@@ -225,127 +239,167 @@ function SharedWishlistCollection({ token }: { readonly token: string }) {
     }
     setSavingAll(false);
   }
+
   return (
-    <main className="mx-auto min-h-[60vh] max-w-6xl px-4 py-10 sm:px-6">
-      <h1 className="font-serif text-3xl font-semibold text-primary">A Collection of Favorites</h1>
-      <p className="mt-2 text-on-surface-variant">Someone shared these Maevelle finds with you.</p>
+    <main className="min-h-[60vh] bg-surface">
       {state === 'loading' ? (
-        <p role="status" className="mt-8 text-on-surface-variant">
-          Loading collection…
-        </p>
-      ) : null}
-      {state === 'unavailable' ? (
-        <div className="mt-8 rounded-xl border border-border p-6">
-          <p className="text-on-surface">This wishlist is no longer available.</p>
-          <Link className="mt-4 inline-block text-primary underline" href="/categories">
-            Explore Maevelle
-          </Link>
-        </div>
-      ) : null}
-      {state === 'error' ? (
-        <div role="alert" className="mt-8 rounded-xl border border-border p-6 text-on-surface">
-          The collection could not be loaded.{' '}
-          <Button
-            className="mt-3"
-            onClick={() => {
-              setState('loading');
-              setRetryKey((value) => value + 1);
-            }}
-            variant="outline"
-          >
-            Try again
-          </Button>
-        </div>
-      ) : null}
-      {state === 'ready' ? (
-        <>
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-            <p className="font-mono text-sm tabular-nums text-on-surface-variant">
-              {products?.length ?? 0} public products
-              {unavailableCount ? ` · ${unavailableCount} no longer shown` : ''}
-            </p>
+        <StatePageCard
+          as="div"
+          description="Opening this shared collection…"
+          icon={<Spinner label="Loading shared collection" size="md" />}
+          title="Loading collection"
+          tone="neutral"
+        />
+      ) : state === 'unavailable' ? (
+        <StatePageCard
+          actions={
+            <Link className={catalogPrimaryPillLinkStyle} href="/shop" prefetch={false}>
+              Explore all pieces
+            </Link>
+          }
+          as="div"
+          description="This shared link may have expired, been revoked, or is no longer valid."
+          eyebrow="Shared edit"
+          icon={<HeartIcon size={24} />}
+          title="This wishlist is no longer available"
+          tone="brand"
+        />
+      ) : state === 'error' ? (
+        <StatePageCard
+          actions={
+            <Button
+              className="rounded-full px-6"
+              onClick={() => {
+                setState('loading');
+                setRetryKey((value) => value + 1);
+              }}
+              variant="primary"
+            >
+              Try again
+            </Button>
+          }
+          as="div"
+          description="We could not load this shared collection right now. Please try again."
+          icon={<RefreshCwIcon size={24} />}
+          title="Could not load collection"
+          tone="warning"
+        />
+      ) : (
+        <Container className="py-8 md:py-10">
+          <header className="mb-7 flex flex-col gap-4 border-b border-border-subtle pb-6 sm:flex-row sm:items-end sm:justify-between">
+            <div className="min-w-0 space-y-1.5">
+              <p className="text-label-sm font-semibold tracking-[0.14em] text-primary/85 uppercase">
+                Shared edit
+              </p>
+              <h1 className="font-serif text-[1.875rem] leading-[1.12] font-semibold tracking-[-0.02em] text-on-surface sm:text-[2.25rem]">
+                A Collection of Favorites
+              </h1>
+              <p className="text-body-md text-on-surface-variant">
+                Someone shared these Maevelle finds with you.
+                {products ? (
+                  <>
+                    {' '}
+                    <span className="tabular-nums font-medium">
+                      {formatPieceCount(products.length)}
+                    </span>
+                    {unavailableCount ? ` · ${unavailableCount} no longer shown` : ''}
+                  </>
+                ) : null}
+              </p>
+            </div>
             {products?.length ? (
               <Button
+                className="shrink-0 rounded-full px-6"
                 disabled={savingAll || mode === 'resolving' || mode === 'expired'}
                 onClick={() => void saveAll()}
               >
-                Save all to my wishlist
+                <HeartIcon aria-hidden="true" size={16} />
+                <span>Save all to wishlist</span>
               </Button>
             ) : null}
-          </div>
+          </header>
+
           {!products?.length ? (
-            <div className="mt-8 rounded-xl border border-border bg-surface-container-lowest p-6">
-              <h2 className="font-serif text-xl">
-                This collection has no pieces available to view now
+            <section className="mx-auto my-8 flex max-w-lg flex-col items-center space-y-4 rounded-3xl bg-surface-container-low/80 px-6 py-12 text-center">
+              <h2 className="font-serif text-headline-lg font-semibold text-on-surface">
+                No pieces available right now
               </h2>
-              <p className="mt-2 text-sm text-on-surface-variant">
-                The link is valid, but its products are no longer in the public catalog.
+              <p className="text-body-md text-on-surface-variant">
+                This link is valid, but its saved products are no longer in the public catalog.
               </p>
-              <Link className="mt-4 inline-block text-primary underline" href="/categories">
-                Explore Maevelle
+              <Link className={catalogPrimaryPillLinkStyle} href="/shop" prefetch={false}>
+                Explore all pieces
               </Link>
-            </div>
-          ) : null}
-          {mode === 'account' && (sync === 'pending' || pendingIds.length) ? (
-            <p role="status" className="mt-3 text-sm text-on-surface-variant">
-              Your account saves are still syncing.
-            </p>
-          ) : null}
-          {message ? (
-            <p
-              aria-live="polite"
-              className="mt-4 rounded-lg border border-border p-3 text-sm text-on-surface"
-            >
-              {message}
-            </p>
-          ) : null}
-          <div className="mt-6 grid gap-x-4 gap-y-8 grid-cols-2 lg:grid-cols-3">
-            {products?.map((product) => (
-              <div
-                className="min-w-0"
-                key={product.id}
-                onClickCapture={() => {
-                  void emitWishlistObservation({
-                    name: 'WISHLIST_PRODUCT_OPENED',
-                    mode: mode === 'account' ? 'ACCOUNT' : 'GUEST',
-                  });
-                }}
-              >
-                <ProductCard
-                  badge={product.available ? undefined : 'Out of stock'}
-                  badgeType="neutral"
-                  href={`/products/${product.handle}`}
-                  id={product.id}
-                  imageUrl={
-                    product.primaryMediaAssetId
-                      ? publicMediaPath(product.primaryMediaAssetId, 'card')
-                      : ''
-                  }
-                  price={product.price}
-                  showWishlist={false}
-                  title={product.title}
-                />
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <Link
-                    className="inline-flex min-h-11 items-center rounded-lg bg-surface-container-low px-3 text-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-                    href={`/products/${product.handle}`}
-                  >
-                    {product.available ? 'Shop this piece' : 'View piece'}
-                  </Link>
-                  <Button
-                    className="min-h-10"
-                    disabled={isInWishlist(product.id)}
-                    onClick={() => save(product)}
-                    variant="outline"
-                  >
-                    {isInWishlist(product.id) ? 'Saved' : 'Save to wishlist'}
-                  </Button>
-                </div>
+            </section>
+          ) : (
+            <>
+              {mode === 'account' && (sync === 'pending' || pendingIds.length) ? (
+                <p className="mb-3 text-body-sm text-on-surface-variant" role="status">
+                  Your account saves are still syncing.
+                </p>
+              ) : null}
+              {message ? (
+                <p
+                  aria-live="polite"
+                  className="mb-5 rounded-2xl bg-surface-container-low px-4 py-3 text-body-sm text-on-surface"
+                >
+                  {message}
+                </p>
+              ) : null}
+              <div className="grid grid-cols-2 gap-x-2.5 gap-y-6 min-[390px]:gap-x-3 sm:gap-x-5 md:grid-cols-3 lg:gap-x-6 lg:gap-y-8 xl:grid-cols-4">
+                {products.map((product) => {
+                  const alreadySaved = isInWishlist(product.id);
+                  return (
+                    <div
+                      className="flex min-w-0 flex-col justify-between gap-2.5"
+                      key={product.id}
+                      onClickCapture={() => {
+                        void emitWishlistObservation({
+                          name: 'WISHLIST_PRODUCT_OPENED',
+                          mode: mode === 'account' ? 'ACCOUNT' : 'GUEST',
+                        });
+                      }}
+                    >
+                      <ProductCard
+                        badge={product.available ? undefined : 'Out of stock'}
+                        badgeType="neutral"
+                        href={`/products/${product.handle}`}
+                        id={product.id}
+                        imageUrl={
+                          product.primaryMediaAssetId
+                            ? publicMediaPath(product.primaryMediaAssetId, 'card')
+                            : ''
+                        }
+                        price={product.price}
+                        showWishlist={false}
+                        title={product.title}
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Button
+                          className="rounded-full px-4"
+                          disabled={alreadySaved}
+                          onClick={() => save(product)}
+                          size="sm"
+                          variant={alreadySaved ? 'tonal' : 'outline'}
+                        >
+                          {alreadySaved ? 'Saved' : 'Save piece'}
+                        </Button>
+                        <Link
+                          className={catalogQuietLinkStyle}
+                          href={`/products/${product.handle}`}
+                          prefetch={false}
+                        >
+                          {product.available ? 'View' : 'Details'}
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            ))}
-          </div>
-        </>
-      ) : null}
+            </>
+          )}
+        </Container>
+      )}
     </main>
   );
 }

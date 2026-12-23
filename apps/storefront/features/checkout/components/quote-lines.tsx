@@ -51,8 +51,8 @@ export const QuoteLines = memo(function QuoteLines({
                 <p className="mt-1 break-all font-mono text-xs tabular-nums text-on-surface-variant">
                   SKU {line.sku}
                 </p>
-                <p className="mt-1 text-sm">
-                  Quantity <span className="font-mono tabular-nums">{line.quantity}</span>
+                <p className="mt-1 text-body-sm">
+                  Quantity <span className="tabular-nums">{line.quantity}</span>
                 </p>
               </div>
             </div>
@@ -67,7 +67,7 @@ export const QuoteLines = memo(function QuoteLines({
               ).map(([label, value]) => (
                 <div className="contents" key={label}>
                   <dt className="text-on-surface-variant">{label}</dt>
-                  <dd className="break-all text-right font-mono tabular-nums">
+                  <dd className="break-all text-right tabular-nums">
                     {formatExactMoney(value, quote.facts.currency)}
                   </dd>
                 </div>

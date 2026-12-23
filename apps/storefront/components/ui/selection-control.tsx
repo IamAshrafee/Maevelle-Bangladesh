@@ -249,7 +249,7 @@ export const RadioCard = forwardRef<HTMLInputElement, RadioCardProps>(function R
       </div>
 
       {price && (
-        <span className="shrink-0 font-mono text-xs font-bold text-primary tabular-nums pl-3 pt-0.5">
+        <span className="shrink-0 text-caption font-bold text-primary tabular-nums pl-3 pt-0.5">
           {price}
         </span>
       )}

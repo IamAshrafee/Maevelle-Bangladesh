@@ -46,9 +46,9 @@ export function CartFeedback({
     }
 
     if (drawer) return;
-    // Open native <dialog> drawers sit in the browser top layer and render their own
-    // compact dismissible alert pill, so skip queuing a toast behind the dialog.
-    if (document.querySelector('dialog[open]')) return;
+    // Open native <dialog> drawers or modal sheets sit above the page and render their own
+    // compact dismissible alert pill, so skip queuing a toast behind them.
+    if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
     showStorefrontToast({
       message: state.issue.message,
       icon: 'alert',
@@ -99,7 +99,7 @@ export function CartFeedback({
         drawer
           ? 'min-w-0 scroll-mt-16 break-words'
           : hasCriticalRecovery
-            ? 'mx-auto my-3 w-full min-w-0 max-w-7xl scroll-mt-24 break-words px-4 sm:px-6'
+            ? 'mx-auto my-3 w-full min-w-0 max-w-storefront scroll-mt-24 break-words px-gutter sm:px-gutter-desktop'
             : 'sr-only'
       }
       id={feedbackId}
@@ -117,7 +117,7 @@ export function CartFeedback({
           </span>
           <button
             aria-label="Dismiss message"
-            className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-error-container/75 transition-colors hover:bg-black/10 hover:text-on-error-container"
+            className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-on-error-container/75 transition-colors hover:bg-on-error-container/10 hover:text-on-error-container"
             onClick={() => setDismissedDrawerIssue(state.issue)}
             type="button"
           >

@@ -10,7 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { WishlistMembershipHydrator } from '@/features/wishlist/wishlist-membership-hydrator';
 
 const grid =
-  'grid min-w-0 grid-cols-2 gap-x-3 gap-y-6 sm:gap-x-5 md:grid-cols-3 lg:gap-y-8 xl:grid-cols-4';
+  'grid min-w-0 grid-cols-2 gap-x-2.5 gap-y-6 min-[390px]:gap-x-3 sm:gap-x-5 md:grid-cols-3 lg:gap-x-6 lg:gap-y-8 xl:grid-cols-4';
 
 export function ProductGrid({
   items,

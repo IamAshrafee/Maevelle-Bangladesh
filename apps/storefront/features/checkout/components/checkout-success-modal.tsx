@@ -70,7 +70,7 @@ export function CheckoutSuccessModal({
           <div className="my-1 h-px w-full bg-border-subtle" />
           <div className="flex justify-between items-baseline">
             <span className="font-semibold text-on-surface">Total BDT:</span>
-            <span className="font-mono text-base font-bold text-primary tabular-nums">
+            <span className="text-base font-bold text-primary tabular-nums">
               {orderSummary.totalFormatted}
             </span>
           </div>

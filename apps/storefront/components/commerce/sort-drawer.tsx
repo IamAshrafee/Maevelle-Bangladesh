@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { type ComponentType, useEffect, useRef, useState } from 'react';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { cx } from '@/components/ui/classnames';
 import {
@@ -9,6 +9,7 @@ import {
   CheckIcon,
   ClockIcon,
   FlameIcon,
+  type IconProps,
   RotateCcwIcon,
   SparklesIcon,
   StarIcon,
@@ -16,126 +17,178 @@ import {
 
 export type SortOption = 'featured' | 'newest' | 'popular' | 'price_asc' | 'price_desc' | 'rating';
 
-export type SortDrawerProps = {
+export type SortDrawerOption<T extends string = SortOption> = {
+  readonly badge?: string;
+  readonly icon: ComponentType<IconProps>;
+  readonly id: T;
+  readonly subtitle: string;
+  readonly title: string;
+};
+
+export type SortDrawerProps<T extends string = SortOption> = {
   isOpen: boolean;
-  itemCount?: number;
+  itemCount?: number | undefined;
   onClose: () => void;
-  onSelectSort: (option: SortOption) => void;
-  selectedSort: SortOption;
+  onSelectSort: (option: T) => void;
+  options?: readonly SortDrawerOption<T>[];
+  resetValue?: T | undefined;
+  selectedSort: T;
+  showReset?: boolean;
+  title?: string;
   vaultSubtitle?: string;
 };
 
-const sortOptions = [
+const defaultSortOptions: readonly SortDrawerOption<SortOption>[] = [
   {
-    id: 'featured' as SortOption,
+    id: 'featured',
     title: 'Featured & Curated',
     subtitle: 'Curated highlights & staff favorites',
     icon: SparklesIcon,
   },
   {
-    id: 'newest' as SortOption,
+    id: 'newest',
     title: 'Newest Arrivals',
     subtitle: 'Latest additions to our collection',
     icon: ClockIcon,
   },
   {
-    id: 'popular' as SortOption,
+    id: 'popular',
     title: 'Most Popular',
     subtitle: 'Most loved by our customers across Bangladesh',
     badge: 'Trending',
     icon: FlameIcon,
   },
   {
-    id: 'price_asc' as SortOption,
+    id: 'price_asc',
     title: 'Price: Low to High',
     subtitle: 'Affordable finds first',
     icon: ArrowUpIcon,
   },
   {
-    id: 'price_desc' as SortOption,
+    id: 'price_desc',
     title: 'Price: High to Low',
     subtitle: 'Fine statement pieces first',
     icon: ArrowDownIcon,
   },
   {
-    id: 'rating' as SortOption,
+    id: 'rating',
     title: 'Customer Rating',
     subtitle: 'Top-reviewed with 4.8★ and above',
     icon: StarIcon,
   },
 ];
 
-export function SortDrawer({
+export function SortDrawer<T extends string = SortOption>({
   isOpen,
-  itemCount = 48,
+  itemCount,
   onClose,
   onSelectSort,
-  selectedSort = 'popular',
+  options,
+  resetValue,
+  selectedSort,
+  showReset = true,
+  title = 'Sort Collection',
   vaultSubtitle = 'Curated Collection',
-}: SortDrawerProps) {
-  const [activeSort, setActiveSort] = useState<SortOption>(selectedSort);
+}: SortDrawerProps<T>) {
+  const resolvedOptions = (options ?? defaultSortOptions) as readonly SortDrawerOption<T>[];
+  const effectiveReset = (resetValue ?? resolvedOptions[0]?.id) as T | undefined;
+  const [activeSort, setActiveSort] = useState<T>(selectedSort);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Sync state when opened
   useEffect(() => {
     setActiveSort(selectedSort);
   }, [selectedSort, isOpen]);
 
-  const handleSelect = (optionId: SortOption) => {
+  // Clear pending close timeout on unmount or close so stale callbacks never fire
+  useEffect(() => {
+    if (!isOpen && closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    return () => {
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
+  }, [isOpen]);
+
+  const scheduleClose = () => {
+    if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = setTimeout(() => {
+      closeTimerRef.current = null;
+      onClose();
+    }, 180);
+  };
+
+  const handleSelect = (optionId: T) => {
     setActiveSort(optionId);
     onSelectSort(optionId);
-    // Tactile auto-close after 200ms so the user sees the visual selection confirmation
-    setTimeout(() => {
-      onClose();
-    }, 200);
+    // Brief tactile delay so the user sees the selection confirmation before closing
+    scheduleClose();
   };
 
   const handleReset = () => {
-    setActiveSort('featured');
-    onSelectSort('featured');
-    setTimeout(() => {
-      onClose();
-    }, 200);
+    if (effectiveReset === undefined) return;
+    setActiveSort(effectiveReset);
+    onSelectSort(effectiveReset);
+    scheduleClose();
   };
+
+  const subtitle =
+    itemCount !== undefined
+      ? `${itemCount.toLocaleString('en-BD')} ${itemCount === 1 ? 'piece' : 'pieces'} · ${vaultSubtitle}`
+      : vaultSubtitle;
 
   return (
     <BottomSheet
       className="sm:max-w-lg"
       footer={
-        <button
-          className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-surface-container-low font-label-md text-label-md font-medium text-on-surface transition-colors hover:bg-surface-container active:scale-98 cursor-pointer"
-          onClick={handleReset}
-          type="button"
-        >
-          <RotateCcwIcon className="text-on-surface-variant" size={16} />
-          <span>Reset to Default</span>
-        </button>
+        showReset && effectiveReset !== undefined ? (
+          <button
+            className="flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-surface-container-low font-label-md text-label-md font-semibold text-on-surface transition-[background-color,transform] duration-150 ease-maevelle hover:bg-surface-container active:scale-98 motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            onClick={handleReset}
+            type="button"
+          >
+            <RotateCcwIcon className="text-on-surface-variant" size={16} />
+            <span>Reset to Default</span>
+          </button>
+        ) : undefined
       }
       isOpen={isOpen}
       onClose={onClose}
-      subtitle={`${itemCount} Items · ${vaultSubtitle}`}
-      title="Sort Collection"
+      subtitle={subtitle}
+      title={title}
     >
       {/* Scrollable Options List */}
-      <div className="divide-y divide-surface-container/60 overflow-y-auto py-2">
-        {sortOptions.map((opt) => {
+      <div
+        aria-label={title}
+        className="divide-y divide-border-subtle/70 overflow-y-auto py-2"
+        role="radiogroup"
+      >
+        {resolvedOptions.map((opt) => {
           const isSelected = activeSort === opt.id;
           const Icon = opt.icon;
 
           return (
-            <label
+            <button
+              aria-checked={isSelected}
               className={cx(
-                'group flex cursor-pointer items-center justify-between px-4 py-3.5 transition-colors select-none',
+                'group flex w-full cursor-pointer items-center justify-between px-4 py-3.5 text-left transition-colors duration-150 ease-maevelle select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus sm:px-6',
                 isSelected
-                  ? 'bg-primary-fixed/20 hover:bg-primary-fixed/30'
+                  ? 'bg-primary-fixed/25 hover:bg-primary-fixed/35'
                   : 'hover:bg-surface-container-low',
               )}
               key={opt.id}
               onClick={() => handleSelect(opt.id)}
+              role="radio"
+              type="button"
             >
-              <div className="flex items-center gap-3">
+              <div className="flex min-w-0 items-center gap-3">
                 <div
                   className={cx(
-                    'flex size-9 shrink-0 items-center justify-center rounded-full transition-colors',
+                    'flex size-9 shrink-0 items-center justify-center rounded-full transition-colors duration-150',
                     isSelected
                       ? 'bg-primary/10 text-primary'
                       : 'bg-surface-container text-on-surface-variant group-hover:text-primary',
@@ -143,8 +196,8 @@ export function SortDrawer({
                 >
                   <Icon size={18} />
                 </div>
-                <div className="flex flex-col">
-                  <div className="flex items-center gap-2">
+                <div className="flex min-w-0 flex-col">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span
                       className={cx(
                         'font-headline-sm text-body-md transition-colors',
@@ -175,7 +228,7 @@ export function SortDrawer({
               ) : (
                 <div className="flex size-5 shrink-0 items-center justify-center rounded-full border border-outline-variant bg-transparent transition-colors group-hover:border-primary/40" />
               )}
-            </label>
+            </button>
           );
         })}
       </div>

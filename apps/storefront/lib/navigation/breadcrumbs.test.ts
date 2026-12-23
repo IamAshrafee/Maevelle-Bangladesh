@@ -4,14 +4,14 @@ import type { StorefrontCategoryDto } from '@maevelle/contracts';
 import { buildProductBreadcrumbs } from './breadcrumbs';
 
 describe('buildProductBreadcrumbs', () => {
-  it('builds a fallback trail starting from Shop All when no category is specified', () => {
+  it('builds a fallback trail starting from All Pieces when no category is specified', () => {
     const crumbs = buildProductBreadcrumbs({
       title: 'Silk Velvet Scrunchie',
       handle: 'silk-velvet-scrunchie',
     });
 
     expect(crumbs).toEqual([
-      { label: 'Shop All', href: '/shop' },
+      { label: 'All Pieces', href: '/shop' },
       { label: 'Silk Velvet Scrunchie', current: true },
     ]);
   });

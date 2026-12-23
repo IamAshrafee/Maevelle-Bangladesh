@@ -12,7 +12,7 @@ export function StorefrontBottomControls() {
   const pathname = usePathname();
   const controls = useRef<HTMLDivElement>(null);
   const updateClearance = useRef<(() => void) | null>(null);
-  const productPage = pathname?.startsWith('/products/');
+  const hasStickyMobileBar = pathname?.startsWith('/products/') || pathname === '/cart';
 
   useEffect(() => {
     const dock = controls.current;
@@ -78,7 +78,7 @@ export function StorefrontBottomControls() {
       <div
         className={cx(
           'pointer-events-none fixed inset-x-0 z-40 flex flex-col gap-2 lg:bottom-6',
-          productPage
+          hasStickyMobileBar
             ? 'bottom-[calc(5rem+env(safe-area-inset-bottom))]'
             : 'bottom-[max(0.75rem,env(safe-area-inset-bottom))]',
         )}

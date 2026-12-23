@@ -1,203 +1,327 @@
 'use client';
 
 import Link from 'next/link';
-import { ShoppingBagIcon } from '@/components/ui/icons';
+import { useEffect, useId, useRef } from 'react';
+import { Container } from '@/components/layout/container';
+import { ActivityBar } from '@/components/ui/activity-bar';
+import { ArrowLeftIcon, ShoppingBagIcon } from '@/components/ui/icons';
+import {
+  catalogPrimaryPillLinkStyle,
+  catalogQuietLinkStyle,
+  formatPieceCount,
+} from '@/features/catalog/components/listing-layout';
+import { formatMoney } from '@/lib/format/money';
+import { cartStore } from '../browser-runtime';
+import { firstProblemLineIndex } from '../checkout-readiness';
+import { isTransientCartIssue } from '../errors';
+import { cartIsBusy, confirmedCartCount } from '../types';
+import { useCartSnapshot } from '../use-cart';
+import { useCartCouponAnchor } from '../use-cart-coupon-anchor';
+import { useCartObservation } from '../use-cart-observation';
+import { CartCheckout, CartCheckoutMobileNotice, CartCheckoutScope } from './cart-checkout';
 import { CartClearAction } from './cart-clear-action';
 import { CartLine } from './cart-line';
 import { CartLoading } from './cart-loading';
 import { CartSummary } from './cart-summary';
-import { cartIsBusy, confirmedCartCount } from '../types';
-import { useEffect, useId } from 'react';
-import { cartStore } from '../browser-runtime';
-import { isTransientCartIssue } from '../errors';
-import { useCartObservation } from '../use-cart-observation';
-import { useCartSnapshot } from '../use-cart';
-import { formatMoney } from '@/lib/format/money';
-import { useCartCouponAnchor } from '../use-cart-coupon-anchor';
-import { firstProblemLineIndex } from '../checkout-readiness';
 
 export function CartPageView() {
   const snapshot = useCartSnapshot();
   const itemPrefix = useId();
+  const mainRef = useRef<HTMLElement>(null);
+  const mobileBarRef = useRef<HTMLDivElement>(null);
   useCartObservation(snapshot.owner, 'PAGE', true);
   useEffect(() => {
     void cartStore.refresh().catch(() => undefined);
   }, []);
+
   const cart = snapshot.confirmed;
   const cartContext = cart?.ownerContext;
   useCartCouponAnchor(cartContext);
   const busy = cartIsBusy(snapshot);
+  const isChecking =
+    snapshot.sync === 'refreshing' ||
+    snapshot.sync === 'pending' ||
+    snapshot.sync === 'resetting';
   const hasCriticalIssue = Boolean(snapshot.issue && !isTransientCartIssue(snapshot.issue));
   const loading = snapshot.mode === 'loading' || snapshot.mode === 'idle';
   const empty = !cart?.lines.length && !cart?.appliedCoupons.length;
+  const itemCount = confirmedCartCount(snapshot);
+  const hasLines = Boolean(cart && cart.lines.length > 0);
   const firstIssueIndex = firstProblemLineIndex(cart);
   const firstIssueId = firstIssueIndex >= 0 ? `${itemPrefix}-line-${firstIssueIndex}` : undefined;
   const reviewMessage = () => document.getElementById('cart-feedback')?.focus();
 
-  return (
-    <main className="mx-auto min-h-[60vh] max-w-7xl px-4 py-6 sm:px-6 sm:py-10">
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-4">
-        <div>
-          <h1
-            id="cart-heading"
-            tabIndex={-1}
-            className="font-serif text-3xl font-semibold text-on-surface"
-          >
-            {snapshot.owner === 'account' ? 'Your account bag' : 'Your shopping bag'}
-          </h1>
-          {cart && (
-            <p className="mt-1 text-sm text-on-surface-variant">
-              Items in bag · {confirmedCartCount(snapshot)}
-            </p>
-          )}
-        </div>
-      </header>
+  // Keep bottom clearance synchronized with the actual mobile sticky bar height.
+  useEffect(() => {
+    const main = mainRef.current;
+    const bar = mobileBarRef.current;
+    if (!main || !bar || !hasLines) {
+      main?.style.removeProperty('--cart-bar-height');
+      return;
+    }
+    const sync = () => {
+      main.style.setProperty('--cart-bar-height', `${Math.ceil(bar.getBoundingClientRect().height)}px`);
+    };
+    sync();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(sync);
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      main.style.removeProperty('--cart-bar-height');
+    };
+  }, [hasLines]);
 
-      {cart && snapshot.sync === 'refreshing' && (
-        <p role="status" className="mb-4 text-sm text-on-surface-variant">
-          Checking latest prices and stock…
-        </p>
-      )}
-
-      {hasCriticalIssue && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-container-low px-4 py-2 text-sm">
-          <span>
-            {cart
-              ? 'Showing your last saved bag. Prices or stock may have changed.'
-              : 'Please check the bag message before continuing.'}
-          </span>
-          <button
-            type="button"
-            className="min-h-11 font-semibold text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-            onClick={reviewMessage}
-          >
-            Review bag message
-          </button>
-        </div>
-      )}
-
-      {snapshot.owner === 'account' && (
-        <aside className="mb-6 flex flex-wrap items-center justify-between gap-x-4 rounded-2xl border border-border-subtle px-4 py-2 sm:px-6">
-          <p className="text-sm text-on-surface-variant">
-            Your selections are saved to this account.
-          </p>
-          <Link
-            href="/cart/merge"
-            className="inline-flex min-h-12 items-center font-semibold text-primary underline underline-offset-4"
-          >
-            Review guest bags
-          </Link>
-        </aside>
-      )}
-
-      {cart && cart.lines.length > 0 && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-border-subtle bg-surface-container-lowest px-4 py-3 lg:hidden">
-          <div className="text-sm">
-            <p className="text-on-surface-variant">
-              {hasCriticalIssue ? 'Last confirmed merchandise total' : 'Merchandise total'}
-            </p>
-            <p className="font-semibold tabular-nums">
-              {formatMoney(cart.merchandiseNet, cart.currency)}
-            </p>
+  const content = (
+    <>
+      <Container
+        className={
+          hasLines
+            ? 'py-5 pb-[calc(var(--cart-bar-height,5.5rem)+1.5rem)] sm:py-8 md:py-10 lg:pb-10'
+            : 'py-5 sm:py-8 md:py-10'
+        }
+      >
+        <header className="relative mb-5 border-b border-border-subtle pb-4 sm:mb-7 sm:pb-5">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <h1
+                id="cart-heading"
+                tabIndex={-1}
+                className="font-serif text-[1.75rem] leading-[1.15] font-semibold tracking-[-0.02em] text-on-surface outline-none sm:text-[2.25rem]"
+              >
+                {snapshot.owner === 'account' ? 'Your account bag' : 'Your shopping bag'}
+              </h1>
+              {cart && itemCount !== null && (
+                <p className="text-body-sm tabular-nums text-on-surface-variant">
+                  {formatPieceCount(itemCount)} in bag
+                </p>
+              )}
+            </div>
+            {snapshot.owner === 'account' && (
+              <Link
+                href="/cart/merge"
+                className="inline-flex min-h-10 shrink-0 items-center rounded-full bg-surface-container-low px-4 text-label-md font-semibold text-on-surface transition-colors duration-150 hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              >
+                Review guest bags
+              </Link>
+            )}
           </div>
-          <a
-            href="#bag-summary"
-            className="inline-flex min-h-12 items-center font-semibold text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-          >
-            Review total &amp; checkout
-          </a>
-        </div>
-      )}
-
-      {loading && !cart ? (
-        <CartLoading />
-      ) : empty ? (
-        <section className="mx-auto max-w-lg space-y-4 rounded-2xl border border-border-subtle bg-surface-container-lowest p-6 text-center sm:p-10">
-          <span className="mx-auto flex size-14 items-center justify-center rounded-full bg-primary-subtle text-primary">
-            <ShoppingBagIcon size={26} />
-          </span>
-          <p className="text-on-surface-variant" role={loading ? 'status' : undefined}>
-            {loading
-              ? 'Loading your bag…'
-              : hasCriticalIssue
-                ? "Couldn't load your bag right now. Please check the message above."
-                : cart || snapshot.mode === 'empty'
-                  ? 'Your bag is empty.'
-                  : "Your bag isn't available right now."}
-          </p>
-          {!loading && !hasCriticalIssue && (cart || snapshot.mode === 'empty') && (
-            <Link
-              className="inline-flex min-h-12 items-center font-semibold text-primary underline underline-offset-4"
-              href="/shop"
-            >
-              Continue shopping
-            </Link>
+          {snapshot.owner === 'account' && (
+            <p className="mt-1.5 text-caption text-on-surface-variant">
+              Your selections are saved to this account.
+            </p>
           )}
-          {!loading && hasCriticalIssue && (
+          <ActivityBar
+            active={Boolean(cart && isChecking)}
+            activeLabel="Checking latest prices and stock…"
+            doneLabel="Bag prices and stock are up to date."
+          />
+        </header>
+
+        {hasCriticalIssue && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-warning-subtle px-4 py-3 text-body-sm text-warning-foreground">
+            <span>
+              {cart
+                ? 'Showing your last saved bag. Prices or stock may have changed.'
+                : 'Please check the bag message before continuing.'}
+            </span>
             <button
               type="button"
-              className="min-h-12 font-semibold text-primary underline underline-offset-4"
+              className="min-h-9 shrink-0 cursor-pointer rounded-full bg-surface-container-lowest px-4 text-label-sm font-semibold text-primary transition-colors hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
               onClick={reviewMessage}
             >
               Review bag message
             </button>
-          )}
-          {!loading && !hasCriticalIssue && !cart && snapshot.mode !== 'empty' && (
-            <button
-              type="button"
-              className="min-h-12 font-semibold text-primary underline underline-offset-4"
-              onClick={() => void cartStore.reconcile().catch(() => undefined)}
-            >
-              Check bag again
-            </button>
-          )}
-        </section>
-      ) : (
-        cart && (
-          <div
-            className="grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
-            key={cart.ownerContext}
-          >
-            <section
-              aria-label="Bag items"
-              className="min-w-0 divide-y divide-border-subtle rounded-2xl border border-border-subtle bg-surface-container-lowest px-4 sm:px-6"
-            >
-              <header className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <h2 className="font-serif text-xl font-semibold">Bag items</h2>
-                <CartClearAction />
-              </header>
-              {cart.lines.length ? (
-                cart.lines.map((line, index) => (
-                  <CartLine
-                    key={line.id}
-                    cart={cart}
-                    line={line}
-                    busy={busy}
-                    fallbackFocusId="cart-heading"
-                    focusId={`${itemPrefix}-line-${index}`}
-                    confirmationPlacement="bottom-sheet"
-                    layout="page"
-                    hasCartIssue={hasCriticalIssue}
-                    onReviewIssue={reviewMessage}
-                  />
-                ))
-              ) : (
-                <p className="py-4 text-sm text-on-surface-variant">
-                  Your bag has coupons but no items.
-                </p>
-              )}
-            </section>
-            <CartSummary
-              cart={cart}
-              busy={busy}
-              refreshing={snapshot.sync === 'refreshing'}
-              hasIssue={hasCriticalIssue}
-              onReviewIssue={reviewMessage}
-              firstIssueId={firstIssueId}
-            />
           </div>
-        )
+        )}
+
+        {loading && !cart ? (
+          <CartLoading />
+        ) : empty ? (
+          <section className="mx-auto flex max-w-md flex-col items-center space-y-4 rounded-3xl bg-surface-container-low/80 px-6 py-12 text-center sm:px-10 sm:py-14">
+            <span
+              aria-hidden="true"
+              className="flex size-14 items-center justify-center rounded-full bg-surface-container-lowest text-primary shadow-raised"
+            >
+              <ShoppingBagIcon size={26} />
+            </span>
+            <div className="space-y-1.5">
+              <h2 className="font-serif text-headline-lg font-semibold text-on-surface">
+                {loading
+                  ? 'Opening your bag'
+                  : hasCriticalIssue
+                    ? 'Bag temporarily unavailable'
+                    : cart || snapshot.mode === 'empty'
+                      ? 'Your bag is empty'
+                      : 'Check your bag'}
+              </h2>
+              <p
+                className="text-body-sm leading-relaxed text-on-surface-variant"
+                role={loading ? 'status' : undefined}
+              >
+                {loading
+                  ? 'Loading your bag…'
+                  : hasCriticalIssue
+                    ? "Couldn't load your bag right now. Please check the message above."
+                    : cart || snapshot.mode === 'empty'
+                      ? 'Your bag is empty. Explore the collection to add pieces you love.'
+                      : "Your bag isn't available right now."}
+              </p>
+            </div>
+            {!loading && !hasCriticalIssue && (cart || snapshot.mode === 'empty') && (
+              <div className="flex flex-col items-center gap-2.5 pt-1">
+                <Link className={catalogPrimaryPillLinkStyle} href="/shop">
+                  Explore all pieces
+                </Link>
+                <Link className={catalogQuietLinkStyle} href="/categories">
+                  Browse categories
+                </Link>
+              </div>
+            )}
+            {!loading && hasCriticalIssue && (
+              <button
+                type="button"
+                className="inline-flex min-h-11 cursor-pointer items-center rounded-full bg-primary px-6 text-label-md font-semibold text-white transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                onClick={reviewMessage}
+              >
+                Review bag message
+              </button>
+            )}
+            {!loading && !hasCriticalIssue && !cart && snapshot.mode !== 'empty' && (
+              <button
+                type="button"
+                className="inline-flex min-h-11 cursor-pointer items-center rounded-full bg-primary px-6 text-label-md font-semibold text-white transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                onClick={() => void cartStore.reconcile().catch(() => undefined)}
+              >
+                Check bag again
+              </button>
+            )}
+          </section>
+        ) : (
+          cart && (
+            <div
+              className="grid items-start gap-6 lg:grid-cols-12 lg:gap-8"
+              key={cart.ownerContext}
+            >
+              <div className="min-w-0 space-y-3 lg:col-span-8">
+                <section
+                  aria-label="Bag items"
+                  className="min-w-0 divide-y divide-border-subtle rounded-3xl border border-border-subtle bg-surface-container-lowest px-4 sm:px-6"
+                >
+                  <header className="flex items-baseline justify-between gap-4 py-3.5 sm:py-4 lg:grid lg:grid-cols-[minmax(0,1fr)_9.5rem_7.5rem]">
+                    <h2 className="font-serif text-xl font-semibold text-on-surface lg:font-sans lg:text-label-sm lg:font-semibold lg:tracking-[0.12em] lg:text-on-surface-variant lg:uppercase">
+                      Bag items
+                    </h2>
+                    <span
+                      aria-hidden="true"
+                      className="hidden text-label-sm font-semibold tracking-[0.12em] text-on-surface-variant uppercase lg:block"
+                    >
+                      Quantity
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className="hidden text-end text-label-sm font-semibold tracking-[0.12em] text-on-surface-variant uppercase lg:block"
+                    >
+                      Total
+                    </span>
+                    {itemCount !== null && (
+                      <span className="text-caption tabular-nums text-on-surface-variant lg:hidden">
+                        {formatPieceCount(itemCount)}
+                      </span>
+                    )}
+                  </header>
+                  {cart.lines.length ? (
+                    cart.lines.map((line, index) => (
+                      <CartLine
+                        key={line.id}
+                        cart={cart}
+                        line={line}
+                        busy={busy}
+                        eagerImage={index < 2}
+                        fallbackFocusId="cart-heading"
+                        focusId={`${itemPrefix}-line-${index}`}
+                        confirmationPlacement="bottom-sheet"
+                        layout="page"
+                        hasCartIssue={hasCriticalIssue}
+                        onReviewIssue={reviewMessage}
+                      />
+                    ))
+                  ) : (
+                    <p className="py-6 text-body-sm text-on-surface-variant">
+                      Your bag has coupons but no items.
+                    </p>
+                  )}
+                </section>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+                  <Link
+                    className="inline-flex min-h-9 items-center gap-1.5 text-label-md font-semibold text-primary transition-colors hover:text-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                    href="/shop"
+                  >
+                    <ArrowLeftIcon aria-hidden="true" size={15} />
+                    <span>Continue shopping</span>
+                  </Link>
+                  <CartClearAction />
+                </div>
+              </div>
+
+              <CartSummary
+                cart={cart}
+                busy={busy}
+                refreshing={snapshot.sync === 'refreshing'}
+                hasIssue={hasCriticalIssue}
+                hideCheckoutOnMobile={hasLines}
+                onReviewIssue={reviewMessage}
+                firstIssueId={firstIssueId}
+              />
+            </div>
+          )
+        )}
+      </Container>
+
+      {hasLines && cart && (
+        <div
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-border-subtle bg-surface/95 px-gutter pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] shadow-floating backdrop-blur-md sm:px-gutter-desktop lg:hidden"
+          ref={mobileBarRef}
+        >
+          <div className="mx-auto max-w-storefront space-y-1.5">
+            <CartCheckoutMobileNotice onReviewIssue={reviewMessage} />
+            <div className="flex items-center justify-between gap-3 sm:gap-4">
+              <div className="min-w-0">
+                <div className="flex items-baseline gap-2">
+                  <span className="truncate text-caption text-on-surface-variant">
+                    {hasCriticalIssue ? 'Last confirmed merchandise total' : 'Merchandise total'}
+                  </span>
+                  <a
+                    href="#bag-summary"
+                    className="shrink-0 text-caption font-semibold text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                  >
+                    Details
+                  </a>
+                </div>
+                <p className="text-price-md font-semibold leading-tight tabular-nums text-on-surface">
+                  {formatMoney(cart.merchandiseNet, cart.currency)}
+                </p>
+              </div>
+              <CartCheckout
+                cart={cart}
+                busy={busy}
+                compact
+                refreshing={snapshot.sync === 'refreshing'}
+                hasIssue={hasCriticalIssue}
+                onReviewIssue={reviewMessage}
+                firstIssueId={firstIssueId}
+              />
+            </div>
+          </div>
+        </div>
       )}
+    </>
+  );
+
+  return (
+    <main className="min-h-[60vh] bg-surface" ref={mainRef}>
+      {hasLines ? <CartCheckoutScope>{content}</CartCheckoutScope> : content}
     </main>
   );
 }

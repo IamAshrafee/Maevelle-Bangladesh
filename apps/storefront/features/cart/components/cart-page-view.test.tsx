@@ -1,3 +1,4 @@
+import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { EMPTY_CART_SNAPSHOT } from '../types';
@@ -7,6 +8,11 @@ vi.mock('../use-cart', () => ({ useCartSnapshot: () => snapshot.current }));
 vi.mock('../use-cart-observation', () => ({ useCartObservation: () => undefined }));
 vi.mock('../browser-runtime', () => ({ cartStore: { refresh: vi.fn(), reconcile: vi.fn() } }));
 vi.mock('./cart-clear-action', () => ({ CartClearAction: () => <button>Clear bag</button> }));
+vi.mock('./cart-checkout', () => ({
+  CartCheckout: () => <button>Checkout</button>,
+  CartCheckoutMobileNotice: () => null,
+  CartCheckoutScope: ({ children }: { children: React.ReactNode }) => children,
+}));
 vi.mock('./cart-line', () => ({ CartLine: () => <div>Item</div> }));
 vi.mock('./cart-summary', () => ({ CartSummary: () => <aside id="bag-summary">Summary</aside> }));
 
@@ -35,7 +41,7 @@ describe('full bag mobile states', () => {
       issue: { code: 'NETWORK_UNAVAILABLE', message: 'Try again', recovery: 'refresh', retryAt: 0 },
     };
     const html = renderToStaticMarkup(<CartPageView />);
-    expect(html).toContain('Your bag could not be checked.');
+    expect(html).toContain('Couldn&#x27;t load your bag right now.');
     expect(html).toContain('Review bag message');
     expect(html).not.toContain('Your bag is empty.');
   });
@@ -75,7 +81,7 @@ describe('full bag mobile states', () => {
       },
     };
     const html = renderToStaticMarkup(<CartPageView />);
-    expect(html).toContain('Checking your bag for the latest prices and availability');
+    expect(html).toContain('Checking latest prices and stock…');
     expect(html).toContain('Item');
     expect(html).not.toContain('Your bag is empty.');
   });

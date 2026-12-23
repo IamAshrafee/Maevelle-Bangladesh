@@ -60,5 +60,23 @@ describe('storefront design tokens', () => {
     expect(theme).toContain('@theme inline');
     expect(theme).toContain('--font-bangla:');
     expect(theme).toContain('var(--font-noto-bengali)');
+    for (const token of [
+      '--font-sans:',
+      '--font-serif:',
+      '--font-headline-md:',
+      '--font-headline-sm:',
+      '--font-body-lg:',
+      '--font-body-md:',
+      '--font-body-sm:',
+      '--font-price-lg:',
+      '--font-price-md:',
+      '--font-label-md:',
+      '--font-label-sm:',
+    ]) {
+      const match = theme.match(new RegExp(`${token}[\\s\\S]*?;`));
+      expect(match?.[0], `${token} should fall back to Noto Sans Bengali for ৳ and Bangla`).toContain(
+        'var(--font-noto-bengali)',
+      );
+    }
   });
 });

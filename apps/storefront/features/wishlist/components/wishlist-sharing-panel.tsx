@@ -2,10 +2,23 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { WishlistShareCreatedDto } from '@maevelle/contracts';
+import { Money } from '@/components/commerce/price';
+import { Container } from '@/components/layout/container';
 import { Button } from '@/components/ui/button';
-import { Checkbox, Radio } from '@/components/ui/selection-control';
-import { Select } from '@/components/ui/select';
+import { CategoryPill } from '@/components/ui/chip';
+import { cx } from '@/components/ui/classnames';
+import {
+  ArrowLeftIcon,
+  CheckIcon,
+  CopyIcon,
+  GridIcon,
+  HeartIcon,
+  ShareIcon,
+  WhatsAppIcon,
+} from '@/components/ui/icons';
 import { requestStorefrontClient, StorefrontClientApiError } from '@/lib/api/client/http';
+import { emitWishlistObservation } from '@/lib/analytics/wishlist-telemetry';
+import { publicMediaPath } from '@/lib/media/url';
 import type { WishlistItem } from '../types';
 import {
   accountPendingKey,
@@ -25,7 +38,14 @@ import {
 } from '../share-client';
 import { AccountShareHistory } from './account-share-history';
 import { GuestShareHistory } from './guest-share-history';
-import { emitWishlistObservation } from '@/lib/analytics/wishlist-telemetry';
+
+const EXPIRY_OPTIONS = [7, 30, 60, 90] as const;
+
+export type WishlistSharePickerItem = WishlistItem & {
+  readonly imageAssetId?: string | null;
+  readonly previewImageUrl?: string | null;
+  readonly previewPrice?: string | null;
+};
 
 export function WishlistSharingPanel({
   items,
@@ -36,7 +56,7 @@ export function WishlistSharingPanel({
   loadingMore,
   onLoadMore,
 }: {
-  items: readonly WishlistItem[];
+  items: readonly WishlistSharePickerItem[];
   mode: 'guest' | 'account';
   ownerPartition: string | null;
   onBack?: () => void;
@@ -46,30 +66,45 @@ export function WishlistSharingPanel({
 }) {
   const [selection, setSelection] = useState<'all' | 'selected'>('all');
   const [selected, setSelected] = useState<string[]>([]);
-  const [days, setDays] = useState(30);
+  const [days, setDays] = useState<number>(30);
   const [pending, setPending] = useState<PendingShare | null>(null);
   const [result, setResult] = useState<WishlistShareCreatedDto | null>(null);
+  const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [revision, setRevision] = useState(0);
   const epoch = useRef(0);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const backButtonRef = useRef<HTMLButtonElement>(null);
   const shareAllControl = useRef<HTMLInputElement>(null);
   const selectedDetails = useRef(
     new Map<string, { productId: string; preferredVariantId: string | null }>(),
   );
   const owner = mode === 'account' ? ownerPartition : 'guest';
+
   useEffect(() => {
     void emitWishlistObservation({
       name: 'WISHLIST_SHARE_OPENED',
       mode: mode === 'account' ? 'ACCOUNT' : 'GUEST',
     });
+    // Move focus without triggering an automatic viewport scroll jump.
+    backButtonRef.current?.focus({ preventScroll: true });
   }, [mode]);
+
+  useEffect(
+    () => () => {
+      if (copiedTimer.current) clearTimeout(copiedTimer.current);
+    },
+    [],
+  );
+
   useEffect(() => {
     epoch.current++;
     selectedDetails.current.clear();
     setSelected([]);
     setSelection('all');
     setResult(null);
+    setCopied(false);
     setMessage('');
     setDays(30);
     try {
@@ -81,7 +116,9 @@ export function WishlistSharingPanel({
             : null;
       const stored = key
         ? (JSON.parse((mode === 'guest' ? localStorage : sessionStorage).getItem(key) ?? 'null') as
-            PendingShare | { operationId: string; expiresAt: string; selection: string } | null)
+            | PendingShare
+            | { operationId: string; expiresAt: string; selection: string }
+            | null)
         : null;
       if (stored && 'request' in stored && stored.owner === owner) {
         for (const item of stored.request.items)
@@ -125,6 +162,7 @@ export function WishlistSharingPanel({
       epoch.current++;
     };
   }, [mode, owner, ownerPartition]);
+
   const key =
     mode === 'guest'
       ? GUEST_PENDING_KEY
@@ -132,6 +170,7 @@ export function WishlistSharingPanel({
         ? accountPendingKey(ownerPartition)
         : null;
   const storage = mode === 'guest' ? 'local' : 'session';
+
   function clearPending() {
     if (key)
       try {
@@ -141,6 +180,7 @@ export function WishlistSharingPanel({
       }
     setPending(null);
   }
+
   function changeIntent(nextSelection: 'all' | 'selected', ids = selected, nextDays = days) {
     if (pending) {
       setMessage(
@@ -157,6 +197,7 @@ export function WishlistSharingPanel({
     setSelected(ids);
     setDays(nextDays);
     setResult(null);
+    setCopied(false);
     for (const item of items)
       if (ids.includes(item.id))
         selectedDetails.current.set(item.id, {
@@ -166,6 +207,7 @@ export function WishlistSharingPanel({
     for (const id of selectedDetails.current.keys())
       if (!ids.includes(id)) selectedDetails.current.delete(id);
   }
+
   async function create() {
     if (!owner || busy) return;
     const chosen = selected;
@@ -241,7 +283,7 @@ export function WishlistSharingPanel({
       clearPending();
       setRevision((value) => value + 1);
       setMessage(
-        `Collection created with ${created.itemCount} ${created.itemCount === 1 ? 'piece' : 'pieces'}. This is a fixed selection; later wishlist changes stay private.`,
+        `Collection created with ${created.itemCount} ${created.itemCount === 1 ? 'piece' : 'pieces'}. Later wishlist changes stay private.`,
       );
     } catch (error) {
       if (current === epoch.current) {
@@ -256,55 +298,97 @@ export function WishlistSharingPanel({
       if (current === epoch.current) setBusy(false);
     }
   }
+
+  const handleCopyResult = () => {
+    if (!result) return;
+    void emitWishlistObservation({
+      name: 'WISHLIST_COPY_ATTEMPTED',
+      mode: mode === 'account' ? 'ACCOUNT' : 'GUEST',
+    });
+    void copyPublicLink(result.viewToken)
+      .then(() => {
+        setCopied(true);
+        setMessage('Link copied to clipboard.');
+        if (copiedTimer.current) clearTimeout(copiedTimer.current);
+        copiedTimer.current = setTimeout(() => setCopied(false), 2500);
+        void emitWishlistObservation({
+          name: 'WISHLIST_COPY_SUCCEEDED',
+          mode: mode === 'account' ? 'ACCOUNT' : 'GUEST',
+        });
+      })
+      .catch(() => setMessage('Could not copy the link. Try device sharing.'));
+  };
+
+  const maxSelect = Math.min(items.length, 100);
+  const allLoadedSelected = maxSelect > 0 && selected.length >= maxSelect;
+
   return (
-    <section
-      aria-labelledby="wishlist-sharing-title"
-      className="mx-auto w-full max-w-7xl px-4 pb-12 pt-5 sm:px-6 lg:pt-8"
-    >
-      <div className="rounded-2xl border border-border/50 bg-surface-container-lowest p-5 shadow-xs sm:p-7">
-        {onBack ? (
-          <Button autoFocus className="mb-4" onClick={onBack} variant="ghost">
-            ← Back to wishlist
-          </Button>
-        ) : null}
-        <h2 className="font-serif text-2xl font-semibold text-primary" id="wishlist-sharing-title">
-          Share your favorites
-        </h2>
-        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-on-surface-variant">
-          Create a collection from your saved pieces. Anyone with its link can view it until it
-          expires or you revoke it. Later changes to your private wishlist stay private.
-        </p>
-        {result ? (
-          <div
-            className="mt-6 rounded-xl border border-primary/30 bg-primary-subtle p-4"
-            role="status"
-          >
-            <h3 className="font-serif text-xl text-on-surface">Your collection is ready</h3>
-            <p className="mt-1 text-sm text-on-surface-variant">
-              {result.itemCount} pieces · Expires {new Date(result.expiresAt).toLocaleString()}
+    <Container className="py-6 sm:py-8 md:py-10">
+      <section aria-labelledby="wishlist-sharing-title" className="max-w-3xl space-y-8">
+        <header className="space-y-3 border-b border-border-subtle pb-6">
+          {onBack ? (
+            <button
+              className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full bg-surface-container-low px-3.5 text-label-md font-semibold text-on-surface transition-colors duration-150 hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              onClick={onBack}
+              ref={backButtonRef}
+              type="button"
+            >
+              <ArrowLeftIcon aria-hidden="true" size={15} />
+              <span>Back to wishlist</span>
+            </button>
+          ) : null}
+          <div className="space-y-1.5">
+            <h1
+              className="font-serif text-[1.875rem] leading-[1.14] font-semibold tracking-[-0.02em] text-on-surface sm:text-[2.25rem]"
+              id="wishlist-sharing-title"
+            >
+              Share your favorites
+            </h1>
+            <p className="max-w-2xl text-body-md leading-relaxed text-on-surface-variant">
+              Create a private snapshot link from your saved pieces. Anyone with the link can view
+              it until it expires or you revoke it. Later wishlist edits stay private.
             </p>
-            <div className="mt-4 flex flex-wrap gap-2">
+          </div>
+        </header>
+
+        {result ? (
+          <div className="space-y-5 rounded-3xl bg-primary-fixed/30 p-5 sm:p-7" role="status">
+            <div className="space-y-1">
+              <p className="text-label-sm font-semibold tracking-[0.12em] text-primary uppercase">
+                Link ready
+              </p>
+              <h2 className="font-serif text-headline-lg font-semibold text-on-surface">
+                Your collection is ready to share
+              </h2>
+              <p className="text-body-sm tabular-nums text-on-surface-variant">
+                {result.itemCount} {result.itemCount === 1 ? 'piece' : 'pieces'} · Expires{' '}
+                {new Date(result.expiresAt).toLocaleDateString()}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 rounded-full bg-surface-container-lowest py-1.5 pl-4 pr-1.5">
+              <span className="min-w-0 flex-1 truncate text-body-sm text-on-surface-variant">
+                {shareUrl(result.viewToken)}
+              </span>
               <Button
                 autoFocus
-                onClick={() => {
-                  void emitWishlistObservation({
-                    name: 'WISHLIST_COPY_ATTEMPTED',
-                    mode: mode === 'account' ? 'ACCOUNT' : 'GUEST',
-                  });
-                  void copyPublicLink(result.viewToken)
-                    .then(() => {
-                      setMessage('Link copied.');
-                      void emitWishlistObservation({
-                        name: 'WISHLIST_COPY_SUCCEEDED',
-                        mode: mode === 'account' ? 'ACCOUNT' : 'GUEST',
-                      });
-                    })
-                    .catch(() => setMessage('Could not copy the link. Try device sharing.'));
-                }}
+                className="shrink-0 rounded-full px-5"
+                onClick={handleCopyResult}
+                size="sm"
+                variant="primary"
               >
-                Copy link
+                {copied ? (
+                  <CheckIcon aria-hidden="true" size={15} />
+                ) : (
+                  <CopyIcon aria-hidden="true" size={15} />
+                )}
+                <span>{copied ? 'Copied' : 'Copy'}</span>
               </Button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
               <Button
+                className="rounded-full px-5"
                 onClick={() => {
                   void emitWishlistObservation({
                     name: 'WISHLIST_NATIVE_SHARE_INVOKED',
@@ -315,12 +399,13 @@ export function WishlistSharingPanel({
                       setMessage(shareError(error));
                   });
                 }}
-                variant="outline"
+                variant="tonal"
               >
-                Device share
+                <ShareIcon aria-hidden="true" size={15} />
+                <span>Device share</span>
               </Button>
               <a
-                className="inline-flex min-h-9 items-center px-2 text-xs text-primary underline"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-surface-container-lowest px-4 text-label-md font-semibold text-on-surface transition-colors duration-150 hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                 href={`https://wa.me/?text=${encodeURIComponent(`Here are some Maevelle favorites I thought you'd love. ${shareUrl(result.viewToken)}`)}`}
                 onClick={() => {
                   void emitWishlistObservation({
@@ -331,19 +416,28 @@ export function WishlistSharingPanel({
                 rel="noreferrer"
                 target="_blank"
               >
-                WhatsApp
+                <WhatsAppIcon aria-hidden="true" size={16} />
+                <span>WhatsApp</span>
               </a>
-              <Button
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4 border-t border-primary/15 pt-4 text-label-md">
+              <button
+                className="cursor-pointer font-semibold text-primary underline underline-offset-4 transition-colors hover:text-primary-hover"
                 onClick={() => {
                   setResult(null);
+                  setCopied(false);
                   setMessage('');
-                  window.requestAnimationFrame(() => shareAllControl.current?.focus());
+                  window.requestAnimationFrame(() =>
+                    shareAllControl.current?.focus({ preventScroll: true }),
+                  );
                 }}
-                variant="ghost"
+                type="button"
               >
-                Create another
-              </Button>
-              <Button
+                Create another link
+              </button>
+              <button
+                className="cursor-pointer font-semibold text-on-surface-variant underline underline-offset-4 transition-colors hover:text-primary"
                 onClick={() =>
                   document
                     .getElementById(
@@ -356,109 +450,272 @@ export function WishlistSharingPanel({
                       block: 'start',
                     })
                 }
-                variant="ghost"
+                type="button"
               >
-                Manage link
-              </Button>
+                Manage links below
+              </button>
             </div>
           </div>
         ) : (
-          <>
-            <fieldset className="mt-6">
-              <legend className="font-label-md text-sm font-semibold text-on-surface">
+          <div className="space-y-7 rounded-3xl bg-surface-container-low/65 p-5 sm:p-7">
+            {/* Step 1: Whole-card clickable tonal scope tiles */}
+            <fieldset className="space-y-3">
+              <legend className="text-headline-sm font-semibold text-on-surface">
                 What would you like to share?
               </legend>
-              <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                <div className="rounded-xl border border-border p-2">
-                  <Radio
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="relative cursor-pointer">
+                  <input
                     checked={selection === 'all'}
+                    className="peer sr-only"
                     disabled={!!pending}
-                    label={`All eligible saved pieces${mode === 'account' ? ' (entire account)' : ''}`}
                     name="share-scope"
                     onChange={() => changeIntent('all')}
                     ref={shareAllControl}
+                    type="radio"
                   />
-                </div>
-                <div className="rounded-xl border border-border p-2">
-                  <Radio
+                  <span
+                    className={cx(
+                      'flex h-full items-start gap-3.5 rounded-2xl p-4 transition-[background-color,box-shadow,border-color] duration-150',
+                      'peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus',
+                      selection === 'all'
+                        ? 'border border-transparent bg-primary-fixed/30 ring-[1.5px] ring-inset ring-primary'
+                        : 'border border-border-subtle bg-surface-container-lowest hover:bg-surface-container-low/60',
+                    )}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={cx(
+                        'flex size-10 shrink-0 items-center justify-center rounded-full',
+                        selection === 'all'
+                          ? 'bg-primary text-white'
+                          : 'bg-surface-container-low text-primary',
+                      )}
+                    >
+                      <HeartIcon filled={selection === 'all'} size={18} />
+                    </span>
+                    <span className="min-w-0 flex-1 space-y-0.5">
+                      <span className="block text-label-md font-semibold text-on-surface">
+                        All eligible pieces
+                      </span>
+                      <span className="block text-caption leading-snug text-on-surface-variant">
+                        {mode === 'account'
+                          ? 'Full account snapshot (up to 100 pieces).'
+                          : `Share all ${items.length} saved ${items.length === 1 ? 'piece' : 'pieces'} (up to 100).`}
+                      </span>
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className={cx(
+                        'mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full',
+                        selection === 'all'
+                          ? 'bg-primary text-white'
+                          : 'border border-outline-variant',
+                      )}
+                    >
+                      {selection === 'all' && <CheckIcon size={12} strokeWidth="3" />}
+                    </span>
+                  </span>
+                </label>
+
+                <label className="relative cursor-pointer">
+                  <input
                     checked={selection === 'selected'}
+                    className="peer sr-only"
                     disabled={!!pending}
-                    label="Only pieces I choose"
                     name="share-scope"
                     onChange={() => changeIntent('selected')}
+                    type="radio"
                   />
-                </div>
+                  <span
+                    className={cx(
+                      'flex h-full items-start gap-3.5 rounded-2xl p-4 transition-[background-color,box-shadow,border-color] duration-150',
+                      'peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus',
+                      selection === 'selected'
+                        ? 'border border-transparent bg-primary-fixed/30 ring-[1.5px] ring-inset ring-primary'
+                        : 'border border-border-subtle bg-surface-container-lowest hover:bg-surface-container-low/60',
+                    )}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={cx(
+                        'flex size-10 shrink-0 items-center justify-center rounded-full',
+                        selection === 'selected'
+                          ? 'bg-primary text-white'
+                          : 'bg-surface-container-low text-primary',
+                      )}
+                    >
+                      <GridIcon size={18} />
+                    </span>
+                    <span className="min-w-0 flex-1 space-y-0.5">
+                      <span className="block text-label-md font-semibold text-on-surface">
+                        Choose specific pieces
+                      </span>
+                      <span className="block text-caption leading-snug text-on-surface-variant">
+                        Hand-pick a curated subset to include in this link.
+                      </span>
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className={cx(
+                        'mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full',
+                        selection === 'selected'
+                          ? 'bg-primary text-white'
+                          : 'border border-outline-variant',
+                      )}
+                    >
+                      {selection === 'selected' && <CheckIcon size={12} strokeWidth="3" />}
+                    </span>
+                  </span>
+                </label>
               </div>
             </fieldset>
+
+            {/* Step 2: Visual Thumbnail Piece Picker */}
             {selection === 'selected' ? (
-              <fieldset className="mt-5">
-                <legend className="text-sm font-semibold">
-                  Select saved pieces ·{' '}
-                  <span className="font-mono tabular-nums">{selected.length}</span> selected
-                </legend>
-                <p className="mt-1 text-xs text-on-surface-variant">
-                  More saved pieces can be selected after loading them on your wishlist. This choice
-                  does not change your private saves.
-                </p>
-                <div className="mt-3 grid max-h-64 gap-2 overflow-y-auto sm:grid-cols-2">
-                  {items.map((item) => (
-                    <div className="rounded-lg border border-border p-2" key={item.id}>
-                      <Checkbox
-                        checked={selected.includes(item.id)}
-                        disabled={!!pending}
-                        label={item.title}
-                        onChange={() =>
+              <fieldset className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-baseline gap-2.5">
+                    <legend className="text-headline-sm font-semibold text-on-surface">
+                      Choose pieces
+                    </legend>
+                    <span className="text-caption font-semibold tabular-nums text-primary">
+                      {selected.length} selected
+                    </span>
+                  </div>
+                  {items.length > 1 && !pending && (
+                    <div className="flex items-center gap-3 text-caption font-semibold">
+                      <button
+                        className="cursor-pointer text-primary underline underline-offset-4 transition-colors hover:text-primary-hover"
+                        onClick={() =>
                           changeIntent(
                             'selected',
-                            selected.includes(item.id)
-                              ? selected.filter((id) => id !== item.id)
-                              : [...selected, item.id],
+                            allLoadedSelected ? [] : items.slice(0, 100).map((item) => item.id),
                           )
                         }
-                      />
+                        type="button"
+                      >
+                        {allLoadedSelected ? 'Clear selection' : `Select all (${maxSelect})`}
+                      </button>
                     </div>
-                  ))}
+                  )}
                 </div>
+
+                <div className="grid max-h-80 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2">
+                  {items.map((item) => {
+                    const checked = selected.includes(item.id);
+                    const thumbUrl = item.imageAssetId
+                      ? publicMediaPath(item.imageAssetId, 'thumbnail')
+                      : (item.previewImageUrl ?? null);
+                    return (
+                      <label className="relative cursor-pointer" key={item.id}>
+                        <input
+                          checked={checked}
+                          className="peer sr-only"
+                          disabled={!!pending}
+                          onChange={() =>
+                            changeIntent(
+                              'selected',
+                              checked
+                                ? selected.filter((id) => id !== item.id)
+                                : [...selected, item.id],
+                            )
+                          }
+                          type="checkbox"
+                        />
+                        <span
+                          className={cx(
+                            'flex items-center gap-3 rounded-2xl p-2 transition-[background-color,box-shadow,border-color] duration-150',
+                            'peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus',
+                            checked
+                              ? 'border border-transparent bg-primary-fixed/30 ring-[1.5px] ring-inset ring-primary'
+                              : 'border border-border-subtle bg-surface-container-lowest hover:bg-surface-container-low/60',
+                          )}
+                        >
+                          <span className="relative aspect-[3/4] w-12 shrink-0 overflow-hidden rounded-lg bg-surface-container-low">
+                            {thumbUrl ? (
+                              <img
+                                alt=""
+                                className="size-full object-cover"
+                                loading="lazy"
+                                src={thumbUrl}
+                              />
+                            ) : (
+                              <span
+                                aria-hidden="true"
+                                className="flex size-full items-center justify-center font-serif text-sm font-semibold text-primary/35"
+                              >
+                                {item.title.trim().charAt(0).toUpperCase()}
+                              </span>
+                            )}
+                          </span>
+                          <span className="min-w-0 flex-1 space-y-0.5">
+                            <span className="line-clamp-2 text-label-md font-semibold leading-snug text-on-surface">
+                              {item.title}
+                            </span>
+                            {item.previewPrice ? (
+                              <span className="block text-caption tabular-nums text-on-surface-variant">
+                                <Money amount={item.previewPrice} />
+                              </span>
+                            ) : null}
+                          </span>
+                          <span
+                            aria-hidden="true"
+                            className={cx(
+                              'mr-1 flex size-5 shrink-0 items-center justify-center rounded-md',
+                              checked
+                                ? 'bg-primary text-white'
+                                : 'border border-outline-variant bg-surface-container-lowest',
+                            )}
+                          >
+                            {checked && <CheckIcon size={12} strokeWidth="3" />}
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+
                 {nextCursor ? (
                   <Button
-                    className="mt-3"
+                    className="rounded-full"
                     disabled={loadingMore}
                     onClick={onLoadMore}
-                    variant="outline"
+                    size="sm"
+                    variant="tonal"
                   >
-                    {loadingMore ? 'Loading more pieces…' : 'Load more saved pieces to select'}
+                    {loadingMore ? 'Loading more pieces…' : 'Load more saved pieces'}
                   </Button>
                 ) : null}
               </fieldset>
-            ) : (
-              <p className="mt-4 text-xs text-on-surface-variant">
-                {mode === 'account'
-                  ? 'The server selects your full eligible account wishlist, including pieces not loaded on this page. A link holds at most 100 pieces.'
-                  : `${items.length} saved pieces will be sent. A link holds at most 100 pieces.`}
-              </p>
-            )}
-            <div className="mt-5">
-              <label className="text-sm font-semibold" htmlFor="share-expiry">
+            ) : null}
+
+            {/* Step 3: Expiry Pills */}
+            <fieldset className="space-y-2.5">
+              <legend className="text-headline-sm font-semibold text-on-surface">
                 Link expires after
-              </label>
-              <Select
-                className="ml-3 max-w-40"
-                disabled={!!pending}
-                id="share-expiry"
-                onChange={(event) => changeIntent(selection, selected, Number(event.target.value))}
-                value={days}
-              >
-                <option value={7}>7 days</option>
-                <option value={30}>30 days</option>
-                <option value={60}>60 days</option>
-                <option value={90}>90 days</option>
-              </Select>
-              <p className="mt-1 text-xs text-on-surface-variant">
-                The server confirms the final expiration time.
+              </legend>
+              <div className="flex flex-wrap gap-2">
+                {EXPIRY_OPTIONS.map((optionDays) => (
+                  <CategoryPill
+                    active={days === optionDays}
+                    disabled={!!pending}
+                    key={optionDays}
+                    onClick={() => changeIntent(selection, selected, optionDays)}
+                    variant="tonal"
+                  >
+                    {optionDays} days
+                  </CategoryPill>
+                ))}
+              </div>
+              <p className="text-caption text-on-surface-variant">
+                The server confirms the final expiration time when created.
               </p>
-            </div>
-            <div className="mt-5 flex flex-wrap gap-2">
+            </fieldset>
+
+            <div className="flex flex-wrap items-center gap-3 border-t border-border-subtle pt-5">
               <Button
+                className="rounded-full px-6"
                 disabled={
                   busy ||
                   (!pending &&
@@ -473,6 +730,7 @@ export function WishlistSharingPanel({
               </Button>
               {pending ? (
                 <Button
+                  className="rounded-full"
                   onClick={() => {
                     clearPending();
                     setMessage('Review your links before creating a new collection.');
@@ -483,13 +741,18 @@ export function WishlistSharingPanel({
                 </Button>
               ) : null}
             </div>
-          </>
+          </div>
         )}
+
         {message ? (
-          <p aria-live="polite" className="mt-4 text-sm text-on-surface">
+          <p
+            aria-live="polite"
+            className="rounded-2xl bg-surface-container-low px-4 py-3 text-body-sm text-on-surface"
+          >
             {message}
           </p>
         ) : null}
+
         {mode === 'account' && ownerPartition ? (
           <AccountShareHistory owner={ownerPartition} revision={revision} />
         ) : null}
@@ -498,7 +761,7 @@ export function WishlistSharingPanel({
           onClaimed={() => setRevision((value) => value + 1)}
           revision={revision}
         />
-      </div>
-    </section>
+      </section>
+    </Container>
   );
 }

@@ -13,7 +13,7 @@ export interface ProductBreadcrumbSource {
 /**
  * Builds an accessible, hierarchical breadcrumb trail for a product details page.
  * Uses the product's primary category and full catalog categories tree when available,
- * and falls back cleanly to Shop All > Product Title.
+ * and falls back cleanly to All Pieces > Product Title.
  */
 export function buildProductBreadcrumbs(
   product: ProductBreadcrumbSource,
@@ -22,7 +22,7 @@ export function buildProductBreadcrumbs(
   const items: BreadcrumbItemDef[] = [
     product.primaryCategory
       ? { label: 'Categories', href: '/categories' }
-      : { label: 'Shop All', href: '/shop' },
+      : { label: 'All Pieces', href: '/shop' },
   ];
 
   if (product.primaryCategory) {

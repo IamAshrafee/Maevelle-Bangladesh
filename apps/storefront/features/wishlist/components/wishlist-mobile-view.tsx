@@ -1,45 +1,282 @@
 'use client';
 
 import Link from 'next/link';
-import { Badge } from '@/components/ui/badge';
+import { Container } from '@/components/layout/container';
+import { Button } from '@/components/ui/button';
 import { HeartIcon, ShareIcon } from '@/components/ui/icons';
-import { IconButton } from '@/components/ui/icon-button';
+import {
+  catalogPrimaryPillLinkStyle,
+  catalogQuietLinkStyle,
+  formatPieceCount,
+} from '@/features/catalog/components/listing-layout';
 import { WishlistCategoryFilters, WishlistPageEnd, WishlistSortControl } from './wishlist-controls';
 import { WishlistItemCard } from './wishlist-item-card';
 import type { WishlistViewProps } from './wishlist-view-model';
 
 export function WishlistMobileView(props: WishlistViewProps & { inDrawer?: boolean }) {
-  const { count, items, totalVisible, availableVisible, mode, sort, onSortChange, categories,
-    activeCategory, onCategoryChange, bagActions, onRemove, pendingIds, nextCursor, loadingMore, onLoadMore,
-    onShare, showSharing, onNavigate, inDrawer = false } = props;
-  return <div className="flex w-full min-w-0 flex-col pb-8">
-    {!inDrawer ? <header className="px-4 pb-3 pt-5 sm:px-6">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2"><h1 className="font-headline-lg-mobile text-headline-lg-mobile font-medium tracking-tight text-primary">Your Wishlist</h1><Badge variant="secondary-fixed"><span className="font-mono tabular-nums">{count}</span> {count === 1 ? 'Piece' : 'Pieces'}</Badge></div>
-        {showSharing ? <IconButton aria-label="Share collection" onClick={onShare} variant="ghost"><ShareIcon size={20} /></IconButton> : null}
+  const {
+    count,
+    items,
+    totalVisible,
+    availableVisible,
+    mode,
+    sort,
+    onSortChange,
+    categories,
+    activeCategory,
+    onCategoryChange,
+    bagActions,
+    onRemove,
+    pendingIds,
+    nextCursor,
+    loadingMore,
+    onLoadMore,
+    onShare,
+    showSharing,
+    onNavigate,
+    inDrawer = false,
+  } = props;
+
+  if (inDrawer) {
+    return (
+      <div className="flex w-full min-w-0 flex-col px-4 py-4 sm:px-6">
+        {count === 0 ? (
+          <section className="flex flex-col items-center space-y-3 py-8 text-center">
+            <span
+              aria-hidden="true"
+              className="flex size-12 items-center justify-center rounded-full bg-surface-container-low text-primary"
+            >
+              <HeartIcon filled size={22} />
+            </span>
+            <div className="space-y-1">
+              <h3 className="font-serif text-headline-md font-semibold text-on-surface">
+                Your Wishlist is dreaming
+              </h3>
+              <p className="mx-auto max-w-xs text-body-sm text-on-surface-variant">
+                Save pieces you adore while browsing and find them right here anytime.
+              </p>
+            </div>
+            <Link
+              className={catalogQuietLinkStyle}
+              href="/categories"
+              onClick={() => onNavigate?.()}
+              prefetch={false}
+            >
+              Browse categories
+            </Link>
+          </section>
+        ) : (
+          <div className="space-y-3">
+            {mode === 'guest' && (categories.length >= 2 || totalVisible >= 2) ? (
+              <div className="space-y-2">
+                {categories.length >= 2 ? (
+                  <div className="-mx-4 px-4 sm:-mx-6 sm:px-6">
+                    <WishlistCategoryFilters
+                      active={activeCategory}
+                      categories={categories}
+                      onChange={onCategoryChange}
+                    />
+                  </div>
+                ) : null}
+                {totalVisible >= 2 ? (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-caption tabular-nums text-on-surface-variant">
+                      {items.length === totalVisible
+                        ? `${formatPieceCount(totalVisible)}`
+                        : `${items.length.toLocaleString('en-BD')} of ${totalVisible.toLocaleString('en-BD')}`}
+                    </span>
+                    <WishlistSortControl
+                      itemCount={totalVisible}
+                      onChange={onSortChange}
+                      sort={sort}
+                    />
+                  </div>
+                ) : null}
+              </div>
+            ) : mode === 'account' ? (
+              <p className="text-caption font-medium text-on-surface-variant">
+                Most recently saved pieces first
+              </p>
+            ) : null}
+
+            <div className="flex flex-col gap-2.5">
+              {items.map((item) => (
+                <WishlistItemCard
+                  item={item}
+                  key={item.entry.id}
+                  onNavigate={onNavigate}
+                  onRemove={onRemove}
+                  pending={pendingIds.includes(item.entry.id)}
+                  variant="sheet"
+                />
+              ))}
+              {items.length === 0 ? (
+                <div className="rounded-2xl bg-surface-container-low/75 p-5 text-center">
+                  <p className="text-body-sm text-on-surface-variant">
+                    No pieces in this category. Choose All pieces to see your saved collection.
+                  </p>
+                </div>
+              ) : null}
+            </div>
+
+            {mode === 'account' ? (
+              <WishlistPageEnd
+                count={count}
+                loadingMore={loadingMore}
+                nextCursor={nextCursor}
+                onLoadMore={onLoadMore}
+                shown={totalVisible}
+              />
+            ) : null}
+          </div>
+        )}
       </div>
-      <p className="mt-2 max-w-md font-body-sm text-body-sm leading-relaxed text-on-surface-variant">Your favorite pieces, saved for whenever inspiration strikes.</p>
-    </header> : <div className="flex items-center justify-between gap-2 px-4 pb-3 pt-3 sm:px-6"><p className="font-body-sm text-body-sm text-on-surface-variant">Your favorite pieces, saved for whenever inspiration strikes.</p>{showSharing ? <IconButton aria-label="Share collection" onClick={onShare} variant="ghost"><ShareIcon size={20} /></IconButton> : null}</div>}
-    {count === 0 ? <div className="flex flex-col items-center px-4 py-16 text-center sm:px-6">
-      <div className="mb-4 grid size-20 place-items-center rounded-full bg-secondary-fixed text-secondary shadow-xs"><HeartIcon filled size={36} /></div>
-      <h2 className="font-headline-md text-headline-md font-semibold text-on-surface">Your Wishlist is Dreaming</h2>
-      <p className="mb-6 mt-2 max-w-xs font-body-md text-body-md text-on-surface-variant">Explore our curated edits and save pieces you adore for later.</p>
-      <Link className="inline-flex min-h-12 items-center rounded-xl bg-primary px-6 font-label-md font-semibold text-on-primary hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus" href="/categories" onClick={() => onNavigate?.()}>Explore new arrivals</Link>
-    </div> : <>
-      {mode === 'guest' ? <div className="space-y-2 px-4 sm:px-6">
-        <WishlistCategoryFilters active={activeCategory} categories={categories} onChange={onCategoryChange} />
-        <WishlistSortControl onChange={onSortChange} sort={sort} />
-      </div> : <p className="px-4 py-2 font-label-sm text-xs text-on-surface-variant sm:px-6">Most recently saved pieces first</p>}
-      <div className="mt-4 flex flex-col gap-3 px-4 sm:px-6">
-        {items.map((item) => <WishlistItemCard bagActions={bagActions?.(item)} item={item} key={item.entry.id} onNavigate={onNavigate} onRemove={onRemove} pending={pendingIds.includes(item.entry.id)} />)}
-        {items.length === 0 ? <p className="rounded-xl border border-dashed border-border bg-surface-container-lowest p-6 text-center font-body-md text-on-surface-variant">No pieces in this category. Choose All pieces to see your collection.</p> : null}
-      </div>
-      {mode === 'account' ? <WishlistPageEnd count={count} loadingMore={loadingMore} nextCursor={nextCursor} onLoadMore={onLoadMore} shown={totalVisible} /> : null}
-      <section className="mx-4 mt-6 rounded-xl border border-border/40 bg-surface-container-lowest p-4 shadow-xs sm:mx-6">
-        <div className="flex items-baseline justify-between"><h2 className="font-headline-sm text-headline-sm font-semibold text-on-surface">Saved collection</h2><span className="font-mono text-sm font-semibold tabular-nums text-primary">{count} {count === 1 ? 'piece' : 'pieces'}</span></div>
-        <p className="mt-2 font-body-sm text-xs text-on-surface-variant"><span className="font-mono tabular-nums">{availableVisible}</span> available in this view. Prices and availability are checked when you return.</p>
-        <Link className="mt-4 inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-primary px-4 font-label-md font-semibold text-on-primary hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus" href="/categories" onClick={() => onNavigate?.()}>Explore more pieces</Link>
-      </section>
-    </>}
-  </div>;
+    );
+  }
+
+  return (
+    <div className="flex w-full min-w-0 flex-col pb-8">
+      <header className="px-gutter pt-4 pb-3 sm:px-gutter-desktop">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-0.5">
+            <h1 className="font-serif text-[1.75rem] leading-[1.15] font-semibold tracking-[-0.02em] text-on-surface">
+              Your Wishlist
+            </h1>
+            <p className="text-caption font-medium tabular-nums text-on-surface-variant">
+              {formatPieceCount(count)} saved
+            </p>
+          </div>
+          {showSharing && count > 0 ? (
+            <Button
+              className="shrink-0 rounded-full px-3.5"
+              onClick={onShare}
+              size="sm"
+              variant="tonal"
+            >
+              <ShareIcon aria-hidden="true" size={14} />
+              <span>Share</span>
+            </Button>
+          ) : null}
+        </div>
+        <p className="mt-1.5 text-body-sm text-on-surface-variant">
+          Pieces you love, saved for whenever inspiration strikes.
+        </p>
+      </header>
+
+      {count === 0 ? (
+        <Container className="py-6">
+          <section className="mx-auto flex max-w-sm flex-col items-center space-y-4 rounded-3xl bg-surface-container-low/80 px-6 py-12 text-center">
+            <span
+              aria-hidden="true"
+              className="flex size-14 items-center justify-center rounded-full bg-surface-container-lowest text-primary shadow-raised"
+            >
+              <HeartIcon filled size={26} />
+            </span>
+            <div className="space-y-1.5">
+              <h2 className="font-serif text-headline-lg font-semibold text-on-surface">
+                Your Wishlist is dreaming
+              </h2>
+              <p className="text-body-sm text-on-surface-variant">
+                Explore the catalog and save pieces you adore for later.
+              </p>
+            </div>
+            <div className="flex flex-col items-center gap-2.5 pt-1">
+              <Link
+                className={catalogPrimaryPillLinkStyle}
+                href="/shop"
+                onClick={() => onNavigate?.()}
+                prefetch={false}
+              >
+                Explore all pieces
+              </Link>
+              <Link
+                className={catalogQuietLinkStyle}
+                href="/categories"
+                onClick={() => onNavigate?.()}
+                prefetch={false}
+              >
+                Browse categories
+              </Link>
+            </div>
+          </section>
+        </Container>
+      ) : (
+        <Container className="space-y-3">
+          {mode === 'guest' ? (
+            <div className="space-y-2">
+              <WishlistCategoryFilters
+                active={activeCategory}
+                categories={categories}
+                onChange={onCategoryChange}
+              />
+              <WishlistSortControl
+                itemCount={totalVisible}
+                onChange={onSortChange}
+                sort={sort}
+              />
+            </div>
+          ) : (
+            <p className="text-label-sm font-medium text-on-surface-variant">
+              Most recently saved pieces first
+            </p>
+          )}
+
+          <div className="flex flex-col gap-3">
+            {items.map((item) => (
+              <WishlistItemCard
+                bagActions={bagActions?.(item)}
+                item={item}
+                key={item.entry.id}
+                onNavigate={onNavigate}
+                onRemove={onRemove}
+                pending={pendingIds.includes(item.entry.id)}
+              />
+            ))}
+            {items.length === 0 ? (
+              <div className="rounded-2xl bg-surface-container-low/75 p-6 text-center">
+                <p className="text-body-sm text-on-surface-variant">
+                  No pieces in this category. Choose All pieces to see your saved collection.
+                </p>
+              </div>
+            ) : null}
+          </div>
+
+          {mode === 'account' ? (
+            <WishlistPageEnd
+              count={count}
+              loadingMore={loadingMore}
+              nextCursor={nextCursor}
+              onLoadMore={onLoadMore}
+              shown={totalVisible}
+            />
+          ) : null}
+
+          <section className="mt-3 space-y-3 rounded-2xl bg-surface-container-low/80 p-5">
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 className="font-serif text-headline-md font-semibold text-on-surface">
+                Saved collection
+              </h2>
+              <span className="text-caption font-semibold tabular-nums text-primary">
+                {formatPieceCount(count)}
+              </span>
+            </div>
+            <p className="text-caption leading-relaxed text-on-surface-variant">
+              <span className="font-medium tabular-nums text-on-surface">
+                {availableVisible.toLocaleString('en-BD')}
+              </span>{' '}
+              available in this view. Prices and stock are checked live when you return.
+            </p>
+            <Link
+              className={`${catalogPrimaryPillLinkStyle} w-full`}
+              href="/shop"
+              onClick={() => onNavigate?.()}
+              prefetch={false}
+            >
+              Explore all pieces
+            </Link>
+          </section>
+        </Container>
+      )}
+    </div>
+  );
 }

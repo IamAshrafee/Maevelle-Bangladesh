@@ -14,6 +14,9 @@ import { cx } from '@/components/ui/classnames';
 import { IconButton } from '@/components/ui/icon-button';
 import { CloseIcon } from '@/components/ui/icons';
 
+/** Tracks mounted sheets so Escape closes only the topmost stacked sheet. */
+const openSheetStack: string[] = [];
+
 export interface BottomSheetProps {
   /** Whether the bottom sheet is open. */
   isOpen: boolean;
@@ -37,6 +40,8 @@ export interface BottomSheetProps {
   className?: string;
   /** Optional custom class name for the scrollable content area. */
   contentClassName?: string;
+  /** Desktop layout mode: bottom sheet (default) or right-hand full-height side drawer on lg+. */
+  desktopVariant?: 'bottom' | 'side';
   /** Sheet content. */
   children: ReactNode;
 }
@@ -60,6 +65,7 @@ export function BottomSheet({
   ariaLabel,
   className,
   contentClassName,
+  desktopVariant = 'bottom',
   children,
 }: BottomSheetProps) {
   // SSR-safe mount state (avoids hydration mismatches)
@@ -160,20 +166,29 @@ export function BottomSheet({
     };
   }, [isMounted]);
 
-  // Global Escape key listener
+  // Track stacked sheets and close only the topmost sheet on Escape
   useEffect(() => {
     if (!isMounted) return;
+    openSheetStack.push(titleId);
 
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (
+        e.key === 'Escape' &&
+        !document.querySelector('dialog[open]') &&
+        openSheetStack[openSheetStack.length - 1] === titleId
+      ) {
         e.preventDefault();
         onClose();
       }
     };
 
     window.addEventListener('keydown', handleGlobalKeyDown);
-    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [isMounted, onClose]);
+    return () => {
+      window.removeEventListener('keydown', handleGlobalKeyDown);
+      const index = openSheetStack.lastIndexOf(titleId);
+      if (index >= 0) openSheetStack.splice(index, 1);
+    };
+  }, [isMounted, onClose, titleId]);
 
   // Tab focus trap within sheet dialog
   const handleKeyDown = (e: ReactKeyboardEvent<HTMLElement>) => {
@@ -256,10 +271,15 @@ export function BottomSheet({
   const effectiveAriaLabel =
     ariaLabel ?? (typeof title === 'string' ? title : 'Bottom sheet dialog');
 
+  const isSideDesktop = desktopVariant === 'side';
+
   return createPortal(
     <div
       ref={viewportRef}
-      className="fixed inset-0 z-50 flex flex-col justify-end pointer-events-none"
+      className={cx(
+        'fixed inset-0 z-50 flex flex-col justify-end pointer-events-none',
+        isSideDesktop && 'lg:flex-row lg:justify-end',
+      )}
     >
       {/* Decoupled Scrim Backdrop: fades opacity without movement */}
       <div
@@ -269,7 +289,7 @@ export function BottomSheet({
         onClick={onClose}
       />
 
-      {/* Sheet Surface: animates translateY as one unified rigid container */}
+      {/* Sheet Surface: bottom sheet on mobile/tablet, optional right drawer on lg+ */}
       <section
         aria-describedby={subtitle ? `${titleId}-subtitle` : undefined}
         aria-label={effectiveAriaLabel}
@@ -277,8 +297,11 @@ export function BottomSheet({
         aria-modal="true"
         className={cx(
           'pointer-events-auto relative z-10 mx-auto flex max-h-[92%] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl bg-surface-container-lowest shadow-2xl border-t border-border/40 outline-none bottom-sheet-surface',
+          isSideDesktop &&
+            'lg:mx-0 lg:h-full lg:max-h-full lg:max-w-md lg:rounded-none lg:border-t-0 lg:border-l lg:border-border-subtle',
           className,
         )}
+        data-desktop={isSideDesktop ? 'side' : undefined}
         data-state={dataState}
         onKeyDown={handleKeyDown}
         onTransitionEnd={handleTransitionEnd}
@@ -290,7 +313,10 @@ export function BottomSheet({
         {/* Top Grab Handle Bar with pointer drag support */}
         {showHandle && (
           <div
-            className="flex w-full cursor-grab active:cursor-grabbing items-center justify-center pt-3 pb-1 shrink-0 touch-none select-none"
+            className={cx(
+              'flex w-full cursor-grab active:cursor-grabbing items-center justify-center pt-3 pb-1 shrink-0 touch-none select-none',
+              isSideDesktop && 'lg:hidden',
+            )}
             onPointerCancel={handlePointerUp}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}

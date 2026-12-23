@@ -39,7 +39,7 @@ export function StickyCtaBar({
           onClick={onAction}
           type="button"
         >
-          <span className="font-price-md font-mono font-bold tabular-nums text-white">
+          <span className="font-price-md font-bold tabular-nums text-white">
             <Money amount={price} />
           </span>
           <span className="flex items-center gap-1.5 text-white">

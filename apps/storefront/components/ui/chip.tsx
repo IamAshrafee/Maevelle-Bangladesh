@@ -15,9 +15,34 @@ export function Chip({ className, ...props }: ComponentProps<'span'>) {
   );
 }
 
+export type CategoryPillVariant = 'tonal' | 'quiet';
+
+export function categoryPillClass({
+  active = false,
+  className,
+  variant = 'tonal',
+}: {
+  active?: boolean | undefined;
+  className?: string | undefined;
+  variant?: CategoryPillVariant | undefined;
+} = {}) {
+  return cx(
+    'inline-flex min-h-9 shrink-0 touch-manipulation items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 py-1.5 text-label-md font-semibold pointer-coarse:min-h-10',
+    'transition-[background-color,color,box-shadow,transform] duration-150 ease-maevelle active:scale-95 motion-reduce:active:scale-100',
+    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus select-none',
+    active
+      ? 'bg-primary text-white shadow-xs'
+      : variant === 'quiet'
+        ? 'bg-transparent text-on-surface-variant hover:bg-surface-container-low hover:text-primary'
+        : 'bg-surface-container-low text-on-surface hover:bg-surface-container',
+    className,
+  );
+}
+
 export type CategoryPillProps = ComponentProps<'button'> & {
   active?: boolean;
   count?: number | string;
+  variant?: CategoryPillVariant;
 };
 
 export function CategoryPill({
@@ -26,20 +51,13 @@ export function CategoryPill({
   className,
   count,
   type = 'button',
+  variant = 'tonal',
   ...props
 }: CategoryPillProps) {
   return (
     <button
       aria-pressed={active}
-      className={cx(
-        'inline-flex min-h-9 items-center gap-1.5 rounded-full px-4 py-1.5 text-label-md font-semibold',
-        'transition-[background-color,color,transform] duration-150 ease-maevelle active:scale-95',
-        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus select-none',
-        active
-          ? 'bg-primary text-white shadow-xs'
-          : 'bg-surface-container-low text-on-surface hover:bg-surface-container',
-        className,
-      )}
+      className={categoryPillClass({ active, className, variant })}
       type={type}
       {...props}
     >
@@ -47,7 +65,7 @@ export function CategoryPill({
       {count !== undefined && (
         <span
           className={cx(
-            'flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none',
+            'flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none tabular-nums',
             active
               ? 'bg-primary-container/70 text-white'
               : 'bg-surface-container-highest text-on-surface-variant',
@@ -57,6 +75,15 @@ export function CategoryPill({
         </span>
       )}
     </button>
+  );
+}
+
+export function filterChipClass(className?: string) {
+  return cx(
+    'group inline-flex min-h-8 shrink-0 touch-manipulation items-center gap-1.5 rounded-full bg-secondary-fixed pl-3 pr-2 py-1 text-label-sm font-semibold text-on-secondary-fixed pointer-coarse:min-h-9',
+    'transition-[background-color,color,transform] duration-150 ease-maevelle hover:bg-secondary-fixed-dim active:scale-95 motion-reduce:active:scale-100',
+    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus select-none',
+    className,
   );
 }
 
@@ -74,12 +101,7 @@ export function FilterChip({
 }: FilterChipProps) {
   return (
     <button
-      className={cx(
-        'group inline-flex min-h-7 items-center gap-1 rounded-full bg-secondary-fixed pl-2.5 pr-1.5 py-1 text-label-sm font-semibold text-on-secondary-fixed',
-        'transition-[background-color,color,transform] duration-150 ease-maevelle hover:bg-secondary-fixed-dim active:scale-95',
-        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus select-none',
-        className,
-      )}
+      className={filterChipClass(className)}
       onClick={onDismiss}
       type={type}
       {...props}

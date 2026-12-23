@@ -15,7 +15,7 @@ export function CheckoutEmptyState() {
     <div className="space-y-8 sm:space-y-12">
       <Breadcrumb
         items={[
-          { label: 'Shop All', href: '/shop' },
+          { label: 'All Pieces', href: '/shop' },
           { label: 'Shopping bag', href: '/cart' },
           { label: 'Checkout', current: true },
         ]}

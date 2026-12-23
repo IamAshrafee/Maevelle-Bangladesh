@@ -1,8 +1,8 @@
 export function CartPricingNote() {
   return (
-    <p className="text-sm text-on-surface-variant">
-      Stock can change while items are in your bag. Delivery and any other checkout charges have yet
-      to be determined.
+    <p className="text-caption leading-relaxed text-on-surface-variant">
+      Items aren&apos;t reserved until you place your order. Delivery charge and options are
+      confirmed in Checkout.
     </p>
   );
 }

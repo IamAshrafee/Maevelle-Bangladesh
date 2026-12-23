@@ -16,6 +16,8 @@ export function CartClearAction() {
   return (
     <>
       <Button
+        className="rounded-full text-on-surface-variant hover:text-danger"
+        size="sm"
         variant="ghost"
         disabled={!cart || cartIsBusy(state)}
         onClick={() => {

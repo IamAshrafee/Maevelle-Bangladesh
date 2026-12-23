@@ -61,7 +61,7 @@ export function IconButton({
         (typeof badge === 'number' ? (
           <CountBadge className="absolute top-1 right-1" count={badge} />
         ) : (
-          <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] leading-none font-bold text-on-primary tabular-nums shadow-xs">
+          <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-none font-bold text-on-primary tabular-nums shadow-xs">
             {badge}
           </span>
         ))}

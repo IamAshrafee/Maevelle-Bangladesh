@@ -2,18 +2,20 @@
 
 import Link from 'next/link';
 import { useRef, useState } from 'react';
-import type { CartView } from '../types';
 import { beginAnchoredErrorScope, showButtonBubble } from '@/components/commerce/fly-to-target';
 import { QuantityStepper } from '@/components/commerce/quantity-stepper';
 import { Button } from '@/components/ui/button';
+import { cx } from '@/components/ui/classnames';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { ShoppingBagIcon } from '@/components/ui/icons';
+import { HeartIcon, ShoppingBagIcon } from '@/components/ui/icons';
+import { showStorefrontToast } from '@/components/ui/storefront-toast';
+import { toggleWishlistItem, useWishlistItemState } from '@/features/wishlist/use-wishlist';
 import { formatMoney, wholeQuantity } from '@/lib/format/money';
 import { publicMediaPath } from '@/lib/media/url';
 import { cartStore } from '../browser-runtime';
 import { cartIssue, isTransientCartIssue } from '../errors';
+import type { CartView } from '../types';
 import { CartVariantEditor } from './cart-variant-editor';
-import { cx } from '@/components/ui/classnames';
 
 const issueMessages = {
   INVALID_CONFIGURATION:
@@ -34,6 +36,7 @@ export function CartLine({
   hasCartIssue = false,
   onReviewIssue,
   layout = 'default',
+  eagerImage = false,
 }: {
   cart: CartView;
   line: CartView['lines'][number];
@@ -44,10 +47,12 @@ export function CartLine({
   confirmationPlacement?: 'center' | 'bottom-sheet';
   hasCartIssue?: boolean;
   onReviewIssue?: () => void;
-  layout?: 'default' | 'page';
+  layout?: 'default' | 'page' | 'sheet';
+  eagerImage?: boolean;
 }) {
   const [observedVersion, setObservedVersion] = useState<number | null>(null);
   const [actionFailed, setActionFailed] = useState(false);
+  const [editorExpanded, setEditorExpanded] = useState(false);
   const stepperRef = useRef<HTMLDivElement>(null);
 
   async function updateQuantity(next: number) {
@@ -68,6 +73,7 @@ export function CartLine({
       endAnchoredScope();
     }
   }
+
   const changed = observedVersion !== null && observedVersion !== cart.version;
   const issue = cart.commerceReview?.issues.find(
     (item) => 'lineId' in item && item.lineId === line.id,
@@ -79,88 +85,131 @@ export function CartLine({
   const options = line.options.map(({ name, value }) => `${name}: ${value}`).join(' · ');
   const selection = options ? `${line.productTitle} (${options})` : line.productTitle;
   const url = line.productHandle ? `/products/${encodeURIComponent(line.productHandle)}` : null;
-  const productDetails = (
-    <>
-      <div className="flex h-20 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-surface-container-low text-outline sm:h-28 sm:w-24">
-        {line.mediaAssetId ? (
-          <img
-            alt=""
-            loading="lazy"
-            className="size-full object-cover"
-            src={publicMediaPath(line.mediaAssetId, 'thumbnail')}
-            width={96}
-            height={112}
-          />
-        ) : (
-          <ShoppingBagIcon size={22} />
-        )}
-      </div>
-      <div className="min-w-0 flex-1 break-words">
-        <h3 className="font-semibold text-on-surface">{line.productTitle}</h3>
-        {options && <p className="text-sm text-on-surface-variant">{options}</p>}
-        <p className="mt-1 text-sm tabular-nums text-on-surface-variant">
-          {line.unitPrice === null
-            ? 'Price unavailable'
-            : `${formatMoney(line.unitPrice, cart.currency)} each`}
-        </p>
-        {line.unitPrice !== null && (
-          <div className={cx('mt-2', layout === 'page' && 'lg:hidden')}>
-            <LineAmount line={line} currency={cart.currency} />
-          </div>
-        )}
-      </div>
-    </>
+  const showVariantEditor = Boolean(url && (line.options.length > 0 || code !== 'AVAILABLE'));
+  const isPage = layout === 'page';
+  const isSheet = layout === 'sheet';
+
+  const thumbnail = (
+    <div
+      className={cx(
+        'flex aspect-[3/4] shrink-0 items-center justify-center overflow-hidden rounded-xl bg-surface-container-low text-outline',
+        isSheet ? 'w-[4.5rem]' : 'w-20 sm:w-24',
+      )}
+    >
+      {line.mediaAssetId ? (
+        <img
+          alt=""
+          loading={eagerImage ? 'eager' : 'lazy'}
+          className="size-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
+          src={publicMediaPath(line.mediaAssetId, 'thumbnail')}
+          width={isSheet ? 72 : 96}
+          height={isSheet ? 96 : 128}
+        />
+      ) : (
+        <ShoppingBagIcon size={isSheet ? 20 : 22} />
+      )}
+    </div>
   );
+
   return (
     <article
       id={focusId}
       tabIndex={focusId ? -1 : undefined}
       className={cx(
-        'scroll-mt-36 space-y-2 py-3 sm:space-y-3 sm:py-4',
-        layout === 'page' &&
-          'lg:grid lg:grid-cols-[minmax(0,1fr)_9rem_8rem] lg:items-start lg:gap-x-4 lg:gap-y-3 lg:space-y-0',
+        'scroll-mt-36',
+        isSheet ? 'space-y-2 py-3' : 'space-y-3 py-4 sm:py-5',
+        isPage &&
+          'lg:grid lg:grid-cols-[minmax(0,1fr)_9.5rem_7.5rem] lg:items-start lg:gap-x-4 lg:gap-y-2.5 lg:space-y-0',
       )}
     >
-      {url ? (
-        <Link
-          href={url}
-          {...(onNavigate ? { onNavigate } : {})}
-          className={cx(
-            'group flex min-w-0 items-start gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus [&_h3]:underline-offset-4 hover:[&_h3]:underline',
-            layout === 'page' && 'lg:col-start-1 lg:row-start-1',
+      <div
+        className={cx(
+          'flex min-w-0 items-start',
+          isSheet ? 'gap-3' : 'gap-3 sm:gap-4',
+          isPage && 'lg:col-start-1 lg:row-start-1',
+        )}
+      >
+        {url ? (
+          <Link
+            aria-label={`View ${line.productTitle}`}
+            className="group shrink-0 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            href={url}
+            {...(onNavigate ? { onNavigate } : {})}
+          >
+            {thumbnail}
+          </Link>
+        ) : (
+          thumbnail
+        )}
+
+        <div className="min-w-0 flex-1 space-y-0.5 break-words">
+          <h3
+            className={cx(
+              'font-semibold leading-snug text-on-surface',
+              isSheet ? 'line-clamp-2 text-body-md' : 'text-body-md sm:text-headline-sm',
+            )}
+          >
+            {url ? (
+              <Link
+                className="underline-offset-4 transition-colors hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                href={url}
+                {...(onNavigate ? { onNavigate } : {})}
+              >
+                {line.productTitle}
+              </Link>
+            ) : (
+              line.productTitle
+            )}
+          </h3>
+          {options && <p className="text-caption text-on-surface-variant">{options}</p>}
+          <p className="text-caption tabular-nums text-on-surface-variant">
+            {line.unitPrice === null ? (
+              'Price unavailable'
+            ) : (
+              <span className="inline-flex flex-wrap items-baseline gap-x-1.5">
+                <span>{formatMoney(line.unitPrice, cart.currency)} each</span>
+                {line.compareAtUnitPrice !== null &&
+                  Number(line.compareAtUnitPrice) > Number(line.unitPrice) && (
+                    <>
+                      <span className="sr-only">Original price </span>
+                      <span className="text-on-surface-variant/70 line-through">
+                        {formatMoney(line.compareAtUnitPrice, cart.currency)}
+                      </span>
+                    </>
+                  )}
+              </span>
+            )}
+          </p>
+          {line.unitPrice !== null && (
+            <div className={cx('pt-0.5', isPage && 'lg:hidden')}>
+              <LineAmount line={line} currency={cart.currency} />
+            </div>
           )}
-        >
-          {productDetails}
-        </Link>
-      ) : (
-        <div
-          className={cx(
-            'flex min-w-0 items-start gap-3',
-            layout === 'page' && 'lg:col-start-1 lg:row-start-1',
-          )}
-        >
-          {productDetails}
         </div>
-      )}
+      </div>
+
       {code !== 'AVAILABLE' && code !== 'EMPTY_CART' && (
         <p
           className={cx(
-            'rounded-lg bg-warning-subtle p-2 text-sm text-warning-foreground',
-            layout === 'page' && 'lg:col-span-3',
+            'rounded-2xl bg-warning-subtle px-3.5 py-2.5 text-caption font-medium text-warning-foreground',
+            isPage && 'lg:col-span-3',
           )}
         >
           {issueMessages[code]}
         </p>
       )}
+
       <div
         className={cx(
-          'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2',
-          layout === 'page' && 'lg:col-start-2 lg:row-start-1',
+          'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5',
+          isPage && 'lg:col-start-2 lg:row-start-1 lg:flex-col lg:items-start',
         )}
       >
         {suggestedQuantity !== undefined && suggestedQuantity > 0 && (
           <Button
+            className="rounded-full"
             variant="outline"
+            size="sm"
             disabled={busy}
             onClick={() => void updateQuantity(suggestedQuantity)}
           >
@@ -174,22 +223,30 @@ export function CartLine({
             <div className="inline-flex" ref={stepperRef}>
               <QuantityStepper
                 label={`Quantity for ${selection}`}
-                size="touch"
+                size={isSheet ? 'md' : 'lg'}
                 value={quantity}
+                variant="pill"
                 max={code === 'AVAILABLE' ? 99 : quantity}
                 disabled={busy}
                 onChange={(next) => void updateQuantity(next)}
               />
             </div>
           )}
-        <Button
-          variant="ghost"
-          aria-label={`Remove ${selection} from bag`}
-          disabled={busy}
-          onClick={() => setObservedVersion(cart.version)}
-        >
-          Remove
-        </Button>
+        <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
+          {isPage && line.productId && line.productHandle && (
+            <CartLineWishlistAction line={line} productId={line.productId} />
+          )}
+          <Button
+            className="rounded-full text-on-surface-variant hover:text-danger"
+            size="sm"
+            variant="ghost"
+            aria-label={`Remove ${selection} from bag`}
+            disabled={busy}
+            onClick={() => setObservedVersion(cart.version)}
+          >
+            Remove
+          </Button>
+        </div>
         <ConfirmDialog
           open={observedVersion !== null}
           onClose={() => setObservedVersion(null)}
@@ -224,37 +281,52 @@ export function CartLine({
           )}
         </ConfirmDialog>
       </div>
-      {layout === 'page' && (
-        <div className="hidden min-w-0 text-end lg:col-start-3 lg:row-start-1 lg:block">
+
+      {isPage && (
+        <div className="hidden min-w-0 pt-1 text-end lg:col-start-3 lg:row-start-1 lg:block">
           {line.unitPrice === null ? (
-            <p className="text-sm text-on-surface-variant">Line total unavailable</p>
+            <p className="text-caption text-on-surface-variant">Unavailable</p>
           ) : (
             <LineAmount line={line} currency={cart.currency} />
           )}
         </div>
       )}
+
       {actionFailed && hasCartIssue && onReviewIssue && (
         <p
           role="status"
-          className={cx('text-sm text-on-surface-variant', layout === 'page' && 'lg:col-span-3')}
+          className={cx('text-caption text-on-surface-variant', isPage && 'lg:col-span-3')}
         >
           This item change could not be confirmed.{' '}
           <button
             type="button"
-            className="min-h-11 font-semibold text-primary underline underline-offset-4"
+            className="min-h-9 cursor-pointer font-semibold text-primary underline underline-offset-4"
             onClick={onReviewIssue}
           >
             Review bag message
           </button>
         </p>
       )}
-      {url && (line.options.length > 0 || code !== 'AVAILABLE') && (
-        <div className={layout === 'page' ? 'lg:col-span-3' : undefined}>
+
+      {showVariantEditor && (
+        <div
+          className={cx(
+            editorExpanded
+              ? isPage && 'lg:col-span-3'
+              : isPage
+                ? 'pl-[5.75rem] sm:pl-[7rem] lg:col-span-1 lg:col-start-1'
+                : isSheet
+                  ? 'pl-[5.25rem]'
+                  : '',
+          )}
+        >
           <CartVariantEditor
             cart={cart}
             line={line}
             busy={busy}
             hasCartIssue={hasCartIssue}
+            onExpandedChange={setEditorExpanded}
+            triggerClassName="min-h-8 rounded-full px-3 text-caption"
             {...(onReviewIssue ? { onReviewIssue } : {})}
           />
         </div>
@@ -263,22 +335,93 @@ export function CartLine({
   );
 }
 
+function CartLineWishlistAction({
+  line,
+  productId,
+}: {
+  line: CartView['lines'][number];
+  productId: string;
+}) {
+  const { saved, pending } = useWishlistItemState(productId);
+  const isSaved = saved === true;
+
+  function handleToggle() {
+    if (pending) return;
+    const wasSaved = isSaved;
+    const nowSaved = toggleWishlistItem(
+      {
+        id: productId,
+        handle: line.productHandle,
+        title: line.productTitle,
+        subtitle: '',
+        alt: line.productTitle,
+        category: 'all',
+        categoryLabel: '',
+        imageUrl: line.mediaAssetId ? publicMediaPath(line.mediaAssetId, 'card') : '',
+        inStock: line.availability === 'AVAILABLE',
+        price: line.unitPrice ?? '0',
+      },
+      line.variantId,
+    );
+
+    if (nowSaved === wasSaved) {
+      showStorefrontToast({
+        message: "Couldn't update your Wishlist. Please try again.",
+        icon: 'alert',
+        tone: 'danger',
+      });
+      return;
+    }
+
+    showStorefrontToast({
+      message: nowSaved
+        ? `Saved “${line.productTitle}” to Wishlist`
+        : `Removed “${line.productTitle}” from Wishlist`,
+      icon: nowSaved ? 'heart' : 'heart-outline',
+    });
+  }
+
+  return (
+    <Button
+      aria-label={
+        isSaved
+          ? `Saved ${line.productTitle} in Wishlist`
+          : `Save ${line.productTitle} to Wishlist`
+      }
+      aria-pressed={isSaved}
+      className={cx(
+        'rounded-full',
+        isSaved ? 'text-primary' : 'text-on-surface-variant hover:text-primary',
+      )}
+      disabled={pending}
+      onClick={handleToggle}
+      size="sm"
+      variant="ghost"
+    >
+      <HeartIcon aria-hidden="true" filled={isSaved} size={14} />
+      <span>{isSaved ? 'Saved' : 'Save'}</span>
+    </Button>
+  );
+}
+
 function LineAmount({ line, currency }: { line: CartView['lines'][number]; currency: string }) {
   return (
-    <div className="break-words text-sm tabular-nums">
+    <div className="break-words text-body-sm tabular-nums">
       {Number(line.discount) > 0 ? (
         <>
           <p className="font-semibold text-on-surface">
             {formatMoney(line.net, currency)}{' '}
-            <span className="font-normal text-on-surface-variant">after discount</span>
+            <span className="text-caption font-normal text-on-surface-variant">after discount</span>
           </p>
-          <p className="text-on-surface-variant">
-            Before discount: {formatMoney(line.gross, currency)}
+          <p className="text-caption text-on-surface-variant">
+            <span className="sr-only">Before discount: </span>
+            <span className="line-through">{formatMoney(line.gross, currency)}</span>
           </p>
         </>
       ) : (
         <p className="font-semibold text-on-surface">
-          Line total: {formatMoney(line.gross, currency)}
+          <span className="sr-only">Line total: </span>
+          {formatMoney(line.gross, currency)}
         </p>
       )}
     </div>

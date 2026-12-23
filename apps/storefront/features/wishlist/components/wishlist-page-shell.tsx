@@ -9,8 +9,11 @@ import {
   notifyBagAdded,
 } from '@/components/commerce/fly-to-target';
 import { showStorefrontToast } from '@/components/ui/storefront-toast';
+import { Container } from '@/components/layout/container';
+import { StatePageCard } from '@/components/layout/state-page-card';
 import { Button } from '@/components/ui/button';
 import { cx } from '@/components/ui/classnames';
+import { LockIcon } from '@/components/ui/icons';
 import { WishlistQueryProvider } from '../wishlist-query-provider';
 import { useWishlistCatalog } from '../use-wishlist-catalog';
 import { useWishlist } from '@/features/wishlist/use-wishlist';
@@ -35,6 +38,7 @@ export interface WishlistPageShellProps {
   className?: string;
   mode?: 'auto' | 'mobile' | 'desktop';
   inDrawer?: boolean;
+  initialSharingOpen?: boolean;
   onNavigate?: () => void;
 }
 
@@ -50,6 +54,7 @@ function WishlistPageContent({
   className,
   mode: viewMode = 'auto',
   inDrawer = false,
+  initialSharingOpen = false,
   onNavigate,
 }: WishlistPageShellProps) {
   const {
@@ -81,9 +86,10 @@ function WishlistPageContent({
     ownerGeneration,
   );
   const sharingRef = useRef<HTMLDivElement>(null);
+  const previousOwnerGeneration = useRef(ownerGeneration);
   const [sort, setSort] = useState<WishlistSort>('recent');
   const [activeCategory, setActiveCategory] = useState('all');
-  const [sharingOpen, setSharingOpen] = useState(false);
+  const [sharingOpen, setSharingOpen] = useState(initialSharingOpen);
   const feedbackId = useId();
   const focusBagFeedback = useRef(false);
   const bagOriginRect = useRef<DOMRect | null>(null);
@@ -188,6 +194,8 @@ function WishlistPageContent({
   }, [clearToast, recentlyRemoved, toastMessage, undoRemove]);
 
   useEffect(() => {
+    if (previousOwnerGeneration.current === ownerGeneration) return;
+    previousOwnerGeneration.current = ownerGeneration;
     setSharingOpen(false);
   }, [ownerGeneration]);
 
@@ -266,34 +274,51 @@ function WishlistPageContent({
       : (item) =>
           item.product?.available && (
             <div className="flex flex-wrap gap-2">
-              <Button
-                className="min-h-11"
-                size="sm"
-                variant="tonal"
-                aria-label={`Add ${item.product.title} to bag`}
-                disabled={sync !== 'synced' || pendingIds.includes(item.entry.id)}
-                onClick={(event) => {
-                  bounceControl(event.currentTarget);
-                  event.currentTarget.focus();
-                  chooseForBag(item, 'ADD', event.currentTarget);
-                }}
-              >
-                Add to bag
-              </Button>
-              {mode === 'account' && ownerPartition && (
+              {mode === 'account' && ownerPartition ? (
+                <>
+                  <Button
+                    className="rounded-full px-4"
+                    size="sm"
+                    variant="primary"
+                    aria-label={`Move ${item.product.title} to bag`}
+                    disabled={sync !== 'synced' || pendingIds.includes(item.entry.id)}
+                    onClick={(event) => {
+                      bounceControl(event.currentTarget);
+                      event.currentTarget.focus();
+                      chooseForBag(item, 'MOVE', event.currentTarget);
+                    }}
+                  >
+                    Move to bag
+                  </Button>
+                  <Button
+                    className="rounded-full px-3.5"
+                    size="sm"
+                    variant="tonal"
+                    aria-label={`Add ${item.product.title} to bag`}
+                    disabled={sync !== 'synced' || pendingIds.includes(item.entry.id)}
+                    onClick={(event) => {
+                      bounceControl(event.currentTarget);
+                      event.currentTarget.focus();
+                      chooseForBag(item, 'ADD', event.currentTarget);
+                    }}
+                  >
+                    Add
+                  </Button>
+                </>
+              ) : (
                 <Button
-                  className="min-h-11"
+                  className="rounded-full px-4"
                   size="sm"
-                  variant="outline"
-                  aria-label={`Move ${item.product.title} to bag`}
+                  variant="primary"
+                  aria-label={`Add ${item.product.title} to bag`}
                   disabled={sync !== 'synced' || pendingIds.includes(item.entry.id)}
                   onClick={(event) => {
                     bounceControl(event.currentTarget);
                     event.currentTarget.focus();
-                    chooseForBag(item, 'MOVE', event.currentTarget);
+                    chooseForBag(item, 'ADD', event.currentTarget);
                   }}
                 >
-                  Move to bag
+                  Add to bag
                 </Button>
               )}
             </div>
@@ -304,15 +329,21 @@ function WishlistPageContent({
     onLoadMore: () => void loadMore(),
     onShare: () => {
       setSharingOpen(true);
-      requestAnimationFrame(() =>
-        sharingRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-      );
+      if (!inDrawer && typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
     },
     showSharing: true,
     onNavigate,
   };
   return (
-    <div className={cx('relative min-h-[60vh] w-full bg-surface', className)}>
+    <div
+      className={cx(
+        'relative w-full',
+        inDrawer ? 'bg-surface-container-lowest' : 'min-h-[60vh] bg-surface',
+        className,
+      )}
+    >
       {!inDrawer && (
         <WishlistBagFeedback
           id={feedbackId}
@@ -339,77 +370,156 @@ function WishlistPageContent({
         />
       )}
       {syncMessage ? (
-        <div className="mx-auto mt-4 max-w-7xl px-4 sm:px-6">
-          <div
-            className="rounded-xl border border-border bg-surface-container-lowest p-4 font-body-md text-sm text-on-surface"
-            role={sync === 'error' || sync === 'conflicted' ? 'alert' : 'status'}
-          >
-            {syncMessage}{' '}
-            {mergeConflict ? (
-              <Button className="ml-2" onClick={() => void reviewMergeConflict()} variant="outline">
-                Review current wishlist
-              </Button>
-            ) : sync === 'error' || sync === 'conflicted' ? (
-              <Button className="ml-2" onClick={retrySync} variant="outline">
-                Retry
-              </Button>
-            ) : null}
-            {mergeReviewed ? (
-              <Button
-                className="ml-2"
-                onClick={() => void confirmMergeAfterReview()}
-                variant="outline"
+        <div className={inDrawer ? 'px-4 pt-3 sm:px-6' : ''}>
+          {inDrawer ? (
+            <div
+              className="flex flex-wrap items-center gap-3 rounded-2xl bg-surface-container-low p-3.5 text-body-sm text-on-surface"
+              role={sync === 'error' || sync === 'conflicted' ? 'alert' : 'status'}
+            >
+              <span className="flex-1">{syncMessage}</span>
+              {mergeConflict ? (
+                <Button
+                  className="rounded-full"
+                  onClick={() => void reviewMergeConflict()}
+                  size="sm"
+                  variant="outline"
+                >
+                  Review current wishlist
+                </Button>
+              ) : sync === 'error' || sync === 'conflicted' ? (
+                <Button className="rounded-full" onClick={retrySync} size="sm" variant="outline">
+                  Retry
+                </Button>
+              ) : null}
+              {mergeReviewed ? (
+                <Button
+                  className="rounded-full"
+                  onClick={() => void confirmMergeAfterReview()}
+                  size="sm"
+                  variant="outline"
+                >
+                  Merge guest pieces after review
+                </Button>
+              ) : null}
+            </div>
+          ) : (
+            <Container className="pt-4">
+              <div
+                className="flex flex-wrap items-center gap-3 rounded-2xl bg-surface-container-low p-4 text-body-sm text-on-surface"
+                role={sync === 'error' || sync === 'conflicted' ? 'alert' : 'status'}
               >
-                Merge guest pieces after review
-              </Button>
-            ) : null}
-          </div>
+                <span className="flex-1">{syncMessage}</span>
+                {mergeConflict ? (
+                  <Button
+                    className="rounded-full"
+                    onClick={() => void reviewMergeConflict()}
+                    size="sm"
+                    variant="outline"
+                  >
+                    Review current wishlist
+                  </Button>
+                ) : sync === 'error' || sync === 'conflicted' ? (
+                  <Button className="rounded-full" onClick={retrySync} size="sm" variant="outline">
+                    Retry
+                  </Button>
+                ) : null}
+                {mergeReviewed ? (
+                  <Button
+                    className="rounded-full"
+                    onClick={() => void confirmMergeAfterReview()}
+                    size="sm"
+                    variant="outline"
+                  >
+                    Merge guest pieces after review
+                  </Button>
+                ) : null}
+              </div>
+            </Container>
+          )}
         </div>
       ) : null}
       {mode === 'resolving' ? (
         <WishlistLoading inDrawer={inDrawer} label="Loading your wishlist" />
       ) : mode === 'expired' ? (
-        <section
-          className="mx-auto my-12 max-w-lg rounded-2xl border border-border bg-surface-container-lowest px-5 py-12 text-center"
-          role="alert"
-        >
-          <h1 className="font-headline-lg text-2xl font-semibold text-primary">
-            Your account Wishlist is private
-          </h1>
-          <p className="mt-2 font-body-md text-on-surface-variant">
-            Sign in again to see your saved pieces.
-          </p>
-          <Link
-            className="mt-5 inline-flex min-h-12 items-center rounded-xl bg-primary px-5 font-label-md font-semibold text-on-primary"
-            href="/account"
-            onClick={() => onNavigate?.()}
-          >
-            Sign in
-          </Link>
-        </section>
+        inDrawer ? (
+          <section className="flex flex-col items-center space-y-3 px-4 py-8 text-center sm:px-6">
+            <span
+              aria-hidden="true"
+              className="flex size-12 items-center justify-center rounded-full bg-surface-container-low text-primary"
+            >
+              <LockIcon size={22} />
+            </span>
+            <div className="space-y-1">
+              <p className="text-label-sm font-semibold tracking-[0.14em] text-primary/85 uppercase">
+                Private account
+              </p>
+              <h3 className="font-serif text-headline-md font-semibold text-on-surface">
+                Your account Wishlist is private
+              </h3>
+              <p className="mx-auto max-w-xs text-body-sm text-on-surface-variant">
+                Sign in again to view and manage your saved pieces.
+              </p>
+            </div>
+            <Link
+              className="inline-flex min-h-11 items-center rounded-full bg-primary px-6 text-label-md font-semibold text-white transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              href="/account"
+              onClick={() => onNavigate?.()}
+            >
+              Sign in
+            </Link>
+          </section>
+        ) : (
+          <StatePageCard
+            actions={
+              <Link
+                className="inline-flex min-h-11 items-center rounded-full bg-primary px-6 text-label-md font-semibold text-white transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                href="/account"
+                onClick={() => onNavigate?.()}
+              >
+                Sign in
+              </Link>
+            }
+            as="div"
+            description="Sign in again to view and manage your saved pieces."
+            eyebrow="Private account"
+            icon={<LockIcon size={24} />}
+            title="Your account Wishlist is private"
+            tone="brand"
+          />
+        )
       ) : (
         <>
           {loadError ? (
-            <div className="mx-auto mt-4 max-w-7xl px-4 sm:px-6">
-              <div
-                className="rounded-xl border border-warning/30 bg-warning-subtle p-4 font-body-md text-sm text-warning-foreground"
-                role="alert"
-              >
-                Current product details could not be loaded.{' '}
-                <Button
-                  className="ml-2"
-                  onClick={retryCatalog}
-                  variant="outline"
+            inDrawer ? (
+              <div className="px-4 pt-3 sm:px-6">
+                <div
+                  className="flex flex-wrap items-center gap-3 rounded-2xl bg-warning-subtle p-3.5 text-body-sm text-warning-foreground"
+                  role="alert"
                 >
-                  Retry
-                </Button>
+                  <span className="flex-1">Current product details could not be loaded.</span>
+                  <Button className="rounded-full" onClick={retryCatalog} size="sm" variant="outline">
+                    Retry
+                  </Button>
+                </div>
               </div>
-            </div>
+            ) : (
+              <Container className="pt-4">
+                <div
+                  className="flex flex-wrap items-center gap-3 rounded-2xl bg-warning-subtle p-4 text-body-sm text-warning-foreground"
+                  role="alert"
+                >
+                  <span className="flex-1">Current product details could not be loaded.</span>
+                  <Button className="rounded-full" onClick={retryCatalog} size="sm" variant="outline">
+                    Retry
+                  </Button>
+                </div>
+              </Container>
+            )
           ) : null}
           {loadingCatalog ? (
             <WishlistLoading inDrawer={inDrawer} label="Loading current product details" />
           ) : null}
-          {!loadingCatalog && !loadError && !(inDrawer && sharingOpen) ? (
+          {!loadingCatalog && !loadError && !sharingOpen ? (
             <>
               <div
                 className={
@@ -432,7 +542,16 @@ function WishlistPageContent({
               <WishlistSharingPanel
                 items={items
                   .filter((item) => catalog?.has(item.id))
-                  .map((item) => ({ ...item, title: catalog?.get(item.id)?.title ?? item.title }))}
+                  .map((item) => {
+                    const product = catalog?.get(item.id);
+                    return {
+                      ...item,
+                      title: product?.title ?? item.title,
+                      imageAssetId: product?.primaryMediaAssetId ?? null,
+                      previewImageUrl: product?.imageUrl ?? item.imageUrl ?? null,
+                      previewPrice: product?.price ?? null,
+                    };
+                  })}
                 key={`${mode}:${ownerPartition ?? ownerGeneration}`}
                 mode={mode}
                 ownerPartition={ownerPartition}

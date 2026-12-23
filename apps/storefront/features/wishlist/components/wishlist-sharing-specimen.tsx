@@ -32,7 +32,7 @@ export function WishlistSharingSpecimen() {
         </p>
         <div className="mt-5 rounded-xl border border-border p-4">
           <p className="text-sm font-semibold">2 pieces · Active</p>
-          <p className="mt-1 font-mono text-xs tabular-nums text-on-surface-variant">
+          <p className="mt-1 text-caption tabular-nums text-on-surface-variant">
             Expires 30 November 2026
           </p>
           <div className="mt-3 flex flex-wrap gap-2">

@@ -1,9 +1,16 @@
 import { createHash } from 'node:crypto';
+import type { ReactNode } from 'react';
 import Link from 'next/link';
 import type { CollectionDiscoveryDto, StorefrontDiscoveryResultDto } from '@maevelle/contracts';
 import { SearchTracker } from '@/components/analytics/search-tracker';
 import { Money } from '@/components/commerce/price';
-import { CloseIcon } from '@/components/ui/icons';
+import { filterChipClass } from '@/components/ui/chip';
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  ShoppingBagIcon,
+} from '@/components/ui/icons';
 import { LinkPending } from '@/components/ui/link-pending';
 import { searchPublicCatalog } from '@/lib/api/server/catalog';
 import { searchAutomaticSource, searchPublicCollection } from '@/lib/api/server/merchandising';
@@ -16,7 +23,12 @@ import {
 } from '../search-params';
 import { CatalogRetry } from './catalog-retry';
 import { CatalogToolbar } from './catalog-toolbar';
-import { catalogLinkStyle } from './listing-layout';
+import { CatalogPendingRegion, CatalogTransitionProvider } from './catalog-transition';
+import {
+  catalogPillLinkStyle,
+  catalogPrimaryPillLinkStyle,
+  catalogQuietLinkStyle,
+} from './listing-layout';
 import { ProductGrid } from './product-grid';
 
 type CatalogResultsProps = {
@@ -25,6 +37,8 @@ type CatalogResultsProps = {
   readonly automaticSource?: 'new-arrivals' | 'sale';
   readonly emptyHeading?: string;
   readonly emptyMessage?: string;
+  readonly countInHeader?: boolean;
+  readonly shortcuts?: ReactNode;
 };
 
 export async function CatalogBrowser({
@@ -54,6 +68,8 @@ export function CatalogResults({
   automaticSource,
   emptyHeading,
   emptyMessage,
+  countInHeader = false,
+  shortcuts,
   result,
 }: CatalogResultsProps & {
   readonly result: StorefrontDiscoveryResultDto | CollectionDiscoveryDto;
@@ -70,7 +86,7 @@ export function CatalogResults({
         ? { id: automaticSource, name: automaticSource === 'sale' ? 'Sale' : 'New Arrivals' }
         : search
           ? { id: 'search', name: 'Search results' }
-          : { id: 'shop', name: 'Shop All' };
+          : { id: 'shop', name: 'All Pieces' };
   const searchKey =
     search && applied.query ? createHash('sha256').update(applied.query).digest('base64url') : '';
   const filtered = hasCatalogFilters(query);
@@ -89,7 +105,7 @@ export function CatalogResults({
           {
             label: (
               <>
-                Minimum <Money amount={query.minimumPrice} precision="exact" />
+                Min <Money amount={query.minimumPrice} precision="exact" />
               </>
             ),
             name: 'Minimum price',
@@ -102,7 +118,7 @@ export function CatalogResults({
           {
             label: (
               <>
-                Maximum <Money amount={query.maximumPrice} precision="exact" />
+                Max <Money amount={query.maximumPrice} precision="exact" />
               </>
             ),
             name: 'Maximum price',
@@ -132,124 +148,228 @@ export function CatalogResults({
     }),
   ];
 
+  const rangeStart = result.total > 0 ? (result.page - 1) * result.pageSize + 1 : 0;
+  const rangeEnd = Math.min(result.total, rangeStart + result.items.length - 1);
+  const progressPercent =
+    result.total > 0 ? Math.min(100, Math.round((rangeEnd / result.total) * 100)) : 0;
+  const hideEmptyToolbar =
+    search && !filtered && result.items.length === 0 && !pagination.outOfRange;
+
   return (
-    <section id="catalog-results" className="scroll-mt-24 space-y-5" aria-label="Product results">
-      <h2 className="sr-only">Products</h2>
-      {searchKey && <SearchTracker searchKey={searchKey} resultCount={result.total} />}
-      <CatalogToolbar
-        pathname={pathname}
-        query={query}
-        sort={applied.sort}
-        total={result.total}
-        facets={result.facets}
-        availability={result.filters.availabilityCounts}
-      />
-      {filtered && (
-        <nav className="flex flex-wrap items-center gap-2" aria-label="Applied filters">
-          {appliedChips.map(({ label, name, href }) => (
+    <CatalogTransitionProvider>
+      <section
+        id="catalog-results"
+        className="scroll-mt-24 space-y-2.5 sm:space-y-3.5 md:space-y-4"
+        aria-label="Product results"
+      >
+        <h2 className="sr-only">Products</h2>
+        {searchKey && <SearchTracker searchKey={searchKey} resultCount={result.total} />}
+        {hideEmptyToolbar ? (
+          shortcuts
+        ) : (
+          <CatalogToolbar
+            pathname={pathname}
+            query={query}
+            sort={applied.sort}
+            total={result.total}
+            facets={result.facets}
+            availability={result.filters.availabilityCounts}
+            shortcuts={shortcuts}
+            showCount={!countInHeader}
+            sortSubtitle={listing.name}
+          />
+        )}
+
+        {filtered && (
+          <nav
+            aria-label="Applied filters"
+            className="-mx-gutter flex items-center gap-2 overflow-x-auto px-gutter py-0.5 no-scrollbar md:mx-0 md:flex-wrap md:px-0"
+          >
+            {appliedChips.map(({ label, name, href }) => (
+              <Link
+                key={href}
+                href={href}
+                aria-label={`Remove filter: ${name}`}
+                scroll={false}
+                prefetch={false}
+                className={filterChipClass()}
+              >
+                <span className="whitespace-nowrap">{label}</span>
+                <CloseIcon aria-hidden="true" size={12} className="shrink-0" />
+              </Link>
+            ))}
             <Link
-              key={href}
-              href={href}
-              aria-label={`Remove filter: ${name}`}
+              href={clearHref}
+              className={catalogQuietLinkStyle}
+              prefetch={false}
               scroll={false}
-              prefetch={false}
-              className="inline-flex min-h-12 max-w-full items-center gap-2 rounded-full bg-secondary-fixed px-3 text-label-md font-semibold text-on-secondary-fixed wrap-anywhere hover:bg-secondary-fixed-dim focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             >
-              <span className="min-w-0">{label}</span>
-              <CloseIcon aria-hidden="true" size={14} className="shrink-0" />
+              Clear all
             </Link>
-          ))}
-          <Link href={clearHref} className={catalogLinkStyle} prefetch={false} scroll={false}>
-            Clear filters
-          </Link>
-        </nav>
-      )}
-      {result.items.length ? (
-        <ProductGrid
-          items={result.items}
-          tracking={{
-            gridId: 'catalog-product-grid',
-            listId: listing.id,
-            listName: listing.name,
-            viewKey: JSON.stringify([
-              result.page,
-              result.pageSize,
-              applied,
-              collection?.publication.version,
-            ]),
-            indexOffset: (result.page - 1) * result.pageSize,
-          }}
-        />
-      ) : (
-        <div className="space-y-3 rounded-xl border border-border bg-surface-container-lowest p-5">
-          <h3 className="text-headline-sm font-semibold">
-            {pagination.outOfRange
-              ? 'This page is empty'
-              : filtered || applied.query
-                ? 'No matching products'
-                : (emptyHeading ?? 'No products available yet')}
-          </h3>
-          <p className="text-body-md text-on-surface-variant">
-            {pagination.outOfRange
-              ? 'Start again at the first page.'
-              : filtered
-                ? 'Try clearing a filter to see more products.'
-                : applied.query
-                  ? 'Try another product name or SKU.'
-                  : (emptyMessage ?? 'Browse another category or come back later.')}
-          </p>
-          {pagination.outOfRange ? (
-            <Link className={catalogLinkStyle} href={pageHref(1)} prefetch={false}>
-              Go to first page
-            </Link>
-          ) : filtered ? (
-            <Link className={catalogLinkStyle} href={clearHref} prefetch={false} scroll={false}>
-              Clear filters
-            </Link>
+          </nav>
+        )}
+
+        <CatalogPendingRegion className="space-y-8">
+          {result.items.length ? (
+            <ProductGrid
+              items={result.items}
+              tracking={{
+                gridId: 'catalog-product-grid',
+                listId: listing.id,
+                listName: listing.name,
+                viewKey: JSON.stringify([
+                  result.page,
+                  result.pageSize,
+                  applied,
+                  collection?.publication.version,
+                ]),
+                indexOffset: (result.page - 1) * result.pageSize,
+              }}
+            />
           ) : (
-            <Link
-              className={catalogLinkStyle}
-              href={pathname === '/shop' ? '/categories' : '/shop'}
-              prefetch={false}
-            >
-              {pathname === '/shop' ? 'Browse categories' : 'Shop All'}
-            </Link>
+            <div className="mx-auto flex max-w-lg flex-col items-center space-y-4 rounded-2xl bg-surface-container-low/75 px-6 py-12 text-center sm:py-16">
+              <span
+                aria-hidden="true"
+                className="flex size-12 items-center justify-center rounded-full bg-surface-container-lowest text-primary shadow-raised"
+              >
+                <ShoppingBagIcon size={20} />
+              </span>
+              <div className="space-y-1.5">
+                <h3 className="font-serif text-headline-lg font-semibold text-on-surface wrap-anywhere">
+                  {pagination.outOfRange
+                    ? 'This page is empty'
+                    : filtered && applied.query
+                      ? `No “${applied.query}” pieces match these filters`
+                      : filtered
+                        ? 'No matching pieces'
+                        : applied.query
+                          ? `No pieces matched “${applied.query}”`
+                          : (emptyHeading ?? 'No products available yet')}
+                </h3>
+                <p className="text-body-md text-on-surface-variant">
+                  {pagination.outOfRange
+                    ? 'Start again from the first page of this edit.'
+                    : filtered
+                      ? 'Try removing a filter to uncover more pieces.'
+                      : applied.query
+                        ? 'Check your spelling, try a shorter keyword, or search by SKU.'
+                        : (emptyMessage ?? 'Browse another category or check back soon.')}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                {pagination.outOfRange ? (
+                  <Link className={catalogPrimaryPillLinkStyle} href={pageHref(1)} prefetch={false}>
+                    Go to first page
+                  </Link>
+                ) : filtered ? (
+                  <>
+                    <Link
+                      className={catalogPrimaryPillLinkStyle}
+                      href={clearHref}
+                      prefetch={false}
+                      scroll={false}
+                    >
+                      Clear filters
+                    </Link>
+                    {applied.query && (
+                      <Link
+                        className={catalogQuietLinkStyle}
+                        href={`/search?q=${encodeURIComponent(applied.query)}`}
+                        prefetch={false}
+                      >
+                        Reset all for “{applied.query}”
+                      </Link>
+                    )}
+                  </>
+                ) : (
+                  <Link
+                    className={catalogPrimaryPillLinkStyle}
+                    href={pathname === '/shop' ? '/categories' : '/shop'}
+                    prefetch={false}
+                  >
+                    {pathname === '/shop' ? 'Browse categories' : 'All Pieces'}
+                  </Link>
+                )}
+              </div>
+            </div>
           )}
-        </div>
-      )}
-      {!pagination.outOfRange && pagination.totalPages > 1 && (
-        <nav
-          className="flex flex-wrap items-center justify-center gap-3 border-t border-border pt-5"
-          aria-label="Product pages"
-        >
-          {pagination.previousPage && (
-            <Link
-              className={catalogLinkStyle}
-              rel="prev"
-              href={pageHref(pagination.previousPage)}
-              prefetch={false}
+
+          {!pagination.outOfRange && pagination.totalPages > 1 && (
+            <nav
+              className="flex flex-col items-center gap-4 border-t border-border-subtle pt-8"
+              aria-label="Product pages"
             >
-              Previous
-              <LinkPending className="ml-2" label="Opening previous page…" />
-            </Link>
+              <div className="flex flex-col items-center gap-2">
+                <p className="text-caption tabular-nums text-on-surface-variant">
+                  Showing {rangeStart.toLocaleString('en-BD')}–{rangeEnd.toLocaleString('en-BD')} of{' '}
+                  {result.total.toLocaleString('en-BD')} pieces
+                </p>
+                <div
+                  aria-hidden="true"
+                  className="h-0.5 w-40 overflow-hidden rounded-full bg-surface-container-highest"
+                >
+                  <div
+                    className="h-full rounded-full bg-primary transition-[width] duration-300 ease-maevelle"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-center gap-3">
+                {pagination.previousPage ? (
+                  <Link
+                    className={catalogPillLinkStyle}
+                    rel="prev"
+                    href={pageHref(pagination.previousPage)}
+                    prefetch={false}
+                  >
+                    <ChevronLeftIcon aria-hidden="true" size={16} />
+                    <span>Previous</span>
+                    <LinkPending label="Opening previous page…" />
+                  </Link>
+                ) : (
+                  <span
+                    aria-disabled="true"
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-surface-container-low/50 px-4 text-label-md font-semibold text-on-surface-variant/50 pointer-coarse:min-h-11"
+                  >
+                    <ChevronLeftIcon aria-hidden="true" size={16} />
+                    <span>Previous</span>
+                  </span>
+                )}
+
+                <span
+                  aria-current="page"
+                  className="min-w-20 text-center text-label-md font-medium tabular-nums text-on-surface-variant"
+                >
+                  {result.page} / {pagination.totalPages}
+                </span>
+
+                {pagination.nextPage ? (
+                  <Link
+                    className={catalogPillLinkStyle}
+                    rel="next"
+                    href={pageHref(pagination.nextPage)}
+                    prefetch={false}
+                  >
+                    <span>Next</span>
+                    <LinkPending label="Opening next page…" />
+                    <ChevronRightIcon aria-hidden="true" size={16} />
+                  </Link>
+                ) : (
+                  <span
+                    aria-disabled="true"
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-surface-container-low/50 px-4 text-label-md font-semibold text-on-surface-variant/50 pointer-coarse:min-h-11"
+                  >
+                    <span>Next</span>
+                    <ChevronRightIcon aria-hidden="true" size={16} />
+                  </span>
+                )}
+              </div>
+            </nav>
           )}
-          <span aria-current="page" className="text-label-md tabular-nums">
-            Page {result.page} of {pagination.totalPages}
-          </span>
-          {pagination.nextPage && (
-            <Link
-              className={catalogLinkStyle}
-              rel="next"
-              href={pageHref(pagination.nextPage)}
-              prefetch={false}
-            >
-              Next
-              <LinkPending className="ml-2" label="Opening next page…" />
-            </Link>
-          )}
-        </nav>
-      )}
-    </section>
+        </CatalogPendingRegion>
+      </section>
+    </CatalogTransitionProvider>
   );
 }
 

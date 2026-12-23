@@ -1,7 +1,6 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
 
 import { cx } from '@/components/ui/classnames';
 import { ArrowUpIcon } from '@/components/ui/icons';
@@ -18,12 +17,6 @@ export function MobileFooter({
   responsive = true,
   storeName = 'Maevelle',
 }: MobileFooterProps) {
-  const pathname = usePathname();
-
-  if (pathname?.startsWith('/checkout')) {
-    return null;
-  }
-
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -110,7 +103,7 @@ export function MobileFooter({
               className="px-2 py-1.5 transition-colors duration-150 hover:text-primary active:scale-95"
               href="/orders/track"
             >
-              Track Order
+              Order Help
             </Link>
             <span aria-hidden="true" className="text-border/60 text-[10px] select-none">
               •
@@ -179,7 +172,7 @@ export function MobileFooter({
             <p className="text-xs text-on-surface-variant leading-relaxed">
               Heirloom craft, freshwater pearls &amp; fine mulberry silk.
             </p>
-            <p className="text-[11px] text-on-surface-variant font-mono tabular-nums pt-1">
+            <p className="text-[11px] text-on-surface-variant tabular-nums pt-1">
               Tel:{' '}
               <a className="text-primary hover:underline" href="tel:+8801700623835">
                 +880 1700-MAEVELLE
@@ -198,7 +191,7 @@ export function MobileFooter({
                   className="transition-colors duration-150 hover:text-primary"
                   href="/orders/track"
                 >
-                  Track Order
+                  Order Help &amp; Tracking
                 </Link>
               </li>
               <li>
@@ -206,7 +199,7 @@ export function MobileFooter({
                   className="transition-colors duration-150 hover:text-primary"
                   href="/policies/shipping"
                 >
-                  Dhaka 24h Express
+                  Shipping &amp; Delivery
                 </Link>
               </li>
               <li>
@@ -214,7 +207,7 @@ export function MobileFooter({
                   className="transition-colors duration-150 hover:text-primary"
                   href="/policies/returns"
                 >
-                  7-Day Returns
+                  Returns &amp; Refunds
                 </Link>
               </li>
               <li>
@@ -222,7 +215,7 @@ export function MobileFooter({
                   className="transition-colors duration-150 hover:text-primary"
                   href="/policies/terms"
                 >
-                  Care &amp; Authenticity
+                  Terms of Purchase
                 </Link>
               </li>
             </ul>

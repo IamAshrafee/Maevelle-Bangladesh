@@ -53,7 +53,7 @@ export function CartRecoveryActions({
     <>
       {pending ? (
         <div className="mt-3 space-y-2">
-          <p className="text-sm">
+          <p className="text-body-sm">
             {state.pending
               ? `We couldn't confirm ${actionNames[state.pending.command.kind]}. `
               : ''}
@@ -64,7 +64,7 @@ export function CartRecoveryActions({
                 : 'It may already be saved. Checking now won’t add it twice.'}
           </p>
           {clock < retryAt && (
-            <p className="text-sm" role="status">
+            <p className="text-caption" role="status">
               Please wait a moment before trying again.
             </p>
           )}

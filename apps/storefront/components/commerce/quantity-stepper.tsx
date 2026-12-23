@@ -88,10 +88,10 @@ export function QuantityStepper({
       aria-label={label}
       className={cx(
         'inline-flex items-center overflow-hidden transition-colors',
+        currentSize.container,
         variant === 'bordered'
           ? 'border border-outline-variant/60 bg-surface-container-lowest'
-          : 'border border-transparent bg-surface-container-low shadow-inner',
-        currentSize.container,
+          : 'rounded-full border border-transparent bg-surface-container-low',
         className,
       )}
     >
@@ -114,7 +114,7 @@ export function QuantityStepper({
       <span
         aria-live="polite"
         className={cx(
-          'text-center font-label-md font-mono font-semibold text-on-surface tabular-nums select-none',
+          'text-center font-label-md font-semibold text-on-surface tabular-nums select-none',
           currentSize.val,
         )}
       >

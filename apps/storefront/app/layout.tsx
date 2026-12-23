@@ -2,9 +2,6 @@ import type { Metadata, Viewport } from 'next';
 import { Noto_Sans_Bengali, Playfair_Display, Plus_Jakarta_Sans } from 'next/font/google';
 
 import './globals.css';
-import { StorefrontBottomControls } from '@/components/layout/storefront-bottom-controls';
-import { StorefrontFooter } from '@/components/layout/storefront-footer';
-import { StorefrontHeader } from '@/components/layout/storefront-header';
 import { StorefrontToastViewport } from '@/components/ui/storefront-toast-viewport';
 import { SkipLink } from '@/components/ui/skip-link';
 import { CartFeedback } from '@/features/cart/components/cart-feedback';
@@ -29,7 +26,6 @@ const bengaliFont = Noto_Sans_Bengali({
   subsets: ['bengali'],
   variable: '--font-noto-bengali',
   display: 'swap',
-  preload: false,
 });
 
 export const metadata: Metadata = {
@@ -60,13 +56,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       >
         <SkipLink>Skip to content</SkipLink>
         <StorefrontQueryProvider>
-          <StorefrontHeader />
           <CartFeedback />
-          <div id="main-content" tabIndex={-1}>
-            {children}
-          </div>
-          <StorefrontFooter />
-          <StorefrontBottomControls />
+          {children}
           <StorefrontToastViewport />
         </StorefrontQueryProvider>
       </body>

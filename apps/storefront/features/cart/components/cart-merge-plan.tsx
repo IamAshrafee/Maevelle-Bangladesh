@@ -33,9 +33,9 @@ export function CartMergePlan({ review }: { review: CartMergePreviewDto }) {
       )}
       <section
         aria-labelledby="merge-lines"
-        className="rounded-2xl border border-border-subtle px-4 sm:px-6"
+        className="rounded-3xl border border-border-subtle bg-surface-container-lowest px-4 sm:px-6"
       >
-        <h2 id="merge-lines" className="pt-4 font-serif text-xl font-semibold">
+        <h2 id="merge-lines" className="pt-5 font-serif text-headline-md font-semibold text-on-surface">
           {projected ? 'Your combined bag' : 'Guest selections'}
         </h2>
         <ul className="divide-y divide-border-subtle">
@@ -49,11 +49,11 @@ export function CartMergePlan({ review }: { review: CartMergePreviewDto }) {
                 <div className="min-w-0 break-words">
                   <h3 className="font-semibold">{line.productTitle}</h3>
                   {line.options.length > 0 && (
-                    <p className="text-sm text-on-surface-variant">
+                    <p className="text-caption text-on-surface-variant">
                       {line.options.map(({ name, value }) => `${name} ${value}`).join(' · ')}
                     </p>
                   )}
-                  <p className="mt-1 text-sm text-on-surface-variant tabular-nums">
+                  <p className="mt-1 text-caption tabular-nums text-on-surface-variant">
                     {change?.accountQuantity
                       ? `${change.accountQuantity} in account bag + ${change.guestQuantity} in guest bag = ${change.requestedQuantity}`
                       : change
@@ -61,7 +61,7 @@ export function CartMergePlan({ review }: { review: CartMergePreviewDto }) {
                         : `${Number(line.quantity)} kept in account bag`}
                   </p>
                   {line.availability !== 'AVAILABLE' && (
-                    <p className="mt-1 text-sm font-medium">
+                    <p className="mt-1 text-caption font-medium text-warning-foreground">
                       {issue?.code === 'INVALID_CONFIGURATION'
                         ? 'Selection changed. Choose another option after merging.'
                         : issue?.action === 'REDUCE_OR_REPLACE_OR_REMOVE'
@@ -70,12 +70,14 @@ export function CartMergePlan({ review }: { review: CartMergePreviewDto }) {
                     </p>
                   )}
                 </div>
-                <div className="text-sm tabular-nums">
+                <div className="text-body-sm tabular-nums">
                   {line.unitPrice === null
                     ? 'Price unavailable'
                     : `${formatMoney(line.unitPrice, review.account.currency)} each`}
                   {projected && Number(line.discount) > 0 && (
-                    <p>{formatMoney(line.net, review.account.currency)} after discount</p>
+                    <p className="text-caption text-primary">
+                      {formatMoney(line.net, review.account.currency)} after discount
+                    </p>
                   )}
                 </div>
               </li>
@@ -83,38 +85,46 @@ export function CartMergePlan({ review }: { review: CartMergePreviewDto }) {
           })}
         </ul>
         {!lines.length && (
-          <p className="py-4 text-sm text-on-surface-variant">
+          <p className="py-4 text-body-sm text-on-surface-variant">
             There are no items in this guest bag.
           </p>
         )}
       </section>
-      <section className="space-y-2 rounded-2xl border border-border-subtle p-4 sm:p-6">
-        <h2 className="font-serif text-xl font-semibold">Current merchandise estimate</h2>
+      <section className="space-y-3 rounded-3xl bg-surface-container-low/80 p-5 sm:p-6">
+        <h2 className="font-serif text-headline-md font-semibold text-on-surface">
+          Current merchandise estimate
+        </h2>
         {projected && (
-          <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-sm tabular-nums">
-            <dt>Merchandise</dt>
-            <dd>{formatMoney(projected.merchandiseGross, projected.currency)}</dd>
-            <dt>Current discounts</dt>
-            <dd>{formatMoney(projected.discountTotal, projected.currency)}</dd>
-            <dt className="font-semibold">Estimated total</dt>
-            <dd className="font-semibold">
+          <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 text-body-sm tabular-nums">
+            <dt className="text-on-surface-variant">Merchandise</dt>
+            <dd className="font-medium text-on-surface">
+              {formatMoney(projected.merchandiseGross, projected.currency)}
+            </dd>
+            <dt className="text-on-surface-variant">Current discounts</dt>
+            <dd className="font-medium text-primary">
+              {formatMoney(projected.discountTotal, projected.currency)}
+            </dd>
+            <dt className="border-t border-border-subtle pt-2 font-semibold text-on-surface">
+              Estimated total
+            </dt>
+            <dd className="border-t border-border-subtle pt-2 text-price-md font-semibold text-on-surface">
               {formatMoney(projected.merchandiseNet, projected.currency)}
             </dd>
           </dl>
         )}
-        <p className="break-words text-sm text-on-surface-variant">
+        <p className="break-words text-caption text-on-surface-variant">
           Account coupons stay selected
           {review.account.appliedCoupons.length
             ? ` · ${review.account.appliedCoupons.join(', ')}`
             : '.'}
         </p>
         {review.guest.appliedCoupons.length > 0 && (
-          <p className="break-words text-sm text-on-surface-variant">
+          <p className="break-words text-caption text-on-surface-variant">
             Guest coupons stay separate · {review.guest.appliedCoupons.join(', ')}. You can enter a
             code in your account bag after merging.
           </p>
         )}
-        <p className="text-sm text-on-surface-variant">
+        <p className="text-caption leading-relaxed text-on-surface-variant">
           Prices and availability can change. Items are saved in your bag without reserving stock.
         </p>
       </section>
