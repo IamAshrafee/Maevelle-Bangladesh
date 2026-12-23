@@ -36,9 +36,16 @@ export function PaymentField({
   className?: string;
   hint?: string;
   placeholder?: string;
+  inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
 }) {
   return (
-    <label className={cn('grid min-w-0 gap-1.5 text-sm font-medium text-foreground', className)}>
+    <label
+      className={cn(
+        'grid min-w-0 gap-1.5 text-sm font-medium text-foreground',
+        type === 'textarea' && 'sm:col-span-2',
+        className,
+      )}
+    >
       <span className="flex items-center justify-between gap-2">
         <span>
           {label}
@@ -61,17 +68,24 @@ export function PaymentField({
         )}
       </span>
       {children ? (
-        <NativeSelect className="w-full bg-card" name={name} required={required} {...props}>
+        <NativeSelect
+          className="w-full bg-card"
+          name={name}
+          required={required}
+          data-field-label={label}
+          {...props}
+        >
           {children}
         </NativeSelect>
       ) : type === 'textarea' ? (
         <Textarea
           name={name}
           required={required}
-          maxLength={1000}
+          maxLength={props.maxLength ?? 1000}
           defaultValue={props.defaultValue as string | undefined}
           className="bg-card"
           placeholder={props.placeholder}
+          data-field-label={label}
         />
       ) : (
         <Input
@@ -81,6 +95,7 @@ export function PaymentField({
           autoComplete="off"
           className="h-9 bg-card"
           placeholder={props.placeholder}
+          data-field-label={label}
           {...props}
         />
       )}
@@ -156,7 +171,7 @@ export function CopyButton({
           aria-label={copied ? 'Copied to clipboard' : `${label}: ${value}`}
         >
           {copied ? (
-            <Check className="size-3 text-emerald-600 dark:text-emerald-400" />
+            <Check className="size-3 text-success" />
           ) : (
             <Copy className="size-3" />
           )}
@@ -178,9 +193,8 @@ export function PaymentNotice({
 }) {
   const toneClasses = {
     neutral: 'border-border bg-muted/40 text-muted-foreground',
-    warning:
-      'border-amber-200 bg-amber-50/60 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-300',
-    info: 'border-sky-200 bg-sky-50/60 text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/20 dark:text-sky-300',
+    warning: 'border-warning/30 bg-warning/10 text-foreground',
+    info: 'border-info/30 bg-info/10 text-foreground',
   }[tone];
 
   return (

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { Banknote, CreditCard, ExternalLink, RefreshCw, Smartphone } from 'lucide-react';
-import type { CheckoutPaymentMethodStatusDto } from '@maevelle/contracts';
+import { mfsAccountTypeOptionSummary, type CheckoutPaymentMethodStatusDto } from '@maevelle/contracts';
 import { checkoutDeliveryAreas } from '@maevelle/contracts';
 import { useAdminContext } from '../admin-capabilities';
 import { StatusBadge } from '../status-badge';
@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { toast } from '@/components/ui/toast';
 import { fetchApiData } from '@/lib/api';
-import { paymentError } from '@/lib/payments/transport';
+import { formatPaymentMinutes, paymentError } from '@/lib/payments/transport';
 import { PaymentNotice, PaymentQueryState } from './payment-ui';
 import { usePaymentPermission, usePaymentQuery } from './use-payment-query';
 
@@ -30,8 +30,10 @@ const methodIcons: Record<string, typeof Banknote> = {
 
 export function CheckoutMethodsPanel({
   onOpenWallets,
+  onOpenDeadlines,
 }: {
   onOpenWallets?: (() => void) | undefined;
+  onOpenDeadlines?: (() => void) | undefined;
 }) {
   const { organizationId, isOwner } = useAdminContext();
   const view = usePaymentPermission('payments.view');
@@ -131,13 +133,15 @@ export function CheckoutMethodsPanel({
                           ? 'This payment method is disabled. Turn on to offer at checkout.'
                           : row.reason === 'SETUP_REQUIRED'
                             ? row.method === 'COD'
-                              ? 'An active Checkout policy and approved delivery rates are required before activation.'
-                              : 'This method needs an approved receiving account, review deadlines, and Checkout policy.'
+                              ? 'Requires Home Delivery and at least one verified delivery pricing rule allowing COD.'
+                              : row.method === 'NAGAD_MANUAL'
+                                ? 'Add & approve a Nagad receiving wallet, approve payment deadlines, and allow Nagad on a verified delivery rule.'
+                                : 'Add & approve a bKash receiving wallet, approve payment deadlines, and allow bKash on a verified delivery rule.'
                             : `Available for ${row.deliveryAreas.map((area) => checkoutDeliveryAreas[area].label).join(' and ')} delivery.`}
                     </p>
 
                     {row.wallet && (
-                      <div className="grid grid-cols-3 gap-2 rounded-lg bg-muted/30 p-2.5 text-xs text-center sm:text-left">
+                      <div className="grid grid-cols-1 gap-2 rounded-lg bg-muted/30 p-2.5 text-xs sm:grid-cols-4">
                         <div>
                           <span className="block text-[11px] text-muted-foreground">
                             Account Number
@@ -146,12 +150,23 @@ export function CheckoutMethodsPanel({
                             ••••••{row.wallet.receivingNumberEnding}
                           </span>
                         </div>
+                        {row.wallet.accountType && (
+                          <div>
+                            <span className="block text-[11px] text-muted-foreground">
+                              Type & Action
+                            </span>
+                            <span className="text-xs font-semibold text-foreground">
+                              {mfsAccountTypeOptionSummary[row.wallet.accountType]?.actionLabel ??
+                                row.wallet.transferAction}
+                            </span>
+                          </div>
+                        )}
                         <div>
                           <span className="block text-[11px] text-muted-foreground">
                             Time to Pay
                           </span>
                           <span className="font-mono text-xs font-semibold tabular-nums text-foreground">
-                            {row.wallet.submissionMinutes} mins
+                            {formatPaymentMinutes(row.wallet.submissionMinutes)}
                           </span>
                         </div>
                         <div>
@@ -159,13 +174,13 @@ export function CheckoutMethodsPanel({
                             Review Window
                           </span>
                           <span className="font-mono text-xs font-semibold tabular-nums text-foreground">
-                            {row.wallet.reviewMinutes} mins
+                            {formatPaymentMinutes(row.wallet.reviewMinutes)}
                           </span>
                         </div>
                       </div>
                     )}
 
-                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1">
                       {row.reason === 'SETUP_REQUIRED' &&
                         row.method !== 'COD' &&
                         viewDestinations &&
@@ -175,38 +190,65 @@ export function CheckoutMethodsPanel({
                             className="h-auto p-0 text-xs text-primary font-medium"
                             onClick={onOpenWallets}
                           >
-                            Manage receiving accounts →
+                            Receiving wallets →
                           </Button>
                         )}
-                      {row.reason === 'ORDERS_PAUSED' && isOwner && (
+                      {row.reason === 'SETUP_REQUIRED' &&
+                        row.method !== 'COD' &&
+                        viewDestinations &&
+                        onOpenDeadlines && (
+                          <Button
+                            variant="link"
+                            className="h-auto p-0 text-xs text-primary font-medium"
+                            onClick={onOpenDeadlines}
+                          >
+                            Payment deadlines →
+                          </Button>
+                        )}
+                      {row.reason === 'SETUP_REQUIRED' && row.method === 'COD' && (
                         <Button
                           variant="link"
                           className="h-auto p-0 text-xs text-primary font-medium"
-                          render={<Link href="/settings/checkout" />}
+                          render={<Link href="/orders/delivery-pricing" />}
                         >
-                          Checkout settings
+                          Delivery rates
                           <ExternalLink className="ml-1 size-3" />
                         </Button>
                       )}
+                      {(row.reason === 'SETUP_REQUIRED' || row.reason === 'ORDERS_PAUSED') &&
+                        isOwner && (
+                          <Button
+                            variant="link"
+                            className="h-auto p-0 text-xs text-primary font-medium"
+                            render={<Link href="/settings/checkout" />}
+                          >
+                            Checkout readiness
+                            <ExternalLink className="ml-1 size-3" />
+                          </Button>
+                        )}
                     </div>
                   </div>
 
-                  {manage && (row.enabled || row.canEnable) && (
-                    <div className="flex sm:flex-col items-center justify-end">
-                      <Button
-                        size="sm"
-                        variant={row.enabled ? 'outline' : 'default'}
-                        className="h-9 px-4 text-xs font-semibold w-full sm:w-auto"
-                        disabled={isBusy}
-                        onClick={() => void change(row)}
-                        aria-label={`${row.enabled ? 'Disable' : 'Enable'} ${labels[row.method]}`}
-                      >
-                        {isBusy
-                          ? 'Saving…'
-                          : row.enabled
-                            ? 'Disable for Checkout'
-                            : 'Enable for Checkout'}
-                      </Button>
+                  {manage && (
+                    <div className="flex sm:flex-col items-center sm:items-end justify-end">
+                      {row.enabled || row.canEnable ? (
+                        <Button
+                          size="sm"
+                          variant={row.enabled ? 'outline' : 'default'}
+                          className="h-9 px-4 text-xs font-semibold w-full sm:w-auto"
+                          disabled={isBusy}
+                          onClick={() => void change(row)}
+                          aria-label={`${row.enabled ? 'Disable' : 'Enable'} ${labels[row.method]}`}
+                        >
+                          {isBusy
+                            ? 'Saving…'
+                            : row.enabled
+                              ? 'Disable for Checkout'
+                              : 'Enable for Checkout'}
+                        </Button>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">Complete setup first</span>
+                      )}
                     </div>
                   )}
                 </CardContent>

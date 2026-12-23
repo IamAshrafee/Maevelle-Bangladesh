@@ -22,6 +22,7 @@ import { type DeliveryPricingRule, formatMoney } from './types';
 
 interface DeliveryPricingTableProps {
   readonly rules: readonly DeliveryPricingRule[];
+  readonly allRules?: readonly DeliveryPricingRule[];
   readonly density: 'comfortable' | 'compact';
   readonly busy: boolean;
   readonly onEdit: (rule: DeliveryPricingRule) => void;
@@ -33,6 +34,7 @@ interface DeliveryPricingTableProps {
 
 export function DeliveryPricingTable({
   rules,
+  allRules,
   density,
   busy,
   onEdit,
@@ -41,6 +43,7 @@ export function DeliveryPricingTable({
   onResetFilters,
   loading = false,
 }: DeliveryPricingTableProps) {
+  const comparisonRules = allRules ?? rules;
   if (loading && rules.length === 0) {
     return (
       <div className="w-full" aria-busy="true">
@@ -128,6 +131,20 @@ export function DeliveryPricingTable({
           {rules.map((rule) => {
             const isNationwide = !rule.geography_node_id;
             const isPriorityHigh = rule.priority >= 10;
+            const coverage = rule.checkout_serviceability ?? 'UNVERIFIED';
+            const shadowsSupportedRule =
+              rule.status === 'ACTIVE' &&
+              coverage !== 'SUPPORTED' &&
+              comparisonRules.some(
+                (other) =>
+                  other.id !== rule.id &&
+                  other.status === 'ACTIVE' &&
+                  other.checkout_serviceability === 'SUPPORTED' &&
+                  other.country_code === rule.country_code &&
+                  other.currency_code === rule.currency_code &&
+                  (isNationwide || other.geography_node_id === rule.geography_node_id) &&
+                  rule.priority > other.priority,
+              );
 
             return (
               <TableRow key={rule.id} className="group">
@@ -149,11 +166,28 @@ export function DeliveryPricingTable({
                 {/* Rule Name & Scope */}
                 <TableCell className="align-middle">
                   <div className="space-y-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold text-foreground text-sm tracking-tight">
                         {rule.name}
                       </span>
+                      {coverage === 'SUPPORTED' ? (
+                        <StatusBadge status="Checkout on" tone="success" />
+                      ) : coverage === 'UNSUPPORTED' ? (
+                        <StatusBadge status="Checkout blocked" tone="danger" />
+                      ) : (
+                        <StatusBadge
+                          status={shadowsSupportedRule ? 'Blocks checkout' : 'Rate only'}
+                          tone={shadowsSupportedRule ? 'danger' : 'warning'}
+                        />
+                      )}
                     </div>
+
+                    {shadowsSupportedRule && (
+                      <p className="text-xs text-destructive">
+                        Higher priority than a verified rule — deactivate this rule or lower its
+                        priority so storefront Checkout can use the verified rate.
+                      </p>
+                    )}
 
                     <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                       {isNationwide ? (
@@ -163,8 +197,8 @@ export function DeliveryPricingTable({
                         </span>
                       ) : (
                         <div className="inline-flex flex-wrap items-center gap-1.5">
-                          <span className="inline-flex items-center gap-1 rounded bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/60 px-1.5 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
-                            <MapPin className="size-3 text-sky-600 dark:text-sky-400 shrink-0" />
+                          <span className="inline-flex items-center gap-1 rounded bg-info/10 border border-info/30 px-1.5 py-0.5 text-[11px] font-medium text-foreground">
+                            <MapPin className="size-3 text-info shrink-0" />
                             <span>{rule.geography_node_name ?? 'Specific zone'}</span>
                           </span>
 
@@ -189,6 +223,21 @@ export function DeliveryPricingTable({
                       <span className="font-mono text-[11px] uppercase text-muted-foreground">
                         {rule.currency_code}
                       </span>
+                      {(rule.allowed_payment_methods ?? ['COD', 'BKASH_MANUAL', 'NAGAD_MANUAL']).map(
+                        (method) => (
+                          <Badge
+                            key={method}
+                            variant="outline"
+                            className="h-4 px-1.5 py-0 text-[10px] font-medium"
+                          >
+                            {method === 'COD'
+                              ? 'COD'
+                              : method === 'BKASH_MANUAL'
+                                ? 'bKash'
+                                : 'Nagad'}
+                          </Badge>
+                        ),
+                      )}
                     </div>
                   </div>
                 </TableCell>
@@ -261,7 +310,7 @@ export function DeliveryPricingTable({
                             className={`size-8 p-0 ${
                               rule.status === 'ACTIVE'
                                 ? 'text-muted-foreground hover:text-destructive'
-                                : 'text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                                : 'text-success hover:bg-success/10 hover:text-success'
                             }`}
                             onClick={() => onToggleStatus(rule)}
                             disabled={busy}

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { CheckCircle2, Plus, RefreshCw } from 'lucide-react';
 import type { CashPolicyViewDto, CashReadPageDto } from '@maevelle/contracts';
 import { useAdminContext } from '../admin-capabilities';
@@ -114,43 +115,75 @@ export function CashPolicyPanel() {
                   </div>
 
                   <div className="grid gap-1.5 text-xs text-muted-foreground">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span>Effective window:</span>
                       <span className="font-mono tabular-nums text-foreground">
                         {formatFinanceDate(p.definition.effectiveFrom)} –{' '}
                         {formatFinanceDate(p.definition.expiresAt)}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span>Order states:</span>
-                      <span className="font-medium text-foreground">
-                        {p.definition.allowedOrderStates.join(', ')}
+                      <span className="font-medium text-foreground capitalize">
+                        {p.definition.allowedOrderStates.map((s) => s.toLowerCase()).join(', ')}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span>Accounting Ref:</span>
-                      <span className="font-mono truncate max-w-[200px] text-foreground">
-                        {p.definition.accountingReference}
-                      </span>
+                    <div className="mt-1 space-y-1 rounded-md border border-border/60 bg-muted/20 p-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span>Accounting Ref:</span>
+                        <span className="font-mono text-[11px] break-all text-foreground">
+                          {p.definition.accountingReference}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span>Invoice Ref:</span>
+                        <span className="font-mono text-[11px] break-all text-foreground">
+                          {p.definition.invoiceTreatmentReference}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span>Courier Ref:</span>
+                        <span className="font-mono text-[11px] break-all text-foreground">
+                          {p.definition.courierShortCollectionReference}
+                        </span>
+                      </div>
                     </div>
                   </div>
 
                   <p className="text-[11px] text-muted-foreground pt-2 border-t border-border">
-                    Proposed by {p.createdBy === c.actorId ? 'You' : p.createdBy}.{' '}
-                    {p.approvedBy ? `Reviewed by ${p.approvedBy}.` : 'Independent review pending.'}
+                    Proposed by {p.createdBy === c.actorId ? 'You' : 'Another operator'}.{' '}
+                    {p.approvedBy
+                      ? `Reviewed by ${p.approvedBy === c.actorId ? 'You' : 'Another operator'}.`
+                      : 'Independent review pending.'}
                   </p>
 
                   {approve && !p.policyId && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="w-full h-9 text-xs font-semibold gap-1.5"
-                      disabled={p.createdBy === c.actorId}
-                      onClick={() => select(p)}
-                    >
-                      <CheckCircle2 className="size-3.5" />
-                      Review policy proposal
-                    </Button>
+                    <div className="space-y-1.5">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="w-full h-9 text-xs font-semibold gap-1.5"
+                        disabled={p.createdBy === c.actorId}
+                        onClick={() => select(p)}
+                      >
+                        <CheckCircle2 className="size-3.5" />
+                        {p.createdBy === c.actorId
+                          ? 'Requires second operator'
+                          : 'Review policy proposal'}
+                      </Button>
+                      {p.createdBy === c.actorId && (
+                        <p className="text-[11px] text-muted-foreground text-center">
+                          Maker-checker rule: invite a second authorized operator in{' '}
+                          <Link
+                            href="/team"
+                            className="underline hover:text-foreground"
+                          >
+                            Team
+                          </Link>
+                          .
+                        </p>
+                      )}
+                    </div>
                   )}
                 </CardContent>
               </Card>
@@ -187,14 +220,72 @@ export function CashPolicyPanel() {
         <PaymentCommand
           title="Approve cash policy proposal"
           path={`/admin/payments/cash-policies/${selected.id}/approve`}
-          consequence="Records independent review evidence only."
+          consequence="Records independent review evidence only. Cash adjustments on live orders remain guarded until activated."
           context={
-            <div className="rounded-lg border bg-muted/40 p-3 text-xs space-y-1">
-              <div>
-                Policy Revision: <strong>{selected.definition.revision}</strong>
+            <div className="rounded-lg border border-border bg-muted/30 p-3.5 text-xs space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono font-semibold text-foreground">
+                  {selected.definition.revision}
+                </span>
+                <Badge variant="outline" className="text-[11px] font-normal">
+                  {selected.definition.scope === 'BUSINESS' ? 'Business policy' : 'Test policy'} ·
+                  COD only
+                </Badge>
               </div>
-              <div>
-                Scope: <strong>{selected.definition.scope}</strong>
+              <div className="grid grid-cols-2 gap-2 border-t border-border/60 pt-2">
+                <div>
+                  <span className="block text-[11px] text-muted-foreground">Per adjustment</span>
+                  <PaymentMoney value={selected.definition.maximumPerAdjustment} size="sm" />
+                </div>
+                <div>
+                  <span className="block text-[11px] text-muted-foreground">Per order gross</span>
+                  <PaymentMoney value={selected.definition.maximumPerOrder} size="sm" />
+                </div>
+                <div>
+                  <span className="block text-[11px] text-muted-foreground">
+                    Per staff / UTC day
+                  </span>
+                  <PaymentMoney value={selected.definition.maximumPerStaffDay} size="sm" />
+                </div>
+                <div>
+                  <span className="block text-[11px] text-muted-foreground">
+                    Self-approval limit
+                  </span>
+                  <PaymentMoney value={selected.definition.selfApprovalLimit} size="sm" />
+                </div>
+              </div>
+              <div className="space-y-1 border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
+                <div>
+                  Window:{' '}
+                  <span className="font-mono tabular-nums text-foreground">
+                    {formatFinanceDate(selected.definition.effectiveFrom)} –{' '}
+                    {formatFinanceDate(selected.definition.expiresAt)}
+                  </span>
+                </div>
+                <div>
+                  Order states:{' '}
+                  <span className="text-foreground capitalize">
+                    {selected.definition.allowedOrderStates.map((s) => s.toLowerCase()).join(', ')}
+                  </span>
+                </div>
+                <div>
+                  Accounting Ref:{' '}
+                  <span className="font-mono text-foreground break-all">
+                    {selected.definition.accountingReference}
+                  </span>
+                </div>
+                <div>
+                  Invoice Ref:{' '}
+                  <span className="font-mono text-foreground break-all">
+                    {selected.definition.invoiceTreatmentReference}
+                  </span>
+                </div>
+                <div>
+                  Courier Ref:{' '}
+                  <span className="font-mono text-foreground break-all">
+                    {selected.definition.courierShortCollectionReference}
+                  </span>
+                </div>
               </div>
             </div>
           }
@@ -210,6 +301,7 @@ export function CashPolicyPanel() {
             label="Approval evidence reference"
             maxLength={512}
             placeholder="e.g. Approved by Finance Director Ref #FD-2026-04"
+            className="sm:col-span-2"
           />
         </PaymentCommand>
       )}

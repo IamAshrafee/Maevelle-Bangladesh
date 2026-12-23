@@ -95,6 +95,7 @@ export function DeliveryPricingWorkspace() {
     priority: number;
     status: 'ACTIVE' | 'INACTIVE';
     checkoutServiceability: DeliveryPricingRule['checkout_serviceability'];
+    allowedPaymentMethods: readonly ('COD' | 'BKASH_MANUAL' | 'NAGAD_MANUAL')[];
     version?: number | undefined;
   }) {
     setBusy(true);
@@ -113,6 +114,7 @@ export function DeliveryPricingWorkspace() {
             priority: formData.priority,
             status: formData.status,
             checkoutServiceability: formData.checkoutServiceability,
+            allowedPaymentMethods: formData.allowedPaymentMethods,
           }),
         });
         showNotification(`Delivery rule "${formData.name}" was updated successfully.`);
@@ -128,6 +130,7 @@ export function DeliveryPricingWorkspace() {
             currency: formData.currency,
             priority: formData.priority,
             checkoutServiceability: formData.checkoutServiceability,
+            allowedPaymentMethods: formData.allowedPaymentMethods,
           }),
         });
         showNotification(`Delivery rule "${formData.name}" was created successfully.`);
@@ -382,6 +385,7 @@ export function DeliveryPricingWorkspace() {
 
         <DeliveryPricingTable
           rules={filteredRules}
+          allRules={rules}
           density={density}
           busy={busy}
           loading={loading}

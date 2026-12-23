@@ -18,7 +18,22 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { GeographyNodeSelector } from '@/components/geography/geography-node-selector';
-import type { CheckoutServiceability, DeliveryPricingRule, GeographyNodeOption } from './types';
+import type {
+  AllowedCheckoutPaymentMethod,
+  CheckoutServiceability,
+  DeliveryPricingRule,
+  GeographyNodeOption,
+} from './types';
+
+const allPaymentMethodOptions: readonly {
+  readonly code: AllowedCheckoutPaymentMethod;
+  readonly label: string;
+  readonly hint: string;
+}[] = [
+  { code: 'COD', label: 'Cash on Delivery (COD)', hint: 'Pay cash on parcel delivery' },
+  { code: 'BKASH_MANUAL', label: 'bKash (Manual)', hint: 'Uses active approved bKash wallet' },
+  { code: 'NAGAD_MANUAL', label: 'Nagad (Manual)', hint: 'Uses active approved Nagad wallet' },
+];
 
 interface DeliveryPricingRuleDialogProps {
   readonly open: boolean;
@@ -34,6 +49,7 @@ interface DeliveryPricingRuleDialogProps {
     priority: number;
     status: 'ACTIVE' | 'INACTIVE';
     checkoutServiceability: CheckoutServiceability;
+    allowedPaymentMethods: readonly AllowedCheckoutPaymentMethod[];
     version?: number | undefined;
   }) => Promise<void>;
 }
@@ -56,6 +72,9 @@ export function DeliveryPricingRuleDialog({
   const [status, setStatus] = React.useState<'ACTIVE' | 'INACTIVE'>('ACTIVE');
   const [checkoutServiceability, setCheckoutServiceability] =
     React.useState<CheckoutServiceability>('UNVERIFIED');
+  const [allowedPaymentMethods, setAllowedPaymentMethods] = React.useState<
+    readonly AllowedCheckoutPaymentMethod[]
+  >(['COD', 'BKASH_MANUAL', 'NAGAD_MANUAL']);
   const [scopeType, setScopeType] = React.useState<'NATIONWIDE' | 'GEOGRAPHIC'>('NATIONWIDE');
   const [selectedNode, setSelectedNode] = React.useState<GeographyNodeOption | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -72,6 +91,11 @@ export function DeliveryPricingRuleDialog({
         setCurrency(rule.currency_code);
         setStatus(rule.status);
         setCheckoutServiceability(rule.checkout_serviceability ?? 'UNVERIFIED');
+        setAllowedPaymentMethods(
+          rule.allowed_payment_methods?.length
+            ? rule.allowed_payment_methods
+            : ['COD', 'BKASH_MANUAL', 'NAGAD_MANUAL'],
+        );
         if (rule.geography_node_id) {
           setScopeType('GEOGRAPHIC');
           setSelectedNode({
@@ -94,6 +118,7 @@ export function DeliveryPricingRuleDialog({
         setCurrency('BDT');
         setStatus('ACTIVE');
         setCheckoutServiceability('UNVERIFIED');
+        setAllowedPaymentMethods(['COD', 'BKASH_MANUAL', 'NAGAD_MANUAL']);
         setScopeType('NATIONWIDE');
         setSelectedNode(null);
       }
@@ -154,6 +179,11 @@ export function DeliveryPricingRuleDialog({
       return;
     }
 
+    if (allowedPaymentMethods.length === 0) {
+      setError('Select at least one accepted payment method for this delivery rule.');
+      return;
+    }
+
     try {
       await onSubmit({
         name: trimmedName,
@@ -163,6 +193,7 @@ export function DeliveryPricingRuleDialog({
         priority: Number(priority),
         status,
         checkoutServiceability,
+        allowedPaymentMethods,
         geographyNodeId: scopeType === 'GEOGRAPHIC' && selectedNode ? selectedNode.id : null,
         version: rule?.version,
       });
@@ -313,17 +344,72 @@ export function DeliveryPricingRuleDialog({
                   setCheckoutServiceability(event.target.value as CheckoutServiceability)
                 }
               >
-                <option value="UNVERIFIED">Use rate only</option>
-                <option value="SUPPORTED">Accept orders in this area</option>
+                <option value="UNVERIFIED">Rate only (unverified — blocks checkout if highest priority)</option>
+                <option value="SUPPORTED">Accept storefront orders in this area</option>
                 <option value="UNSUPPORTED">Do not accept orders in this area</option>
               </NativeSelect>
+              {checkoutServiceability === 'UNVERIFIED' && status === 'ACTIVE' && (
+                <p className="text-xs text-warning">
+                  An active unverified rule with higher priority will shadow verified rates and
+                  disable storefront Checkout for matching areas.
+                </p>
+              )}
               {scopeType === 'NATIONWIDE' && checkoutServiceability === 'SUPPORTED' && (
                 <p className="text-xs text-muted-foreground">
                   Accepts valid Bangladesh addresses, with any narrower delivery restrictions
-                  applied.
+                  applied. Payment method changes take effect immediately — no server restart
+                  required.
                 </p>
               )}
             </div>
+
+            {/* Accepted Payment Methods */}
+            <fieldset className="space-y-2">
+              <legend className="text-xs font-medium text-foreground">
+                Accepted payment methods <span className="text-destructive">*</span>
+              </legend>
+              <div className="grid gap-2">
+                {allPaymentMethodOptions.map((option) => {
+                  const checked = allowedPaymentMethods.includes(option.code);
+                  return (
+                    <label
+                      key={option.code}
+                      className={`flex items-start gap-2.5 rounded-lg border p-2.5 text-xs transition-colors cursor-pointer ${
+                        checked
+                          ? 'border-primary/40 bg-primary/5'
+                          : 'border-border bg-card hover:bg-muted/40'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => {
+                          setAllowedPaymentMethods((current) =>
+                            current.includes(option.code)
+                              ? current.filter((item) => item !== option.code)
+                              : [...current, option.code],
+                          );
+                        }}
+                        className="mt-0.5 size-4 rounded border-border accent-[var(--color-primary)]"
+                      />
+                      <span className="space-y-0.5">
+                        <strong className="block font-medium text-foreground">
+                          {option.label}
+                        </strong>
+                        <span className="block text-[11px] text-muted-foreground">
+                          {option.hint}
+                        </span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                A method only appears at checkout if it is also enabled in{' '}
+                <strong className="text-foreground">Payments → Checkout Methods</strong> (and has an
+                approved wallet for bKash/Nagad).
+              </p>
+            </fieldset>
 
             {/* Rate & Priority Row */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

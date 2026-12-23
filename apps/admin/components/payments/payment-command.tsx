@@ -89,7 +89,8 @@ export function PaymentCommand({
     event.preventDefault();
     if (stage !== 'edit') return;
     try {
-      intent.current = paymentIntent(path, build(new FormData(event.currentTarget)), owner);
+      const formData = new FormData(event.currentTarget);
+      intent.current = paymentIntent(path, build(formData), owner);
       setSummary(
         Array.from(event.currentTarget.elements).flatMap((element) => {
           if (
@@ -98,28 +99,49 @@ export function PaymentCommand({
               element instanceof HTMLSelectElement ||
               element instanceof HTMLTextAreaElement
             ) ||
-            !element.name
+            !element.name ||
+            element.type === 'hidden'
           )
             return [];
+          if (element instanceof HTMLInputElement && element.type === 'checkbox') {
+            const groupLegend = element
+              .closest('fieldset')
+              ?.querySelector('legend')
+              ?.textContent?.trim();
+            if (groupLegend) {
+              if (!element.checked) return [];
+              const choiceLabel = element.value
+                .toLowerCase()
+                .replaceAll('_', ' ')
+                .replace(/^./, (ch) => ch.toUpperCase());
+              return [[groupLegend, choiceLabel] as [string, string]];
+            }
+            const label =
+              element.dataset.fieldLabel?.trim() ||
+              element.closest('label')?.textContent?.trim() ||
+              element.name;
+            return [[label, element.checked ? 'Confirmed' : 'Not confirmed'] as [string, string]];
+          }
           const label =
+            element.dataset.fieldLabel?.trim() ||
+            element.closest('label')?.querySelector('span > span')?.textContent?.trim() ||
             element.closest('label')?.firstChild?.textContent?.trim() ||
-            element.closest('label')?.textContent?.trim() ||
             element.name;
           const value =
             element instanceof HTMLSelectElement
               ? (element.selectedOptions[0]?.textContent ?? '')
-              : element.type === 'checkbox'
-                ? (element as HTMLInputElement).checked
-                  ? 'Confirmed'
-                  : 'Not confirmed'
-                : element.value;
+              : element.value;
           return [[label, value] as [string, string]];
         }),
       );
       setStage('review');
       setError('');
-    } catch {
-      setError('Check the required fields, amount and timestamp.');
+    } catch (caught) {
+      setError(
+        caught instanceof Error && caught.message
+          ? caught.message
+          : 'Check the required fields, amount and timestamp.',
+      );
     }
   }
 

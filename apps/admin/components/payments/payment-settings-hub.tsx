@@ -1,7 +1,8 @@
 'use client';
 
+import Link from 'next/link';
 import { useMemo } from 'react';
-import { CreditCard, Landmark, Clock, Coins, Info } from 'lucide-react';
+import { CreditCard, Landmark, Clock, Coins, ExternalLink, Info } from 'lucide-react';
 import { usePaymentPermission } from './use-payment-query';
 import { CheckoutMethodsPanel } from './checkout-methods-panel';
 import { DestinationPanel } from './destination-panel';
@@ -99,7 +100,7 @@ export function PaymentSettingsHub({
           onValueChange={(val) => onSubtabChange(val as PaymentSettingsSubtab)}
           className="w-full sm:w-auto"
         >
-          <TabsList className="grid w-full grid-cols-2 sm:inline-flex sm:w-auto md:grid-cols-4">
+          <TabsList className="flex w-full flex-wrap sm:inline-flex sm:w-auto">
             {availableSubtabs.map((tab) => {
               const Icon = tab.icon;
               return (
@@ -121,9 +122,18 @@ export function PaymentSettingsHub({
 
       {/* Contextual Explanatory Banner */}
       {currentInfo && (
-        <div className="flex items-start gap-3 rounded-lg border border-border/60 bg-muted/30 p-3 text-xs text-muted-foreground">
-          <Info className="h-4 w-4 text-primary shrink-0 mt-0.5" aria-hidden="true" />
-          <p className="leading-relaxed">{currentInfo.help}</p>
+        <div className="flex flex-col gap-2 rounded-lg border border-border/60 bg-muted/30 p-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2.5">
+            <Info className="h-4 w-4 text-primary shrink-0 mt-0.5" aria-hidden="true" />
+            <p className="leading-relaxed">{currentInfo.help}</p>
+          </div>
+          <Link
+            href="/settings/checkout"
+            className="inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline pl-6.5 sm:pl-0"
+          >
+            Checkout readiness
+            <ExternalLink className="size-3" aria-hidden="true" />
+          </Link>
         </div>
       )}
 
@@ -131,6 +141,7 @@ export function PaymentSettingsHub({
       {activeSubtab === 'methods' && (viewPayments || viewWallets) && (
         <CheckoutMethodsPanel
           onOpenWallets={viewWallets ? () => onSubtabChange('wallets') : undefined}
+          onOpenDeadlines={viewWallets ? () => onSubtabChange('deadlines') : undefined}
         />
       )}
 

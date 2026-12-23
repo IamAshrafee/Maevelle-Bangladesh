@@ -1,12 +1,19 @@
 'use client';
 
 import { useState } from 'react';
-import { CheckCircle2, Plus, RefreshCw } from 'lucide-react';
-import type {
-  ReceivingDestinationDto,
-  ReceivingDestinationInputDto,
-  PaymentPageDto,
-  FinancialAccountDto,
+import Link from 'next/link';
+import { CheckCircle2, ExternalLink, Plus, RefreshCw, Sparkles } from 'lucide-react';
+import {
+  buildMfsInstructions,
+  getMfsGuide,
+  mfsAccountTypeOptionSummary,
+  mfsAccountTypes,
+  type FinancialAccountDto,
+  type MfsAccountType,
+  type MfsProvider,
+  type PaymentPageDto,
+  type ReceivingDestinationDto,
+  type ReceivingDestinationInputDto,
 } from '@maevelle/contracts';
 import { useAdminContext } from '../admin-capabilities';
 import { usePaymentQuery, usePaymentPermission } from './use-payment-query';
@@ -33,23 +40,198 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { StatusBadge } from '@/components/status-badge';
+import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
 
-const walletTemplates = {
-  BKASH: {
-    name: 'bKash',
-    accountType: 'PERSONAL_RETAIL_ACCOUNT',
-    action: 'MERCHANT_PAYMENT',
-    instructions:
-      'Open bKash and choose Payment (Merchant Payment in the *247# menu). Enter the receiving number shown here. Check the recipient and pay the exact order amount. Keep the transaction ID from bKash and enter it here. Maevelle will confirm your payment after checking the receipt.',
-  },
-  NAGAD: {
-    name: 'Nagad',
-    accountType: 'MERCHANT',
-    action: 'UNVERIFIED',
-    instructions:
-      'Use Nagad’s approved merchant payment option. Check the recipient and pay the exact order amount shown here. Keep the transaction ID from Nagad and enter it here. Maevelle will confirm your payment after checking the receipt.',
-  },
-} as const;
+const providerNames: Record<MfsProvider, string> = {
+  BKASH: 'bKash',
+  NAGAD: 'Nagad',
+};
+
+function DestinationSetupModal({
+  provider,
+  canApproveAsOwner,
+  eligibleFinanceWallets,
+  loadingAccounts,
+  viewAccounts,
+  onClose,
+  onSuccess,
+}: {
+  provider: MfsProvider;
+  canApproveAsOwner: boolean;
+  eligibleFinanceWallets: readonly FinancialAccountDto[];
+  loadingAccounts: boolean;
+  viewAccounts: boolean;
+  onClose: () => void;
+  onSuccess: () => void;
+}) {
+  const [accountType, setAccountType] = useState<MfsAccountType>('PERSONAL');
+  const [recipientName, setRecipientName] = useState('Maevelle');
+  const [approveImmediately, setApproveImmediately] = useState(canApproveAsOwner);
+  const summary = mfsAccountTypeOptionSummary[accountType];
+  const guide = getMfsGuide(provider, accountType, 'en');
+  const previewText = buildMfsInstructions(provider, accountType, recipientName);
+
+  return (
+    <PaymentCommand
+      key={provider}
+      title={`Set up manual ${providerNames[provider]}`}
+      path="/admin/payments/destinations"
+      consequence={
+        approveImmediately
+          ? 'Saves this wallet and approves it immediately under your Owner authority. Customer instructions and action type are generated automatically.'
+          : 'Creates a draft wallet. Customer instructions and transfer action are generated automatically from the account category.'
+      }
+      onClose={onClose}
+      onSuccess={onSuccess}
+      build={(f) => {
+        const input: ReceivingDestinationInputDto = {
+          provider,
+          accountType,
+          receivingNumber: String(f.get('receivingNumber') ?? '').trim(),
+          recipientName: String(f.get('recipientName') ?? '').trim(),
+          financialAccountId: String(f.get('financialAccountId') ?? '').trim(),
+          ...(canApproveAsOwner && approveImmediately
+            ? {
+                approveImmediately: true,
+                ...(String(f.get('approvalNote') ?? '').trim()
+                  ? { approvalNote: String(f.get('approvalNote')).trim() }
+                  : {}),
+              }
+            : {}),
+        };
+        return input;
+      }}
+    >
+      <label className="grid min-w-0 gap-1.5 text-sm font-medium text-foreground sm:col-span-2">
+        <span>Account category</span>
+        <NativeSelect
+          name="accountType"
+          value={accountType}
+          onChange={(e) => setAccountType(e.target.value as MfsAccountType)}
+          className="w-full bg-card"
+        >
+          {mfsAccountTypes.map((type) => (
+            <option key={type} value={type}>
+              {mfsAccountTypeOptionSummary[type].label} —{' '}
+              {mfsAccountTypeOptionSummary[type].actionLabel}
+            </option>
+          ))}
+        </NativeSelect>
+        <span className="text-xs font-normal text-muted-foreground">
+          {summary.description}
+        </span>
+      </label>
+
+      <PaymentField
+        label="Receiving phone number"
+        name="receivingNumber"
+        pattern="01[3-9][0-9]{8}"
+        placeholder="01XXXXXXXXX"
+      />
+
+      <label className="grid min-w-0 gap-1.5 text-sm font-medium text-foreground">
+        <span>Recipient / Display name</span>
+        <Input
+          name="recipientName"
+          required
+          maxLength={160}
+          value={recipientName}
+          onChange={(e) => setRecipientName(e.target.value)}
+          autoComplete="off"
+          className="h-9 bg-card"
+        />
+      </label>
+
+      <PaymentField
+        label="Associated BDT Finance wallet"
+        name="financialAccountId"
+        className="sm:col-span-2"
+      >
+        <option value="">
+          {loadingAccounts
+            ? 'Loading Finance wallets…'
+            : eligibleFinanceWallets.length === 0
+              ? 'No active BDT mobile wallet accounts found'
+              : 'Select authorized Finance wallet'}
+        </option>
+        {eligibleFinanceWallets.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.name}
+          </option>
+        ))}
+      </PaymentField>
+
+      {/* Auto-generated action & instruction preview */}
+      <div className="sm:col-span-2 rounded-lg border border-primary/20 bg-primary/5 p-3.5 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
+            <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
+            Auto-generated customer instructions
+          </span>
+          <Badge variant="outline" className="border-primary/30 bg-card text-[11px] font-semibold text-primary">
+            {guide.actionLabel}
+          </Badge>
+        </div>
+        <p className="text-xs text-muted-foreground leading-relaxed">{previewText}</p>
+        <p className="text-[11px] text-muted-foreground">
+          Storefront shows both <strong className="text-foreground">English</strong> and{' '}
+          <strong className="text-foreground">বাংলা</strong> App / USSD ({guide.ussdCode}) steps
+          automatically.
+        </p>
+      </div>
+
+      {canApproveAsOwner && (
+        <div className="sm:col-span-2 rounded-lg border border-border bg-muted/30 p-3 space-y-2.5">
+          <label className="flex items-start gap-2.5 cursor-pointer text-xs">
+            <input
+              type="checkbox"
+              checked={approveImmediately}
+              onChange={(e) => setApproveImmediately(e.target.checked)}
+              className="mt-0.5 size-4 rounded border-border accent-[var(--color-primary)]"
+            />
+            <span className="space-y-0.5">
+              <strong className="block text-foreground font-semibold">
+                Approve immediately (Solo Owner setup)
+              </strong>
+              <span className="block text-muted-foreground">
+                Skips the separate draft approval step. Recorded with full audit history.
+              </span>
+            </span>
+          </label>
+          {approveImmediately && (
+            <PaymentField
+              label="Approval note"
+              name="approvalNote"
+              required={false}
+              maxLength={512}
+              placeholder={`Owner-verified ${providerNames[provider]} ${summary.label}`}
+            />
+          )}
+        </div>
+      )}
+
+      {viewAccounts && !loadingAccounts && eligibleFinanceWallets.length === 0 && (
+        <PaymentNotice tone="warning" className="sm:col-span-2">
+          No active BDT <strong>Mobile Wallet</strong> account exists in Finance yet.{' '}
+          <Link
+            href="/finance/accounts"
+            className="inline-flex items-center gap-1 underline font-medium text-foreground"
+          >
+            Create one in Treasury Accounts
+            <ExternalLink className="size-3" aria-hidden="true" />
+          </Link>{' '}
+          first, then return here.
+        </PaymentNotice>
+      )}
+      {!viewAccounts && (
+        <PaymentNotice tone="warning" className="sm:col-span-2">
+          Finance account viewing permission is required to choose the receiving ledger.
+        </PaymentNotice>
+      )}
+    </PaymentCommand>
+  );
+}
 
 export function DestinationPanel() {
   const context = useAdminContext();
@@ -57,9 +239,10 @@ export function DestinationPanel() {
   const edit = usePaymentPermission('payments.destinations.edit');
   const approve = usePaymentPermission('payments.destinations.approve');
   const viewAccounts = usePaymentPermission('finance.accounts.view');
+  const canApproveAsOwner = Boolean(context.isOwner && approve);
 
   const [page, setPage] = useState(1);
-  const [create, setCreate] = useState<keyof typeof walletTemplates | null>(null);
+  const [create, setCreate] = useState<MfsProvider | null>(null);
   const [selected, select] = useState<ReceivingDestinationDto>();
   const [action, setAction] = useState<'APPROVE' | 'SUSPEND' | 'RETIRE'>();
 
@@ -70,10 +253,22 @@ export function DestinationPanel() {
     create && viewAccounts ? '/admin/finance/accounts' : null,
   );
 
-  const template = create ? walletTemplates[create] : null;
+  const eligibleFinanceWallets =
+    accounts.data?.filter(
+      (a) =>
+        a.status === 'ACTIVE' &&
+        a.account_type === 'MOBILE_WALLET' &&
+        a.currency_code === 'BDT',
+    ) ?? [];
 
   if (!view)
     return <PaymentNotice>Receiving-destination viewing permission is required.</PaymentNotice>;
+
+  const canApproveSelected = (d: ReceivingDestinationDto) =>
+    approve &&
+    d.state === 'DRAFT' &&
+    d.transferAction !== 'UNVERIFIED' &&
+    (context.isOwner || d.createdBy !== context.actorId);
 
   return (
     <div className="grid gap-4">
@@ -87,7 +282,8 @@ export function DestinationPanel() {
             Wallet Receiving Accounts
           </h3>
           <p className="text-xs text-muted-foreground">
-            Official accounts configured to receive customer mobile-wallet transfers.
+            bKash and Nagad receiving numbers (Personal, PRA, Merchant, or Agent). Transfer action
+            and customer steps are configured automatically.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -120,11 +316,6 @@ export function DestinationPanel() {
         </div>
       </div>
 
-      <PaymentNotice tone="info">
-        Checkout uses the receiving account selected in its payment configuration. Create a new
-        draft to change the number or instructions. Nagad requires provider onboarding confirmation.
-      </PaymentNotice>
-
       <PaymentQueryState query={q}>
         {q.data?.items.length ? (
           <>
@@ -137,14 +328,15 @@ export function DestinationPanel() {
                       <div className="space-y-0.5">
                         <div className="flex items-center gap-2">
                           <span className="font-semibold text-foreground">
-                            {d.provider === 'BKASH' ? 'bKash' : 'Nagad'}
+                            {providerNames[d.provider]}
                           </span>
                           <Badge variant="outline" className="text-[11px]">
-                            {paymentLabel(d.accountType)}
+                            {mfsAccountTypeOptionSummary[d.accountType]?.label ??
+                              paymentLabel(d.accountType)}
                           </Badge>
                         </div>
                         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                          <span>Number ending in:</span>
+                          <span>Ending in:</span>
                           <strong className="font-mono text-foreground font-semibold">
                             {d.receivingNumber.slice(-4)}
                           </strong>
@@ -156,7 +348,9 @@ export function DestinationPanel() {
 
                     <div className="text-xs text-muted-foreground">
                       <span className="text-foreground font-medium">{d.recipientName}</span> ·{' '}
-                      {paymentLabel(d.transferAction)}
+                      <span className="font-medium text-primary">
+                        {paymentLabel(d.transferAction)}
+                      </span>
                     </div>
 
                     <Button
@@ -165,7 +359,7 @@ export function DestinationPanel() {
                       className="w-full h-9 text-xs font-semibold"
                       onClick={() => select(d)}
                     >
-                      Review Private Details
+                      Review Details
                     </Button>
                   </CardContent>
                 </Card>
@@ -178,11 +372,11 @@ export function DestinationPanel() {
                 <Table stickyHeader density="compact">
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="w-[120px]">Provider</TableHead>
-                      <TableHead>Account type</TableHead>
+                      <TableHead className="w-[100px]">Provider</TableHead>
+                      <TableHead>Account category</TableHead>
                       <TableHead>Receiving number</TableHead>
-                      <TableHead>Recipient name</TableHead>
-                      <TableHead>Permitted action</TableHead>
+                      <TableHead>Recipient</TableHead>
+                      <TableHead>Customer action</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead>Revision</TableHead>
                       <TableHead className="text-right">Action</TableHead>
@@ -193,10 +387,13 @@ export function DestinationPanel() {
                       <TableRow key={d.id}>
                         <TableCell>
                           <Badge variant="outline" className="font-semibold text-xs">
-                            {d.provider === 'BKASH' ? 'bKash' : 'Nagad'}
+                            {providerNames[d.provider]}
                           </Badge>
                         </TableCell>
-                        <TableCell className="text-xs">{paymentLabel(d.accountType)}</TableCell>
+                        <TableCell className="text-xs">
+                          {mfsAccountTypeOptionSummary[d.accountType]?.label ??
+                            paymentLabel(d.accountType)}
+                        </TableCell>
                         <TableCell>
                           <div className="flex items-center gap-1 font-mono text-xs font-semibold">
                             <span>••••••{d.receivingNumber.slice(-4)}</span>
@@ -206,7 +403,7 @@ export function DestinationPanel() {
                         <TableCell className="text-xs font-medium text-foreground">
                           {d.recipientName}
                         </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
+                        <TableCell className="text-xs font-medium text-primary">
                           {paymentLabel(d.transferAction)}
                         </TableCell>
                         <TableCell>
@@ -235,7 +432,7 @@ export function DestinationPanel() {
         ) : (
           <EmptyState
             title="No receiving wallets registered"
-            description="Add company bKash or Nagad phone numbers where customers send manual payments. Once added, another authorized operator must approve the receiving account before it appears on the storefront."
+            description="Add bKash or Nagad phone numbers where customers pay. Pick the account category and we configure Send Money, Make Payment, or Cash Out instructions automatically."
           />
         )}
         {q.data ? (
@@ -248,45 +445,73 @@ export function DestinationPanel() {
         <Dialog open onOpenChange={(open) => !open && select(undefined)}>
           <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
             <DialogHeader>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <DialogTitle className="text-base font-semibold">
-                  {selected.provider === 'BKASH' ? 'bKash' : 'Nagad'} Receiving Details
+                  {providerNames[selected.provider]} Receiving Details
                 </DialogTitle>
                 <StatusBadge status={selected.state} />
               </div>
               <p className="text-xs text-muted-foreground">
-                Revision {selected.revision} · {paymentLabel(selected.accountType)}
+                Revision {selected.revision} ·{' '}
+                {mfsAccountTypeOptionSummary[selected.accountType]?.label ??
+                  paymentLabel(selected.accountType)}
               </p>
             </DialogHeader>
 
             <div className="grid gap-3 text-sm">
-              <div className="rounded-lg border bg-muted/30 p-3.5 space-y-2">
-                <div className="flex items-center justify-between">
+              <div className="rounded-lg border border-border bg-muted/30 p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-muted-foreground">Full Receiving Number</span>
                   <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-sm font-bold text-foreground">
+                    <span className="font-mono text-sm font-bold tabular-nums text-foreground">
                       {selected.receivingNumber}
                     </span>
                     <CopyButton value={selected.receivingNumber} label="Receiving Number" />
                   </div>
                 </div>
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground">Recipient Name:</span>
+                <div className="flex items-center justify-between text-xs gap-2">
+                  <span className="text-muted-foreground">Recipient Name</span>
                   <span className="font-semibold text-foreground">{selected.recipientName}</span>
                 </div>
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground">Transfer Action:</span>
-                  <span className="font-medium text-foreground">
+                <div className="flex items-center justify-between text-xs gap-2">
+                  <span className="text-muted-foreground">Customer Action</span>
+                  <span className="font-semibold text-primary">
                     {paymentLabel(selected.transferAction)}
                   </span>
                 </div>
+                <div className="flex items-center justify-between text-xs gap-2 border-t border-border/60 pt-2">
+                  <span className="text-muted-foreground">Destination ID</span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-mono text-[11px] tabular-nums text-foreground truncate max-w-[200px]">
+                      {selected.id}
+                    </span>
+                    <CopyButton value={selected.id} label="Destination ID" />
+                  </div>
+                </div>
+                <div className="flex items-center justify-between text-xs gap-2">
+                  <span className="text-muted-foreground">Linked Finance Account ID</span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-mono text-[11px] tabular-nums text-foreground truncate max-w-[200px]">
+                      {selected.financialAccountId}
+                    </span>
+                    <CopyButton value={selected.financialAccountId} label="Finance Account ID" />
+                  </div>
+                </div>
+                {selected.providerEvidenceReference && (
+                  <div className="flex flex-col gap-0.5 text-xs border-t border-border/60 pt-2">
+                    <span className="text-muted-foreground">Approval Reference</span>
+                    <span className="font-mono text-[11px] text-foreground break-words">
+                      {selected.providerEvidenceReference}
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div>
                 <span className="text-xs font-medium text-muted-foreground">
-                  Customer-Facing Instructions
+                  Customer Instructions Snapshot
                 </span>
-                <p className="mt-1 rounded-md border bg-muted/20 p-2.5 text-xs text-foreground leading-relaxed">
+                <p className="mt-1 rounded-md border border-border bg-muted/20 p-2.5 text-xs text-foreground leading-relaxed">
                   {selected.instructions}
                 </p>
               </div>
@@ -294,44 +519,48 @@ export function DestinationPanel() {
               <div className="rounded-md bg-muted/40 p-2.5 text-xs text-muted-foreground space-y-1">
                 <div>
                   Created by:{' '}
-                  <strong>
+                  <strong className="text-foreground">
                     {selected.createdBy === context.actorId ? 'You' : 'Another operator'}
                   </strong>
                 </div>
                 <div>
-                  Status:{' '}
+                  Approval:{' '}
                   {selected.approvedBy ? (
-                    <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                      Independently approved
+                    <span className="text-success font-medium">
+                      {selected.approvedBy === selected.createdBy
+                        ? 'Approved by Owner (solo setup)'
+                        : 'Independently approved'}
                     </span>
                   ) : (
-                    <span className="text-amber-600 dark:text-amber-400 font-medium">
-                      Pending independent review
-                    </span>
+                    <span className="text-warning font-medium">Pending approval</span>
                   )}
                 </div>
               </div>
 
-              {selected.createdBy === context.actorId && selected.state === 'DRAFT' && (
+              {selected.state === 'DRAFT' && selected.transferAction === 'UNVERIFIED' && (
                 <PaymentNotice tone="warning">
-                  Maker-checker policy: A different authorized operator must review and approve your
-                  draft.
+                  The transfer action is marked unverified. Create a new wallet entry with a valid
+                  account category before approving.
                 </PaymentNotice>
               )}
+
+              {!context.isOwner &&
+                selected.createdBy === context.actorId &&
+                selected.state === 'DRAFT' && (
+                  <PaymentNotice tone="warning">
+                    An organization Owner or a second authorized operator must approve your draft.
+                  </PaymentNotice>
+                )}
 
               <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border">
                 {approve && selected.state === 'DRAFT' && (
                   <Button
                     size="sm"
-                    disabled={
-                      selected.createdBy === context.actorId ||
-                      selected.provider === 'NAGAD' ||
-                      selected.transferAction === 'UNVERIFIED'
-                    }
+                    disabled={!canApproveSelected(selected)}
                     onClick={() => setAction('APPROVE')}
                   >
                     <CheckCircle2 className="size-3.5" aria-hidden="true" />
-                    Approve Reviewed Account
+                    Approve Account
                   </Button>
                 )}
                 {edit && selected.state !== 'RETIRED' && (
@@ -354,76 +583,19 @@ export function DestinationPanel() {
       )}
 
       {/* Creation Modal */}
-      {create && template && (
-        <PaymentCommand
-          key={create}
-          title={`Set up manual ${template.name}`}
-          path="/admin/payments/destinations"
-          consequence="This creates a private draft. It does not approve the provider account or enable storefront payments."
+      {create && (
+        <DestinationSetupModal
+          provider={create}
+          canApproveAsOwner={canApproveAsOwner}
+          eligibleFinanceWallets={eligibleFinanceWallets}
+          loadingAccounts={accounts.loading}
+          viewAccounts={viewAccounts}
           onClose={() => setCreate(null)}
           onSuccess={() => {
             setCreate(null);
             q.refresh();
           }}
-          build={(f) => Object.fromEntries(f.entries()) as unknown as ReceivingDestinationInputDto}
-        >
-          <input type="hidden" name="provider" value={create} />
-          <PaymentField
-            label="Account category"
-            name="accountType"
-            defaultValue={template.accountType}
-          >
-            <option value="PERSONAL_RETAIL_ACCOUNT">Personal Retail Account (PRA)</option>
-            <option value="MERCHANT">Merchant account</option>
-          </PaymentField>
-          <PaymentField
-            label="Authorized receiving number"
-            name="receivingNumber"
-            pattern="01[3-9][0-9]{8}"
-            placeholder="01XXXXXXXXX"
-          />
-          <PaymentField
-            label="Approved recipient name"
-            name="recipientName"
-            maxLength={160}
-            defaultValue="Maevelle"
-          />
-          <PaymentField
-            label="Permitted receiving action"
-            name="transferAction"
-            defaultValue={template.action}
-          >
-            <option value="UNVERIFIED">Not yet independently verified</option>
-            <option value="MERCHANT_PAYMENT">Merchant payment</option>
-            <option value="PAYMENT_QR">Payment QR</option>
-          </PaymentField>
-          <PaymentField
-            label="Customer payment instructions"
-            name="instructions"
-            type="textarea"
-            defaultValue={template.instructions}
-          />
-          <PaymentField label="Associated BDT Finance wallet" name="financialAccountId">
-            <option value="">Select authorized Finance wallet</option>
-            {accounts.data
-              ?.filter(
-                (a) =>
-                  a.status === 'ACTIVE' &&
-                  a.account_type === 'MOBILE_WALLET' &&
-                  a.currency_code === 'BDT',
-              )
-              .map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-          </PaymentField>
-          {!viewAccounts && (
-            <PaymentNotice tone="warning">
-              Finance account viewing permission is required to choose the receiving ledger.
-            </PaymentNotice>
-          )}
-        </PaymentCommand>
+        />
       )}
 
       {/* Transition Action Modal (Approve, Suspend, Retire) */}
@@ -432,7 +604,7 @@ export function DestinationPanel() {
           key={`${selected.id}:${action}`}
           title={`${paymentLabel(action)} destination`}
           path={`/admin/payments/destinations/${selected.id}/transitions`}
-          consequence={`${selected.provider} ${selected.receivingNumber}, revision ${selected.revision}. Existing Orders retain their original instructions. This does not activate storefront checkout.`}
+          consequence={`${providerNames[selected.provider]} ${selected.receivingNumber}, revision ${selected.revision}. Existing Orders retain their original instructions.`}
           onClose={() => setAction(undefined)}
           onSuccess={() => {
             setAction(undefined);
@@ -448,12 +620,24 @@ export function DestinationPanel() {
               : {}),
           })}
         >
-          <PaymentField label="Reason for this change" name="reason" maxLength={512} />
+          <PaymentField
+            label="Reason for this change"
+            name="reason"
+            maxLength={512}
+            {...(action === 'APPROVE'
+              ? { defaultValue: 'Approved receiving wallet for checkout' }
+              : {})}
+          />
           {action === 'APPROVE' && (
             <PaymentField
-              label="Provider onboarding and permitted collection evidence"
+              label="Approval reference / note"
               name="providerEvidenceReference"
               maxLength={512}
+              {...(context.isOwner
+                ? {
+                    defaultValue: `Owner-verified ${selected.provider} ${selected.accountType} setup`,
+                  }
+                : {})}
             />
           )}
         </PaymentCommand>

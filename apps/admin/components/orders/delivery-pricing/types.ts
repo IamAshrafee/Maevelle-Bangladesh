@@ -4,8 +4,11 @@ export type CheckoutServiceability = NonNullable<
   CreateDeliveryPricingRuleInputDto['checkoutServiceability']
 >;
 
+export type AllowedCheckoutPaymentMethod = 'COD' | 'BKASH_MANUAL' | 'NAGAD_MANUAL';
+
 export interface DeliveryPricingRule {
   readonly checkout_serviceability: CheckoutServiceability;
+  readonly allowed_payment_methods?: readonly AllowedCheckoutPaymentMethod[];
   readonly id: string;
   readonly name: string;
   readonly country_code: string;

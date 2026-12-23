@@ -113,14 +113,25 @@ export function ClaimReviewQueue() {
                     </div>
 
                     <div className="flex items-center justify-between rounded-lg bg-muted/30 p-2.5 text-xs">
-                      <div>
-                        <span className="block text-muted-foreground">Reference Claimed</span>
-                        <div className="flex items-center gap-1 mt-0.5">
+                      <div className="space-y-1">
+                        <span className="block text-muted-foreground">
+                          {c.referenceKind === 'SENDER_MOBILE'
+                            ? 'Sender Mobile (No TrxID)'
+                            : 'Reference Claimed'}
+                        </span>
+                        <div className="flex items-center gap-1">
                           <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs font-semibold text-foreground">
                             {c.customerReference}
                           </code>
                           <CopyButton value={c.customerReference} label="Customer Reference" />
                         </div>
+                        {c.referenceKind !== 'SENDER_MOBILE' && c.payerReference && (
+                          <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                            <span>From:</span>
+                            <span className="font-mono text-foreground">{c.payerReference}</span>
+                            <CopyButton value={c.payerReference} label="Sender Mobile" />
+                          </div>
+                        )}
                       </div>
                       <StatusBadge status={c.overdue ? 'OVERDUE' : c.reviewState} />
                     </div>
@@ -166,6 +177,7 @@ export function ClaimReviewQueue() {
                       <TableHead className="w-[140px]">Order</TableHead>
                       <TableHead>Method</TableHead>
                       <TableHead>Customer reference</TableHead>
+                      <TableHead>Sender mobile</TableHead>
                       <TableHead className="text-right">Obligation</TableHead>
                       <TableHead>Review state</TableHead>
                       <TableHead>Submitted</TableHead>
@@ -190,12 +202,30 @@ export function ClaimReviewQueue() {
                           </Badge>
                         </TableCell>
                         <TableCell>
-                          <div className="flex items-center gap-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <code className="rounded bg-muted px-1.5 py-0.5 text-xs font-mono font-semibold text-foreground">
-                              {c.customerReference}
+                              {c.referenceKind === 'SENDER_MOBILE' ? '—' : c.customerReference}
                             </code>
-                            <CopyButton value={c.customerReference} label="Customer Reference" />
+                            {c.referenceKind === 'SENDER_MOBILE' ? (
+                              <Badge variant="outline" className="text-[10px]">
+                                Mobile only
+                              </Badge>
+                            ) : (
+                              <CopyButton value={c.customerReference} label="Transaction ID" />
+                            )}
                           </div>
+                        </TableCell>
+                        <TableCell>
+                          {c.payerReference ? (
+                            <div className="flex items-center gap-1">
+                              <span className="font-mono text-xs text-foreground">
+                                {c.payerReference}
+                              </span>
+                              <CopyButton value={c.payerReference} label="Sender Mobile" />
+                            </div>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          )}
                         </TableCell>
                         <TableCell className="text-right">
                           <PaymentMoney value={c.expectedAmount} currency={c.currency} size="sm" />
@@ -249,11 +279,7 @@ export function ClaimReviewQueue() {
         ) : (
           <EmptyState
             title="No wallet claims found"
-            description={
-              status === 'PENDING'
-                ? 'When a customer submits a bKash or Nagad transaction reference at checkout, it appears here for verification against statements.'
-                : `No wallet claims found with status "${status}". Try selecting "All status" or checking pending claims.`
-            }
+            description="When a customer submits a bKash or Nagad transaction ID or sender mobile number at checkout, it appears here for verification against statements."
           />
         )}
         {q.data ? (
@@ -364,19 +390,36 @@ function ClaimWorkspace({ id, onBack }: { id: string; onBack: () => void }) {
                       Unverified
                     </Badge>
                   </div>
-                  <div className="rounded-lg border bg-muted/40 p-3">
-                    <span className="text-xs text-muted-foreground">Submitted Transaction ID</span>
-                    <div className="flex items-center gap-1.5 mt-1">
-                      <code className="rounded bg-muted px-2 py-1 font-mono text-sm font-bold text-foreground break-all">
-                        {c.customerReference}
-                      </code>
-                      <CopyButton value={c.customerReference} label="Customer Reference" />
+                  <div className="rounded-lg border bg-muted/40 p-3 space-y-2">
+                    <div>
+                      <span className="text-xs text-muted-foreground">
+                        {c.referenceKind === 'SENDER_MOBILE'
+                          ? 'Submitted Sender Mobile (No TrxID supplied)'
+                          : 'Submitted Transaction ID'}
+                      </span>
+                      <div className="flex items-center gap-1.5 mt-1">
+                        <code className="rounded bg-muted px-2 py-1 font-mono text-sm font-bold text-foreground break-all">
+                          {c.customerReference}
+                        </code>
+                        <CopyButton value={c.customerReference} label="Customer Reference" />
+                      </div>
                     </div>
+                    {c.referenceKind !== 'SENDER_MOBILE' && c.payerReference && (
+                      <div className="border-t border-border/60 pt-2">
+                        <span className="text-xs text-muted-foreground">Sender Mobile Number</span>
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <span className="font-mono text-sm font-semibold text-foreground">
+                            {c.payerReference}
+                          </span>
+                          <CopyButton value={c.payerReference} label="Sender Mobile" />
+                        </div>
+                      </div>
+                    )}
                   </div>
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    Customer selected <strong>{c.methodName}</strong>. A customer-provided reference
-                    does not establish funds received until checked independently against provider
-                    records.
+                    {c.referenceKind === 'SENDER_MOBILE'
+                      ? 'Customer provided only their sending mobile number. Match the incoming transfer in your wallet statement and enter the verified Transaction ID below.'
+                      : `Customer selected ${c.methodName}. A customer-provided reference does not establish funds received until checked independently against provider records.`}
                   </p>
                 </CardContent>
               </Card>
@@ -557,8 +600,13 @@ function ClaimWorkspace({ id, onBack }: { id: string; onBack: () => void }) {
                     <PaymentField
                       label="Independently checked Transaction ID"
                       name="transactionId"
-                      defaultValue={c.customerReference}
+                      defaultValue={
+                        c.referenceKind === 'SENDER_MOBILE' ? '' : c.customerReference
+                      }
                       maxLength={128}
+                      {...(c.referenceKind === 'SENDER_MOBILE'
+                        ? { placeholder: 'Enter real TrxID from statement' }
+                        : {})}
                     />
                     <PaymentField
                       label="Independently checked receiving number"

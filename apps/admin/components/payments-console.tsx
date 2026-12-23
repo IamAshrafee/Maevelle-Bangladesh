@@ -81,7 +81,12 @@ const views = {
       'New receiving wallets require approval by a second authorized operator before going live.',
       'Ensure at least one payment method is active in checkout for each supported delivery area.',
     ],
-    relatedLinks: [{ label: 'Store Settings', href: '/settings' }],
+    relatedLinks: [
+      { label: 'Checkout Readiness', href: '/settings/checkout' },
+      { label: 'Delivery Rates', href: '/orders/delivery-pricing' },
+      { label: 'Treasury Accounts', href: '/finance/accounts' },
+      { label: 'Store Settings', href: '/settings' },
+    ],
   },
 } as const;
 
