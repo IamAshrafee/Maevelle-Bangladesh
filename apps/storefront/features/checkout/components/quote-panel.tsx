@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { StorefrontProductDto } from '@maevelle/contracts';
+import { ActivityBar } from '@/components/ui/activity-bar';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { reviewActions } from '../foundation-runtime';
@@ -17,10 +18,14 @@ export function QuotePanel({
   review,
   clock,
   products,
+  headingId = 'quote-heading',
+  autoSync = true,
 }: {
   review: ReviewSnapshot;
   clock: number;
   products: Readonly<Record<string, StorefrontProductDto>>;
+  headingId?: string;
+  autoSync?: boolean;
 }) {
   const actions = reviewActions.quote(),
     s = review.quote,
@@ -31,12 +36,14 @@ export function QuotePanel({
   const heading = useRef<HTMLHeadingElement>(null),
     feedback = useRef<HTMLDivElement>(null),
     loaded = useRef('');
+  const isSyncing =
+    ['loading', 'saving'].includes(s.phase) ||
+    ['loading', 'saving'].includes(review.delivery.phase);
   const busy =
     review.suspended ||
     placementLocked(review.placement) ||
     ['checking', 'pending'].includes(review.phase) ||
-    ['loading', 'saving'].includes(s.phase) ||
-    ['loading', 'saving'].includes(review.delivery.phase);
+    isSyncing;
   const pending = Boolean(s.pending || review.pending || review.delivery.pending);
   const expired = draft.status !== 'ACTIVE' || Date.parse(draft.expiresAt) <= clock;
   const inputNeedsReview =
@@ -51,6 +58,42 @@ export function QuotePanel({
     checked && q?.status === 'CURRENT' && !localExpiry && !inputNeedsReview && !expired;
   const locked =
     busy || pending || expired || s.phase === 'conflict' || clock < (s.issue?.retryAt ?? 0);
+  const isQuoteExpired = Boolean(q && (localExpiry || q.status === 'EXPIRED') && !expired);
+  const hasRealIssue = Boolean(
+    q && (q.issues.length > 0 || q.status === 'INVALIDATED' || q.status === 'SUPERSEDED'),
+  );
+  const revisionBehind = Boolean(
+    q &&
+      !isSyncing &&
+      !inputNeedsReview &&
+      !expired &&
+      !isQuoteExpired &&
+      !hasRealIssue &&
+      q.status === 'CURRENT' &&
+      !checked,
+  );
+  const showRefreshStatus = revisionBehind && s.observedRevision !== draft.revision;
+  const showStaleDeliveryNotice = revisionBehind && s.observedRevision === draft.revision;
+  const hasMeaningfulQuoteChange = Boolean(
+    q?.previousQuoteId &&
+      s.previous &&
+      (q.changes.some((change) => change !== 'DELIVERY') ||
+        q.facts.currency !== s.previous.facts.currency ||
+        q.facts.merchandiseSubtotal !== s.previous.facts.merchandiseSubtotal ||
+        q.facts.discountTotal !== s.previous.facts.discountTotal ||
+        q.facts.shipping !== s.previous.facts.shipping ||
+        q.facts.evaluatedTotal !== s.previous.facts.evaluatedTotal ||
+        q.facts.lines.length !== s.previous.facts.lines.length ||
+        q.facts.lines.some((line) => {
+          const old = s.previous!.facts.lines.find((p) => p.variantId === line.variantId);
+          return (
+            !old ||
+            old.quantity !== line.quantity ||
+            old.unitPrice !== line.unitPrice ||
+            old.net !== line.net
+          );
+        })),
+  );
   useEffect(
     () => () => {
       loaded.current = '';
@@ -59,6 +102,7 @@ export function QuotePanel({
   );
   useEffect(() => {
     if (
+      !autoSync ||
       busy ||
       pending ||
       review.suspended ||
@@ -76,6 +120,7 @@ export function QuotePanel({
     loaded.current = token;
     void actions.refresh().catch(() => undefined);
   }, [
+    autoSync,
     actions,
     busy,
     pending,
@@ -101,44 +146,54 @@ export function QuotePanel({
       requestAnimationFrame(() => feedback.current?.focus());
     }
   }
+  const itemCount = draft.lines.reduce((sum, line) => sum + (Number(line.quantity) || 0), 0);
   return (
     <section
-      aria-labelledby="quote-heading"
-      className="min-w-0 space-y-5 rounded-2xl border border-border-subtle bg-surface-container-lowest p-4 sm:p-6"
+      aria-labelledby={headingId}
+      className="relative min-w-0 space-y-4 overflow-hidden rounded-2xl border border-border-subtle bg-surface-container-low/80 p-5 sm:p-6"
     >
-      <header className="space-y-2">
-        <h2
-          ref={heading}
-          tabIndex={-1}
-          id="quote-heading"
-          className="font-serif text-2xl font-semibold"
-        >
-          Order summary
-        </h2>
-        <p className="text-sm leading-relaxed text-on-surface-variant">
-          Check your items, discounts and delivery before choosing a payment method.
-        </p>
+      <ActivityBar
+        active={isSyncing}
+        placement="top"
+        activeLabel={
+          s.phase === 'saving' && s.pending?.kind === 'acknowledge'
+            ? 'Preparing payment…'
+            : 'Updating your total…'
+        }
+        doneLabel="Order summary updated."
+      />
+      <header className="flex items-baseline justify-between gap-3">
+        <div className="flex items-baseline gap-2">
+          <h2
+            ref={heading}
+            tabIndex={-1}
+            id={headingId}
+            className="font-serif text-headline-md font-semibold text-on-surface outline-none"
+          >
+            Order summary
+          </h2>
+          <span className="text-caption tabular-nums text-on-surface-variant">
+            ({itemCount})
+          </span>
+        </div>
+        {draft.source.kind === 'CART' && (
+          <Link
+            href="/cart"
+            className="text-caption font-semibold text-primary underline-offset-4 hover:underline"
+          >
+            Edit bag
+          </Link>
+        )}
       </header>
-      <div ref={feedback} tabIndex={-1} className="space-y-3" aria-live="polite" aria-atomic="true">
-        {s.phase === 'loading' && (
-          <p role="status" className="text-sm text-on-surface-variant">
-            Checking your order summary…
-          </p>
-        )}
-        {s.phase === 'saving' && (
-          <p role="status" className="text-sm text-on-surface-variant">
-            {s.pending?.kind === 'acknowledge'
-              ? 'Recording your review…'
-              : 'Updating your order summary…'}
-          </p>
-        )}
-        {s.notice && (
-          <p role="status" className="text-sm text-primary">
-            {s.notice}
-          </p>
-        )}
+      <div
+        ref={feedback}
+        tabIndex={-1}
+        className="space-y-3 empty:hidden"
+        aria-live="polite"
+        aria-atomic="true"
+      >
         {actionIssue && !s.issue && (
-          <p role="alert" className="text-sm text-error">
+          <p role="alert" className="text-body-sm text-error">
             {actionIssue}
           </p>
         )}
@@ -153,26 +208,32 @@ export function QuotePanel({
           </Notice>
         )}
         {s.pending && s.phase === 'unknown' && (
-          <div className="space-y-3">
-            <p className="text-sm">
-              The result is uncertain. Retry the exact same request before making changes. Retry
-              details stay only in this page’s memory.
+          <div className="space-y-2.5">
+            <p className="text-body-sm text-on-surface-variant">
+              The update result could not be confirmed. Retry the same request before making
+              changes.
             </p>
             <Button
+              size="sm"
+              className="rounded-full"
               variant="outline"
               disabled={busy || clock < (s.issue?.retryAt ?? 0)}
               onClick={() => void action(actions.retry, true)}
             >
-              Retry update
+              {clock < (s.issue?.retryAt ?? 0)
+                ? `Wait ${Math.max(1, Math.ceil(((s.issue?.retryAt ?? 0) - clock) / 1000))}s`
+                : 'Retry update'}
             </Button>
           </div>
         )}
         {s.phase === 'conflict' && (
-          <div className="space-y-3">
-            <p className="text-sm">
-              Review the latest saved checkout. Your coupon entries have not been applied again.
+          <div className="space-y-2.5">
+            <p className="text-body-sm text-on-surface-variant">
+              Your order details changed. Check the latest total to continue.
             </p>
             <Button
+              size="sm"
+              className="rounded-full"
               variant="outline"
               disabled={busy}
               onClick={() =>
@@ -181,100 +242,93 @@ export function QuotePanel({
                 )
               }
             >
-              {s.conflictReady ? 'I checked the latest details' : 'Check latest total'}
+              {s.conflictReady ? 'Continue with latest total' : 'Reload latest total'}
             </Button>
           </div>
         )}
       </div>
       {q && (
         <>
-          <div className="space-y-2 rounded-xl bg-surface-container-low p-3 text-sm">
-            <p className="font-semibold">
-              {eligible
-                ? q.acknowledged
-                  ? 'Order summary reviewed'
-                  : 'Current subtotal and delivery'
-                : q.status === 'SUPERSEDED'
-                  ? 'An updated total is available'
-                  : q.status === 'EXPIRED' || localExpiry
-                    ? 'Update your total'
-                    : 'Check the latest total before continuing'}
-            </p>
-            <p className="text-xs text-on-surface-variant">
-              Updated{' '}
-              <time dateTime={q.evaluatedAt}>
-                {new Intl.DateTimeFormat('en-BD', {
-                  dateStyle: 'medium',
-                  timeStyle: 'short',
-                }).format(new Date(q.evaluatedAt))}
-              </time>
-              .
-            </p>
-            {(q.status !== 'CURRENT' || !checked || localExpiry) && (
-              <p>Check your delivery details and update the total before continuing.</p>
-            )}
-            {q.issues.length > 0 && (
-              <ul className="list-inside list-disc space-y-1">
-                {q.issues.map((issue) => (
-                  <li key={issue}>{quoteIssueMessages[issue]}</li>
-                ))}
-              </ul>
-            )}
-          </div>
+          {showRefreshStatus && (
+            <span role="status" className="sr-only">
+              Confirming your latest total…
+            </span>
+          )}
+          {showStaleDeliveryNotice && (
+            <Notice variant="info" title="Delivery details updated">
+              <p>Refresh your total to confirm the latest delivery charge before placing your order.</p>
+            </Notice>
+          )}
+          {(isQuoteExpired || hasRealIssue) && (
+            <Notice
+              variant="warning"
+              title={
+                isQuoteExpired && !hasRealIssue
+                  ? 'Your quote expired'
+                  : 'Please review your updated total'
+              }
+            >
+              {isQuoteExpired && !hasRealIssue ? (
+                <p>Refresh to confirm the latest prices and delivery charge.</p>
+              ) : (
+                <>
+                  <p>Your delivery or prices changed. Update your total before placing the order.</p>
+                  {q.issues.length > 0 && (
+                    <ul className="mt-1 list-inside list-disc space-y-1">
+                      {q.issues.map((issue) => (
+                        <li key={issue}>{quoteIssueMessages[issue]}</li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+            </Notice>
+          )}
           <QuoteLines quote={q} products={products} handles={review.handles} />
           {q.facts.coupons.length > 0 && (
-            <div className="space-y-2 border-t border-border-subtle pt-4">
-              <h3 className="text-sm font-semibold">Coupon results</h3>
-              <ul className="space-y-2 text-sm">
-                {q.facts.coupons.map((c) => (
-                  <li key={c.code} className="break-words">
-                    <span translate="no" className="font-mono">
-                      {c.code}
-                    </span>
-                    <span className="ml-2 text-on-surface-variant">
-                      {c.status === 'EFFECTIVE' ? 'Applied to this total' : 'No current benefit'}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <p className="text-xs text-on-surface-variant">
-                Coupon eligibility can change. Review does not redeem or reserve a promotion.
-              </p>
-            </div>
-          )}
-          {q.facts.discounts.length > 0 && (
-            <p className="text-xs text-on-surface-variant">
-              {q.facts.discounts.length} eligible{' '}
-              {q.facts.discounts.length === 1 ? 'promotion is' : 'promotions are'} included in the
-              line discounts above.
-            </p>
+            <ul className="space-y-1.5 border-t border-border-subtle pt-3 text-caption">
+              {q.facts.coupons.map((c) => (
+                <li key={c.code} className="flex items-center justify-between gap-2">
+                  <span translate="no" className="font-mono font-medium text-on-surface">
+                    {c.code}
+                  </span>
+                  <span className="text-on-surface-variant">
+                    {c.status === 'EFFECTIVE' ? 'Applied' : 'Not eligible'}
+                  </span>
+                </li>
+              ))}
+            </ul>
           )}
           <QuoteBreakdown facts={q.facts} />
-          {q.previousQuoteId && (
-            <div className="space-y-3">
-              {s.previous ? (
-                <QuoteComparison current={q} previous={s.previous} />
-              ) : (
-                <Button
-                  variant="ghost"
-                  disabled={busy || pending}
-                  onClick={() => void action(actions.previous)}
-                >
-                  Compare with previous total
-                </Button>
-              )}
-            </div>
+          {hasMeaningfulQuoteChange && s.previous && (
+            <QuoteComparison current={q} previous={s.previous} />
           )}
+          {q.previousQuoteId &&
+            !s.previous &&
+            q.changes.some((change) => change !== 'DELIVERY') && (
+              <Button
+                size="sm"
+                className="rounded-full"
+                variant="ghost"
+                disabled={busy || pending}
+                onClick={() => void action(actions.previous)}
+              >
+                See what changed
+              </Button>
+            )}
           {eligible && q.reviewRequired && (
-            <div className="space-y-3 border-t border-border-subtle pt-4">
+            <div className="space-y-2.5 pt-1">
               {couponEditing && (
-                <p className="text-sm text-on-surface-variant">
-                  Update the total to apply your coupon changes.
+                <p className="text-caption text-on-surface-variant">
+                  Apply your promo code changes to update the total.
                 </p>
               )}
               <Button
+                className="min-h-11 rounded-full"
                 fullWidth
                 disabled={locked || couponEditing}
+                loading={s.phase === 'saving' && s.pending?.kind === 'acknowledge'}
+                loadingLabel="Continuing to payment"
                 onClick={() => void action(actions.acknowledge, true)}
               >
                 Continue to payment
@@ -283,68 +337,78 @@ export function QuotePanel({
           )}
         </>
       )}
-      {!q && s.phase !== 'loading' && (
-        <p className="text-sm text-on-surface-variant">
-          Save your delivery details to calculate your total.
-        </p>
-      )}
-      {inputNeedsReview && (
-        <Notice variant="neutral">
-          {review.deliveryEditing
-            ? 'Save or discard your unsaved delivery edits before evaluating.'
-            : 'Review and save the current source and delivery details first.'}
-        </Notice>
+      {!q && s.phase !== 'loading' && !inputNeedsReview && !expired && (
+        <Button
+          className="min-h-11 rounded-full"
+          fullWidth
+          disabled={locked}
+          loading={s.phase === 'saving' && s.pending?.kind === 'create'}
+          loadingLabel="Calculating total"
+          onClick={() => void action(() => actions.create(), true)}
+        >
+          Calculate total
+        </Button>
       )}
       {expired && (
-        <Notice variant="warning" title="Checkout expired">
-          Return to the product or your bag to start a fresh review.
+        <Notice variant="warning" title="Checkout session expired">
+          Return to your bag to start a fresh checkout.
         </Notice>
       )}
-      <div className="space-y-3 border-t border-border-subtle pt-5">
-        {draft.source.kind === 'BUY_NOW' ? (
-          <QuoteCouponForm
-            key={q?.id ?? 'new'}
-            initialCodes={q?.facts.coupons.map((c) => c.code) ?? []}
-            disabled={locked || inputNeedsReview}
-            loading={s.phase === 'saving' && s.pending?.kind === 'create'}
-            onEditing={setCouponEditing}
-            onEvaluate={(codes) => action(() => actions.create(codes), true)}
-          />
-        ) : (
-          <>
-            <p className="text-sm text-on-surface-variant">
-              Bag coupons are managed in your bag. After a change, return here and explicitly review
-              your current bag before evaluating again.
-            </p>
-            <Button
-              fullWidth
+      {draft.source.kind === 'BUY_NOW' ? (
+        <details className="border-t border-border-subtle pt-3.5" open={Boolean(q?.facts.coupons.length)}>
+          <summary className="cursor-pointer text-body-sm font-medium text-on-surface hover:text-primary">
+            Have a promo code?
+          </summary>
+          <div className="pt-3">
+            <QuoteCouponForm
+              key={q?.id ?? 'new'}
+              initialCodes={q?.facts.coupons.map((c) => c.code) ?? []}
               disabled={locked || inputNeedsReview}
               loading={s.phase === 'saving' && s.pending?.kind === 'create'}
-              loadingLabel="Updating total"
-              onClick={() => void action(() => actions.create(), true)}
+              onEditing={setCouponEditing}
+              onEvaluate={(codes) => action(() => actions.create(codes), true)}
+            />
+          </div>
+        </details>
+      ) : (
+        <details className="border-t border-border-subtle pt-3.5">
+          <summary className="cursor-pointer text-body-sm font-medium text-on-surface hover:text-primary">
+            Have a promo code?
+          </summary>
+          <p className="pt-2 text-caption leading-relaxed text-on-surface-variant">
+            Promo codes for bag orders can be added in your{' '}
+            <Link
+              className="font-semibold text-primary underline underline-offset-4 hover:text-primary-hover"
+              href="/cart"
             >
-              {q ? 'Update total' : 'Calculate total'}
-            </Button>
-          </>
-        )}
-        <div className="flex flex-wrap gap-3">
-          {(s.issue || (q && !eligible)) && (
-            <Button
-              variant="ghost"
-              disabled={busy || pending || clock < (s.issue?.retryAt ?? 0)}
-              onClick={() => void action(actions.refresh)}
-            >
-              Check latest total
-            </Button>
-          )}
-          <Link
-            className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline underline-offset-4"
-            href="/cart"
+              shopping bag
+            </Link>
+            .
+          </p>
+        </details>
+      )}
+      {(s.issue ||
+        (!isSyncing &&
+          q &&
+          !inputNeedsReview &&
+          !expired &&
+          (isQuoteExpired || hasRealIssue || showStaleDeliveryNotice))) && (
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <Button
+            className="rounded-full"
+            size="sm"
+            variant="outline"
+            disabled={busy || pending || clock < (s.issue?.retryAt ?? 0)}
+            onClick={() => void action(() => actions.create(), true)}
           >
-            Review your bag
-          </Link>
+            {clock < (s.issue?.retryAt ?? 0)
+              ? `Wait ${Math.max(1, Math.ceil(((s.issue?.retryAt ?? 0) - clock) / 1000))}s`
+              : isQuoteExpired && !hasRealIssue
+                ? 'Refresh total'
+                : 'Update total'}
+          </Button>
         </div>
-      </div>
+      )}
     </section>
   );
 }

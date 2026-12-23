@@ -1,10 +1,10 @@
-import { memo, useState } from 'react';
+import { memo } from 'react';
 import Link from 'next/link';
 import type { CheckoutQuoteDto, StorefrontProductDto } from '@maevelle/contracts';
-import { ShoppingBagIcon } from '@/components/ui/icons';
-import { publicMediaPath } from '@/lib/media/url';
 import { formatExactMoney } from '@/lib/format/exact-money';
 import type { CatalogReferences } from '../foundation-types';
+import { CheckoutItemThumb } from './checkout-item-thumb';
+import { resolveVariantOptionLabel } from './variant-label';
 
 export const QuoteLines = memo(function QuoteLines({
   quote,
@@ -28,18 +28,19 @@ export const QuoteLines = memo(function QuoteLines({
         const image =
           matching?.media.find((m) => m.variantId === line.variantId) ??
           matching?.media.find((m) => m.variantId === null && m.optionValueId === null);
+        const variantLabel = resolveVariantOptionLabel(matching ?? undefined, line.variantId);
         return (
           <li
             key={line.id}
-            className="min-w-0 space-y-3 py-4 [content-visibility:auto] [contain-intrinsic-size:auto_220px]"
+            className="min-w-0 py-3.5 [content-visibility:auto] [contain-intrinsic-size:auto_96px]"
           >
             <div className="flex min-w-0 items-start gap-3">
-              <QuoteImage key={image?.id ?? 'missing'} assetId={image?.id} />
-              <div className="min-w-0 flex-1 break-words">
-                <h3 className="font-semibold">
+              <CheckoutItemThumb key={image?.id ?? 'missing'} assetId={image?.id} />
+              <div className="min-w-0 flex-1 space-y-0.5 break-words">
+                <h3 className="text-body-sm font-semibold text-on-surface">
                   {matching ? (
                     <Link
-                      className="underline-offset-4 hover:underline focus-visible:underline"
+                      className="underline-offset-4 transition-colors hover:text-primary hover:underline focus-visible:underline"
                       href={`/products/${encodeURIComponent(matching.handle)}`}
                     >
                       {line.title}
@@ -48,55 +49,27 @@ export const QuoteLines = memo(function QuoteLines({
                     line.title
                   )}
                 </h3>
-                <p className="mt-1 break-all font-mono text-xs tabular-nums text-on-surface-variant">
-                  SKU {line.sku}
-                </p>
-                <p className="mt-1 text-body-sm">
-                  Quantity <span className="tabular-nums">{line.quantity}</span>
+                {variantLabel && (
+                  <p className="text-caption text-on-surface-variant">{variantLabel}</p>
+                )}
+                <p className="text-caption tabular-nums text-on-surface-variant">
+                  Qty {line.quantity}
                 </p>
               </div>
+              <div className="shrink-0 text-right tabular-nums">
+                <p className="text-body-sm font-semibold text-on-surface">
+                  {formatExactMoney(line.net, quote.facts.currency)}
+                </p>
+                {line.discount !== '0.0000' && (
+                  <p className="text-caption text-on-surface-variant line-through">
+                    {formatExactMoney(line.gross, quote.facts.currency)}
+                  </p>
+                )}
+              </div>
             </div>
-            <dl className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs">
-              {(
-                [
-                  ['Unit price', line.unitPrice],
-                  ['Before discount', line.gross],
-                  ['Discount', line.discount],
-                  ['After discount', line.net],
-                ] as const
-              ).map(([label, value]) => (
-                <div className="contents" key={label}>
-                  <dt className="text-on-surface-variant">{label}</dt>
-                  <dd className="break-all text-right tabular-nums">
-                    {formatExactMoney(value, quote.facts.currency)}
-                  </dd>
-                </div>
-              ))}
-            </dl>
           </li>
         );
       })}
     </ol>
   );
 });
-
-function QuoteImage({ assetId }: { assetId: string | undefined }) {
-  const [failed, setFailed] = useState(false);
-  return (
-    <div className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-surface-container-low text-outline">
-      {assetId && !failed ? (
-        <img
-          src={publicMediaPath(assetId, 'thumbnail')}
-          alt=""
-          width={56}
-          height={56}
-          loading="lazy"
-          className="size-full object-cover"
-          onError={() => setFailed(true)}
-        />
-      ) : (
-        <ShoppingBagIcon size={20} aria-hidden="true" />
-      )}
-    </div>
-  );
-}

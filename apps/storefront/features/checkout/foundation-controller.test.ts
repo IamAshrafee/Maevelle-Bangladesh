@@ -76,6 +76,23 @@ describe('Checkout owner partition and exact-intent recovery', () => {
     expect(f.api.mutate.mock.calls[1]?.[0]).toMatchObject({ source: updated });
     expect(f.api.mutate.mock.calls[1]?.[0].key).not.toBe(f.api.mutate.mock.calls[0]?.[0].key);
   });
+  it.each([
+    [400, 'BAD_REQUEST'],
+    [409, 'SOURCE_CHANGED'],
+    [409, 'DRAFT_LIMIT'],
+    [409, 'GUEST_CONTEXT_LIMIT'],
+    [422, 'SOURCE_INELIGIBLE'],
+    [422, 'VALIDATION_FAILED'],
+  ] as const)(
+    'clears pending BUY_NOW create intent after definitive %s %s rejection',
+    async (status, code) => {
+      const f = fixture();
+      f.api.mutate.mockRejectedValueOnce(new StorefrontClientApiError(status, code, 'rejected'));
+      await expect(f.controller.initiate(source())).rejects.toMatchObject({ code });
+      expect(f.journal.pending('guest')).toBeUndefined();
+      expect(f.controller.getSnapshot().pending).toBeNull();
+    },
+  );
   it('does not establish a guest or draft during restore, and coalesces rapid initiation', async () => {
     const f = fixture();
     await f.controller.refresh();

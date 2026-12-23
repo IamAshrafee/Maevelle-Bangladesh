@@ -173,6 +173,32 @@ describe('Phase 06A/B order-payment API transport and contract validation', () =
     ]);
   });
 
+  it('submits claim with sendingMobile only when transactionId is omitted', async () => {
+    const f = fixture();
+    const key = id();
+    f.reply({ data: { ...sampleClaim, referenceKind: 'SENDER_MOBILE', customerReference: '01712345678' } });
+
+    const result = await orderPaymentApi.submitClaim(
+      f.draftId,
+      f.owner,
+      { sendingMobile: '01712345678' },
+      key,
+      signal,
+    );
+
+    expect(result.referenceKind).toBe('SENDER_MOBILE');
+    expect(f.request.mock.calls[0]![1]?.body).toBe(JSON.stringify({ sendingMobile: '01712345678' }));
+  });
+
+  it('rejects claim when neither transactionId nor sendingMobile is provided', async () => {
+    const f = fixture();
+    const key = id();
+    await expect(
+      orderPaymentApi.submitClaim(f.draftId, f.owner, {}, key, signal),
+    ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+    expect(f.request).not.toHaveBeenCalled();
+  });
+
   it('submits claim without optional sendingMobile when omitted', async () => {
     const f = fixture();
     const key = id();

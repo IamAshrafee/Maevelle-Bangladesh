@@ -1,12 +1,33 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
+import { checkoutDeliveryAreas, type CheckoutDeliveryInput } from '@maevelle/contracts';
+import { Container } from '@/components/layout/container';
+import { setCheckoutBackTarget } from '@/components/layout/checkout-back-link';
+import { ActivityBar } from '@/components/ui/activity-bar';
 import { Button } from '@/components/ui/button';
+import {
+  ChatCheckIcon,
+  ChevronDownIcon,
+  ClockIcon,
+  RotateCcwIcon,
+  ShieldCheckIcon,
+  VerifiedIcon,
+} from '@/components/ui/icons';
 import { Notice } from '@/components/ui/notice';
-import { Spinner } from '@/components/ui/spinner';
+import { Skeleton } from '@/components/ui/skeleton';
+import { openStorefrontChat } from '@/features/chat/page-context';
+import { cartStore } from '@/features/cart/browser-runtime';
+import { formatExactMoney } from '@/lib/format/exact-money';
+import { formatMoney } from '@/lib/format/money';
+import { getCheckoutDeliveryRates } from '../delivery-api';
 import { CheckoutEmptyState } from './checkout-empty-state';
+import { CheckoutRecoveryCard } from './checkout-recovery-card';
+import { CheckoutSkeleton } from './checkout-skeleton';
 import { reviewActions, useReviewSnapshot } from '../foundation-runtime';
+import { blankDelivery } from './delivery-fields';
 import { DeliveryPanel } from './delivery-panel';
 import { ReviewItems } from './review-items';
 import { QuotePanel } from './quote-panel';
@@ -14,8 +35,89 @@ import { useReviewCatalog } from '../use-review-catalog';
 import { PlacementPanel } from './placement-panel';
 import { PlacementConfirmation } from './placement-confirmation';
 import { placementBusy } from '../placement-types';
+import { CheckoutStepper, type CheckoutStepId } from './checkout-stepper';
+import { CheckoutStepAccount } from './checkout-step-account';
+import { CheckoutStepSummaryChip } from './checkout-step-summary-chip';
+import { useCheckoutAvailability } from '../use-checkout-availability';
+
+const stepOrder: Record<CheckoutStepId, number> = { account: 0, delivery: 1, payment: 2 };
+
+function paymentAssuranceLabel(methods: readonly string[]): string {
+  const hasCod = methods.includes('COD');
+  const hasBkash = methods.includes('BKASH_MANUAL');
+  const hasNagad = methods.includes('NAGAD_MANUAL');
+  const names: string[] = [];
+  if (hasCod) names.push('COD');
+  if (hasBkash) names.push('bKash');
+  if (hasNagad) names.push('Nagad');
+  if (names.length === 0) return 'Secure payments';
+  if (names.length === 1) return names[0] === 'COD' ? 'Cash on Delivery' : names[0]!;
+  if (names.length === 2) return `${names[0]} & ${names[1]}`;
+  return `${names[0]}, ${names[1]} & ${names[2]}`;
+}
 
 const noCatalogReferences = {};
+
+function readInitialContact(
+  partition: string | null,
+  draftId: string | undefined,
+): CheckoutDeliveryInput {
+  if (!draftId || typeof window === 'undefined') return blankDelivery;
+  try {
+    const raw = window.sessionStorage.getItem(
+      `maevelle:checkout-delivery-draft:${partition ?? 'guest'}:${draftId}`,
+    );
+    if (!raw) return blankDelivery;
+    const parsed = JSON.parse(raw) as Partial<CheckoutDeliveryInput>;
+    if (!parsed || typeof parsed !== 'object') return blankDelivery;
+    return {
+      recipientName: typeof parsed.recipientName === 'string' ? parsed.recipientName : '',
+      mobile: typeof parsed.mobile === 'string' ? parsed.mobile : '',
+      email: typeof parsed.email === 'string' ? parsed.email : null,
+      geographyNodeId: typeof parsed.geographyNodeId === 'string' ? parsed.geographyNodeId : '',
+      addressLine1: typeof parsed.addressLine1 === 'string' ? parsed.addressLine1 : '',
+      addressLine2: typeof parsed.addressLine2 === 'string' ? parsed.addressLine2 : null,
+      instructions: typeof parsed.instructions === 'string' ? parsed.instructions : null,
+    };
+  } catch {
+    return blankDelivery;
+  }
+}
+
+function CheckoutTrustStrip({ methods }: { readonly methods: readonly string[] }) {
+  return (
+    <div className="space-y-3 pt-1">
+      <ul
+        aria-label="Shopping assurances"
+        className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 px-2 text-caption text-on-surface-variant"
+      >
+        <li className="inline-flex items-center gap-1.5">
+          <ShieldCheckIcon aria-hidden="true" size={14} className="text-primary" />
+          <span>{paymentAssuranceLabel(methods)}</span>
+        </li>
+        <li className="inline-flex items-center gap-1.5">
+          <RotateCcwIcon aria-hidden="true" size={13} className="text-primary" />
+          <span>7-day exchange</span>
+        </li>
+        <li className="inline-flex items-center gap-1.5">
+          <VerifiedIcon aria-hidden="true" size={14} className="text-primary" />
+          <span>Quality checked</span>
+        </li>
+      </ul>
+
+      <div className="hidden justify-center lg:flex">
+        <button
+          type="button"
+          onClick={() => openStorefrontChat()}
+          className="inline-flex min-h-9 items-center gap-1.5 rounded-full px-3.5 text-caption font-medium text-on-surface-variant transition-colors duration-150 hover:bg-surface-container-low hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        >
+          <ChatCheckIcon aria-hidden="true" size={14} className="text-primary" />
+          <span>Questions? Chat with us live</span>
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export function CheckoutReview() {
   const state = useReviewSnapshot(),
@@ -28,12 +130,46 @@ export function CheckoutReview() {
   );
   const catalog = useReviewCatalog(orderStage ? noCatalogReferences : state.handles);
   const products = catalog.products;
+  const availability = useCheckoutAvailability();
   const [clock, setClock] = useState(Date.now),
-    [actionError, setActionError] = useState('');
+    [bootstrapped, setBootstrapped] = useState(false),
+    [actionError, setActionError] = useState(''),
+    [mobileSummaryOpen, setMobileSummaryOpen] = useState(false),
+    [selectedAreaId, setSelectedAreaId] = useState(''),
+    [isTypingInForm, setIsTypingInForm] = useState(false),
+    [activeStep, setActiveStep] = useState<CheckoutStepId>('account'),
+    [stepDirection, setStepDirection] = useState<'forward' | 'back'>('forward'),
+    [stepInitializedFor, setStepInitializedFor] = useState(''),
+    [formValue, setFormValue] = useState<CheckoutDeliveryInput>(blankDelivery);
+  const stepTransitionClass =
+    stepDirection === 'back' ? 'checkout-step-back' : 'checkout-step-forward';
+
+  const stepAnchorRef = useRef<HTMLDivElement>(null);
+  const autoQuoteToken = useRef('');
+  const autoAckToken = useRef('');
+  const autoAdvanceArmed = useRef(false);
+
+  const deliveryRates = useQuery({
+    queryKey: ['storefront', 'public', 'checkout-delivery-rates'],
+    enabled: !orderStage && !state.suspended,
+    queryFn: ({ signal }) => getCheckoutDeliveryRates(signal),
+    staleTime: 30_000,
+    gcTime: 60_000,
+  });
+
   useEffect(() => {
-    void reviewActions.refresh().catch(() => undefined);
+    let active = true;
+    void reviewActions
+      .refresh()
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setBootstrapped(true);
+      });
     const timer = setInterval(() => setClock(Date.now()), 1000);
-    return () => clearInterval(timer);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
   }, []);
   const pendingPlacement = Boolean(state.placement.pending);
   useEffect(() => {
@@ -42,6 +178,7 @@ export function CheckoutReview() {
     addEventListener('beforeunload', warn);
     return () => removeEventListener('beforeunload', warn);
   }, [pendingPlacement]);
+
   const draft = state.draft,
     busy =
       ['checking', 'pending'].includes(state.phase) ||
@@ -53,88 +190,623 @@ export function CheckoutReview() {
   const references = state.partition ? reviewActions.references().filter((ref) => ref.id) : [];
   const expired =
     draft?.status === 'EXPIRED' || Boolean(draft && Date.parse(draft.expiresAt) <= clock);
+  const deliveryDone = Boolean(
+    state.delivery.confirmed?.delivery &&
+      state.delivery.confirmed.eligibility?.status === 'ELIGIBLE' &&
+      !state.delivery.confirmed.reviewRequired &&
+      !state.delivery.confirmed.configurationChanged &&
+      !state.deliveryEditing &&
+      state.delivery.phase === 'ready',
+  );
+  const isSignedIn = Boolean(state.partition && state.partition !== 'guest');
+  const quoteCurrent = state.quote.current;
+  const hasActiveQuote = Boolean(quoteCurrent);
+  const totalItems = draft
+    ? draft.lines.reduce((sum, line) => sum + (Number(line.quantity) || 0), 0)
+    : 0;
+
+  // Hydrate initial contact/address values when a checkout draft mounts.
+  useEffect(() => {
+    if (!draft?.id) return;
+    const token = `${state.partition ?? 'guest'}:${draft.id}`;
+    if (stepInitializedFor === token) return;
+    const confirmed = state.delivery.confirmed?.delivery;
+    const cached = readInitialContact(state.partition, draft.id);
+    if (confirmed) {
+      setFormValue(confirmed);
+      setSelectedAreaId(confirmed.geographyNodeId);
+    } else if (cached.recipientName || cached.mobile || cached.addressLine1) {
+      setFormValue(cached);
+      setSelectedAreaId(cached.geographyNodeId);
+    }
+    if (deliveryDone) {
+      setActiveStep('payment');
+      setStepInitializedFor(token);
+    } else if (state.delivery.phase === 'ready' || state.delivery.phase === 'error') {
+      setActiveStep('account');
+      setStepInitializedFor(token);
+    }
+  }, [
+    draft?.id,
+    state.partition,
+    state.delivery.confirmed?.delivery,
+    state.delivery.phase,
+    deliveryDone,
+    stepInitializedFor,
+  ]);
+
+  // Also ensure server-loaded delivery populates formValue if still blank.
+  useEffect(() => {
+    const confirmed = state.delivery.confirmed?.delivery;
+    if (!confirmed) return;
+    setFormValue((prev) =>
+      prev.recipientName || prev.mobile || prev.addressLine1 ? prev : confirmed,
+    );
+  }, [state.delivery.confirmed?.delivery]);
+
+  // Load delivery context silently when Checkout opens so saved addresses & step state are ready.
+  const deliveryInitLoaded = useRef('');
+  useEffect(() => {
+    if (!draft?.id || orderStage || busy || pending || state.delivery.pending) return;
+    const token = `${draft.id}:${draft.revision}`;
+    if (deliveryInitLoaded.current === token) return;
+    if (state.delivery.phase !== 'idle') {
+      deliveryInitLoaded.current = token;
+      return;
+    }
+    deliveryInitLoaded.current = token;
+    void reviewActions
+      .delivery()
+      .refresh()
+      .catch(() => undefined);
+  }, [draft?.id, draft?.revision, orderStage, busy, pending, state.delivery.pending, state.delivery.phase]);
+
+  function goToStep(next: CheckoutStepId) {
+    setStepDirection(stepOrder[next] < stepOrder[activeStep] ? 'back' : 'forward');
+    setActiveStep(next);
+    if (
+      next === 'payment' &&
+      state.delivery.confirmed?.delivery &&
+      state.delivery.confirmed.eligibility?.status === 'ELIGIBLE' &&
+      !state.delivery.confirmed.configurationChanged &&
+      !state.delivery.confirmed.reviewRequired
+    ) {
+      reviewActions.deliveryEditing(false);
+    }
+    requestAnimationFrame(() => {
+      stepAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  const remainingMs = draft && !orderStage ? Date.parse(draft.expiresAt) - clock : Infinity;
+  const showExpiryCountdown = remainingMs > 0 && remainingMs <= 5 * 60 * 1000;
+  const expiryCountdownLabel = showExpiryCountdown
+    ? `${Math.floor(remainingMs / 60000)}:${String(Math.floor((remainingMs % 60000) / 1000)).padStart(2, '0')}`
+    : '';
+
+  // Update the Checkout header back link when buying a single product directly.
+  const buyNowHandle =
+    draft?.source.kind === 'BUY_NOW' && draft.lines[0]
+      ? state.handles[draft.lines[0].variantId]
+      : undefined;
+  useEffect(() => {
+    if (orderStage) {
+      setCheckoutBackTarget({ href: '/shop', label: 'Back to shop', mobileLabel: 'Shop' });
+    } else if (buyNowHandle) {
+      setCheckoutBackTarget({
+        href: `/products/${encodeURIComponent(buyNowHandle)}`,
+        label: 'Back to piece',
+        mobileLabel: 'Back',
+      });
+    } else {
+      setCheckoutBackTarget(null);
+    }
+    return () => setCheckoutBackTarget(null);
+  }, [orderStage, buyNowHandle]);
+
+  useEffect(() => {
+    if (!orderStage || !draft?.id) return;
+    try {
+      window.sessionStorage.removeItem(
+        `maevelle:checkout-delivery-draft:${state.partition ?? 'guest'}:${draft.id}`,
+      );
+    } catch {
+      // Ignore storage restrictions.
+    }
+    if (
+      state.partition === 'guest' &&
+      draft.source.kind === 'CART' &&
+      (state.placement.receipt || draft.status === 'COMMITTED')
+    ) {
+      cartStore.forgetConvertedGuestCart(draft.source.cartId);
+    }
+  }, [orderStage, draft?.id, draft?.source, draft?.status, state.partition, state.placement.receipt]);
+
+  const cooldownSeconds = Math.max(0, Math.ceil(((state.issue?.retryAt ?? 0) - clock) / 1000));
+  const showRecoveryScreen =
+    !draft &&
+    !orderStage &&
+    Boolean(state.suspended || pending || state.issue);
+  const showRecoveryBar =
+    !showRecoveryScreen &&
+    Boolean(state.suspended || pending || state.issue || expired || draft?.status === 'ABANDONED');
+
+  async function handleStartFresh() {
+    setActionError('');
+    try {
+      if (state.partition) {
+        const prefix = `maevelle:checkout-delivery-draft:${state.partition}:`;
+        for (let i = window.sessionStorage.length - 1; i >= 0; i -= 1) {
+          const key = window.sessionStorage.key(i);
+          if (key?.startsWith(prefix)) {
+            window.sessionStorage.removeItem(key);
+          }
+        }
+      }
+    } catch {
+      // Ignore storage restrictions.
+    }
+    if (
+      state.partition === 'guest' &&
+      !draft &&
+      !state.placement.pending &&
+      !privatePending
+    ) {
+      reviewActions.freshGuest();
+    } else {
+      reviewActions.stopRecovering();
+    }
+    router.push('/cart');
+  }
+
+  // Live catalog + selected area estimate displayed before the authoritative server quote arrives.
+  const estimate = useMemo(() => {
+    if (!draft) return null;
+    let subtotal = 0;
+    let currency = 'BDT';
+    let complete = true;
+    for (const line of draft.lines) {
+      const handle = state.handles[line.variantId];
+      const product = handle ? products[handle] : undefined;
+      const variant = product?.variants.find((v) => v.id === line.variantId);
+      const qty = Number(line.quantity) || 0;
+      const amount = variant?.price ? Number(variant.price.amount) : NaN;
+      if (!variant?.price || !Number.isFinite(amount) || qty <= 0) {
+        complete = false;
+        continue;
+      }
+      currency = variant.price.currency;
+      subtotal += amount * qty;
+    }
+    const areaKey =
+      selectedAreaId === checkoutDeliveryAreas.dhaka.id
+        ? 'dhaka'
+        : selectedAreaId === checkoutDeliveryAreas.nationwide.id
+          ? 'nationwide'
+          : null;
+    const rate = areaKey ? deliveryRates.data?.[areaKey] : undefined;
+    const shipping = rate ? Number(rate.amount) : null;
+    return {
+      complete,
+      currency,
+      subtotal,
+      shipping,
+      total: complete ? subtotal + (shipping ?? 0) : null,
+    };
+  }, [draft, state.handles, products, selectedAreaId, deliveryRates.data]);
+
+  const stickyTotalLabel = state.placement.terms
+    ? state.placement.terms.payableUnit === 'BDT_1'
+      ? formatMoney(Math.round(Number(state.placement.terms.payable)), state.placement.terms.currency)
+      : formatMoney(state.placement.terms.payable, state.placement.terms.currency)
+    : quoteCurrent
+      ? formatExactMoney(quoteCurrent.facts.evaluatedTotal, quoteCurrent.facts.currency)
+      : estimate?.total !== null && estimate?.total !== undefined
+        ? formatMoney(estimate.total, estimate.currency)
+        : null;
+  const stickyIsEstimate = !state.placement.terms && !quoteCurrent;
+  const canPlaceFromBar = Boolean(
+    activeStep === 'payment' && state.placement.terms && !busy && !expired,
+  );
+
+  // After delivery is saved (or already eligible), automatically keep the server quote synced
+  // in one single place (preventing duplicate refresh races between mobile and desktop panels)
+  // and auto-acknowledge when amounts and items did not change.
+  useEffect(() => {
+    if (
+      !draft ||
+      orderStage ||
+      expired ||
+      !deliveryDone ||
+      busy ||
+      pending ||
+      privatePending ||
+      state.suspended ||
+      draft.sourceReviewRequired ||
+      state.quote.phase === 'error' ||
+      state.quote.phase === 'conflict' ||
+      state.quote.phase === 'unknown' ||
+      clock < (state.quote.issue?.retryAt ?? 0)
+    ) {
+      return;
+    }
+    const revisionToken = `${draft.id}:${draft.revision}`;
+    const qMatchesDraft =
+      quoteCurrent &&
+      quoteCurrent.draftRevision === draft.revision &&
+      state.quote.observedRevision === draft.revision &&
+      quoteCurrent.status === 'CURRENT' &&
+      Date.parse(quoteCurrent.expiresAt) > clock;
+
+    if (!qMatchesDraft) {
+      const needsRefresh =
+        state.quote.phase === 'idle' || state.quote.observedRevision !== draft.revision;
+      if (needsRefresh && !autoAdvanceArmed.current) {
+        const refreshToken = `refresh:${revisionToken}`;
+        if (autoQuoteToken.current === refreshToken) return;
+        autoQuoteToken.current = refreshToken;
+        void reviewActions
+          .quote()
+          .refresh()
+          .catch((error: unknown) => {
+            if (
+              error instanceof Error &&
+              /already running|another checkout request/i.test(error.message)
+            ) {
+              autoQuoteToken.current = '';
+            }
+          });
+        return;
+      }
+      if (autoQuoteToken.current === revisionToken) return;
+      if (!autoAdvanceArmed.current && quoteCurrent && activeStep !== 'payment') return;
+      autoQuoteToken.current = revisionToken;
+      autoAdvanceArmed.current = false;
+      const existingCodes =
+        draft.source.kind === 'BUY_NOW'
+          ? (quoteCurrent?.facts.coupons.map((c) => c.code) ?? [])
+          : [];
+      void reviewActions
+        .quote()
+        .create(existingCodes)
+        .catch((error: unknown) => {
+          if (
+            error instanceof Error &&
+            /already running|another checkout request/i.test(error.message)
+          ) {
+            autoQuoteToken.current = '';
+          }
+        });
+      return;
+    }
+
+    const amountsUnchanged =
+      !quoteCurrent.changes.length ||
+      quoteCurrent.changes.every((change) => change === 'DELIVERY');
+    if (
+      quoteCurrent.reviewRequired &&
+      quoteCurrent.issues.length === 0 &&
+      amountsUnchanged &&
+      autoAckToken.current !== quoteCurrent.id
+    ) {
+      autoAckToken.current = quoteCurrent.id;
+      void reviewActions
+        .quote()
+        .acknowledge()
+        .catch((error: unknown) => {
+          if (
+            error instanceof Error &&
+            /already running|another checkout request/i.test(error.message)
+          ) {
+            autoAckToken.current = '';
+          }
+        });
+    }
+  }, [
+    draft,
+    orderStage,
+    expired,
+    deliveryDone,
+    activeStep,
+    busy,
+    pending,
+    privatePending,
+    state.suspended,
+    state.quote.phase,
+    state.quote.observedRevision,
+    state.quote.issue?.retryAt,
+    quoteCurrent,
+    clock,
+  ]);
+
+  const completedSteps = useMemo(() => {
+    const done = new Set<CheckoutStepId>();
+    if (formValue.recipientName.trim() && formValue.mobile.trim()) {
+      done.add('account');
+    }
+    if (deliveryDone) {
+      done.add('account');
+      done.add('delivery');
+    }
+    return done;
+  }, [formValue.recipientName, formValue.mobile, deliveryDone]);
+
   async function action(run: () => unknown) {
     setActionError('');
     try {
       await run();
     } catch {
-      setActionError('The action could not be confirmed. Check the review before continuing.');
+      setActionError('The action could not be confirmed. Please try again.');
     }
   }
 
-  const isEmpty =
-    !draft && !orderStage && !busy && !pending && !state.guestCandidate && !state.issue;
+  const isHydrating =
+    !draft &&
+    !orderStage &&
+    !state.guestCandidate &&
+    !state.issue &&
+    !state.pending &&
+    (!bootstrapped || busy);
 
-  if (!draft && !orderStage && !state.guestCandidate && !state.issue && busy) {
-    return (
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className="mx-auto flex min-h-[60vh] max-w-6xl items-center justify-center px-4 py-12"
-      >
-        <div className="flex flex-col items-center gap-3 text-center">
-          <Spinner size="lg" variant="primary" />
-          <p className="text-sm text-on-surface-variant">Checking your checkout session…</p>
-        </div>
-      </main>
-    );
+  const isEmpty =
+    bootstrapped &&
+    !draft &&
+    !orderStage &&
+    !busy &&
+    !pending &&
+    !state.guestCandidate &&
+    !state.issue;
+
+  if (isHydrating) {
+    return <CheckoutSkeleton />;
   }
 
   if (isEmpty) {
     return (
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className="mx-auto min-h-[60vh] max-w-6xl px-4 py-8 sm:px-6 sm:py-12"
-      >
-        <CheckoutEmptyState />
+      <main id="main-content" tabIndex={-1} className="min-h-[60vh] bg-background">
+        <Container className="py-8 sm:py-12">
+          <CheckoutEmptyState />
+        </Container>
       </main>
     );
   }
+
+  const renderSummaryContent = (headingId: string) =>
+    draft ? (
+      <div className="space-y-4">
+        {!hasActiveQuote ? (
+          <section
+            aria-label="Order summary"
+            className="space-y-4 rounded-2xl border border-border-subtle bg-surface-container-low/80 p-5 sm:p-6"
+          >
+            <header className="flex items-baseline justify-between gap-3">
+              <div className="flex items-baseline gap-2">
+                <h2 className="font-serif text-headline-md font-semibold text-on-surface">
+                  Order summary
+                </h2>
+                <span className="text-caption tabular-nums text-on-surface-variant">
+                  ({totalItems})
+                </span>
+              </div>
+              {draft.source.kind === 'CART' && (
+                <Link
+                  href="/cart"
+                  className="text-caption font-semibold text-primary underline-offset-4 hover:underline"
+                >
+                  Edit bag
+                </Link>
+              )}
+            </header>
+            <ReviewItems
+              draft={draft}
+              handles={state.handles}
+              products={products}
+              loadingDetails={catalog.loading}
+            />
+            {catalog.unavailable && (
+              <Button className="rounded-full" size="sm" variant="ghost" onClick={catalog.retry}>
+                Retry product details
+              </Button>
+            )}
+            {estimate && estimate.complete && (
+              <div className="space-y-3 border-t border-border-subtle pt-4">
+                <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 text-body-sm">
+                  <dt className="text-on-surface-variant">Subtotal</dt>
+                  <dd className="text-right font-medium tabular-nums text-on-surface">
+                    {formatMoney(estimate.subtotal, estimate.currency)}
+                  </dd>
+                  <dt className="text-on-surface-variant">Delivery</dt>
+                  <dd className="text-right font-medium tabular-nums text-on-surface">
+                    {estimate.shipping !== null
+                      ? formatMoney(estimate.shipping, estimate.currency)
+                      : 'Next step'}
+                  </dd>
+                </dl>
+                {estimate.total !== null && (
+                  <div className="flex items-baseline justify-between gap-3 border-t border-border-subtle pt-3">
+                    <div>
+                      <p className="text-body-md font-semibold text-on-surface">Estimated total</p>
+                      <p className="text-caption text-on-surface-variant">
+                        {estimate.shipping !== null
+                          ? 'Confirmed before you place order'
+                          : 'Delivery fee added in next step'}
+                      </p>
+                    </div>
+                    <p className="text-price-lg font-semibold tabular-nums text-on-surface">
+                      {formatMoney(estimate.total, estimate.currency)}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+            {(!estimate || !estimate.complete) &&
+              (catalog.loading ? (
+                <div
+                  aria-hidden="true"
+                  className="space-y-3 border-t border-border-subtle pt-4"
+                >
+                  <div className="flex justify-between gap-3">
+                    <Skeleton variant="text" className="h-4 w-16" />
+                    <Skeleton variant="text" className="h-4 w-14" />
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <Skeleton variant="text" className="h-4 w-16" />
+                    <Skeleton variant="text" className="h-4 w-16" />
+                  </div>
+                  <div className="flex items-baseline justify-between gap-3 border-t border-border-subtle pt-3">
+                    <Skeleton variant="text" className="h-5 w-24" />
+                    <Skeleton variant="text" className="h-6 w-20" />
+                  </div>
+                </div>
+              ) : (
+                <p className="border-t border-border-subtle pt-3.5 text-caption text-on-surface-variant">
+                  Delivery charge and final total appear once your address is saved.
+                </p>
+              ))}
+            {draft.sourceReviewRequired && (
+              <Notice variant="warning" title="Bag updated">
+                Your selection came from a guest bag. Confirm which bag to use before placing your
+                order.
+                {draft.source.kind === 'CART' && (
+                  <div className="mt-2.5">
+                    <Button
+                      className="rounded-full"
+                      size="sm"
+                      variant="outline"
+                      disabled={
+                        busy || pending || privatePending || expired || draft.status !== 'ACTIVE'
+                      }
+                      onClick={() => void action(reviewActions.refreshCart)}
+                    >
+                      Use my account bag
+                    </Button>
+                  </div>
+                )}
+              </Notice>
+            )}
+          </section>
+        ) : (
+          <QuotePanel
+            key={`${state.partition}:${draft.id}`}
+            headingId={headingId}
+            review={state}
+            clock={clock}
+            products={products}
+            autoSync={false}
+          />
+        )}
+        <CheckoutTrustStrip methods={availability.methods} />
+      </div>
+    ) : null;
 
   return (
     <main
       id="main-content"
       tabIndex={-1}
-      className="mx-auto min-h-[60vh] max-w-6xl space-y-6 px-4 py-8 sm:px-6 sm:py-12"
+      className={`min-h-[60vh] bg-background outline-none ${draft && !orderStage ? 'pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-0' : ''}`}
     >
-      <header className="space-y-2">
-        <h1 className="font-serif text-3xl font-semibold">
-          {orderStage ? 'Your order' : 'Checkout'}
-        </h1>
-        <p className="text-on-surface-variant">
-          {orderStage
-            ? 'Check the order connected to this checkout.'
-            : 'Add your delivery details and review your selection.'}
-        </p>
-      </header>
-      <nav
-        className="flex flex-wrap items-center gap-x-5 gap-y-3 text-sm font-semibold text-primary"
-        aria-label="Review navigation"
-      >
-        <Link
-          className="inline-flex min-h-11 items-center underline underline-offset-4"
-          href="/cart"
-        >
-          Return to your bag
-        </Link>
-        <Link
-          className="inline-flex min-h-11 items-center underline underline-offset-4"
-          href="/account"
-        >
-          Your account
-        </Link>
-        <div className="flex flex-wrap gap-3">
-          <Button
-            variant="outline"
-            disabled={
-              busy ||
-              Boolean(state.placement.pending && !state.suspended) ||
-              (privatePending && !state.suspended) ||
-              clock < (state.issue?.retryAt ?? 0) ||
-              Boolean(pending && state.issue && !state.issue.retryable)
+      <Container className="space-y-5 py-5 sm:py-8 md:py-10">
+        <header className="relative flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <h1 className="font-serif text-[1.375rem] leading-tight font-semibold tracking-[-0.015em] text-on-surface sm:text-[1.5rem]">
+              {orderStage ? 'Order confirmation' : 'Checkout'}
+            </h1>
+            {showExpiryCountdown && (
+              <span
+                role="status"
+                className="inline-flex items-center gap-1 rounded-full bg-warning-subtle px-2.5 py-0.5 text-caption font-medium text-warning-foreground"
+              >
+                <ClockIcon aria-hidden="true" size={12} className="text-warning" />
+                <span className="tabular-nums">{expiryCountdownLabel}</span>
+              </span>
+            )}
+          </div>
+
+          {showRecoveryBar && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                className="rounded-full"
+                size="sm"
+                variant="outline"
+                disabled={
+                  busy ||
+                  Boolean(state.placement.pending && !state.suspended) ||
+                  (privatePending && !state.suspended) ||
+                  cooldownSeconds > 0 ||
+                  Boolean(pending && state.issue && !state.issue.retryable)
+                }
+                onClick={() =>
+                  void action(
+                    state.suspended
+                      ? reviewActions.resume
+                      : pending
+                        ? reviewActions.retry
+                        : () => reviewActions.refresh(),
+                  )
+                }
+              >
+                {cooldownSeconds > 0
+                  ? `Wait ${cooldownSeconds}s`
+                  : state.suspended
+                    ? 'Check session'
+                    : pending
+                      ? 'Retry request'
+                      : 'Refresh'}
+              </Button>
+              {pending && !state.placement.pending && (
+                <Button
+                  className="rounded-full"
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => void handleStartFresh()}
+                >
+                  Start fresh
+                </Button>
+              )}
+            </div>
+          )}
+
+          <ActivityBar
+            active={busy}
+            activeLabel={
+              state.phase === 'checking'
+                ? 'Checking your session…'
+                : 'Updating checkout…'
             }
-            onClick={() =>
+            doneLabel="Checkout updated."
+          />
+        </header>
+
+        {!state.persisted && (
+          <Notice variant="warning">
+            Browser storage is unavailable. Keep this tab open until your order is confirmed.
+          </Notice>
+        )}
+        {!showRecoveryScreen && state.issue && (
+          <Notice variant="warning" title="Please check your checkout">
+            {state.issue.message}
+          </Notice>
+        )}
+        {actionError && (
+          <p role="alert" className="text-body-sm font-medium text-error">
+            {actionError}
+          </p>
+        )}
+        {!showRecoveryScreen && pending && (
+          <Notice variant="info" title="Request awaiting confirmation">
+            Retry the same request to confirm whether your change was saved. No order was placed.
+          </Notice>
+        )}
+        {showRecoveryScreen && (
+          <CheckoutRecoveryCard
+            pending={pending}
+            suspended={state.suspended}
+            issue={state.issue}
+            busy={busy}
+            cooldownSeconds={cooldownSeconds}
+            canDiscard={pending && !state.placement.pending && !privatePending}
+            onRetry={() =>
               void action(
                 state.suspended
                   ? reviewActions.resume
@@ -143,196 +815,317 @@ export function CheckoutReview() {
                     : () => reviewActions.refresh(),
               )
             }
-          >
-            {state.suspended
-              ? 'Check current session'
-              : pending
-                ? 'Retry same request'
-                : 'Restore review'}
-          </Button>
-          {pending && state.issue && !state.issue.retryable && (
-            <Button variant="ghost" onClick={reviewActions.stopRecovering}>
-              Dismiss rejected request
-            </Button>
-          )}
-        </div>
-      </nav>
-      <div
-        aria-live="polite"
-        role="status"
-        className={busy ? 'text-sm text-on-surface-variant' : 'sr-only'}
-      >
-        {busy
-          ? state.phase === 'checking'
-            ? 'Checking your current shopper session…'
-            : 'Checking your review…'
-          : ''}
-      </div>
-      {!state.persisted && (
-        <Notice variant="warning">
-          Browser storage is unavailable. Keep this tab open to recover a pending review.
-        </Notice>
-      )}
-      {state.issue && (
-        <Notice variant="warning" title="Review needs attention">
-          {state.issue.message}
-        </Notice>
-      )}
-      {actionError && (
-        <p role="alert" className="text-error">
-          {actionError}
-        </p>
-      )}
-      {pending && (
-        <Notice variant="info" title="Request awaiting confirmation">
-          Retry the same request to find out whether the review was saved. No order was placed.
-        </Notice>
-      )}
-      {references.length > 1 && !pending && !privatePending && !state.placement.pending && (
-        <nav aria-label="Saved reviews" className="flex flex-wrap gap-3">
-          {references.map((ref, index) => (
-            <Button
-              key={ref.id}
-              variant="outline"
-              disabled={busy || ref.id === draft?.id}
-              aria-current={ref.id === draft?.id ? 'true' : undefined}
-              onClick={() => void action(() => reviewActions.refresh(ref.id))}
-            >
-              Review {references.length - index}
-            </Button>
-          ))}
-        </nav>
-      )}
-      {state.partition !== 'guest' &&
-        state.guestCandidate &&
-        !pending &&
-        !privatePending &&
-        !orderStage && (
-          <Notice variant="neutral" title="You have a guest review">
-            <p>
-              Bring that review into your account only if you want to keep it. Your guest and
-              account bags will remain separate.
-            </p>
-            <Button
-              className="mt-3"
-              variant="outline"
-              disabled={busy}
-              onClick={() => void action(reviewActions.adopt)}
-            >
-              Keep guest review in my account
-            </Button>
-          </Notice>
+            onStartFresh={() => void handleStartFresh()}
+          />
         )}
-      {draft && !state.suspended && orderStage && (
-        <PlacementConfirmation
-          key={`${state.partition}:${draft.id}`}
-          review={state}
-          clock={clock}
-        />
-      )}
-      {draft && !orderStage && (
-        <div
-          hidden={state.suspended}
-          className={
-            state.suspended
-              ? 'hidden'
-              : 'grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.6fr)]'
-          }
-        >
-          <DeliveryPanel key={`${state.partition}:${draft.id}`} review={state} clock={clock} />
-          <div className="min-w-0 space-y-5 lg:order-2">
-            <section
-              aria-label="Current review"
-              className="rounded-2xl border border-border-subtle bg-surface-container-lowest p-4 sm:p-6"
-            >
-              <div className="flex flex-wrap justify-between gap-3">
-                <h2 className="font-serif text-xl font-semibold">
-                  {draft.source.kind === 'BUY_NOW' ? 'Buy now selection' : 'Complete bag selection'}
-                </h2>
-                <p className="text-sm font-semibold">
-                  {expired
-                    ? 'Expired'
-                    : draft.status === 'ABANDONED'
-                      ? 'Abandoned'
-                      : 'Active review'}
-                </p>
-              </div>
-              <ReviewItems draft={draft} handles={state.handles} products={products} loadingDetails={catalog.loading} />
-              {catalog.unavailable && (
-                <Button variant="ghost" onClick={catalog.retry}>Retry product details</Button>
-              )}
-              <p className="text-sm text-on-surface-variant">
-                Review expires{' '}
-                <time dateTime={draft.expiresAt}>{new Date(draft.expiresAt).toLocaleString()}</time>
-                .
-              </p>
-              {draft.sourceReviewRequired && (
-                <Notice className="mt-4" variant="warning" title="Review your account bag">
-                  This selection came from a guest bag. Choose your current account bag explicitly,
-                  or return to the product to start a separate review.
-                </Notice>
-              )}
-              <div className="mt-5 flex flex-wrap gap-3">
-                {draft.source.kind === 'CART' && (
-                  <Button
-                    variant="outline"
-                    disabled={
-                      busy || pending || privatePending || expired || draft.status !== 'ACTIVE'
-                    }
-                    onClick={() => void action(reviewActions.refreshCart)}
-                  >
-                    {draft.sourceReviewRequired
-                      ? 'Use my current account bag'
-                      : 'Review current bag'}
-                  </Button>
-                )}
-                <Button
-                  variant="ghost"
-                  disabled={
-                    busy || pending || privatePending || expired || draft.status !== 'ACTIVE'
-                  }
-                  onClick={() => void action(reviewActions.abandon)}
-                >
-                  Abandon review
-                </Button>
-              </div>
-            </section>
-            <QuotePanel
-              key={`${state.partition}:${draft.id}`}
-              review={state}
-              clock={clock}
-              products={products}
-            />
-            <PlacementPanel key={`${state.partition}:${draft.id}`} review={state} clock={clock} />
-          </div>
-        </div>
-      )}
-      {state.partition === 'guest' && !orderStage && (
-        <div className="flex flex-wrap gap-3">
-          <Button
-            variant="ghost"
-            disabled={busy || pending || privatePending}
-            onClick={() =>
-              void action(async () => {
-                await reviewActions.revoke();
-                router.push('/cart');
-              })
+        {references.length > 1 && !pending && !privatePending && !state.placement.pending && state.issue && (
+          <nav aria-label="Saved checkouts" className="flex flex-wrap gap-2">
+            {references.map((ref, index) => (
+              <Button
+                key={ref.id}
+                className="rounded-full"
+                size="sm"
+                variant={ref.id === draft?.id ? 'primary' : 'outline'}
+                disabled={busy || ref.id === draft?.id}
+                aria-current={ref.id === draft?.id ? 'true' : undefined}
+                onClick={() => void action(() => reviewActions.refresh(ref.id))}
+              >
+                Session {references.length - index}
+              </Button>
+            ))}
+          </nav>
+        )}
+        {state.partition !== 'guest' &&
+          state.guestCandidate &&
+          !pending &&
+          !privatePending &&
+          !orderStage && (
+            <Notice variant="neutral" title="Continue your guest checkout?">
+              <p>Bring your guest delivery details into your account if you&apos;d like to keep them.</p>
+              <Button
+                className="mt-3 rounded-full"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void action(reviewActions.adopt)}
+              >
+                Use guest checkout
+              </Button>
+            </Notice>
+          )}
+
+        {draft && !state.suspended && orderStage && (
+          <PlacementConfirmation
+            key={`${state.partition}:${draft.id}`}
+            review={state}
+            clock={clock}
+          />
+        )}
+
+        {draft && !orderStage && (
+          <div
+            hidden={state.suspended}
+            className={
+              state.suspended
+                ? 'hidden'
+                : 'grid min-w-0 items-start gap-5 lg:grid-cols-12 lg:gap-8'
             }
           >
-            End guest review session
-          </Button>
-          <Button
-            variant="ghost"
-            disabled={busy || pending || privatePending}
-            onClick={() => {
-              reviewActions.freshGuest();
-              router.push('/cart');
-            }}
-          >
-            Start fresh from my bag
-          </Button>
-        </div>
-      )}
+            {/* Mobile collapsible order summary toggle */}
+            <div className="lg:hidden">
+              <button
+                type="button"
+                aria-expanded={mobileSummaryOpen}
+                aria-controls="mobile-order-summary-panel"
+                onClick={() => setMobileSummaryOpen((open) => !open)}
+                className="flex min-h-14 w-full items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-surface-container-low/90 px-4 py-3 text-left transition-colors hover:bg-surface-container-low"
+              >
+                <span className="inline-flex items-center gap-2 text-body-sm font-semibold text-primary">
+                  <span>
+                    {mobileSummaryOpen ? 'Hide order summary' : 'Show order summary'} ({totalItems})
+                  </span>
+                  <ChevronDownIcon
+                    aria-hidden="true"
+                    size={16}
+                    className={
+                      mobileSummaryOpen
+                        ? 'rotate-180 transition-transform duration-150'
+                        : 'transition-transform duration-150'
+                    }
+                  />
+                </span>
+                {stickyTotalLabel ? (
+                  <span className="text-body-md font-semibold tabular-nums text-on-surface">
+                    {stickyTotalLabel}
+                  </span>
+                ) : (catalog.loading || busy) ? (
+                  <Skeleton aria-hidden="true" variant="text" className="h-5 w-16 shrink-0" />
+                ) : null}
+              </button>
+              <div
+                id="mobile-order-summary-panel"
+                className="checkout-collapse"
+                data-open={mobileSummaryOpen}
+              >
+                <div className={mobileSummaryOpen ? 'pt-3' : ''}>
+                  {renderSummaryContent('mobile-quote-heading')}
+                </div>
+              </div>
+            </div>
+
+            <div
+              ref={stepAnchorRef}
+              className="min-w-0 scroll-mt-24 space-y-5 lg:col-span-7"
+              onFocusCapture={(event) => {
+                const target = event.target as HTMLElement | null;
+                if (
+                  target &&
+                  (target.tagName === 'TEXTAREA' ||
+                    target.tagName === 'SELECT' ||
+                    (target.tagName === 'INPUT' &&
+                      !['radio', 'checkbox', 'submit', 'button'].includes(
+                        (target as HTMLInputElement).type,
+                      )))
+                ) {
+                  setIsTypingInForm(true);
+                }
+              }}
+              onBlurCapture={() => {
+                requestAnimationFrame(() => {
+                  const active = document.activeElement as HTMLElement | null;
+                  if (
+                    !active ||
+                    (active.tagName !== 'TEXTAREA' &&
+                      active.tagName !== 'SELECT' &&
+                      !(
+                        active.tagName === 'INPUT' &&
+                        !['radio', 'checkbox', 'submit', 'button'].includes(
+                          (active as HTMLInputElement).type,
+                        )
+                      ))
+                  ) {
+                    setIsTypingInForm(false);
+                  }
+                });
+              }}
+            >
+              <CheckoutStepper
+                activeStep={activeStep}
+                completedSteps={completedSteps}
+                disabled={busy || pending || privatePending}
+                onSelectStep={goToStep}
+              />
+
+              {activeStep === 'account' && (
+                <CheckoutStepAccount
+                  isSignedIn={isSignedIn}
+                  value={formValue}
+                  email={formValue.email ?? ''}
+                  disabled={busy || pending || expired}
+                  hidePrimaryOnMobile={!isTypingInForm && !expired && !state.suspended}
+                  transitionClass={stepTransitionClass}
+                  onChange={setFormValue}
+                  onEmailChange={(email) =>
+                    setFormValue((prev) => ({ ...prev, email: email.trim() ? email : null }))
+                  }
+                  onContinue={() => goToStep('delivery')}
+                />
+              )}
+
+              {activeStep === 'delivery' && (
+                <DeliveryPanel
+                  key={`${state.partition}:${draft.id}`}
+                  review={state}
+                  clock={clock}
+                  stepMode
+                  hidePrimaryOnMobile={!isTypingInForm && !expired && !state.suspended}
+                  transitionClass={stepTransitionClass}
+                  controlledValue={formValue}
+                  onValueChange={setFormValue}
+                  onAreaChange={setSelectedAreaId}
+                  onBack={() => goToStep('account')}
+                  onRequireAccountStep={() => goToStep('account')}
+                  onSaved={() => {
+                    autoAdvanceArmed.current = true;
+                    autoQuoteToken.current = '';
+                    autoAckToken.current = '';
+                    goToStep('payment');
+                  }}
+                />
+              )}
+
+              {activeStep === 'payment' && (
+                <div className={`${stepTransitionClass} space-y-4`}>
+                  <CheckoutStepSummaryChip
+                    delivery={state.delivery.confirmed?.delivery ?? formValue}
+                    disabled={busy || pending}
+                    onEditAccount={() => goToStep('account')}
+                    onEditDelivery={() => goToStep('delivery')}
+                  />
+                  <PlacementPanel
+                    key={`payment:${state.partition}:${draft.id}`}
+                    review={state}
+                    clock={clock}
+                    stepMode
+                    hidePrimaryOnMobile={
+                      canPlaceFromBar && !isTypingInForm && !expired && !state.suspended
+                    }
+                    deliverySaved={deliveryDone}
+                    onUpdateQuote={() => {
+                      autoQuoteToken.current = '';
+                      autoAckToken.current = '';
+                      const existingCodes =
+                        draft.source.kind === 'BUY_NOW'
+                          ? (quoteCurrent?.facts.coupons.map((c) => c.code) ?? [])
+                          : [];
+                      void reviewActions
+                        .quote()
+                        .create(existingCodes)
+                        .catch(() => undefined);
+                    }}
+                    transitionClass=""
+                    onBack={() => goToStep('delivery')}
+                  />
+                </div>
+              )}
+            </div>
+
+            <aside className="hidden min-w-0 lg:col-span-5 lg:block [@media(min-width:64rem)_and_(min-height:44rem)]:sticky [@media(min-width:64rem)_and_(min-height:44rem)]:top-24">
+              {renderSummaryContent('quote-heading')}
+            </aside>
+          </div>
+        )}
+
+        {draft && !orderStage && !state.suspended && !expired && !isTypingInForm && (
+          <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border-subtle bg-surface/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden">
+            <div className="mx-auto flex max-w-2xl items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-caption text-on-surface-variant">
+                  {stickyIsEstimate ? 'Est. total' : 'Total'}
+                </p>
+                {stickyTotalLabel ? (
+                  <p className="truncate text-body-md font-semibold tabular-nums text-on-surface">
+                    {stickyTotalLabel}
+                  </p>
+                ) : (catalog.loading || busy) ? (
+                  <Skeleton aria-hidden="true" variant="text" className="mt-0.5 h-5 w-16" />
+                ) : (
+                  <p className="truncate text-body-md font-semibold tabular-nums text-on-surface">
+                    —
+                  </p>
+                )}
+              </div>
+              {activeStep === 'account' ? (
+                <Button
+                  type="submit"
+                  form="checkout-account-form"
+                  size="lg"
+                  className="min-h-11 shrink-0 rounded-full px-6"
+                  disabled={busy || pending}
+                >
+                  Continue
+                </Button>
+              ) : activeStep === 'delivery' ? (
+                <Button
+                  type="submit"
+                  form="checkout-delivery-form"
+                  size="lg"
+                  className="min-h-11 shrink-0 rounded-full px-6"
+                  disabled={busy || pending || privatePending}
+                  loading={state.delivery.phase === 'saving'}
+                  loadingLabel="Saving…"
+                >
+                  Continue
+                </Button>
+              ) : canPlaceFromBar ? (
+                <Button
+                  type="submit"
+                  form="checkout-place-order-form"
+                  size="lg"
+                  className="min-h-11 shrink-0 rounded-full px-6"
+                  disabled={busy}
+                  loading={placementBusy(state.placement)}
+                  loadingLabel="Placing…"
+                >
+                  Place order
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="lg"
+                  variant="outline"
+                  className="min-h-11 shrink-0 rounded-full px-6"
+                  disabled={busy}
+                  onClick={() => {
+                    document
+                      .getElementById('checkout-final-payment')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                >
+                  {busy ? 'Updating…' : 'Payment'}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {showRecoveryBar && state.partition === 'guest' && !orderStage && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-border-subtle pt-4">
+            <Button
+              className="rounded-full text-on-surface-variant"
+              size="sm"
+              variant="ghost"
+              disabled={busy || pending || privatePending}
+              onClick={() => {
+                reviewActions.freshGuest();
+                router.push('/cart');
+              }}
+            >
+              Start fresh from bag
+            </Button>
+          </div>
+        )}
+      </Container>
     </main>
   );
 }

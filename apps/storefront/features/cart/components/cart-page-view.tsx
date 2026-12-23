@@ -20,6 +20,7 @@ import { useCartCouponAnchor } from '../use-cart-coupon-anchor';
 import { useCartObservation } from '../use-cart-observation';
 import { CartCheckout, CartCheckoutMobileNotice, CartCheckoutScope } from './cart-checkout';
 import { CartClearAction } from './cart-clear-action';
+import { CartFeedback } from './cart-feedback';
 import { CartLine } from './cart-line';
 import { CartLoading } from './cart-loading';
 import { CartSummary } from './cart-summary';
@@ -118,26 +119,11 @@ export function CartPageView() {
           />
         </header>
 
-        {hasCriticalIssue && (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-warning-subtle px-4 py-3 text-body-sm text-warning-foreground">
-            <span>
-              {cart
-                ? 'Showing your last saved bag. Prices or stock may have changed.'
-                : 'Please check the bag message before continuing.'}
-            </span>
-            <button
-              type="button"
-              className="min-h-9 shrink-0 cursor-pointer rounded-full bg-surface-container-lowest px-4 text-label-sm font-semibold text-primary transition-colors hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-              onClick={reviewMessage}
-            >
-              Review bag message
-            </button>
-          </div>
-        )}
+        <CartFeedback surface="page" />
 
         {loading && !cart ? (
           <CartLoading />
-        ) : empty ? (
+        ) : hasCriticalIssue && !cart ? null : empty ? (
           <section className="mx-auto flex max-w-md flex-col items-center space-y-4 rounded-3xl bg-surface-container-low/80 px-6 py-12 text-center sm:px-10 sm:py-14">
             <span
               aria-hidden="true"

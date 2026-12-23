@@ -25,7 +25,7 @@ describe('CheckoutEmptyState', () => {
     const html = renderToStaticMarkup(<CheckoutEmptyState />);
 
     expect(html).toContain('aria-label="Breadcrumb"');
-    expect(html).toContain('Home');
+    expect(html).toContain('All Pieces');
     expect(html).toContain('Shopping bag');
     expect(html).toContain('Checkout');
   });

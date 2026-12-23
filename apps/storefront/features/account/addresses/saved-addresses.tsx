@@ -98,7 +98,9 @@ export function SavedAddresses({
         {(expanded ? items : items.slice(0, 2)).map((address) => (
           <AddressCard key={address.id} address={address} selected={address.id === selectedId}>
             <Button
-              variant="outline"
+              size="sm"
+              className="rounded-full"
+              variant={address.id === selectedId ? 'primary' : 'outline'}
               disabled={busy || editing !== undefined || !addressHasDeliveryDetails(address)}
               onClick={() =>
                 void act(async () => {
@@ -107,9 +109,11 @@ export function SavedAddresses({
                 })
               }
             >
-              Use this address
+              {address.id === selectedId ? 'Selected' : 'Use address'}
             </Button>
             <Button
+              size="sm"
+              className="rounded-full text-on-surface-variant"
               variant="ghost"
               disabled={busy || editing !== undefined}
               onClick={() => setEditing(address)}
@@ -118,14 +122,18 @@ export function SavedAddresses({
             </Button>
             {!address.isDefault && (
               <Button
+                size="sm"
+                className="rounded-full text-on-surface-variant"
                 variant="ghost"
                 disabled={busy || editing !== undefined || !addressHasDeliveryDetails(address)}
                 onClick={() => void act(() => actions.makeDefault(address.id, address.revision))}
               >
-                Make default
+                Set default
               </Button>
             )}
             <Button
+              size="sm"
+              className="rounded-full text-on-surface-variant hover:text-error"
               variant="ghost"
               disabled={busy || editing !== undefined}
               onClick={() => setRemoving(address)}

@@ -122,7 +122,7 @@ describe('Phase 06B customer payment presentation components', () => {
     expect(markup).toContain('Late receipt recorded');
     expect(markup).toContain('Receipt reversal recorded');
     expect(markup).toContain('Refund status:');
-    expect(markup).toContain('COMPLETED');
+    expect(markup).toContain('Completed');
   });
 
   it('renders bKash PRA wallet instructions only when available', () => {
@@ -133,23 +133,41 @@ describe('Phase 06B customer payment presentation components', () => {
 
     const markup = renderToStaticMarkup(<WalletInstructionsCard payment={payment} />);
 
-    expect(markup).toContain('bKash Payment Instructions');
+    expect(markup).toContain('Pay via bKash');
     expect(markup).toContain('Personal Retail Account');
     expect(markup).toContain('Make Payment');
     expect(markup).toContain('01712345678');
     expect(markup).toContain('৳60');
     expect(markup).toContain('ORD-2026-999');
     expect(markup).toContain('Maevelle Bangladesh');
-    expect(markup).toContain('1. Open bKash app');
-    expect(markup).toContain('Payment submission window closes:');
+    expect(markup).toContain('Open the bKash app');
+    expect(markup).toContain('Payment window closes:');
     expect(markup).not.toContain('Send Money');
+  });
+
+  it('renders Bengali bKash Personal instructions when lang is bn', () => {
+    const payment = paymentFixture({
+      transferAvailability: 'AVAILABLE',
+      instructions: {
+        ...sampleInstructions,
+        accountType: 'PERSONAL',
+        transferAction: 'SEND_MONEY',
+      },
+    });
+
+    const markup = renderToStaticMarkup(<WalletInstructionsCard payment={payment} lang="bn" />);
+
+    expect(markup).toContain('বিকাশ-এ পেমেন্ট পাঠান');
+    expect(markup).toContain('পার্সোনাল অ্যাকাউন্ট');
+    expect(markup).toContain('সেন্ড মানি (Send Money)');
+    expect(markup).toContain('পেমেন্ট জমা দেওয়ার শেষ সময়:');
   });
 
   it.each([
     [
       'CLAIM_UNDER_REVIEW',
       'Payment claim under review',
-      'Your submitted payment claim is currently being verified',
+      'Your submitted payment details are being verified',
     ],
     ['PAYMENT_ALREADY_SETTLED', 'Payment fully settled', 'This order has already been fully paid'],
     [
@@ -195,7 +213,7 @@ describe('Phase 06B customer payment presentation components', () => {
     },
   );
 
-  it('renders ManualClaimForm with Transaction ID and optional phone inputs only', () => {
+  it('renders ManualClaimForm with Transaction ID (preferred) and sender mobile inputs', () => {
     const payment = paymentFixture();
     const projection = { ...EMPTY_ORDER_PAYMENT };
 
@@ -203,11 +221,10 @@ describe('Phase 06B customer payment presentation components', () => {
       <ManualClaimForm payment={payment} projection={projection} />,
     );
 
-    expect(markup).toContain('Submit Transaction Reference');
-    expect(markup).toContain('Transaction ID (TrxID)');
-    expect(markup).toContain('Sending Mobile Number');
-    expect(markup).toContain('(optional)');
-    expect(markup).toContain('Submit Transaction ID');
+    expect(markup).toContain('Submit Payment Details');
+    expect(markup).toContain('Transaction ID (TrxID) — Preferred');
+    expect(markup).toContain('Sending mobile number');
+    expect(markup).toContain('Submit Payment Details');
     expect(markup).not.toContain('Amount paid');
     expect(markup).not.toContain('name="pin"');
     expect(markup).not.toContain('name="otp"');
@@ -219,10 +236,10 @@ describe('Phase 06B customer payment presentation components', () => {
 
     const markup = renderToStaticMarkup(<ClaimReviewTracker payment={payment} />);
 
-    expect(markup).toContain('Submitted Payment Claims');
+    expect(markup).toContain('Verification Status');
     expect(markup).toContain('Pending verification');
     expect(markup).toContain('Awaiting verification');
-    expect(markup).toContain('Review expected by:');
+    expect(markup).toContain('Expected by:');
   });
 
   it('renders correction requested notice in ClaimReviewTracker when reviewState is CORRECTION_REQUESTED', () => {
@@ -238,7 +255,7 @@ describe('Phase 06B customer payment presentation components', () => {
     const markup = renderToStaticMarkup(<ClaimReviewTracker payment={payment} />);
 
     expect(markup).toContain('Correction requested');
-    expect(markup).toContain('Our management team was unable to verify this transaction');
+    expect(markup).toContain('Our team could not verify this transfer');
   });
 
   it('renders dedicated Cash on Delivery summary without wallet instructions or claim form', () => {
@@ -285,9 +302,32 @@ describe('Phase 06B customer payment presentation components', () => {
     const codMarkup = renderToStaticMarkup(
       <OrderPaymentPanel review={codReview} clock={Date.now()} />,
     );
-    expect(codMarkup).toContain('Payment &amp; Instructions');
+    expect(codMarkup).toContain('Payment details');
     expect(codMarkup).toContain('Cash on Delivery');
     expect(codMarkup).not.toContain('Submit Transaction Reference');
+
+    const simpleUnpaidCod = renderToStaticMarkup(
+      <CodPaymentSummary
+        payment={paymentFixture({
+          method: 'COD',
+          paymentStatus: 'UNPAID',
+          originalPayable: '292.0000',
+          allocated: '0.0000',
+          outstanding: '292.0000',
+          settlementStatus: 'OPEN',
+          transferAvailability: 'COD',
+          claimAvailability: 'COD',
+          instructions: null,
+        })}
+      />,
+    );
+    expect(simpleUnpaidCod).toContain('Cash on Delivery');
+    expect(simpleUnpaidCod).toContain('Unpaid');
+    expect(simpleUnpaidCod).toContain('Amount due on delivery');
+    expect(simpleUnpaidCod).toContain('৳292');
+    expect(simpleUnpaidCod).not.toContain('Actual funds received');
+    expect(simpleUnpaidCod).not.toContain('Original payable');
+    expect(simpleUnpaidCod).not.toContain('Settlement');
 
     const walletPayment = paymentFixture();
     const walletReview: ReviewSnapshot = {
@@ -303,8 +343,9 @@ describe('Phase 06B customer payment presentation components', () => {
     const walletMarkup = renderToStaticMarkup(
       <OrderPaymentPanel review={walletReview} clock={Date.now()} />,
     );
-    expect(walletMarkup).toContain('bKash Payment Instructions');
-    expect(walletMarkup).toContain('Submit Transaction Reference');
-    expect(walletMarkup).toContain('Submitted Payment Claims');
+    expect(walletMarkup).toContain('Pay via bKash');
+    expect(walletMarkup).toContain('Submit Payment Details');
+    expect(walletMarkup).toContain('Verification Status');
+    expect(walletMarkup).toContain('বাংলা');
   });
 });

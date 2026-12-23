@@ -6,7 +6,7 @@ import { requestStorefrontClient } from '@/lib/api/client/http';
 import { subscribeReturnRevalidation } from '@/lib/browser/return-revalidation';
 import { availableCheckoutMethods } from './availability';
 
-const unavailable: CheckoutAvailabilityDto = { methods: [] };
+const unavailable: CheckoutAvailabilityDto = { methods: [], methodDetails: [] };
 let pending: Promise<CheckoutAvailabilityDto> | undefined;
 
 export function readCheckoutAvailability() {
@@ -32,12 +32,19 @@ export function useCheckoutAvailability() {
       (data) => {
         if (ticket !== request.current) return;
         const methods = availableCheckoutMethods(data?.methods);
+        const methodDetails = Array.isArray(data?.methodDetails)
+          ? data.methodDetails.filter((d) => methods.includes(d.method))
+          : [];
         hasData.current = true;
         setAvailability((previous) => {
-          if (previous && JSON.stringify(previous.methods) === JSON.stringify(methods)) {
+          if (
+            previous &&
+            JSON.stringify(previous.methods) === JSON.stringify(methods) &&
+            JSON.stringify(previous.methodDetails ?? []) === JSON.stringify(methodDetails)
+          ) {
             return previous;
           }
-          return { methods };
+          return { methods, methodDetails };
         });
       },
       () => {
@@ -64,5 +71,6 @@ export function useCheckoutAvailability() {
     error,
     refresh: useCallback(() => refresh(false), [refresh]),
     methods: availability?.methods ?? unavailable.methods,
+    methodDetails: availability?.methodDetails ?? unavailable.methodDetails ?? [],
   };
 }

@@ -27,9 +27,11 @@ function invalid(): never {
   );
 }
 export function deliveryInput(value: CheckoutDeliveryInput): CheckoutDeliveryInput {
+  const email = value.email?.trim() ? value.email.trim().toLowerCase() : null;
   return {
     recipientName: value.recipientName,
     mobile: value.mobile,
+    ...(email ? { email } : {}),
     geographyNodeId: value.geographyNodeId,
     addressLine1: value.addressLine1,
     addressLine2: value.addressLine2 ?? null,
@@ -38,7 +40,12 @@ export function deliveryInput(value: CheckoutDeliveryInput): CheckoutDeliveryInp
 }
 export function addressInput(value: ShopperAddressInput): ShopperAddressInput {
   return {
-    ...deliveryInput(value),
+    recipientName: value.recipientName,
+    mobile: value.mobile,
+    geographyNodeId: value.geographyNodeId,
+    addressLine1: value.addressLine1,
+    addressLine2: value.addressLine2 ?? null,
+    instructions: value.instructions ?? null,
     label: value.label ?? null,
     ...(value.isDefault === undefined ? {} : { isDefault: value.isDefault }),
   };
@@ -48,6 +55,7 @@ function contact(value: CheckoutDeliveryInput) {
     value &&
     text(value.recipientName, 120) &&
     text(value.mobile, 40) &&
+    optionalText(value.email, 160) &&
     uuid(value.geographyNodeId) &&
     text(value.addressLine1, 500) &&
     optionalText(value.addressLine2, 300) &&

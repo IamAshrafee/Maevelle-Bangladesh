@@ -14,13 +14,25 @@ export function reviewIssue(error: unknown, now = Date.now()): ReviewIssue {
     429: 'Please wait before trying this same request again.',
     503: 'Checkout reviews are currently unavailable. Your bag has not been changed.',
   };
-  if (error instanceof StorefrontClientApiError)
+  if (error instanceof StorefrontClientApiError) {
+    const codeMessages: Partial<Record<string, string>> = {
+      DRAFT_LIMIT:
+        'You have too many open checkouts right now. Try again in a moment or start fresh from your bag.',
+      GUEST_CONTEXT_LIMIT:
+        'Too many checkout sessions are open in this browser. Start fresh from your bag to continue.',
+      IDEMPOTENCY_CONFLICT:
+        'Your previous checkout request is still being processed. Wait a moment and try again.',
+    };
     return {
-      message: messages[error.status] ?? 'We could not check the review. Retry this same request.',
+      message:
+        codeMessages[error.code] ??
+        messages[error.status] ??
+        'We could not check the review. Retry this same request.',
       retryable: error.status >= 500 || error.status === 429,
       retryAt: now + Math.min(3600, Math.max(0, error.retryAfterSeconds ?? 0)) * 1000,
       code: error.code,
     };
+  }
   return {
     message: 'The result is uncertain. Retry to check the same review; your bag is unchanged.',
     retryable: true,

@@ -49,15 +49,15 @@ export function DeliveryAreaPicker({
   return (
     <div className="min-w-0 space-y-2">
       {value && (
-        <div className="flex items-start justify-between gap-2 rounded-xl bg-primary-subtle p-3 text-sm">
-          <p className="min-w-0 break-words">
+        <div className="flex items-start justify-between gap-2 rounded-2xl bg-primary-fixed/35 p-3 text-body-sm">
+          <p className="min-w-0 break-words text-on-surface">
             {chosen?.id === value
               ? `${chosen.name}${chosen.parentName ? `, ${chosen.parentName}` : ''}`
               : 'Delivery area saved with this address'}
           </p>
           <Button
             size="sm"
-            className="min-h-11 shrink-0"
+            className="min-h-9 shrink-0 rounded-full"
             variant="ghost"
             disabled={disabled}
             onClick={() => {
@@ -135,14 +135,14 @@ export function DeliveryAreaPicker({
           }
         }}
       />
-      <p className="text-xs text-on-surface-variant" aria-live="polite">
+      <p className="text-caption text-on-surface-variant" aria-live="polite">
         {value
           ? 'Area selected. Delivery is checked when you save.'
           : 'Type at least 2 characters, then choose a supported result.'}
       </p>
       {open && (
-        <div className="rounded-xl border border-border-subtle bg-surface-container-lowest p-2">
-          <p role="status" className="px-2 py-2 text-sm text-on-surface-variant">
+        <div className="rounded-2xl border border-border-subtle bg-surface-container-lowest p-2 shadow-raised">
+          <p role="status" className="px-2 py-2 text-body-sm text-on-surface-variant">
             {search.phase === 'loading'
               ? 'Searching supported delivery areas…'
               : search.phase === 'error'
@@ -167,7 +167,7 @@ export function DeliveryAreaPicker({
                 role="option"
                 aria-selected={active === index}
                 tabIndex={-1}
-                className={`block min-h-12 w-full break-words rounded-lg px-3 py-3 text-left text-sm ${active === index ? 'bg-primary-subtle text-primary' : 'hover:bg-surface-container-low'}`}
+                className={`block min-h-11 w-full break-words rounded-xl px-3 py-2.5 text-left text-body-sm transition-colors ${active === index ? 'bg-primary-fixed/40 text-primary' : 'hover:bg-surface-container-low'}`}
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => setActive(index)}
                 onClick={() => choose(area)}

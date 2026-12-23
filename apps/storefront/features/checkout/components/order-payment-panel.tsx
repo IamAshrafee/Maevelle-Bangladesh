@@ -1,19 +1,35 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import type { MfsGuideLanguage } from '@maevelle/contracts';
+import { ActivityBar } from '@/components/ui/activity-bar';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
+import { Skeleton } from '@/components/ui/skeleton';
 import { RefreshCwIcon } from '@/components/ui/icons';
 import { reviewActions } from '../foundation-runtime';
 import type { ReviewSnapshot } from '../foundation-types';
+import { placementBusy } from '../placement-types';
 import { orderPaymentBusy } from '../order-payment-types';
 import { CodPaymentSummary } from './cod-payment-summary';
 import { OrderPaymentSummary } from './order-payment-summary';
 import { WalletInstructionsCard } from './wallet-instructions-card';
 import { ManualClaimForm } from './manual-claim-form';
 import { ClaimReviewTracker } from './claim-review-tracker';
+import { MfsLanguageToggle } from './mfs-language-toggle';
 
-export function OrderPaymentPanel({ review, clock }: { review: ReviewSnapshot; clock: number }) {
+export function OrderPaymentPanel({
+  review,
+  clock,
+  variant = 'embedded',
+  hideSummary = false,
+}: {
+  review: ReviewSnapshot;
+  clock: number;
+  variant?: 'embedded' | 'workspace';
+  hideSummary?: boolean;
+}) {
+  const [lang, setLang] = useState<MfsGuideLanguage>('en');
   const op = review.orderPayment;
   const p = review.placement;
   const committed =
@@ -23,7 +39,12 @@ export function OrderPaymentPanel({ review, clock }: { review: ReviewSnapshot; c
     p.committedConflict;
 
   const shouldFetch =
-    !review.suspended && review.phase === 'ready' && op.phase === 'idle' && !op.data && committed;
+    !review.suspended &&
+    review.phase === 'ready' &&
+    !placementBusy(p) &&
+    op.phase === 'idle' &&
+    !op.data &&
+    committed;
 
   useEffect(() => {
     if (shouldFetch) {
@@ -38,6 +59,13 @@ export function OrderPaymentPanel({ review, clock }: { review: ReviewSnapshot; c
   const payment = op.data;
   const issue = op.issue;
   const cooldown = clock < (issue?.retryAt ?? 0);
+  const isWorkspace = variant === 'workspace';
+  const showTrackerFirst = Boolean(
+    payment &&
+      payment.method !== 'COD' &&
+      (payment.transferAvailability === 'CLAIM_UNDER_REVIEW' ||
+        payment.transferAvailability === 'PAYMENT_ALREADY_SETTLED'),
+  );
 
   function handleRefresh() {
     void reviewActions
@@ -48,37 +76,65 @@ export function OrderPaymentPanel({ review, clock }: { review: ReviewSnapshot; c
 
   return (
     <section
+      lang={payment && payment.method !== 'COD' ? lang : undefined}
       aria-labelledby="checkout-payment-details-heading"
-      className="space-y-5 rounded-2xl border border-border bg-surface-container-lowest p-4 sm:p-6"
+      className={
+        isWorkspace
+          ? 'relative space-y-4'
+          : 'relative space-y-4 overflow-hidden rounded-2xl bg-surface-container-low/70 p-4 sm:p-5'
+      }
     >
+      {!isWorkspace && (
+        <ActivityBar
+          active={busy}
+          placement="top"
+          activeLabel="Checking payment details…"
+          doneLabel="Payment details updated."
+        />
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3
           id="checkout-payment-details-heading"
-          className="font-serif text-xl font-semibold text-on-surface"
+          className="font-serif text-headline-md font-semibold text-on-surface"
         >
-          Payment & Instructions
+          {payment?.method === 'COD'
+            ? 'Payment details'
+            : payment?.transferAvailability === 'CLAIM_UNDER_REVIEW'
+              ? lang === 'bn'
+                ? 'যাচাইয়ের আপডেট'
+                : 'Payment verification'
+              : payment?.transferAvailability === 'PAYMENT_ALREADY_SETTLED'
+                ? lang === 'bn'
+                  ? 'পেমেন্ট নিশ্চিত হয়েছে'
+                  : 'Payment confirmed'
+                : lang === 'bn'
+                  ? 'পেমেন্ট নির্দেশনা'
+                  : 'Payment instructions'}
         </h3>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={busy || cooldown}
-          onClick={handleRefresh}
-          className="min-h-9 text-xs"
-        >
-          <RefreshCwIcon className={`mr-1.5 ${busy ? 'animate-spin' : ''}`} size={14} />
-          <span>{busy ? 'Checking…' : 'Refresh payment status'}</span>
-        </Button>
-      </div>
-
-      <div role="status" aria-live="polite" className="text-xs text-on-surface-variant">
-        {op.phase === 'loading'
-          ? 'Loading payment details…'
-          : op.phase === 'submitting'
-            ? 'Submitting transaction reference…'
-            : op.phase === 'recovering'
-              ? 'Checking submitted claim…'
-              : ''}
+        <div className="flex items-center gap-2">
+          {payment && payment.method !== 'COD' && (
+            <MfsLanguageToggle value={lang} onChange={setLang} />
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={busy || cooldown}
+            onClick={handleRefresh}
+            className="min-h-9 rounded-full px-3 text-caption text-on-surface-variant"
+          >
+            <RefreshCwIcon className={busy ? 'animate-spin' : ''} size={13} />
+            <span>
+              {busy
+                ? lang === 'bn'
+                  ? 'যাচাই হচ্ছে…'
+                  : 'Checking…'
+                : lang === 'bn'
+                  ? 'রিফ্রেশ'
+                  : 'Refresh'}
+            </span>
+          </Button>
+        </div>
       </div>
 
       {issue && op.phase === 'error' && (
@@ -103,23 +159,47 @@ export function OrderPaymentPanel({ review, clock }: { review: ReviewSnapshot; c
         </Notice>
       )}
 
-      {payment && payment.method === 'COD' && <CodPaymentSummary payment={payment} />}
-
-      {payment && payment.method !== 'COD' && (
-        <div className="space-y-5">
-          <OrderPaymentSummary payment={payment} />
-          <WalletInstructionsCard payment={payment} />
-          {payment.claimAvailability === 'AVAILABLE' && (
-            <ManualClaimForm payment={payment} projection={op} />
-          )}
-          <ClaimReviewTracker payment={payment} />
+      {!payment && (op.phase === 'loading' || op.phase === 'idle') && !issue && (
+        <div
+          role="status"
+          aria-busy="true"
+          className="space-y-4 rounded-2xl border border-border-subtle bg-surface-container-lowest p-4 sm:p-5"
+        >
+          <p className="sr-only">Loading payment details…</p>
+          <div className="flex items-center justify-between gap-3 border-b border-border-subtle pb-3">
+            <Skeleton variant="text" className="h-5 w-40" />
+            <Skeleton variant="button" className="h-6 w-24 rounded-full" />
+          </div>
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            <Skeleton className="h-16 w-full rounded-xl" />
+            <Skeleton className="h-16 w-full rounded-xl" />
+            <Skeleton className="h-16 w-full rounded-xl sm:col-span-2" />
+          </div>
         </div>
       )}
 
-      {!payment && op.phase === 'idle' && !issue && (
-        <p className="text-xs text-on-surface-variant">
-          Payment details will appear once your order status is loaded.
-        </p>
+      {payment && payment.method === 'COD' && (
+        <CodPaymentSummary payment={payment} hideSummary={hideSummary} />
+      )}
+
+      {payment && payment.method !== 'COD' && (
+        <div className="space-y-4">
+          {!hideSummary && <OrderPaymentSummary payment={payment} />}
+          {showTrackerFirst && (
+            <ClaimReviewTracker payment={payment} lang={lang} hideStepNumber={isWorkspace} />
+          )}
+          {!(isWorkspace && showTrackerFirst) && (
+            <WalletInstructionsCard
+              payment={payment}
+              lang={lang}
+              compactGuide={isWorkspace}
+            />
+          )}
+          {payment.claimAvailability === 'AVAILABLE' && (
+            <ManualClaimForm payment={payment} projection={op} lang={lang} />
+          )}
+          {!showTrackerFirst && <ClaimReviewTracker payment={payment} lang={lang} />}
+        </div>
       )}
     </section>
   );

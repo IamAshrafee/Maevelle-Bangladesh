@@ -1,17 +1,117 @@
 'use client';
 import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
 import { hasRecentAnchoredBubble } from '@/components/commerce/fly-to-target';
 import { Button } from '@/components/ui/button';
 import { AlertCircleIcon, CloseIcon } from '@/components/ui/icons';
-import { Notice } from '@/components/ui/notice';
-import { showStorefrontToast } from '@/components/ui/storefront-toast';
+import { showStorefrontToast, tryOpenBagDrawer } from '@/components/ui/storefront-toast';
 import { cartStore } from '../browser-runtime';
 import { isTransientCartIssue } from '../errors';
-import type { CartIssue } from '../types';
+import type { CartIssue, CartSnapshot } from '../types';
 import { CartRecoveryActions } from './cart-recovery-actions';
 import { useCartSnapshot } from '../use-cart';
 
+function isBagQuietRoute(pathname: string | null): boolean {
+  if (!pathname) return false;
+  return (
+    pathname.startsWith('/checkout') ||
+    pathname.startsWith('/orders/') ||
+    pathname === '/orders'
+  );
+}
+
+function isGuestSessionCode(code: string | undefined): boolean {
+  return code === 'SESSION_EXPIRED' || code === 'INVALID_SESSION';
+}
+
+function resolveBagMessage(state: CartSnapshot): string | null {
+  if (
+    isGuestSessionCode(state.issue?.code) &&
+    state.owner === 'guest' &&
+    state.mode === 'expired'
+  ) {
+    return 'Your previous bag session expired. You can check again or start a fresh bag.';
+  }
+  return state.issue?.message ?? state.notice;
+}
+
+function buildSrMessage(state: CartSnapshot, drawer = false): string {
+  const message = resolveBagMessage(state);
+  return (
+    message ??
+    (state.sync === 'initializing'
+      ? 'Opening your bag…'
+      : ['pending', 'resetting'].includes(state.sync)
+        ? 'Updating your bag…'
+        : drawer && (state.mode === 'loading' || state.mode === 'idle')
+          ? 'Loading your bag…'
+          : drawer && state.sync === 'refreshing' && state.confirmed
+            ? 'Checking latest prices and stock…'
+            : '')
+  );
+}
+
+/**
+ * Quiet background listener mounted once in RootLayout.
+ * Never renders a banner above the navbar, and stays completely silent
+ * during checkout and order confirmation so customers are never distracted.
+ */
+export function GlobalCartFeedback() {
+  const state = useCartSnapshot();
+  const pathname = usePathname();
+  const router = useRouter();
+  const handledIssuesRef = useRef<WeakSet<CartIssue>>(new WeakSet());
+  const transientIssue = isTransientCartIssue(state.issue);
+  const quietRoute = isBagQuietRoute(pathname);
+  const onCartPage = pathname === '/cart';
+
+  useEffect(() => {
+    if (quietRoute || onCartPage) return;
+    if (!state.issue) return;
+    if (handledIssuesRef.current.has(state.issue)) return;
+    handledIssuesRef.current.add(state.issue);
+
+    if (transientIssue) {
+      if (hasRecentAnchoredBubble()) return;
+      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+      showStorefrontToast({
+        message: state.issue.message,
+        icon: 'alert',
+        tone: 'danger',
+        durationMs: 4200,
+      });
+      return;
+    }
+
+    if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+    const isExpiredGuest = isGuestSessionCode(state.issue.code) && state.owner === 'guest';
+    showStorefrontToast({
+      message: isExpiredGuest
+        ? 'Your previous bag session expired'
+        : 'Your bag needs a quick check',
+      icon: 'bag',
+      tone: 'neutral',
+      durationMs: 5200,
+      action: {
+        label: 'View bag',
+        onClick: () => {
+          if (!tryOpenBagDrawer()) router.push('/cart');
+        },
+      },
+    });
+  }, [onCartPage, quietRoute, router, state.issue, state.owner, transientIssue]);
+
+  return (
+    <p className="sr-only" role="status" aria-live="polite">
+      {quietRoute ? '' : buildSrMessage(state)}
+    </p>
+  );
+}
+
+/**
+ * Contextual bag feedback rendered only inside the `/cart` page or the Bag Drawer.
+ */
 export function CartFeedback({
   surface = 'page',
   onNavigate,
@@ -29,32 +129,20 @@ export function CartFeedback({
   const [acting, setActing] = useState(false);
   const [signOutUnconfirmed, setSignOutUnconfirmed] = useState(false);
   const [dismissedDrawerIssue, setDismissedDrawerIssue] = useState<CartIssue | null>(null);
-  const handledIssuesRef = useRef<WeakSet<CartIssue>>(new WeakSet());
   const suppressedDrawerIssuesRef = useRef<WeakSet<CartIssue>>(new WeakSet());
   const transientIssue = isTransientCartIssue(state.issue);
+  const hasCriticalRecovery = Boolean(
+    (state.issue && !transientIssue) ||
+      state.mode === 'ambiguous' ||
+      (state.pending && !state.recoveryPersisted) ||
+      (state.mode === 'ready' && state.contexts.length > 1),
+  );
 
   useEffect(() => {
-    if (!state.issue || !transientIssue) return;
-    if (handledIssuesRef.current.has(state.issue)) return;
-    handledIssuesRef.current.add(state.issue);
-
-    // If an interactive button already owns this transient error via a bubble popover
-    // (or a guard scope is active), permanently suppress fallback toast/pill for this issue object.
+    if (!drawer || !state.issue || !transientIssue) return;
     if (hasRecentAnchoredBubble()) {
       suppressedDrawerIssuesRef.current.add(state.issue);
-      return;
     }
-
-    if (drawer) return;
-    // Open native <dialog> drawers or modal sheets sit above the page and render their own
-    // compact dismissible alert pill, so skip queuing a toast behind them.
-    if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
-    showStorefrontToast({
-      message: state.issue.message,
-      icon: 'alert',
-      tone: 'danger',
-      durationMs: 4200,
-    });
   }, [drawer, state.issue, transientIssue]);
 
   async function act(task: () => Promise<unknown>) {
@@ -68,13 +156,8 @@ export function CartFeedback({
       status.current?.focus();
     }
   }
-  const message = state.issue?.message ?? state.notice;
-  const hasCriticalRecovery = Boolean(
-    (state.issue && !transientIssue) ||
-      state.mode === 'ambiguous' ||
-      (state.pending && !state.recoveryPersisted) ||
-      (state.mode === 'ready' && state.contexts.length > 1),
-  );
+
+  const message = resolveBagMessage(state);
   const showDrawerTransient =
     drawer &&
     transientIssue &&
@@ -82,24 +165,14 @@ export function CartFeedback({
     dismissedDrawerIssue !== state.issue &&
     !suppressedDrawerIssuesRef.current.has(state.issue) &&
     !hasRecentAnchoredBubble();
-  const srMessage =
-    message ??
-    (state.sync === 'initializing'
-      ? 'Opening your bag…'
-      : ['pending', 'resetting'].includes(state.sync)
-        ? 'Updating your bag…'
-        : drawer && (state.mode === 'loading' || state.mode === 'idle')
-          ? 'Loading your bag…'
-          : drawer && state.sync === 'refreshing' && state.confirmed
-            ? 'Checking latest prices and stock…'
-            : '');
+
   return (
     <div
       className={
         drawer
           ? 'min-w-0 scroll-mt-16 break-words'
           : hasCriticalRecovery
-            ? 'mx-auto my-3 w-full min-w-0 max-w-storefront scroll-mt-24 break-words px-gutter sm:px-gutter-desktop'
+            ? 'mb-5 min-w-0 scroll-mt-24 break-words sm:mb-6'
             : 'sr-only'
       }
       id={feedbackId}
@@ -126,118 +199,141 @@ export function CartFeedback({
         </div>
       ) : null}
       {hasCriticalRecovery ? (
-        <Notice
-          className={drawer ? 'my-3' : undefined}
-          variant={state.issue ? 'warning' : 'info'}
-          role={state.issue ? 'alert' : 'status'}
+        <section
           aria-live="polite"
-          title={state.mode === 'ambiguous' ? 'Choose a shopping bag' : 'Shopping bag'}
+          role={state.issue ? 'alert' : 'status'}
+          className={
+            drawer
+              ? 'my-3 space-y-3 rounded-2xl border border-border-subtle bg-surface-container-low/80 p-4'
+              : 'space-y-3 rounded-2xl border border-border-subtle bg-surface-container-lowest p-4 sm:p-5'
+          }
         >
-          {message ? <p>{message}</p> : null}
-          {drawer && state.issue && state.confirmed && (
-            <p className="mt-2">
-              Showing your last saved bag. Prices or stock may have changed.
-            </p>
-          )}
-          {!state.recoveryPersisted && state.pending ? (
-            <p className="mt-2">Please keep this tab open until your update finishes.</p>
-          ) : null}
-          {state.mode === 'ambiguous' ? (
-            <div className="mt-3 flex flex-wrap gap-2" aria-label="Available shopping bags">
-              {state.contexts.map((context, index) => (
+          <div className="flex items-start gap-3">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-surface-container text-primary">
+              <AlertCircleIcon aria-hidden="true" size={18} />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <h2 className="text-label-lg font-semibold text-on-surface">
+                {state.mode === 'ambiguous'
+                  ? 'Choose a shopping bag'
+                  : state.owner === 'guest' && isGuestSessionCode(state.issue?.code)
+                    ? 'Previous bag session expired'
+                    : 'Your shopping bag needs a quick check'}
+              </h2>
+              {message ? (
+                <p className="text-body-sm leading-relaxed text-on-surface-variant">{message}</p>
+              ) : null}
+              {drawer && state.issue && state.confirmed ? (
+                <p className="text-caption text-on-surface-variant">
+                  Showing your last saved bag. Prices or stock may have changed.
+                </p>
+              ) : null}
+              {!state.recoveryPersisted && state.pending ? (
+                <p className="text-caption text-on-surface-variant">
+                  Keep this tab open until your update finishes.
+                </p>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 sm:pl-12">
+            {state.mode === 'ambiguous' ? (
+              state.contexts.map((context, index) => (
                 <Button
                   key={context}
+                  size="sm"
+                  className="rounded-full"
                   variant="outline"
                   disabled={acting}
                   onClick={() => void act(() => cartStore.selectContext(context))}
                 >
                   Review bag {index + 1}
                 </Button>
-              ))}
-            </div>
-          ) : null}
-          {state.mode === 'ready' && state.contexts.length > 1 ? (
-            <Button
-              className="mt-3"
-              variant="outline"
-              disabled={acting || Boolean(state.pending)}
-              onClick={() => void act(() => cartStore.reviewContexts())}
-            >
-              Review other bags
-            </Button>
-          ) : null}
-          <CartRecoveryActions
-            state={state}
-            acting={acting}
-            act={act}
-            fallbackFocusId={feedbackId}
-            trackRecovery={!drawer}
-          />
-          {state.pending && state.issue?.recovery === 'sign-in' && (
-            <Link
-              href="/account"
-              onClick={() => onNavigate?.()}
-              className="inline-flex min-h-12 items-center text-primary underline"
-            >
-              Sign in to recover this bag action
-            </Link>
-          )}
-          {state.issue &&
-          !state.pending &&
-          state.mode !== 'ambiguous' &&
-          state.issue.recovery !== 'wait' ? (
-            <div className="mt-3 flex flex-wrap items-center gap-3">
+              ))
+            ) : null}
+            {state.mode === 'ready' && state.contexts.length > 1 ? (
               <Button
+                size="sm"
+                className="rounded-full"
                 variant="outline"
-                disabled={acting}
-                onClick={() => void act(() => cartStore.reconcile())}
+                disabled={acting || Boolean(state.pending)}
+                onClick={() => void act(() => cartStore.reviewContexts())}
               >
-                Check bag again
+                Review other bags
               </Button>
-              {state.issue.recovery === 'sign-in' ? (
-                <Link
-                  className="inline-flex min-h-12 items-center text-primary underline"
-                  href="/account"
-                  onClick={() => onNavigate?.()}
-                >
-                  Go to your account
-                </Link>
-              ) : null}
-              {state.owner === 'checking' && state.issue.code === 'SESSION_EXPIRED' ? (
+            ) : null}
+            <CartRecoveryActions
+              state={state}
+              acting={acting}
+              act={act}
+              fallbackFocusId={feedbackId}
+              trackRecovery={!drawer}
+            />
+            {state.pending && state.issue?.recovery === 'sign-in' ? (
+              <Link
+                href="/account"
+                onClick={() => onNavigate?.()}
+                className="inline-flex min-h-9 items-center rounded-full px-3 text-body-sm font-semibold text-primary underline-offset-4 hover:underline"
+              >
+                Sign in to recover
+              </Link>
+            ) : null}
+            {state.issue &&
+            !state.pending &&
+            state.mode !== 'ambiguous' &&
+            state.issue.recovery !== 'wait' ? (
+              <>
                 <Button
-                  variant="ghost"
+                  size="sm"
+                  className="rounded-full"
+                  variant="primary"
                   disabled={acting}
-                  onClick={() =>
-                    void act(async () => {
-                      setSignOutUnconfirmed(false);
-                      try {
-                        await cartStore.signOutShopper();
-                      } catch {
-                        setSignOutUnconfirmed(true);
-                      }
-                    })
-                  }
+                  onClick={() => void act(() => cartStore.reconcile())}
                 >
-                  Continue as guest
+                  Check bag again
                 </Button>
-              ) : null}
-              {!drawer && (
-                <Link
-                  className="inline-flex min-h-12 items-center text-primary underline"
-                  href="/cart"
-                >
-                  Review bag
-                </Link>
-              )}
-            </div>
+                {state.issue.recovery === 'sign-in' && state.owner !== 'guest' ? (
+                  <Link
+                    className="inline-flex min-h-9 items-center rounded-full px-3 text-body-sm font-semibold text-primary underline-offset-4 hover:underline"
+                    href="/account"
+                    onClick={() => onNavigate?.()}
+                  >
+                    Sign in
+                  </Link>
+                ) : null}
+                {state.owner === 'checking' && state.issue.code === 'SESSION_EXPIRED' ? (
+                  <Button
+                    size="sm"
+                    className="rounded-full"
+                    variant="ghost"
+                    disabled={acting}
+                    onClick={() =>
+                      void act(async () => {
+                        setSignOutUnconfirmed(false);
+                        try {
+                          await cartStore.signOutShopper();
+                        } catch {
+                          setSignOutUnconfirmed(true);
+                        }
+                      })
+                    }
+                  >
+                    Continue as guest
+                  </Button>
+                ) : null}
+              </>
+            ) : null}
+          </div>
+
+          {signOutUnconfirmed && state.issue?.recovery === 'sign-in' ? (
+            <p className="text-caption text-error sm:pl-12">
+              Could not sign you out. Please try again or sign in.
+            </p>
           ) : null}
-          {signOutUnconfirmed && state.issue?.recovery === 'sign-in' && (
-            <p className="mt-2">Could not sign you out. Please try again or sign in.</p>
-          )}
-        </Notice>
+        </section>
       ) : (
         <p className="sr-only" role="status" aria-live="polite">
-          {srMessage}
+          {buildSrMessage(state, drawer)}
         </p>
       )}
     </div>

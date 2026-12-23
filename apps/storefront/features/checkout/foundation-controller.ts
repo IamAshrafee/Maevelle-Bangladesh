@@ -149,13 +149,15 @@ export function createReviewController(deps: Dependencies) {
       if (
         epoch === generation &&
         intent.kind === 'create' &&
-        intent.source.kind === 'CART' &&
         error instanceof StorefrontClientApiError &&
-        ((error.status === 409 && error.code === 'SOURCE_CHANGED') ||
-          (error.status === 422 && error.code === 'SOURCE_INELIGIBLE')) &&
+        ([400, 404, 410, 413, 415].includes(error.status) ||
+          (error.status === 409 &&
+            ['SOURCE_CHANGED', 'DRAFT_LIMIT', 'GUEST_CONTEXT_LIMIT'].includes(error.code)) ||
+          (error.status === 422 &&
+            (error.code === 'SOURCE_INELIGIBLE' || error.code === 'VALIDATION_FAILED'))) &&
         deps.journal.pending(current)?.key === intent.key
       ) {
-        // The API rejected this bag revision before creating a draft.
+        // The API definitively rejected this request before creating a draft.
         deps.journal.finish(current);
         publish({ pending: null });
       }
@@ -544,7 +546,7 @@ export function createReviewController(deps: Dependencies) {
       publish: (patch) => publish({ orderPayment: { ...state.orderPayment, ...patch } }),
       now,
       uuid,
-      run: (action) => runPrivate('placement', action),
+      run: (action, wait) => runPrivate('placement', action, wait),
     });
     return action(orderPaymentWorkflow);
   }
@@ -677,7 +679,8 @@ export function createReviewController(deps: Dependencies) {
         );
       }),
     stopRecovering: () => {
-      if (part) deps.journal.finish(part);
+      const target = part ?? state.partition;
+      if (target) deps.journal.finish(target);
       publish({ pending: null, issue: null, phase: 'ready' });
     },
     revoke: () =>

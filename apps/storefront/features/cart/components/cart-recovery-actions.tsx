@@ -52,8 +52,8 @@ export function CartRecoveryActions({
   return (
     <>
       {pending ? (
-        <div className="mt-3 space-y-2">
-          <p className="text-body-sm">
+        <div className="space-y-2.5">
+          <p className="text-body-sm text-on-surface-variant">
             {state.pending
               ? `We couldn't confirm ${actionNames[state.pending.command.kind]}. `
               : ''}
@@ -64,12 +64,14 @@ export function CartRecoveryActions({
                 : 'It may already be saved. Checking now won’t add it twice.'}
           </p>
           {clock < retryAt && (
-            <p className="text-caption" role="status">
+            <p className="text-caption text-on-surface-variant" role="status">
               Please wait a moment before trying again.
             </p>
           )}
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
+              size="sm"
+              className="rounded-full"
               disabled={
                 waiting || state.issue?.recovery === 'review' || state.issue?.recovery === 'sign-in'
               }
@@ -77,15 +79,22 @@ export function CartRecoveryActions({
             >
               Check the result
             </Button>
-            <Button variant="outline" disabled={acting} onClick={() => setConfirmation('stop')}>
-              Stop checking and review
+            <Button
+              size="sm"
+              className="rounded-full"
+              variant="outline"
+              disabled={acting}
+              onClick={() => setConfirmation('stop')}
+            >
+              Stop checking
             </Button>
           </div>
         </div>
       ) : null}
       {canReset ? (
         <Button
-          className="mt-3"
+          size="sm"
+          className="rounded-full"
           variant="outline"
           disabled={waiting}
           onClick={() => setConfirmation('reset')}

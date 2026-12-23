@@ -1,11 +1,14 @@
-import type {
-  CheckoutOrderPaymentDto,
-  CheckoutPaymentClaimDto,
-  CheckoutWalletAvailability,
-  CheckoutWalletInstructionsDto,
-  OrderStatusDto,
-  OrderPaymentStatusDto,
-  SubmitCheckoutPaymentClaimDto,
+import {
+  mfsAccountTypes,
+  type CheckoutOrderPaymentDto,
+  type CheckoutPaymentClaimDto,
+  type CheckoutWalletAvailability,
+  type CheckoutWalletInstructionsDto,
+  type MfsAccountType,
+  type MfsResolvedTransferAction,
+  type OrderStatusDto,
+  type OrderPaymentStatusDto,
+  type SubmitCheckoutPaymentClaimDto,
 } from '@maevelle/contracts';
 import { requestWithDeadline } from '@/lib/api/client/deadline';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
@@ -82,13 +85,31 @@ function isValidClaim(value: unknown): value is CheckoutPaymentClaimDto {
   );
 }
 
+const resolvedTransferActions: readonly MfsResolvedTransferAction[] = [
+  'SEND_MONEY',
+  'MERCHANT_PAYMENT',
+  'PAYMENT_QR',
+  'CASH_OUT',
+];
+
 function sanitizeClaim(value: unknown): CheckoutPaymentClaimDto {
   if (!isValidClaim(value)) invalid();
+  const raw = value as CheckoutPaymentClaimDto & Record<string, unknown>;
+  const referenceKind =
+    raw.referenceKind === 'SENDER_MOBILE' || raw.referenceKind === 'TRANSACTION_ID'
+      ? raw.referenceKind
+      : undefined;
+  const customerReference =
+    typeof raw.customerReference === 'string' && raw.customerReference.trim()
+      ? raw.customerReference
+      : undefined;
   return {
     id: value.id,
     submittedAt: value.submittedAt,
     status: value.status,
     reviewState: value.reviewState,
+    ...(referenceKind ? { referenceKind } : {}),
+    ...(customerReference ? { customerReference } : {}),
   };
 }
 
@@ -98,8 +119,8 @@ function sanitizeInstructions(value: unknown): CheckoutWalletInstructionsDto | n
   const i = value as Record<string, unknown>;
   if (
     (i.provider !== 'BKASH' && i.provider !== 'NAGAD') ||
-    i.accountType !== 'PERSONAL_RETAIL_ACCOUNT' ||
-    i.transferAction !== 'MERCHANT_PAYMENT' ||
+    !mfsAccountTypes.includes(i.accountType as MfsAccountType) ||
+    !resolvedTransferActions.includes(i.transferAction as MfsResolvedTransferAction) ||
     typeof i.accountNumber !== 'string' ||
     !i.accountNumber.trim() ||
     typeof i.accountName !== 'string' ||
@@ -109,8 +130,8 @@ function sanitizeInstructions(value: unknown): CheckoutWalletInstructionsDto | n
   }
   return {
     provider: i.provider,
-    accountType: i.accountType,
-    transferAction: i.transferAction,
+    accountType: i.accountType as MfsAccountType,
+    transferAction: i.transferAction as MfsResolvedTransferAction,
     accountNumber: i.accountNumber,
     accountName: i.accountName,
     text: i.text,
@@ -213,15 +234,23 @@ export const orderPaymentApi = {
     if (!matches(idempotencyKey, uuidRegex)) {
       throw new StorefrontClientApiError(400, 'INVALID_REQUEST', 'Idempotency key must be a UUID.');
     }
-    const trimmedTrx = input.transactionId.trim();
-    if (!matches(trimmedTrx, trxIdRegex)) {
+    const trimmedTrx = input.transactionId?.trim() || undefined;
+    const trimmedMobile = input.sendingMobile?.trim() || undefined;
+    if (!trimmedTrx && !trimmedMobile) {
+      throw new StorefrontClientApiError(
+        400,
+        'INVALID_REQUEST',
+        'Enter your Transaction ID (preferred) or your sending mobile number.',
+      );
+    }
+    if (trimmedTrx !== undefined && !matches(trimmedTrx, trxIdRegex)) {
       throw new StorefrontClientApiError(
         400,
         'INVALID_REQUEST',
         'Transaction ID must be 4 to 128 ASCII letters, numbers, or hyphens.',
       );
     }
-    if (input.sendingMobile !== undefined && !matches(input.sendingMobile, phoneRegex)) {
+    if (trimmedMobile !== undefined && !matches(trimmedMobile, phoneRegex)) {
       throw new StorefrontClientApiError(
         400,
         'INVALID_REQUEST',
@@ -230,8 +259,8 @@ export const orderPaymentApi = {
     }
 
     const payload: SubmitCheckoutPaymentClaimDto = {
-      transactionId: trimmedTrx,
-      ...(input.sendingMobile ? { sendingMobile: input.sendingMobile } : {}),
+      ...(trimmedTrx ? { transactionId: trimmedTrx } : {}),
+      ...(trimmedMobile ? { sendingMobile: trimmedMobile } : {}),
     };
 
     const value = await requestWithDeadline<CheckoutPaymentClaimDto>(`${basePath(id)}/claims`, {

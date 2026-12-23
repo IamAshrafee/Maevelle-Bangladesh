@@ -642,6 +642,33 @@ export function createCartController(deps: Dependencies) {
       return command({ kind: 'merge', request }, request);
     },
     guestRecoveryPending: () => parked.has(null) || Boolean(deps.journal.read()),
+    forgetConvertedGuestCart(cartId: string) {
+      if (
+        partition ||
+        ownerPending ||
+        resetting ||
+        submitted ||
+        state.pending ||
+        unresolvedIntent ||
+        journal.read() ||
+        flights.size
+      )
+        return;
+      const normalized = cartId.toLowerCase();
+      const matchesSelected = selected?.toLowerCase() === normalized;
+      const matchesConfirmed = state.confirmed?.ownerContext.toLowerCase() === normalized;
+      if (!matchesSelected && !matchesConfirmed) return;
+      epoch++;
+      readAbort?.abort();
+      readFlight = null;
+      initFlight = null;
+      ownerLost = false;
+      freshSessionExpected = false;
+      selected = undefined;
+      journal.select();
+      journal.markSessionForgotten(false);
+      publish({ confirmed: null, mode: 'empty', sync: 'idle', issue: null, contexts: [] });
+    },
     forgetSession() {
       if (now() < (state.issue?.retryAt ?? 0))
         return Promise.reject(

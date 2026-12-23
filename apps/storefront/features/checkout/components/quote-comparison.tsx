@@ -19,41 +19,48 @@ export function QuoteComparison({
   if (current.previousQuoteId !== previous.id || current.draftId !== previous.draftId) return null;
   const sameCurrency = current.facts.currency === previous.facts.currency;
   return (
-    <div className="space-y-3 rounded-xl border border-border-subtle p-4">
-      <h3 className="font-semibold">Changes to your order summary</h3>
-      <p className="text-xs text-on-surface-variant">
-        Compare the previous and current estimates before continuing.
+    <div className="space-y-3 rounded-xl border border-border-subtle bg-surface-container-lowest p-4">
+      <h3 className="text-body-sm font-semibold text-on-surface">What changed</h3>
+      <p className="text-caption text-on-surface-variant">
+        Your total updated based on the latest details.
       </p>
       {current.changes.length > 0 && (
-        <p className="text-sm">Review: {current.changes.map((c) => labels[c]).join(' · ')}.</p>
+        <p className="text-caption text-on-surface-variant">
+          Updated: {current.changes.map((c) => labels[c]).join(' · ')}
+        </p>
       )}
       {sameCurrency && (
-        <dl className="space-y-3 text-sm">
+        <dl className="space-y-2 text-body-sm">
           {(['merchandiseSubtotal', 'discountTotal', 'shipping', 'evaluatedTotal'] as const)
             .filter((k) => previous.facts[k] !== current.facts[k])
             .map((key) => (
-              <div className="space-y-1" key={key}>
+              <div className="flex flex-wrap items-baseline justify-between gap-2" key={key}>
                 <dt className="text-on-surface-variant">
                   {
                     {
-                      merchandiseSubtotal: 'Merchandise',
-                      discountTotal: 'Discounts',
+                      merchandiseSubtotal: 'Subtotal',
+                      discountTotal: 'Discount',
                       shipping: 'Delivery',
-                      evaluatedTotal: 'Estimated total',
+                      evaluatedTotal: 'Total',
                     }[key]
                   }
                 </dt>
-                <dd className="flex flex-wrap gap-x-2 text-caption tabular-nums">
-                  <span>
-                    Previously {formatExactMoney(previous.facts[key], previous.facts.currency)}
+                <dd className="flex items-center gap-1.5 text-caption tabular-nums">
+                  <span className="text-on-surface-variant line-through">
+                    {formatExactMoney(previous.facts[key], previous.facts.currency)}
                   </span>
-                  <span>Now {formatExactMoney(current.facts[key], current.facts.currency)}</span>
+                  <span aria-hidden="true" className="text-on-surface-variant">
+                    →
+                  </span>
+                  <span className="font-semibold text-on-surface">
+                    {formatExactMoney(current.facts[key], current.facts.currency)}
+                  </span>
                 </dd>
               </div>
             ))}
         </dl>
       )}
-      <ul className="space-y-2 text-xs">
+      <ul className="space-y-1.5 text-caption text-on-surface-variant">
         {current.facts.lines.map((line) => {
           const old = previous.facts.lines.find((p) => p.variantId === line.variantId);
           if (
@@ -65,31 +72,29 @@ export function QuoteComparison({
             return null;
           return (
             <li className="break-words" key={line.id}>
-              <strong>{line.title}</strong>
+              <strong className="text-on-surface">{line.title}</strong>
               {old ? (
                 <>
                   {old.quantity !== line.quantity && (
                     <p>
-                      Quantity: previously {old.quantity}, now {line.quantity}.
+                      Qty {old.quantity} → {line.quantity}
                     </p>
                   )}
                   {old.unitPrice !== line.unitPrice && (
                     <p>
-                      Unit price: previously{' '}
-                      {formatExactMoney(old.unitPrice, previous.facts.currency)}, now{' '}
-                      {formatExactMoney(line.unitPrice, current.facts.currency)}.
+                      Price {formatExactMoney(old.unitPrice, previous.facts.currency)} →{' '}
+                      {formatExactMoney(line.unitPrice, current.facts.currency)}
                     </p>
                   )}
                   {old.net !== line.net && (
                     <p>
-                      After discount: previously{' '}
-                      {formatExactMoney(old.net, previous.facts.currency)}, now{' '}
-                      {formatExactMoney(line.net, current.facts.currency)}.
+                      Line total {formatExactMoney(old.net, previous.facts.currency)} →{' '}
+                      {formatExactMoney(line.net, current.facts.currency)}
                     </p>
                   )}
                 </>
               ) : (
-                <p>Added to this summary.</p>
+                <p>Added to your order</p>
               )}
             </li>
           );
@@ -98,12 +103,12 @@ export function QuoteComparison({
           .filter((old) => !current.facts.lines.some((l) => l.variantId === old.variantId))
           .map((old) => (
             <li className="break-words" key={old.id}>
-              {old.title} · Removed from this summary.
+              {old.title} · Removed
             </li>
           ))}
       </ul>
       {current.changes.length === 0 && (
-        <p className="text-sm">
+        <p className="text-caption text-on-surface-variant">
           The amounts stayed the same. Review the updated summary before continuing.
         </p>
       )}

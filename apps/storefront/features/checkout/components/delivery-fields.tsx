@@ -8,28 +8,56 @@ import {
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Field } from '@/components/ui/field';
+import { ChevronDownIcon, MapPinIcon, TruckIcon } from '@/components/ui/icons';
 import { Select } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
 import { DeliveryAreaPicker } from './delivery-area-picker';
 import { formatMoney } from '@/lib/format/money';
 
 export const blankDelivery: CheckoutDeliveryInput = {
   recipientName: '',
   mobile: '',
+  email: null,
   geographyNodeId: '',
   addressLine1: '',
   addressLine2: null,
   instructions: null,
 };
 export type DeliveryErrors = Partial<Record<keyof CheckoutDeliveryInput, string>>;
-export function validateDelivery(value: CheckoutDeliveryInput): DeliveryErrors {
+
+function normalizeBdMobile(raw: string): string {
+  const bengaliDigits = '০১২৩৪৫৬৭৮৯';
+  const ascii = raw.replace(/[০-৯]/g, (digit) => String(bengaliDigits.indexOf(digit)));
+  return ascii.replace(/[\s\-()]/g, '');
+}
+
+export function validateContactFields(
+  value: Pick<CheckoutDeliveryInput, 'recipientName' | 'mobile'>,
+): DeliveryErrors {
   const errors: DeliveryErrors = {};
   for (const [key, label, max] of [
     ['recipientName', 'recipient name', 120],
     ['mobile', 'mobile number', 40],
-    ['addressLine1', 'detailed address', 500],
   ] as const) {
     if (!value[key].trim()) errors[key] = `Enter your ${label}.`;
     else if ([...value[key]].length > max) errors[key] = `Use ${max} characters or fewer.`;
+  }
+  if (!errors.mobile) {
+    const normalized = normalizeBdMobile(value.mobile);
+    if (!/^(?:\+?880|0)1[3-9]\d{8}$/.test(normalized)) {
+      errors.mobile = 'Enter a valid Bangladesh mobile number (e.g. 01712345678).';
+    }
+  }
+  return errors;
+}
+
+export function validateDelivery(value: CheckoutDeliveryInput): DeliveryErrors {
+  const errors: DeliveryErrors = validateContactFields(value);
+  if (!value.addressLine1.trim()) errors.addressLine1 = 'Enter your detailed address.';
+  else if ([...value.addressLine1].length > 500)
+    errors.addressLine1 = 'Use 500 characters or fewer.';
+  if (!errors.addressLine1 && value.addressLine1.trim().length < 3) {
+    errors.addressLine1 = 'Enter a more complete street or area address.';
   }
   if (!value.geographyNodeId) errors.geographyNodeId = 'Choose a delivery area.';
   for (const [key, max] of [
@@ -39,6 +67,56 @@ export function validateDelivery(value: CheckoutDeliveryInput): DeliveryErrors {
     if ([...(value[key] ?? '')].length > max) errors[key] = `Use ${max} characters or fewer.`;
   return errors;
 }
+
+export function clearChangedDeliveryErrors(
+  previous: CheckoutDeliveryInput,
+  next: CheckoutDeliveryInput,
+  errors: DeliveryErrors,
+): DeliveryErrors {
+  const keys = Object.keys(errors) as (keyof CheckoutDeliveryInput)[];
+  if (!keys.length) return errors;
+  let changed = false;
+  const remaining: DeliveryErrors = { ...errors };
+  for (const key of keys) {
+    if (previous[key] !== next[key]) {
+      delete remaining[key];
+      changed = true;
+    }
+  }
+  return changed ? remaining : errors;
+}
+
+const deliveryFieldOrder: readonly (keyof CheckoutDeliveryInput)[] = [
+  'recipientName',
+  'mobile',
+  'geographyNodeId',
+  'addressLine1',
+  'addressLine2',
+  'instructions',
+];
+
+export function focusFirstDeliveryError(prefix: string, errors: DeliveryErrors): void {
+  const firstKey = deliveryFieldOrder.find((key) => Boolean(errors[key]));
+  if (!firstKey) return;
+  const idMap: Record<keyof CheckoutDeliveryInput, string> = {
+    recipientName: `${prefix}-name`,
+    mobile: `${prefix}-mobile`,
+    email: `${prefix}-email`,
+    geographyNodeId: `${prefix}-area`,
+    addressLine1: `${prefix}-address`,
+    addressLine2: `${prefix}-address2`,
+    instructions: `${prefix}-instructions`,
+  };
+  const element =
+    document.getElementById(idMap[firstKey]) ??
+    (firstKey === 'geographyNodeId'
+      ? document.querySelector<HTMLElement>(`input[name="${prefix}-area-choice"]`)
+      : null);
+  if (element) {
+    element.focus();
+    element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+}
 export function DeliveryFields({
   prefix,
   value,
@@ -47,6 +125,7 @@ export function DeliveryFields({
   disabled = false,
   showDeliveryEstimate = false,
   allowAreaSearch = false,
+  mode = 'full',
   savedAreaName,
   deliveryRates,
 }: {
@@ -57,6 +136,7 @@ export function DeliveryFields({
   disabled?: boolean;
   showDeliveryEstimate?: boolean;
   allowAreaSearch?: boolean;
+  mode?: 'full' | 'delivery-only';
   savedAreaName?: string | undefined;
   deliveryRates?: CheckoutDeliveryRatesDto | undefined;
 }) {
@@ -72,60 +152,70 @@ export function DeliveryFields({
     onChange({ ...value, [field]: text });
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-5">
-      <legend className="sr-only">Recipient and delivery address</legend>
-      <p className="text-xs text-on-surface-variant">
-        Fields marked * are required. Email is not needed.
-      </p>
-      <div className="grid min-w-0 gap-5 sm:grid-cols-2">
-        <Field id={`${prefix}-name`} label="Recipient name" required error={errors.recipientName}>
-          <Input
-            name="recipientName"
-            autoComplete="shipping name"
-            value={value.recipientName}
-            className="text-[length:var(--text-base)] sm:text-sm"
-            onChange={(e) => change('recipientName', e.target.value)}
-            aria-required="true"
-          />
-        </Field>
-        <Field
-          id={`${prefix}-mobile`}
-          label="Mobile number"
-          required
-          error={errors.mobile}
-          description="Bangladesh mobile, such as 01712345678 or +8801712345678. বাংলা digits are welcome."
-        >
-          <Input
-            name="mobile"
-            type="tel"
-            inputMode="tel"
-            autoComplete="shipping tel"
-            value={value.mobile}
-            className="text-[length:var(--text-base)] sm:text-sm"
-            onChange={(e) => change('mobile', e.target.value)}
-            aria-required="true"
-          />
-        </Field>
-      </div>
-      {allowAreaSearch && (
-        <button
-          type="button"
-          className="min-h-11 text-sm font-semibold text-primary underline"
-          onClick={() => setSearchArea((previous) => !previous)}
-        >
-          {searchArea ? 'Show common delivery areas' : 'Search for a specific area'}
-        </button>
+      <legend className="sr-only">
+        {mode === 'delivery-only' ? 'Delivery area and address' : 'Recipient and delivery address'}
+      </legend>
+      {mode === 'full' && (
+        <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+          <Field id={`${prefix}-name`} label="Full name" required error={errors.recipientName}>
+            <Input
+              name="recipientName"
+              sizeVariant="lg"
+              maxLength={120}
+              enterKeyHint="next"
+              autoComplete="shipping name"
+              placeholder="Your full name"
+              value={value.recipientName}
+              className="scroll-mb-28"
+              onChange={(e) => change('recipientName', e.target.value)}
+              aria-required="true"
+            />
+          </Field>
+          <Field
+            id={`${prefix}-mobile`}
+            label="Mobile number"
+            required
+            error={errors.mobile}
+            description="01XXXXXXXXX · বাংলা digits welcome"
+          >
+            <Input
+              name="mobile"
+              type="tel"
+              inputMode="tel"
+              sizeVariant="lg"
+              maxLength={40}
+              enterKeyHint="next"
+              autoComplete="shipping tel"
+              placeholder="01712345678"
+              value={value.mobile}
+              className="scroll-mb-28"
+              onChange={(e) => change('mobile', e.target.value)}
+              aria-required="true"
+            />
+          </Field>
+        </div>
       )}
-      <Field
-        id={`${prefix}-area`}
-        label="Delivery area"
-        required
-        error={errors.geographyNodeId}
-        description={
-          showDeliveryEstimate
-            ? 'Delivery charges are estimated here. Maevelle will contact you if your address needs a different charge.'
-            : undefined
-        }
-      >
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label
+            htmlFor={searchArea || hasLegacyArea ? `${prefix}-area` : undefined}
+            className="text-body-sm font-medium text-on-surface"
+          >
+            Delivery area
+            <span aria-hidden="true" className="ml-0.5 text-primary">
+              *
+            </span>
+          </label>
+          {allowAreaSearch && (
+            <button
+              type="button"
+              className="text-caption font-semibold text-primary underline-offset-4 hover:underline"
+              onClick={() => setSearchArea((previous) => !previous)}
+            >
+              {searchArea ? 'Common areas' : 'Search specific area'}
+            </button>
+          )}
+        </div>
         {searchArea ? (
           <DeliveryAreaPicker
             id={`${prefix}-area`}
@@ -134,18 +224,16 @@ export function DeliveryFields({
             hasError={Boolean(errors.geographyNodeId)}
             onSelect={(area) => change('geographyNodeId', area?.id ?? '')}
           />
-        ) : (
+        ) : hasLegacyArea ? (
           <Select
+            id={`${prefix}-area`}
             value={value.geographyNodeId}
             onChange={(event) => change('geographyNodeId', event.target.value)}
             aria-required="true"
           >
-            <option value="">Select a delivery area</option>
-            {hasLegacyArea && (
-              <option value={value.geographyNodeId}>
-                {savedAreaName ?? 'Previously saved area'}
-              </option>
-            )}
+            <option value={value.geographyNodeId}>
+              {savedAreaName ?? 'Previously saved area'}
+            </option>
             {areas.map(([key, area]) => {
               const rate = deliveryRates?.[key];
               return (
@@ -156,58 +244,145 @@ export function DeliveryFields({
               );
             })}
           </Select>
+        ) : (
+          <div
+            role="radiogroup"
+            aria-label="Delivery area"
+            aria-required="true"
+            aria-invalid={Boolean(errors.geographyNodeId) || undefined}
+            aria-describedby={errors.geographyNodeId ? `${prefix}-area-error` : undefined}
+            className="grid gap-2.5 sm:grid-cols-2"
+          >
+            {areas.map(([key, area]) => {
+              const rate = deliveryRates?.[key];
+              const selected = value.geographyNodeId === area.id;
+              return (
+                <label
+                  key={area.id}
+                  className={`flex min-h-14 cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-3 transition-colors duration-150 ${
+                    selected
+                      ? 'border-primary bg-primary-fixed/20 text-on-surface'
+                      : errors.geographyNodeId
+                        ? 'border-error/60 bg-surface-container-lowest text-on-surface hover:border-error'
+                        : 'border-border-subtle bg-surface-container-lowest text-on-surface hover:border-border'
+                  } ${disabled ? 'cursor-not-allowed opacity-60' : ''}`}
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <input
+                      type="radio"
+                      name={`${prefix}-area-choice`}
+                      value={area.id}
+                      checked={selected}
+                      onChange={() => change('geographyNodeId', area.id)}
+                      className="size-4 shrink-0 accent-[var(--color-primary)]"
+                    />
+                    {key === 'dhaka' ? (
+                      <MapPinIcon aria-hidden="true" size={16} className="shrink-0 text-primary" />
+                    ) : (
+                      <TruckIcon aria-hidden="true" size={16} className="shrink-0 text-primary" />
+                    )}
+                    <span className="min-w-0">
+                      <span className="block text-body-sm font-medium leading-snug">
+                        {key === 'dhaka' ? 'Inside Dhaka City' : 'Outside Dhaka'}
+                      </span>
+                      <span className="block text-caption text-on-surface-variant">
+                        {key === 'dhaka' ? '1–2 days delivery' : '2–3 days delivery'}
+                      </span>
+                    </span>
+                  </span>
+                  {showDeliveryEstimate &&
+                    (rate ? (
+                      <span className="shrink-0 text-body-sm font-semibold tabular-nums text-on-surface">
+                        {formatMoney(rate.amount, rate.currency)}
+                      </span>
+                    ) : (
+                      <Skeleton
+                        aria-hidden="true"
+                        variant="text"
+                        className="h-4 w-10 shrink-0"
+                      />
+                    ))}
+                </label>
+              );
+            })}
+          </div>
         )}
-      </Field>
+        {errors.geographyNodeId && (
+          <p id={`${prefix}-area-error`} role="alert" className="text-caption font-medium text-error">
+            {errors.geographyNodeId}
+          </p>
+        )}
+      </div>
       <Field
         id={`${prefix}-address`}
         label="Detailed address"
         required
         error={errors.addressLine1}
-        description="House, road, apartment or village, plus a useful landmark."
       >
         <Textarea
           name="addressLine1"
+          rows={2}
+          sizeVariant="compact"
+          maxLength={500}
+          enterKeyHint="done"
           autoComplete="shipping address-line1"
+          placeholder="House, road, apartment or village, plus a landmark"
           value={value.addressLine1}
-          className="text-[length:var(--text-base)] sm:text-sm"
+          className="scroll-mb-28"
           onChange={(e) => change('addressLine1', e.target.value)}
           aria-required="true"
         />
       </Field>
       <details
-        className="rounded-xl border border-border-subtle p-3 sm:p-4"
+        className="group rounded-xl border border-border-subtle bg-surface-container-low/45"
         open={expanded}
         onToggle={(event) => setExpanded(event.currentTarget.open)}
       >
-        <summary className="min-h-11 cursor-pointer content-center text-sm font-semibold">
-          Additional address details & instructions{' '}
-          <span className="font-normal text-on-surface-variant">(optional)</span>
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2.5 text-body-sm font-medium text-on-surface [&::-webkit-details-marker]:hidden">
+          <span>
+            Apartment, floor or delivery note{' '}
+            <span className="font-normal text-on-surface-variant">(optional)</span>
+          </span>
+          <ChevronDownIcon
+            aria-hidden="true"
+            size={16}
+            className="shrink-0 text-on-surface-variant transition-transform duration-150 group-open:rotate-180"
+          />
         </summary>
-        <div className="mt-4 space-y-4">
+        <div className="space-y-4 border-t border-border-subtle px-3.5 pt-3.5 pb-4">
           <Field
             id={`${prefix}-address2`}
-            label="Additional address details"
+            label="Apartment or floor"
             optional
             error={errors.addressLine2}
           >
             <Input
               name="addressLine2"
+              sizeVariant="lg"
+              maxLength={300}
+              enterKeyHint="next"
               autoComplete="shipping address-line2"
+              placeholder="e.g. Flat 4B, Lift 4"
               value={value.addressLine2 ?? ''}
-              className="text-[length:var(--text-base)] sm:text-sm"
+              className="scroll-mb-28"
               onChange={(e) => change('addressLine2', e.target.value)}
             />
           </Field>
           <Field
             id={`${prefix}-instructions`}
-            label="Delivery instructions"
+            label="Delivery note"
             optional
             error={errors.instructions}
           >
             <Textarea
               name="instructions"
+              rows={2}
+              sizeVariant="compact"
+              maxLength={500}
+              enterKeyHint="done"
+              placeholder="e.g. Call before arriving"
               value={value.instructions ?? ''}
-              className="text-[length:var(--text-base)] sm:text-sm"
+              className="scroll-mb-28"
               onChange={(e) => change('instructions', e.target.value)}
             />
           </Field>

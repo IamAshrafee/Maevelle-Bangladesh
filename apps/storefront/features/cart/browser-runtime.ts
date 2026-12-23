@@ -452,6 +452,8 @@ export const cartStore = {
   removeCoupon: (code: string) => invoke((c) => c.removeCoupon(code)),
   getCartCount: () => invoke((c) => c.getCartCount()),
   getCartSummary: () => invoke((c) => c.getCartSummary()),
+  forgetConvertedGuestCart: (cartId: string) =>
+    typeof window === 'undefined' ? undefined : instance().controller.forgetConvertedGuestCart(cartId),
   forgetSession: () => invoke((c) => c.forgetSession()),
   clearCart: (...args: Parameters<CartController['clearCart']>) =>
     invoke((c) => c.clearCart(...args)),

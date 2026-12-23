@@ -1,9 +1,11 @@
 'use client';
 import { useQuery } from '@tanstack/react-query';
-import { getCheckoutDeliveryRates } from '../delivery-api';
+import { checkoutDeliveryAreas, type CheckoutDeliveryInput } from '@maevelle/contracts';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { CheckoutDeliveryInput } from '@maevelle/contracts';
+import { getCheckoutDeliveryRates } from '../delivery-api';
+import { ActivityBar } from '@/components/ui/activity-bar';
 import { Button } from '@/components/ui/button';
+import { CheckIcon } from '@/components/ui/icons';
 import { Notice } from '@/components/ui/notice';
 import { SavedAddresses } from '@/features/account/addresses/saved-addresses';
 import { reviewActions } from '../foundation-runtime';
@@ -11,19 +13,130 @@ import type { ReviewSnapshot } from '../foundation-types';
 import { placementLocked } from '../placement-types';
 import {
   blankDelivery,
+  clearChangedDeliveryErrors,
   DeliveryFields,
+  focusFirstDeliveryError,
   validateDelivery,
   type DeliveryErrors,
 } from './delivery-fields';
+import { CheckoutStepFooter } from './checkout-step-footer';
 
-export function DeliveryPanel({ review, clock }: { review: ReviewSnapshot; clock: number }) {
+function canonicalMobile(value: string): string {
+  const compact = value.replace(/[\s()-]/g, '');
+  if (/^01\d{9}$/.test(compact)) return `+880${compact.slice(1)}`;
+  if (/^8801\d{9}$/.test(compact)) return `+${compact}`;
+  return compact;
+}
+
+function sameDeliveryDetails(
+  a: CheckoutDeliveryInput,
+  b: CheckoutDeliveryInput,
+): boolean {
+  return (
+    a.recipientName.trim() === b.recipientName.trim() &&
+    canonicalMobile(a.mobile) === canonicalMobile(b.mobile) &&
+    (a.email ?? '').trim().toLowerCase() === (b.email ?? '').trim().toLowerCase() &&
+    a.geographyNodeId === b.geographyNodeId &&
+    a.addressLine1.trim() === b.addressLine1.trim() &&
+    (a.addressLine2 ?? '').trim() === (b.addressLine2 ?? '').trim() &&
+    (a.instructions ?? '').trim() === (b.instructions ?? '').trim()
+  );
+}
+
+function deliveryAreaLabel(geographyNodeId: string): string {
+  if (geographyNodeId === checkoutDeliveryAreas.dhaka.id) return 'Inside Dhaka City';
+  if (geographyNodeId === checkoutDeliveryAreas.nationwide.id) return 'Outside Dhaka';
+  return 'Delivery area saved';
+}
+
+function draftCacheKey(partition: string | null, draftId: string | undefined): string | null {
+  if (!draftId) return null;
+  return `maevelle:checkout-delivery-draft:${partition ?? 'guest'}:${draftId}`;
+}
+
+function readCachedDelivery(key: string | null): CheckoutDeliveryInput | null {
+  if (!key || typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CheckoutDeliveryInput>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      recipientName: typeof parsed.recipientName === 'string' ? parsed.recipientName : '',
+      mobile: typeof parsed.mobile === 'string' ? parsed.mobile : '',
+      email: typeof parsed.email === 'string' ? parsed.email : null,
+      geographyNodeId: typeof parsed.geographyNodeId === 'string' ? parsed.geographyNodeId : '',
+      addressLine1: typeof parsed.addressLine1 === 'string' ? parsed.addressLine1 : '',
+      addressLine2: typeof parsed.addressLine2 === 'string' ? parsed.addressLine2 : null,
+      instructions: typeof parsed.instructions === 'string' ? parsed.instructions : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedDelivery(key: string | null, value: CheckoutDeliveryInput) {
+  if (!key || typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota or private-mode restrictions.
+  }
+}
+
+function clearCachedDelivery(key: string | null) {
+  if (!key || typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(key);
+  } catch {
+    // Ignore storage restrictions.
+  }
+}
+
+export function DeliveryPanel({
+  review,
+  clock,
+  onSaved,
+  onAreaChange,
+  onEditingChange,
+  onBack,
+  onRequireAccountStep,
+  onValueChange,
+  controlledValue,
+  transitionClass = 'checkout-step-enter',
+  stepMode = false,
+  hidePrimaryOnMobile = false,
+}: {
+  review: ReviewSnapshot;
+  clock: number;
+  onSaved?: () => void;
+  onAreaChange?: (areaId: string) => void;
+  onEditingChange?: (editing: boolean) => void;
+  onBack?: () => void;
+  onRequireAccountStep?: () => void;
+  onValueChange?: (next: CheckoutDeliveryInput) => void;
+  controlledValue?: CheckoutDeliveryInput;
+  transitionClass?: string;
+  stepMode?: boolean;
+  hidePrimaryOnMobile?: boolean;
+}) {
   const projection = review.delivery,
     confirmed = projection.confirmed,
     actions = reviewActions.delivery();
-  const [value, setValue] = useState<CheckoutDeliveryInput>(blankDelivery),
-    [dirty, setDirty] = useState(false),
+  const cacheKey = draftCacheKey(review.partition, review.draft?.id);
+  const [internalValue, setInternalValue] = useState<CheckoutDeliveryInput>(() => {
+    const cached = readCachedDelivery(cacheKey);
+    return cached ?? blankDelivery;
+  }),
+    [dirty, setDirty] = useState(() => Boolean(readCachedDelivery(cacheKey))),
+    [expanded, setExpanded] = useState(stepMode),
     [errors, setErrors] = useState<DeliveryErrors>({}),
     [localMessage, setLocalMessage] = useState('');
+  const value = controlledValue ?? internalValue;
+  const setValue = (next: CheckoutDeliveryInput) => {
+    setInternalValue(next);
+    onValueChange?.(next);
+  };
   const summary = useRef<HTMLDivElement>(null),
     formHeading = useRef<HTMLHeadingElement>(null),
     loaded = useRef('');
@@ -38,6 +151,31 @@ export function DeliveryPanel({ review, clock }: { review: ReviewSnapshot; clock
     conflict = projection.phase === 'conflict';
   const expired = review.draft?.status !== 'ACTIVE' || Date.parse(review.draft.expiresAt) <= clock;
   const locked = busy || pending || conflict || expired;
+  const isSavedAndEligible = Boolean(
+    confirmed?.delivery &&
+      confirmed.eligibility?.status === 'ELIGIBLE' &&
+      !confirmed.reviewRequired &&
+      !confirmed.configurationChanged &&
+      confirmed.savedAddress?.status !== 'CHANGED' &&
+      confirmed.savedAddress?.status !== 'REMOVED',
+  );
+  const showCollapsed =
+    !stepMode &&
+    isSavedAndEligible &&
+    !expanded &&
+    !dirty &&
+    !conflict &&
+    !pending &&
+    !projection.issue;
+
+  useEffect(() => {
+    onEditingChange?.(!showCollapsed);
+  }, [showCollapsed, onEditingChange]);
+
+  useEffect(() => {
+    onAreaChange?.(value.geographyNodeId);
+  }, [value.geographyNodeId, onAreaChange]);
+
   useEffect(
     () => () => {
       loaded.current = '';
@@ -57,10 +195,13 @@ export function DeliveryPanel({ review, clock }: { review: ReviewSnapshot; clock
     void actions.refresh().catch(() => undefined);
   }, [actions, review.draft?.id, review.draft?.revision, busy, pending, confirmed?.revision]);
   useEffect(() => {
+    if (stepMode) return;
     if (!dirty && confirmed) setValue(confirmed.delivery ?? blankDelivery);
-  }, [confirmed, dirty]);
+  }, [stepMode, confirmed, dirty]);
   function resetFromServer() {
+    clearCachedDelivery(cacheKey);
     setDirty(false);
+    setExpanded(false);
     reviewActions.deliveryEditing(false);
     setValue(confirmed?.delivery ?? blankDelivery);
     setErrors({});
@@ -81,15 +222,40 @@ export function DeliveryPanel({ review, clock }: { review: ReviewSnapshot; clock
     if (locked) return;
     const next = validateDelivery(value);
     setErrors(next);
-    if (Object.keys(next).length) {
-      setLocalMessage('Check the highlighted fields before saving.');
-      requestAnimationFrame(() => summary.current?.focus());
+    const count = Object.keys(next).length;
+    if (count) {
+      if (stepMode && (next.recipientName || next.mobile) && onRequireAccountStep) {
+        onRequireAccountStep();
+        return;
+      }
+      setLocalMessage(
+        count === 1
+          ? 'Please fix the highlighted field below.'
+          : `Please fix the ${count} highlighted fields below.`,
+      );
+      requestAnimationFrame(() => focusFirstDeliveryError('checkout-delivery', next));
+      return;
+    }
+    if (
+      stepMode &&
+      isSavedAndEligible &&
+      confirmed?.delivery &&
+      sameDeliveryDetails(value, confirmed.delivery)
+    ) {
+      clearCachedDelivery(cacheKey);
+      setDirty(false);
+      setExpanded(false);
+      reviewActions.deliveryEditing(false);
+      onSaved?.();
       return;
     }
     await action(async () => {
       await actions.save(value);
+      clearCachedDelivery(cacheKey);
       setDirty(false);
+      setExpanded(false);
       reviewActions.deliveryEditing(false);
+      onSaved?.();
     });
   }
   const deliveryRates = useQuery({
@@ -100,54 +266,121 @@ export function DeliveryPanel({ review, clock }: { review: ReviewSnapshot; clock
     gcTime: 60_000,
   });
 
+  if (showCollapsed && confirmed?.delivery) {
+    return (
+      <section
+        aria-labelledby="delivery-heading"
+        className="min-w-0 rounded-2xl border border-border-subtle bg-surface-container-lowest p-5 sm:p-6"
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div className="flex min-w-0 items-start gap-3">
+            <span
+              aria-hidden="true"
+              className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-primary-fixed/45 text-primary"
+            >
+              <CheckIcon size={13} strokeWidth="2.75" />
+            </span>
+            <div className="min-w-0 space-y-1">
+              <h2
+                id="delivery-heading"
+                className="font-serif text-headline-md font-semibold text-on-surface"
+              >
+                Delivery address
+              </h2>
+              <p className="text-body-sm font-medium text-on-surface">
+                {confirmed.delivery.recipientName} ·{' '}
+                <span className="tabular-nums text-on-surface-variant">
+                  {confirmed.delivery.mobile}
+                </span>
+              </p>
+              <p className="break-words text-body-sm text-on-surface-variant">
+                {confirmed.delivery.addressLine1}
+                {confirmed.delivery.addressLine2 ? `, ${confirmed.delivery.addressLine2}` : ''} ·{' '}
+                {deliveryAreaLabel(confirmed.delivery.geographyNodeId)}
+              </p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="shrink-0 rounded-full text-primary"
+            disabled={expired || busy}
+            onClick={() => {
+              setExpanded(true);
+              reviewActions.deliveryEditing(true);
+            }}
+          >
+            Edit
+          </Button>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section
       aria-labelledby="delivery-heading"
-      className="min-w-0 space-y-5 rounded-2xl border border-border-subtle bg-surface-container-lowest p-4 sm:p-6"
+      className={`relative min-w-0 space-y-5 overflow-hidden rounded-2xl border border-border-subtle bg-surface-container-lowest p-4 sm:p-7 ${
+        stepMode ? transitionClass : ''
+      }`}
     >
-      <header>
-        <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-primary">
-          Your destination
-        </p>
-        <h2 id="delivery-heading" className="font-serif text-2xl font-semibold">
-          Contact & delivery
-        </h2>
-        <p className="mt-2 text-sm text-on-surface-variant">
-          A few details so we can check delivery. You can continue as a guest.
-        </p>
+      <ActivityBar
+        active={projection.phase === 'loading' || projection.phase === 'saving'}
+        placement="top"
+        activeLabel={
+          projection.phase === 'saving'
+            ? 'Saving your delivery details…'
+            : 'Loading your delivery details…'
+        }
+        doneLabel="Delivery details updated."
+      />
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1.5">
+          <h2
+            id="delivery-heading"
+            className={
+              stepMode
+                ? 'font-serif text-[1.625rem] leading-[1.18] font-semibold tracking-[-0.015em] text-on-surface sm:text-[1.875rem]'
+                : 'font-serif text-headline-lg-mobile font-semibold text-on-surface sm:text-headline-lg'
+            }
+          >
+            {stepMode ? 'Delivery address' : '1. Contact & delivery'}
+          </h2>
+          <p className="text-body-sm text-on-surface-variant">
+            {stepMode
+              ? 'Choose your area and tell us where to bring your parcel.'
+              : 'Where should we deliver your order? Guest checkout is welcome.'}
+          </p>
+        </div>
+        {!stepMode && isSavedAndEligible && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="rounded-full"
+            disabled={busy || pending}
+            onClick={resetFromServer}
+          >
+            Cancel
+          </Button>
+        )}
       </header>
       {(projection.issue || localMessage) && (
-        <div
-          ref={summary}
-          tabIndex={-1}
-          role="alert"
-          className="space-y-2 rounded-xl bg-error-container p-4 text-sm text-on-error-container"
-        >
-          <p>{localMessage || projection.issue?.message}</p>
-          {Object.entries(errors).map(([key, message]) => (
-            <p key={key}>{message}</p>
-          ))}
+        <div ref={summary} tabIndex={-1} className="outline-none">
+          <Notice variant="danger" role="alert">
+            {localMessage || projection.issue?.message}
+          </Notice>
         </div>
-      )}
-      {projection.phase === 'loading' && (
-        <p role="status" className="text-sm">
-          Checking your saved delivery details…
-        </p>
-      )}
-      {projection.notice && (
-        <p role="status" className="text-sm text-primary">
-          {projection.notice}
-        </p>
       )}
       {pending && projection.phase === 'unknown' && (
         <Notice variant="warning" title="Save awaiting confirmation">
           <p>
-            The result is uncertain. Your private retry details stay only in this tab’s memory.
-            Retry the same request before making another change. After a reload, review the server’s
-            saved details and re-enter any missing edits.
+            The result is uncertain. Retry the same request before making another change.
           </p>
           <Button
-            className="mt-3"
+            className="mt-3 rounded-full"
+            size="sm"
             variant="outline"
             disabled={busy || clock < (projection.issue?.retryAt ?? 0)}
             onClick={() =>
@@ -155,21 +388,27 @@ export function DeliveryPanel({ review, clock }: { review: ReviewSnapshot; clock
                 const kind = projection.pending?.kind;
                 await actions.retry();
                 if (kind === 'delivery') {
+                  clearCachedDelivery(cacheKey);
                   setDirty(false);
+                  setExpanded(false);
                   reviewActions.deliveryEditing(false);
+                  onSaved?.();
                 }
               })
             }
           >
-            Retry same delivery request
+            {clock < (projection.issue?.retryAt ?? 0)
+              ? `Wait ${Math.max(1, Math.ceil(((projection.issue?.retryAt ?? 0) - clock) / 1000))}s`
+              : 'Retry save'}
           </Button>
         </Notice>
       )}
       {conflict && (
-        <Notice variant="warning" title="Review the latest saved details">
+        <Notice variant="warning" title="Your delivery details changed">
           {!projection.conflictReady && (
             <p>
-              The latest details could not be retrieved. Check them before choosing how to continue.
+              The latest details could not be loaded yet. Check them before choosing how to
+              continue.
             </p>
           )}
           {confirmed?.delivery ? (
@@ -180,18 +419,21 @@ export function DeliveryPanel({ review, clock }: { review: ReviewSnapshot; clock
               <p>{confirmed.delivery.addressLine1}</p>
             </div>
           ) : (
-            <p>No destination is currently saved.</p>
+            <p>No address is currently saved.</p>
           )}
-          <p className="mt-2">Your unsaved entries have not replaced these details.</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button
+              size="sm"
+              className="rounded-full"
               variant="outline"
               disabled={!projection.conflictReady}
               onClick={resetFromServer}
             >
-              Use latest saved details
+              Use latest saved
             </Button>
             <Button
+              size="sm"
+              className="rounded-full"
               variant="outline"
               disabled={!projection.conflictReady}
               onClick={() => {
@@ -199,38 +441,37 @@ export function DeliveryPanel({ review, clock }: { review: ReviewSnapshot; clock
                 formHeading.current?.focus();
               }}
             >
-              I reviewed this — keep my unsaved edits
+              Keep my edits
             </Button>
           </div>
           {!projection.conflictReady && (
-            <Button variant="outline" onClick={() => void action(actions.refresh)}>
-              Check latest delivery details
+            <Button
+              size="sm"
+              className="mt-2 rounded-full"
+              variant="outline"
+              onClick={() => void action(actions.refresh)}
+            >
+              Reload latest
             </Button>
           )}
         </Notice>
       )}
       {expired && (
-        <Notice variant="warning" title="Checkout expired">
-          Your saved details cannot be changed here. Return to the product or your bag to start a
-          new review.
+        <Notice variant="warning" title="Checkout session expired">
+          Return to your bag to start a fresh checkout.
         </Notice>
       )}
       {!pending && projection.phase === 'error' && (
         <Button
+          className="rounded-full"
+          size="sm"
           variant="outline"
           disabled={busy || clock < (projection.issue?.retryAt ?? 0)}
           onClick={() => void action(actions.refresh)}
         >
-          Check saved delivery details
-        </Button>
-      )}
-      {confirmed && !pending && !conflict && (
-        <Button
-          variant="ghost"
-          disabled={busy || expired}
-          onClick={() => void action(actions.refresh)}
-        >
-          Check delivery availability
+          {clock < (projection.issue?.retryAt ?? 0)
+            ? `Wait ${Math.max(1, Math.ceil(((projection.issue?.retryAt ?? 0) - clock) / 1000))}s`
+            : 'Retry loading address'}
         </Button>
       )}
       {confirmed?.savedAddress && confirmed.savedAddress.status !== 'CURRENT' && (
@@ -242,47 +483,46 @@ export function DeliveryPanel({ review, clock }: { review: ReviewSnapshot; clock
               : 'Selected saved address changed'
           }
         >
-          Your purchase-specific details are preserved below. Review and select the latest saved
-          address, or explicitly save the retained or edited details as a one-time destination. We
-          will not replace them automatically.
+          Your entered details are still preserved below. Confirm or update them to continue.
         </Notice>
       )}
-      {confirmed?.configurationChanged && (
-        <Notice variant="warning" title="Delivery policy changed">
-          Review the current area eligibility, then recheck your saved destination.
-        </Notice>
-      )}
-      {confirmed?.eligibility && !dirty && (
+      {confirmed?.eligibility && confirmed.eligibility.status !== 'ELIGIBLE' && !dirty && (
         <Notice
-          variant={confirmed.eligibility.status === 'ELIGIBLE' ? 'neutral' : 'warning'}
+          variant="warning"
           title={
-            confirmed.eligibility.status === 'ELIGIBLE'
-              ? confirmed.reviewRequired
-                ? 'Delivery needs review'
-                : 'Delivery area accepted'
-              : confirmed.eligibility.status === 'UNSUPPORTED_AREA'
-                ? 'This destination is currently unsupported'
-                : 'Delivery is currently unavailable'
+            confirmed.eligibility.status === 'UNSUPPORTED_AREA'
+              ? 'Delivery not available in this area'
+              : 'Delivery is currently unavailable'
           }
         >
-          {confirmed.eligibility.status === 'ELIGIBLE'
-            ? 'Review your delivery charge with the order total before placing your order.'
-            : 'Choose another supported area or contact us. Your other delivery details are still here.'}
-          {confirmed.configurationChanged &&
-            confirmed.savedAddress?.status !== 'CHANGED' &&
-            confirmed.savedAddress?.status !== 'REMOVED' && (
-              <Button
-                variant="outline"
-                className="mt-3"
-                disabled={locked || dirty}
-                onClick={() => void action(actions.revalidate)}
-              >
-                Recheck saved destination
-              </Button>
-            )}
+          Please choose another delivery area or contact our support team.
         </Notice>
       )}
-      {review.partition !== 'guest' && projection.addressesLoaded && (
+      {confirmed?.configurationChanged &&
+        confirmed.eligibility?.status === 'ELIGIBLE' &&
+        !dirty && (
+          <Notice variant="warning" title="Delivery rates updated">
+            <p>Please recheck your delivery address to continue with the latest rate.</p>
+            {confirmed.savedAddress?.status !== 'CHANGED' &&
+              confirmed.savedAddress?.status !== 'REMOVED' && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="mt-3 rounded-full"
+                  disabled={locked || dirty}
+                  onClick={() =>
+                    void action(async () => {
+                      await actions.revalidate();
+                      onSaved?.();
+                    })
+                  }
+                >
+                  Recheck address
+                </Button>
+              )}
+          </Notice>
+        )}
+      {review.partition !== 'guest' && projection.addressesLoaded && projection.addresses.length > 0 && (
         <SavedAddresses
           successKey={projection.addressOutcomeKey}
           selectedId={confirmed?.savedAddress?.id ?? null}
@@ -291,60 +531,101 @@ export function DeliveryPanel({ review, clock }: { review: ReviewSnapshot; clock
           busy={locked}
           actions={actions}
           onSelected={() => {
+            clearCachedDelivery(cacheKey);
             setDirty(false);
+            setExpanded(false);
             reviewActions.deliveryEditing(false);
             setErrors({});
             setLocalMessage('');
-            formHeading.current?.focus();
+            onSaved?.();
           }}
         />
       )}
-      <div className="border-t border-border-subtle pt-5">
+      <div className={review.partition !== 'guest' && projection.addressesLoaded && projection.addresses.length > 0 ? 'border-t border-border-subtle pt-5' : ''}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h3 ref={formHeading} tabIndex={-1} className="font-serif text-xl font-semibold">
-            {review.partition === 'guest' ? 'Your delivery details' : 'Use a one-time address'}
-          </h3>
+          {review.partition !== 'guest' && projection.addressesLoaded && projection.addresses.length > 0 ? (
+            <h3
+              ref={formHeading}
+              tabIndex={-1}
+              className="font-serif text-headline-md font-semibold text-on-surface outline-none"
+            >
+              Or enter a new address
+            </h3>
+          ) : (
+            <h3 ref={formHeading} tabIndex={-1} className="sr-only">
+              Delivery address
+            </h3>
+          )}
           {dirty && (
-            <p role="status" className="text-xs text-on-surface-variant">
-              Unsaved changes · only while this page is open
+            <p role="status" className="text-caption font-medium text-warning-foreground">
+              Unsaved changes
             </p>
           )}
         </div>
-        <form onSubmit={submit} noValidate className="space-y-5">
+        <form id="checkout-delivery-form" onSubmit={submit} noValidate className="space-y-5">
           <DeliveryFields
             prefix="checkout-delivery"
             value={value}
             errors={errors}
             showDeliveryEstimate
+            mode={stepMode ? 'delivery-only' : 'full'}
             deliveryRates={deliveryRates.data}
             disabled={busy || pending || expired}
             onChange={(next) => {
+              const remaining = clearChangedDeliveryErrors(value, next, errors);
+              writeCachedDelivery(cacheKey, next);
               setValue(next);
               setDirty(true);
               reviewActions.deliveryEditing(true);
-              setErrors({});
+              setErrors(remaining);
+              if (!Object.keys(remaining).length && localMessage) setLocalMessage('');
             }}
           />
-          <div className="flex flex-wrap gap-3">
-            <Button
-              type="submit"
-              disabled={locked}
-              loading={projection.phase === 'saving'}
-              loadingLabel="Saving delivery details"
-            >
-              Save delivery details
-            </Button>
-            {dirty && (
-              <Button variant="ghost" disabled={busy || pending} onClick={resetFromServer}>
-                Discard unsaved edits
+          {stepMode ? (
+            <CheckoutStepFooter
+              {...(onBack ? { onBack } : {})}
+              backDisabled={busy || pending}
+              hidePrimaryOnMobile={hidePrimaryOnMobile}
+              primary={
+                <Button
+                  className="min-h-12 w-full rounded-full px-8 sm:w-auto"
+                  type="submit"
+                  size="lg"
+                  disabled={locked}
+                  loading={projection.phase === 'saving'}
+                  loadingLabel="Saving address"
+                >
+                  Continue to payment
+                </Button>
+              }
+            />
+          ) : (
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <Button
+                className="min-h-12 w-full rounded-full px-8 sm:w-auto"
+                type="submit"
+                size="lg"
+                disabled={locked}
+                loading={projection.phase === 'saving'}
+                loadingLabel="Saving address"
+              >
+                Save &amp; continue
               </Button>
-            )}
-          </div>
+              {dirty && (
+                <Button
+                  className="rounded-full"
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy || pending}
+                  onClick={resetFromServer}
+                >
+                  Discard changes
+                </Button>
+              )}
+            </div>
+          )}
         </form>
       </div>
-      <p className="text-xs leading-relaxed text-on-surface-variant">
-        After saving, you can review your order and payment options.
-      </p>
     </section>
   );
 }

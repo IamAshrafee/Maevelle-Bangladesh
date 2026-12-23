@@ -10,7 +10,7 @@ interface Dependencies {
   api?: typeof orderPaymentApi;
   get(): ReviewSnapshot;
   publish(patch: Partial<OrderPaymentProjection>): void;
-  run<T>(action: (scope: QuoteScope) => Promise<T>): Promise<T>;
+  run<T>(action: (scope: QuoteScope) => Promise<T>, wait?: boolean): Promise<T>;
   now(): number;
   uuid(): string;
 }
@@ -183,15 +183,27 @@ export function createOrderPaymentWorkflow(d: Dependencies) {
             ),
           });
         }
-      }),
+      }, true),
 
     submit: (input: SubmitCheckoutPaymentClaimDto) =>
       d.run(async (scope) => {
         const p = projection();
         if (p.phase === 'submitting' || d.now() < (p.issue?.retryAt ?? 0)) return;
 
-        const trimmedTrx = input.transactionId.trim();
-        if (!/^[A-Za-z0-9-]{4,128}$/.test(trimmedTrx)) {
+        const trimmedTrx = input.transactionId?.trim() || undefined;
+        const trimmedMobile = input.sendingMobile?.trim() || undefined;
+        if (!trimmedTrx && !trimmedMobile) {
+          d.publish({
+            issue: {
+              code: 'INVALID_REQUEST',
+              message: 'Enter your Transaction ID (preferred) or your sending mobile number.',
+              retryable: false,
+              retryAt: d.now(),
+            },
+          });
+          return;
+        }
+        if (trimmedTrx !== undefined && !/^[A-Za-z0-9-]{4,128}$/.test(trimmedTrx)) {
           d.publish({
             issue: {
               code: 'INVALID_REQUEST',
@@ -203,7 +215,7 @@ export function createOrderPaymentWorkflow(d: Dependencies) {
           return;
         }
 
-        if (input.sendingMobile !== undefined && !/^01[3-9][0-9]{8}$/.test(input.sendingMobile)) {
+        if (trimmedMobile !== undefined && !/^01[3-9][0-9]{8}$/.test(trimmedMobile)) {
           d.publish({
             issue: {
               code: 'INVALID_REQUEST',
@@ -220,8 +232,8 @@ export function createOrderPaymentWorkflow(d: Dependencies) {
           owner: Object.freeze({ ...scope.owner }),
           key: d.uuid(),
           body: Object.freeze({
-            transactionId: trimmedTrx,
-            ...(input.sendingMobile ? { sendingMobile: input.sendingMobile } : {}),
+            ...(trimmedTrx ? { transactionId: trimmedTrx } : {}),
+            ...(trimmedMobile ? { sendingMobile: trimmedMobile } : {}),
           }),
           createdAt: d.now(),
         });

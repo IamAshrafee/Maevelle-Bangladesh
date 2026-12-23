@@ -6,7 +6,9 @@ import { Input } from '@/components/ui/input';
 import { Field } from '@/components/ui/field';
 import {
   blankDelivery,
+  clearChangedDeliveryErrors,
   DeliveryFields,
+  focusFirstDeliveryError,
   validateDelivery,
   type DeliveryErrors,
 } from '@/features/checkout/components/delivery-fields';
@@ -46,9 +48,14 @@ export function AddressEditor({
     const next = validateDelivery(value);
     setErrors(next);
     setMessage('');
-    if (Object.keys(next).length) {
-      setMessage('Check the highlighted fields.');
-      requestAnimationFrame(() => summary.current?.focus());
+    const count = Object.keys(next).length;
+    if (count) {
+      setMessage(
+        count === 1
+          ? 'Please fix the highlighted field below.'
+          : `Please fix the ${count} highlighted fields below.`,
+      );
+      requestAnimationFrame(() => focusFirstDeliveryError(prefix, next));
       return;
     }
     try {
@@ -105,7 +112,12 @@ export function AddressEditor({
           disabled={busy}
           allowAreaSearch
           savedAreaName={address?.geographyName ?? undefined}
-          onChange={(next) => setValue((old) => ({ ...old, ...next }))}
+          onChange={(next) => {
+            const remaining = clearChangedDeliveryErrors(value, next, errors);
+            setValue((old) => ({ ...old, ...next }));
+            setErrors(remaining);
+            if (!Object.keys(remaining).length && message) setMessage('');
+          }}
         />
         <Field id={`${prefix}-label`} label="Address label" optional>
           <Input

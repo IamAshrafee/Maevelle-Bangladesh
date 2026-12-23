@@ -41,8 +41,8 @@ describe('full bag mobile states', () => {
       issue: { code: 'NETWORK_UNAVAILABLE', message: 'Try again', recovery: 'refresh', retryAt: 0 },
     };
     const html = renderToStaticMarkup(<CartPageView />);
-    expect(html).toContain('Couldn&#x27;t load your bag right now.');
-    expect(html).toContain('Review bag message');
+    expect(html).toContain('Your shopping bag needs a quick check');
+    expect(html).toContain('Check bag again');
     expect(html).not.toContain('Your bag is empty.');
   });
 

@@ -151,10 +151,10 @@ describe('Phase 05A placement protocol and confirmation UI', () => {
 
   it('shows the blocked review without a place-order button, total due or transfer controls', () => {
     const markup = renderToStaticMarkup(
-      <PlacementPanel review={EMPTY_REVIEW} clock={Date.now()} />,
+      <PlacementPanel review={EMPTY_REVIEW} clock={Date.now()} methods={['COD']} />,
     );
-    expect(markup).toContain('Review your order summary');
-    expect(markup).not.toMatch(/Place order|Final payable|Transaction ID|receiving number/);
+    expect(markup).toContain('Save your delivery address above');
+    expect(markup).not.toMatch(/Place order|Total payable|Transaction ID|receiving number/);
   });
 
   it.each([
@@ -163,24 +163,24 @@ describe('Phase 05A placement protocol and confirmation UI', () => {
       'BKASH_MANUAL',
       'PAYMENT_PENDING',
       'PENDING',
-      'Reported outstanding balance',
+      'Amount due',
       'Awaiting payment verification',
     ],
     [
       'NAGAD_MANUAL',
       'PARTIALLY_PAID',
       'CONFIRMED',
-      'Reported outstanding balance',
+      'Amount due',
       'Partially paid',
     ],
     [
       'BKASH_MANUAL',
       'EXPIRED',
       'PENDING',
-      'Reported outstanding balance',
+      'Amount due',
       'Payment window expired',
     ],
-    ['COD', 'CANCELLED', 'CANCELLED', 'Reported outstanding balance', 'Payment cancelled'],
+    ['COD', 'CANCELLED', 'CANCELLED', 'Amount due', 'Payment cancelled'],
   ] as const)(
     'renders %s %s separately from the original order total',
     (method, payment, status, label, display) => {
@@ -198,7 +198,7 @@ describe('Phase 05A placement protocol and confirmation UI', () => {
         <PlacementConfirmation review={review} clock={Date.now()} />,
       );
       expect(markup).toContain('ORD-2026-001');
-      expect(markup).toContain('Original order total');
+      expect(markup).toContain('Order total');
       expect(markup).toContain('৳100');
       expect(markup).toContain('৳60');
       expect(markup).toContain(label);
