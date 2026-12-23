@@ -158,6 +158,8 @@ export function registerPaymentOperationsRoutes(
           {
             submissionMinutes: Type.Integer({ minimum: 15, maximum: 10080 }),
             reviewMinutes: Type.Integer({ minimum: 1, maximum: 10080 }),
+            approveImmediately: Type.Optional(Type.Boolean()),
+            approvalReference: Type.Optional(Type.String({ minLength: 1, maxLength: 512 })),
           },
           { additionalProperties: false },
         ),
@@ -173,7 +175,12 @@ export function registerPaymentOperationsRoutes(
         return reply.code(201).send({
           data: await proposePaymentOperatingPolicy(database.db, {
             ...c,
-            ...(request.body as { submissionMinutes: number; reviewMinutes: number }),
+            ...(request.body as {
+              submissionMinutes: number;
+              reviewMinutes: number;
+              approveImmediately?: boolean;
+              approvalReference?: string;
+            }),
           }),
         });
       } catch (e) {
@@ -250,18 +257,26 @@ export function registerPaymentOperationsRoutes(
           {
             provider: Type.Union([Type.Literal('BKASH'), Type.Literal('NAGAD')]),
             accountType: Type.Union([
+              Type.Literal('PERSONAL'),
               Type.Literal('PERSONAL_RETAIL_ACCOUNT'),
               Type.Literal('MERCHANT'),
+              Type.Literal('AGENT'),
             ]),
             receivingNumber: Type.String({ pattern: '^01[3-9][0-9]{8}$' }),
             recipientName: Type.String({ minLength: 1, maxLength: 160 }),
-            transferAction: Type.Union([
-              Type.Literal('MERCHANT_PAYMENT'),
-              Type.Literal('PAYMENT_QR'),
-              Type.Literal('UNVERIFIED'),
-            ]),
-            instructions: Type.String({ minLength: 1, maxLength: 1000 }),
+            transferAction: Type.Optional(
+              Type.Union([
+                Type.Literal('SEND_MONEY'),
+                Type.Literal('MERCHANT_PAYMENT'),
+                Type.Literal('PAYMENT_QR'),
+                Type.Literal('CASH_OUT'),
+                Type.Literal('UNVERIFIED'),
+              ]),
+            ),
+            instructions: Type.Optional(Type.String({ minLength: 1, maxLength: 1000 })),
             financialAccountId: uuid,
+            approveImmediately: Type.Optional(Type.Boolean()),
+            approvalNote: Type.Optional(Type.String({ minLength: 1, maxLength: 512 })),
           },
           { additionalProperties: false },
         ),

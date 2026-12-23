@@ -1,4 +1,5 @@
 export * from './checkout-delivery.js';
+export * from './mfs-accounts.js';
 export * from './checkout.js';
 export * from './finance-safety.js';
 /** Explicit transport DTOs shared by API clients; domain entities stay private to their owners. */
@@ -6,6 +7,7 @@ import type { ShopperQueueCounts } from './shopper-support.js';
 import type { PublicAnnouncementDto } from './announcements.js';
 import type { CustomerLifecycleStageDto } from './crm.js';
 import type { VerifiedReceiptDto } from './checkout-payment.js';
+import type { CheckoutPlacementMethod } from './checkout-placement.js';
 
 export * from './messaging/index.js';
 export * from './pricing.js';
@@ -5249,6 +5251,53 @@ export interface MediaModuleSettingsDto {
 export interface CheckoutOrderControlDto {
   readonly paused: boolean;
   readonly releaseStatus: 'BLOCKED' | 'READY';
+}
+
+export interface CheckoutAreaDiagnosticDto {
+  readonly area: 'dhaka' | 'nationwide';
+  readonly label: string;
+  readonly status: 'READY' | 'MISSING_RULE' | 'UNVERIFIED_RULE' | 'DELIVERY_METHOD_MISSING' | 'POLICY_MISMATCH';
+  readonly ruleId?: string;
+  readonly ruleName?: string;
+  readonly revision?: string;
+  readonly amount?: string;
+  readonly currency?: string;
+  readonly shadowedByUnverifiedRule?: string;
+}
+
+export interface CheckoutMethodDiagnosticDto {
+  readonly method: CheckoutPlacementMethod;
+  readonly enabled: boolean;
+  readonly inPolicy: boolean;
+  readonly ready: boolean;
+  readonly reason: 'READY' | 'NOT_IN_POLICY' | 'DISABLED' | 'NO_MATCHING_AREA' | 'SETUP_REQUIRED';
+}
+
+export interface CheckoutReadinessDiagnosticsDto {
+  readonly paused: boolean;
+  readonly releaseStatus: 'BLOCKED' | 'READY';
+  readonly policy: {
+    readonly status:
+      | 'ACTIVE'
+      | 'MISSING'
+      | 'INVALID_JSON'
+      | 'INVALID_SCHEMA'
+      | 'CODE_MISMATCH'
+      | 'ORG_MISMATCH'
+      | 'EXPIRED'
+      | 'NOT_YET_EFFECTIVE'
+      | 'NO_METHODS';
+    readonly version?: string;
+    readonly expiresAt?: string;
+    readonly configuredMethods: readonly CheckoutPlacementMethod[];
+    readonly expectedOrganizationId: string;
+    readonly expectedStorefrontCode: string;
+  };
+  readonly homeDelivery: {
+    readonly status: 'ACTIVE' | 'HIDDEN' | 'DISABLED' | 'MISSING';
+  };
+  readonly areas: readonly CheckoutAreaDiagnosticDto[];
+  readonly paymentMethods: readonly CheckoutMethodDiagnosticDto[];
 }
 
 export interface ChangeCheckoutOrderPauseDto {

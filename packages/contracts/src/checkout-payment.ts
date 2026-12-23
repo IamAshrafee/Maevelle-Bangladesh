@@ -1,3 +1,4 @@
+import type { MfsAccountType, MfsProvider, MfsTransferAction } from './mfs-accounts.js';
 /** A claim is customer testimony. Only independently checked receipts establish money. */
 export type CheckoutPaymentMethod = 'COD' | 'BKASH_MANUAL' | 'NAGAD_MANUAL';
 export interface CheckoutPaymentMethodStatusDto {
@@ -8,13 +9,15 @@ export interface CheckoutPaymentMethodStatusDto {
   readonly deliveryAreas: readonly ('dhaka' | 'nationwide')[];
   readonly wallet?: {
     readonly receivingNumberEnding: string;
+    readonly accountType?: MfsAccountType;
+    readonly transferAction?: MfsTransferAction;
     readonly submissionMinutes: number;
     readonly reviewMinutes: number;
   };
   readonly reason: 'ORDERS_PAUSED' | 'METHOD_DISABLED' | 'SETUP_REQUIRED' | null;
 }
 export interface ManualPaymentClaimDto {
-  readonly transactionId: string;
+  readonly transactionId?: string;
   readonly sendingMobile?: string;
 }
 export interface IndependentReceiptEvidenceDto {
@@ -27,15 +30,22 @@ export interface IndependentReceiptEvidenceDto {
   readonly financialAccountId: string;
 }
 export interface ReceivingDestinationInputDto {
-  readonly provider: 'BKASH' | 'NAGAD';
-  readonly accountType: 'PERSONAL_RETAIL_ACCOUNT' | 'MERCHANT';
+  readonly provider: MfsProvider;
+  readonly accountType: MfsAccountType;
   readonly receivingNumber: string;
   readonly recipientName: string;
-  readonly transferAction: 'MERCHANT_PAYMENT' | 'PAYMENT_QR' | 'UNVERIFIED';
-  readonly instructions: string;
+  /** Optional: server automatically derives transferAction from accountType when omitted. */
+  readonly transferAction?: MfsTransferAction;
+  /** Optional: server automatically generates customer instructions from provider + accountType. */
+  readonly instructions?: string;
   readonly financialAccountId: string;
+  /** Optional solo-owner convenience: atomically approve the destination in the same step. */
+  readonly approveImmediately?: boolean;
+  readonly approvalNote?: string;
 }
 export interface ReceivingDestinationDto extends ReceivingDestinationInputDto {
+  readonly transferAction: MfsTransferAction;
+  readonly instructions: string;
   readonly id: string;
   readonly revision: string;
   readonly currency: 'BDT';
@@ -70,6 +80,8 @@ export interface PaymentClaimRowDto {
   readonly orderNumber: string;
   readonly methodName: string;
   readonly customerReference: string;
+  readonly referenceKind?: 'TRANSACTION_ID' | 'SENDER_MOBILE';
+  readonly payerReference?: string | null;
   readonly expectedAmount: string;
   readonly reviewState: string;
   readonly submittedAt: string;
@@ -84,6 +96,8 @@ export interface PaymentClaimWorkspaceDto {
   readonly orderNumber: string;
   readonly methodName: string;
   readonly customerReference: string;
+  readonly referenceKind?: 'TRANSACTION_ID' | 'SENDER_MOBILE';
+  readonly payerReference?: string | null;
   readonly expectedAmount: string;
   readonly status: string;
   readonly reviewState: string;

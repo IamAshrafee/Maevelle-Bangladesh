@@ -80,15 +80,29 @@ export function registerCheckoutRoutes(
     registerCheckoutQuoteRoutes(checkout, database, config, resolveShopper);
     registerCheckoutPlacementRoutes(checkout, database, config, resolveShopper, commerce);
     checkout.get('/storefront/v1/checkout/availability', async () => {
-      if (!commerce.reviewEnabled()) return { data: { methods: [] } };
+      if (!commerce.reviewEnabled()) return { data: { methods: [], methodDetails: [] } };
       const store = await resolveStorefrontContext(database.db, config.storefrontOrganizationCode);
-      const methods =
-        store?.currency === 'BDT' &&
-        (await isOperationalControlEnabled(database.db, store.organizationId, 'checkout_enabled'))
-          ? await (commerce.readyMethods?.(database.db, store.organizationId) ??
-              commerce.methods(store.organizationId))
-          : [];
-      const data: CheckoutAvailabilityDto = { methods };
+      if (
+        store?.currency !== 'BDT' ||
+        !(await isOperationalControlEnabled(database.db, store.organizationId, 'checkout_enabled'))
+      ) {
+        return { data: { methods: [], methodDetails: [] } };
+      }
+      const methods = await (commerce.readyMethods?.(database.db, store.organizationId) ??
+        commerce.methods(store.organizationId));
+      const configs = await commerce.methodConfigurations?.(database.db, store.organizationId);
+      const methodDetails = methods.map((method) => {
+        const cfg = configs?.get(method);
+        return {
+          method,
+          ...(cfg?.accountType ? { accountType: cfg.accountType } : {}),
+          ...(cfg?.transferAction ? { transferAction: cfg.transferAction } : {}),
+          ...(cfg?.paymentWindowMinutes !== undefined
+            ? { paymentWindowMinutes: cfg.paymentWindowMinutes }
+            : {}),
+        };
+      });
+      const data: CheckoutAvailabilityDto = { methods, methodDetails };
       return { data };
     });
     checkout.post(

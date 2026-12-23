@@ -332,3 +332,47 @@ it('actual shopper A/B/logout/invalid-session/mapping-failure never attaches or 
   );
   expect(rows.rows[0]).toEqual({ owner_account_id: null, quantity: 0 });
 });
+
+it('clears a genuinely converted guest cart cookie cleanly without false 401 while keeping mutations locked', async () => {
+  const converted = await guest();
+  const slotName = `maevelle_cart_${converted.cart.id.replaceAll('-', '')}`;
+  await sql`update cart.carts set status='CONVERTED', updated_at=clock_timestamp() where id=${converted.cart.id}`.execute(
+    isolated.database.db,
+  );
+  const current = await read(converted.cookie);
+  expect(current.statusCode).toBe(404);
+  expect(current.json().error.code).toBe('NOT_FOUND');
+  expect(String(current.headers['set-cookie'])).toContain(`${slotName}=;`);
+  expect(String(current.headers['set-cookie'])).toContain('Max-Age=0');
+
+  const recreated = await app.inject({
+    method: 'POST',
+    url: '/storefront/v1/carts',
+    headers: headers(converted.cookie),
+    payload: {},
+  });
+  expect(recreated.statusCode).toBe(201);
+  const cookies = Array.isArray(recreated.headers['set-cookie'])
+    ? recreated.headers['set-cookie'].join(';')
+    : String(recreated.headers['set-cookie']);
+  expect(cookies).toContain(`${slotName}=;`);
+  expect(cookies).toContain('Max-Age=0');
+
+  const mutation = await app.inject({
+    method: 'POST',
+    url: '/storefront/v1/carts/current/lines',
+    headers: {
+      ...headers(converted.cookie),
+      'idempotency-key': crypto.randomUUID(),
+      'x-cart-context': converted.cart.ownerContext,
+    },
+    payload: {
+      version: '1',
+      ownerContext: converted.cart.ownerContext,
+      variantId: fixture.variantId,
+      quantity: '1',
+    },
+  });
+  expect(mutation.statusCode).toBe(401);
+  expect(mutation.json().error.code).toBe('SESSION_EXPIRED');
+});

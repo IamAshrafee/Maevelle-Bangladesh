@@ -83,14 +83,49 @@ export async function finish(
     where id=${receiptId}`.execute(tx);
 }
 async function capacity(tx: Transaction<DatabaseSchema>, owner: CheckoutAuthority) {
+  const ownerFilter =
+    owner.kind === 'GUEST'
+      ? sql`guest_session_id=${owner.sessionId}`
+      : sql`owner_account_id=${owner.accountId}`;
   const rows = await sql<{
     count: number;
   }>`select count(*)::integer count from orders.checkout_drafts
     where organization_id=${owner.organizationId} and status='ACTIVE' and expires_at>clock_timestamp()
-      and ${owner.kind === 'GUEST' ? sql`guest_session_id=${owner.sessionId}` : sql`owner_account_id=${owner.accountId}`}`.execute(
-    tx,
-  );
-  if (rows.rows[0]!.count >= 8)
+      and ${ownerFilter}`.execute(tx);
+  const overflow = rows.rows[0]!.count - 7;
+  if (overflow <= 0) return;
+  // Shoppers often bounce between Bag, Product, and Checkout; retire the oldest unplaced
+  // drafts instead of permanently locking them out behind the 8-draft cap.
+  const retired = await sql<{ id: string }>`
+    with oldest as (
+      select d.id
+      from orders.checkout_drafts d
+      where d.organization_id=${owner.organizationId}
+        and d.status='ACTIVE'
+        and d.expires_at>clock_timestamp()
+        and ${owner.kind === 'GUEST' ? sql`d.guest_session_id=${owner.sessionId}` : sql`d.owner_account_id=${owner.accountId}`}
+        and not exists (
+          select 1 from orders.checkout_placements p
+          where p.organization_id=d.organization_id and p.draft_id=d.id
+        )
+      order by d.updated_at asc, d.id asc
+      limit ${overflow}
+      for update
+    )
+    update orders.checkout_drafts d
+    set status='ABANDONED', revision=d.revision+1, updated_at=clock_timestamp()
+    from oldest
+    where d.organization_id=${owner.organizationId} and d.id=oldest.id
+    returning d.id`.execute(tx);
+  for (const row of retired.rows) {
+    await audit(tx, owner, row.id, 'abandoned');
+  }
+  const remaining = await sql<{
+    count: number;
+  }>`select count(*)::integer count from orders.checkout_drafts
+    where organization_id=${owner.organizationId} and status='ACTIVE' and expires_at>clock_timestamp()
+      and ${ownerFilter}`.execute(tx);
+  if (remaining.rows[0]!.count >= 8)
     throw new CheckoutError(
       'DRAFT_LIMIT',
       'Resolve existing Checkout drafts before starting another.',

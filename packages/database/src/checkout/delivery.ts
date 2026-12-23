@@ -17,6 +17,7 @@ import { CheckoutError, type CheckoutAuthority, type DraftRow } from './types.js
 interface DeliveryRow {
   recipient_name: string;
   mobile: string;
+  email: string | null;
   geography_node_id: string;
   address_line_1: string;
   address_line_2: string | null;
@@ -96,6 +97,7 @@ export async function checkoutDeliveryInTransaction(
       ? {
           recipientName: d.recipient_name,
           mobile: d.mobile,
+          ...(d.email ? { email: d.email } : {}),
           geographyNodeId: d.geography_node_id,
           countryCode: 'BD',
           addressLine1: d.address_line_1,
@@ -199,11 +201,45 @@ export async function updateCheckoutDelivery(
         eligible.status,
         'Delivery is unavailable for this area. Choose another area or contact support.',
       );
-    await sql`insert into orders.checkout_draft_delivery(organization_id,draft_id,recipient_name,mobile,geography_node_id,country_code,address_line_1,address_line_2,instructions,
+    const existing = (
+      await sql<{
+        recipient_name: string;
+        mobile: string;
+        email: string | null;
+        geography_node_id: string;
+        address_line_1: string;
+        address_line_2: string | null;
+        instructions: string | null;
+        saved_address_id: string | null;
+        saved_address_revision: string | null;
+        configuration_revision: string;
+      }>`select recipient_name,mobile,email,geography_node_id,address_line_1,address_line_2,instructions,
+        saved_address_id,saved_address_revision::text,configuration_revision
+        from orders.checkout_draft_delivery where organization_id=${owner.organizationId} and draft_id=${id}`.execute(
+        tx,
+      )
+    ).rows[0];
+    const unchanged =
+      existing &&
+      existing.recipient_name === delivery.recipientName &&
+      existing.mobile === delivery.mobile &&
+      (existing.email ?? null) === (delivery.email ?? null) &&
+      existing.geography_node_id === delivery.geographyNodeId &&
+      existing.address_line_1 === delivery.addressLine1 &&
+      (existing.address_line_2 ?? null) === (delivery.addressLine2 ?? null) &&
+      (existing.instructions ?? null) === (delivery.instructions ?? null) &&
+      (existing.saved_address_id ?? null) === (addressId ?? null) &&
+      (existing.saved_address_revision ?? null) === (addressRevision ?? null) &&
+      existing.configuration_revision === eligible.configurationRevision;
+    if (unchanged) {
+      await finish(tx, record.id, id);
+      return checkoutDeliveryInTransaction(tx, row);
+    }
+    await sql`insert into orders.checkout_draft_delivery(organization_id,draft_id,recipient_name,mobile,email,geography_node_id,country_code,address_line_1,address_line_2,instructions,
       saved_address_id,saved_customer_id,saved_address_revision,configuration_revision)
-      values(${owner.organizationId},${id},${delivery.recipientName},${delivery.mobile},${delivery.geographyNodeId},'BD',${delivery.addressLine1},${delivery.addressLine2 ?? null},${delivery.instructions ?? null},
+      values(${owner.organizationId},${id},${delivery.recipientName},${delivery.mobile},${delivery.email ?? null},${delivery.geographyNodeId},'BD',${delivery.addressLine1},${delivery.addressLine2 ?? null},${delivery.instructions ?? null},
         ${addressId},${addressId && owner.kind === 'ACCOUNT' ? owner.customerId : null},${addressRevision}::bigint,${eligible.configurationRevision})
-      on conflict(draft_id) do update set recipient_name=excluded.recipient_name,mobile=excluded.mobile,geography_node_id=excluded.geography_node_id,
+      on conflict(draft_id) do update set recipient_name=excluded.recipient_name,mobile=excluded.mobile,email=excluded.email,geography_node_id=excluded.geography_node_id,
         address_line_1=excluded.address_line_1,address_line_2=excluded.address_line_2,instructions=excluded.instructions,
         saved_address_id=excluded.saved_address_id,saved_customer_id=excluded.saved_customer_id,saved_address_revision=excluded.saved_address_revision,configuration_revision=excluded.configuration_revision`.execute(
       tx,

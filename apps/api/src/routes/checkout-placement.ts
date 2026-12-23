@@ -64,12 +64,14 @@ export function registerCheckoutPlacementRoutes(
   const context = async (request: FastifyRequest, source: boolean) => {
     const { owner } = await checkoutRequestContext(database, config, request, resolveShopper);
     const draftId = (request.params as { id: string }).id.toLowerCase();
+    let cartId: string | undefined;
     let cartToken: string | undefined;
     if (source && owner.kind === 'GUEST') {
       const draft = await getCheckoutDraft(database.db, owner, draftId);
       if (draft.source.kind === 'CART') {
+        cartId = draft.source.cartId.toLowerCase();
         const secure = config.nodeEnv === 'production';
-        const name = `${guestCookiePrefix(secure)}${draft.source.cartId.replaceAll('-', '')}`;
+        const name = `${guestCookiePrefix(secure)}${cartId.replaceAll('-', '')}`;
         const candidates = (request.headers.cookie ?? '')
           .split(';')
           .map((pair) => pair.trim())
@@ -81,7 +83,7 @@ export function registerCheckoutPlacementRoutes(
           cartToken = candidate;
       }
     }
-    return { owner, draftId, cartToken };
+    return { owner, draftId, cartId, cartToken };
   };
   app.post(
     '/storefront/v1/checkouts/:id/final-terms',
@@ -123,12 +125,18 @@ export function registerCheckoutPlacementRoutes(
       );
       if (result.kind === 'COMMITTED' && cmd.owner.kind === 'GUEST') {
         const secure = config.nodeEnv === 'production';
+        const secureAttr = secure ? '; Secure' : '';
         const name = grantCookieName(cmd.draftId, secure);
         const grant = checkoutGuestOrderCredential(cmd.owner, cmd.draftId, result.receipt.orderId);
-        reply.header(
-          'set-cookie',
-          `${name}=${grant}; Path=/; HttpOnly; SameSite=Lax; Max-Age=3600${secure ? '; Secure' : ''}`,
-        );
+        const cookies = [`${name}=${grant}; Path=/; HttpOnly; SameSite=Lax; Max-Age=3600${secureAttr}`];
+        // Clear the converted guest Cart cookie immediately so the customer never
+        // hits a false 401 session error when browsing or starting a new bag.
+        if (cmd.cartId && cmd.cartToken) {
+          cookies.push(
+            `${guestCookiePrefix(secure)}${cmd.cartId.replaceAll('-', '')}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureAttr}`,
+          );
+        }
+        reply.header('set-cookie', cookies.length === 1 ? cookies[0]! : cookies);
       }
       const data =
         result.kind === 'COMMITTED'
@@ -174,7 +182,7 @@ export function registerCheckoutPlacementRoutes(
   );
 
   const claim = {
-    transactionId: Type.String({ minLength: 4, maxLength: 128 }),
+    transactionId: Type.Optional(Type.String({ minLength: 4, maxLength: 128 })),
     sendingMobile: Type.Optional(Type.String({ pattern: '^01[3-9][0-9]{8}$' })),
   };
   app.post(
@@ -184,15 +192,21 @@ export function registerCheckoutPlacementRoutes(
       schema: { params, body: Type.Object(claim, { additionalProperties: false }) },
       preValidation: async (request) => {
         strictBody(request, Object.keys(claim));
-        if (
-          Object.values(request.body as Record<string, unknown>).some(
-            (value) => typeof value !== 'string',
-          )
-        )
+        const body = request.body as Record<string, unknown>;
+        if (Object.values(body).some((value) => value !== undefined && typeof value !== 'string'))
           throw new CheckoutRequestError(
             'INVALID_REQUEST',
             400,
             'Payment claim fields must be strings.',
+          );
+        const hasTx = typeof body.transactionId === 'string' && body.transactionId.trim().length > 0;
+        const hasMobile =
+          typeof body.sendingMobile === 'string' && body.sendingMobile.trim().length > 0;
+        if (!hasTx && !hasMobile)
+          throw new CheckoutRequestError(
+            'INVALID_REQUEST',
+            400,
+            'Enter your Transaction ID (preferred) or your sending mobile number.',
           );
       },
     },

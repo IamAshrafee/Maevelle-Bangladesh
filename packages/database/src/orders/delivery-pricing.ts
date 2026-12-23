@@ -121,6 +121,7 @@ export async function quoteForCheckout(
 
 export interface DeliveryPricingRuleRecord {
   readonly checkout_serviceability: 'UNVERIFIED' | 'SUPPORTED' | 'UNSUPPORTED';
+  readonly allowed_payment_methods: readonly ('COD' | 'BKASH_MANUAL' | 'NAGAD_MANUAL')[];
   readonly id: string;
   readonly name: string;
   readonly country_code: string;
@@ -148,12 +149,32 @@ export interface DeliveryQuoteSimulationResult {
   readonly reason?: string;
 }
 
+const validPaymentMethods = ['COD', 'BKASH_MANUAL', 'NAGAD_MANUAL'] as const;
+type AllowedPaymentMethod = (typeof validPaymentMethods)[number];
+
+function normalizeAllowedPaymentMethods(
+  methods: readonly string[] | undefined,
+): readonly AllowedPaymentMethod[] | null {
+  if (!methods) return null;
+  const unique = Array.from(new Set(methods)).filter((m): m is AllowedPaymentMethod =>
+    (validPaymentMethods as readonly string[]).includes(m),
+  );
+  if (unique.length === 0 || unique.length !== Array.from(new Set(methods)).length) {
+    throw new OrderDomainError(
+      'VALIDATION_FAILED',
+      'Select at least one supported checkout payment method.',
+    );
+  }
+  return unique;
+}
+
 export async function listDeliveryPricingRules(
   db: Kysely<DatabaseSchema>,
   organizationId: string,
 ): Promise<readonly DeliveryPricingRuleRecord[]> {
   const result = await sql<{
     checkout_serviceability: 'UNVERIFIED' | 'SUPPORTED' | 'UNSUPPORTED';
+    allowed_payment_methods: readonly AllowedPaymentMethod[];
     id: string;
     name: string;
     country_code: string;
@@ -171,6 +192,7 @@ export async function listDeliveryPricingRules(
   }>`
     select
       rule.checkout_serviceability,
+      rule.allowed_payment_methods,
       rule.id,
       rule.name,
       rule.country_code,
@@ -257,8 +279,11 @@ export async function createDeliveryPricingRule(
     currency: string;
     priority?: number;
     checkoutServiceability?: 'UNVERIFIED' | 'SUPPORTED' | 'UNSUPPORTED';
+    allowedPaymentMethods?: readonly AllowedPaymentMethod[];
   },
 ) {
+  const allowedMethods =
+    normalizeAllowedPaymentMethods(input.allowedPaymentMethods) ?? validPaymentMethods;
   if (
     !input.name.trim() ||
     !/^[A-Z]{2}$/.test(input.countryCode) ||
@@ -297,8 +322,8 @@ export async function createDeliveryPricingRule(
         'An active delivery rule already covers this area, currency, and priority. Edit the existing rule to change its rate.',
       );
     const result = await sql<{ id: string; version: string }>`
-      insert into orders.delivery_pricing_rules (organization_id,name,country_code,geography_node_id,flat_amount,currency_code,priority,checkout_serviceability)
-      values (${input.organizationId},${input.name.trim()},${input.countryCode},${input.geographyNodeId ?? null},${input.flatAmount}::numeric,${input.currency},${input.priority ?? 0},${input.checkoutServiceability ?? 'UNVERIFIED'})
+      insert into orders.delivery_pricing_rules (organization_id,name,country_code,geography_node_id,flat_amount,currency_code,priority,checkout_serviceability,allowed_payment_methods)
+      values (${input.organizationId},${input.name.trim()},${input.countryCode},${input.geographyNodeId ?? null},${input.flatAmount}::numeric,${input.currency},${input.priority ?? 0},${input.checkoutServiceability ?? 'UNVERIFIED'},${sql.raw(`ARRAY[${allowedMethods.map((m) => `'${m}'`).join(',')}]::text[]`)})
       returning id,version::text
     `.execute(transaction);
     await appendAuditEvent(transaction, {
@@ -334,8 +359,10 @@ export async function updateDeliveryPricingRule(
     priority: number;
     status: 'ACTIVE' | 'INACTIVE';
     checkoutServiceability?: 'UNVERIFIED' | 'SUPPORTED' | 'UNSUPPORTED';
+    allowedPaymentMethods?: readonly AllowedPaymentMethod[];
   },
 ) {
+  const allowedMethods = normalizeAllowedPaymentMethods(input.allowedPaymentMethods);
   if (
     !input.name.trim() ||
     !/^[A-Z]{2}$/.test(input.countryCode) ||
@@ -380,6 +407,7 @@ export async function updateDeliveryPricingRule(
       set name=${input.name.trim()},country_code=${input.countryCode},geography_node_id=${input.geographyNodeId ?? null},
           flat_amount=${input.flatAmount}::numeric,currency_code=${input.currency},priority=${input.priority},status=${input.status},
           checkout_serviceability=coalesce(${input.checkoutServiceability ?? null},checkout_serviceability),
+          allowed_payment_methods=${allowedMethods ? sql.raw(`ARRAY[${allowedMethods.map((m) => `'${m}'`).join(',')}]::text[]`) : sql`allowed_payment_methods`},
           version=version+1,updated_at=now()
       where organization_id=${input.organizationId} and id=${input.ruleId} and version=${input.expectedVersion}
       returning version::text

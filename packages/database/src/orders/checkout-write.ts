@@ -41,10 +41,15 @@ export async function writeCheckoutOrder(
     )
   ).rows[0]!.id;
   await fault?.('order');
-  await sql`insert into orders.order_customer_snapshots(order_id,organization_id,customer_id,display_name,phone,normalized_phone)
-    values(${orderId},${org},${customerId},${d.recipientName},${d.mobile},${normalizeCustomerPhone(d.mobile)})`.execute(
-    tx,
-  );
+  await sql`insert into orders.order_customer_snapshots(order_id,organization_id,customer_id,display_name,phone,normalized_phone,email)
+    values(
+      ${orderId},${org},${customerId},${d.recipientName},${d.mobile},${normalizeCustomerPhone(d.mobile)},
+      coalesce(
+        ${d.email ?? null},
+        (select normalized_value from customers.customer_emails
+          where organization_id=${org} and customer_id=${customerId} and is_primary limit 1)
+      )
+    )`.execute(tx);
   await sql`insert into orders.order_addresses(organization_id,order_id,source_customer_address_id,geography_node_id,
     recipient_name,phone,address_line_1,address_line_2,country_code)
     values(${org},${orderId},${savedAddress?.id ?? null},${d.geographyNodeId},${d.recipientName},${d.mobile},

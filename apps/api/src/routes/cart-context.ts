@@ -73,11 +73,13 @@ export async function resolveCartRequest(
   request: FastifyRequest,
   resolveShopper: CartShopperResolver,
   accountOnly = false,
+  allowConvertedCleanup = false,
 ): Promise<{
   context: { organizationId: string; currency: string };
   owner: ResolvedCartOwner | null;
   token?: string;
   tokens: readonly string[];
+  clearedCookies?: readonly string[];
 }> {
   const context = await resolveStorefrontContext(database.db, config.storefrontOrganizationCode);
   if (!context)
@@ -116,27 +118,61 @@ export async function resolveCartRequest(
   if (hasShopperCookie)
     throw new CartRequestError('SESSION_EXPIRED', 401, 'Sign in again before accessing your Cart.');
   if (accountOnly) return { context, owner: null, tokens: [] };
-  const tokens = cartCookies(request, config.nodeEnv === 'production');
+  const secure = config.nodeEnv === 'production';
+  const prefix = guestCookiePrefix(secure);
+  const tokens = cartCookies(request, secure);
   if (!tokens.length) return { context, owner: null, tokens };
-  const rows = await sql<{ id: string; owner_context: string; public_token_hash: string }>`
-    select id::text,owner_context::text,public_token_hash from cart.carts
+  const rows = await sql<{
+    id: string;
+    owner_context: string;
+    public_token_hash: string;
+    status: string;
+    expired: boolean;
+  }>`
+    select id::text,owner_context::text,public_token_hash,status,(expires_at<=clock_timestamp()) as expired
+    from cart.carts
     where organization_id=${context.organizationId} and currency_code=${context.currency}
-      and credential_state='SLOT_V1' and owner_account_id is null and status='ACTIVE' and expires_at>clock_timestamp()
-      and public_token_hash=any(${tokens.map(hashToken)}) order by id`.execute(database.db);
+      and credential_state='SLOT_V1' and owner_account_id is null
+      and status in ('ACTIVE','CONVERTED')
+      and public_token_hash=any(${tokens.map(hashToken)})
+    order by id`.execute(database.db);
   // A valid hash in a different cookie slot cannot substitute another authority.
+  const cookiePairs = (request.headers.cookie ?? '').split(';').map((part) => part.trim());
   const matched = rows.rows.filter((row) =>
-    (request.headers.cookie ?? '')
-      .split(';')
-      .some(
-        (part) =>
-          part.trim() ===
-          `${guestCookiePrefix(config.nodeEnv === 'production')}${row.id.replaceAll('-', '')}=${tokens.find((token) => hashToken(token) === row.public_token_hash)}`,
-      ),
+    cookiePairs.some(
+      (part) =>
+        part ===
+        `${prefix}${row.id.replaceAll('-', '')}=${tokens.find((token) => hashToken(token) === row.public_token_hash)}`,
+    ),
   );
   if (matched.length !== tokens.length)
     throw new CartRequestError('INVALID_SESSION', 401, 'Invalid Cart credential.');
-  if (!rows.rows.length)
+  const expiredActive = matched.filter((row) => row.status === 'ACTIVE' && row.expired);
+  const converted = matched.filter((row) => row.status === 'CONVERTED');
+  const active = matched.filter((row) => row.status === 'ACTIVE' && !row.expired);
+  if (expiredActive.length > 0)
     throw new CartRequestError('SESSION_EXPIRED', 401, 'Your guest Cart session is unavailable.');
+  const clearedCookies =
+    allowConvertedCleanup && converted.length > 0
+      ? converted.map(
+          (row) =>
+            `${prefix}${row.id.replaceAll('-', '')}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? '; Secure' : ''}`,
+        )
+      : undefined;
+  if (!active.length) {
+    if (allowConvertedCleanup && converted.length > 0) {
+      return {
+        context,
+        owner: null,
+        tokens: [],
+        ...(clearedCookies ? { clearedCookies } : {}),
+      };
+    }
+    throw new CartRequestError('SESSION_EXPIRED', 401, 'Your guest Cart session is unavailable.');
+  }
+  const activeTokens = active.map(
+    (row) => tokens.find((candidate) => hashToken(candidate) === row.public_token_hash)!,
+  );
   const bodyContext = (request.body as { ownerContext?: string } | undefined)?.ownerContext;
   if (
     request.headers['x-cart-context'] !== undefined &&
@@ -149,27 +185,28 @@ export async function resolveCartRequest(
   const selected = request.headers['x-cart-context'] ?? bodyContext;
   if (typeof selected === 'string' && bodyContext && selected !== bodyContext)
     throw new CartRequestError('OWNER_CHANGED', 409, 'Cart context preconditions disagree.');
-  if (!selected && rows.rows.length > 1)
+  if (!selected && active.length > 1)
     throw new CartRequestError(
       'CART_CONTEXT_REQUIRED',
       409,
       'Choose an established Cart context before continuing.',
-      rows.rows.map((row) => row.owner_context),
+      active.map((row) => row.owner_context),
     );
   const row = selected
-    ? rows.rows.find((candidate) => candidate.owner_context === selected)
-    : rows.rows[0];
+    ? active.find((candidate) => candidate.owner_context === selected)
+    : active[0];
   if (!row)
     throw new CartRequestError(
       'OWNER_CHANGED',
       409,
       'Cart owner changed. Resolve the current context.',
     );
-  const token = tokens.find((candidate) => hashToken(candidate) === row.public_token_hash)!;
+  const token = activeTokens.find((candidate) => hashToken(candidate) === row.public_token_hash)!;
   return {
     context,
-    tokens,
+    tokens: activeTokens,
     token,
+    ...(clearedCookies ? { clearedCookies } : {}),
     owner: {
       kind: 'GUEST',
       organizationId: context.organizationId,

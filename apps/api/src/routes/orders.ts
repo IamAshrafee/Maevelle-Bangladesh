@@ -345,6 +345,16 @@ export function registerOrderRoutes(
               Type.Literal('UNSUPPORTED'),
             ]),
           ),
+          allowedPaymentMethods: Type.Optional(
+            Type.Array(
+              Type.Union([
+                Type.Literal('COD'),
+                Type.Literal('BKASH_MANUAL'),
+                Type.Literal('NAGAD_MANUAL'),
+              ]),
+              { minItems: 1, maxItems: 3 },
+            ),
+          ),
         }),
       },
     },
@@ -362,6 +372,7 @@ export function registerOrderRoutes(
           priority: number;
           status: 'ACTIVE' | 'INACTIVE';
           checkoutServiceability?: 'UNVERIFIED' | 'SUPPORTED' | 'UNSUPPORTED';
+          allowedPaymentMethods?: readonly ('COD' | 'BKASH_MANUAL' | 'NAGAD_MANUAL')[];
         };
         return {
           data: await updateDeliveryPricingRule(database.db, {
@@ -379,6 +390,9 @@ export function registerOrderRoutes(
             ...(body.checkoutServiceability === undefined
               ? {}
               : { checkoutServiceability: body.checkoutServiceability }),
+            ...(body.allowedPaymentMethods === undefined
+              ? {}
+              : { allowedPaymentMethods: body.allowedPaymentMethods }),
           }),
         };
       } catch (caught) {
@@ -614,6 +628,16 @@ export function registerOrderRoutes(
               Type.Literal('SUPPORTED'),
               Type.Literal('UNSUPPORTED'),
             ]),
+          ),
+          allowedPaymentMethods: Type.Optional(
+            Type.Array(
+              Type.Union([
+                Type.Literal('COD'),
+                Type.Literal('BKASH_MANUAL'),
+                Type.Literal('NAGAD_MANUAL'),
+              ]),
+              { minItems: 1, maxItems: 3 },
+            ),
           ),
         }),
       },

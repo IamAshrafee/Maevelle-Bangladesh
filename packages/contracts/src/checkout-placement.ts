@@ -1,5 +1,6 @@
 import type { OrderPaymentSummaryDto, OrderStatusDto } from './index.js';
 import type { WholeTakaPolicyDto } from './retail-money.js';
+import type { MfsAccountType, MfsProvider, MfsResolvedTransferAction } from './mfs-accounts.js';
 
 export type CheckoutPlacementMethod = 'COD' | 'BKASH_MANUAL' | 'NAGAD_MANUAL';
 
@@ -56,7 +57,9 @@ export interface CheckoutCommittedOrderDto {
 }
 
 export interface SubmitCheckoutPaymentClaimDto {
-  readonly transactionId: string;
+  /** Preferred: provider Transaction ID (TrxID). Required if sendingMobile is omitted. */
+  readonly transactionId?: string;
+  /** Optional when transactionId is supplied; required if transactionId is omitted. */
   readonly sendingMobile?: string;
 }
 
@@ -66,6 +69,8 @@ export interface CheckoutPaymentClaimDto {
   readonly status: 'PENDING_VERIFICATION' | 'VERIFIED' | 'REJECTED';
   readonly reviewState:
     'PENDING' | 'UNDER_REVIEW' | 'CORRECTION_REQUESTED' | 'ESCALATED' | 'RESOLVED';
+  readonly referenceKind?: 'TRANSACTION_ID' | 'SENDER_MOBILE';
+  readonly customerReference?: string;
 }
 
 export type CheckoutWalletAvailability =
@@ -81,9 +86,9 @@ export type CheckoutWalletAvailability =
   | 'CLAIM_UNDER_REVIEW';
 
 export interface CheckoutWalletInstructionsDto {
-  readonly provider: 'BKASH' | 'NAGAD';
-  readonly accountType: 'PERSONAL_RETAIL_ACCOUNT';
-  readonly transferAction: 'MERCHANT_PAYMENT';
+  readonly provider: MfsProvider;
+  readonly accountType: MfsAccountType;
+  readonly transferAction: MfsResolvedTransferAction;
   readonly accountNumber: string;
   readonly accountName: string;
   readonly text: string;
@@ -116,6 +121,20 @@ export interface CheckoutOrderPaymentDto {
   readonly latestClaim: CheckoutPaymentClaimDto | null;
   readonly openClaims: readonly CheckoutPaymentClaimDto[];
 }
+export interface CheckoutAvailabilityMethodDetailDto {
+  readonly method: CheckoutPlacementMethod;
+  readonly accountType?: MfsAccountType;
+  readonly transferAction?: MfsResolvedTransferAction;
+  readonly paymentWindowMinutes?: number | null;
+}
+
 export interface CheckoutAvailabilityDto {
   readonly methods: readonly CheckoutPlacementMethod[];
+  readonly methodDetails?: readonly CheckoutAvailabilityMethodDetailDto[];
+}
+
+/** Reserved contract for Track Order prepaid conversion (COD -> manual MFS wallet). */
+export interface SwitchOrderPaymentMethodRequestDto {
+  readonly orderNumber: string;
+  readonly targetMethod: Exclude<CheckoutPlacementMethod, 'COD'>;
 }

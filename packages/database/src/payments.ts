@@ -97,6 +97,8 @@ export interface PaymentAttemptView {
   readonly methodName: string;
   readonly expectedAmount: string;
   readonly customerReference: string;
+  readonly referenceKind?: 'TRANSACTION_ID' | 'SENDER_MOBILE';
+  readonly payerReference?: string | null;
   readonly claimedAmount: string | null;
   readonly status: 'PENDING_VERIFICATION' | 'VERIFIED' | 'REJECTED';
   readonly submittedAt: string;
@@ -874,6 +876,7 @@ export async function recordManualClaimInTransaction(
     method: Exclude<PaymentMethodCode, 'COD'>;
     customerReference: string;
     normalizedReference: string;
+    referenceKind?: 'TRANSACTION_ID' | 'SENDER_MOBILE';
     payerReference?: string;
     claimedAmount?: string;
     actor?: { type: 'GUEST_CHECKOUT' | 'USER'; id: string };
@@ -890,9 +893,10 @@ export async function recordManualClaimInTransaction(
       input.actor ? 'CLAIM_LIMIT_REACHED' : 'CONFLICT',
       'Existing payment claims must be reviewed before submitting more.',
     );
+  const referenceKind = input.referenceKind ?? 'TRANSACTION_ID';
   const created = await sql<{ id: string }>`
-    insert into payments.payment_attempts (organization_id, payment_intent_id, customer_reference, normalized_reference, payer_reference, claimed_amount)
-    values (${input.organizationId}, ${input.intentId}, ${input.customerReference.trim()}, ${input.normalizedReference}, ${input.payerReference?.trim() ?? null}, ${input.claimedAmount?.trim() ?? null}::numeric)
+    insert into payments.payment_attempts (organization_id, payment_intent_id, customer_reference, normalized_reference, reference_kind, payer_reference, claimed_amount)
+    values (${input.organizationId}, ${input.intentId}, ${input.customerReference.trim()}, ${input.normalizedReference}, ${referenceKind}, ${input.payerReference?.trim() ?? null}, ${input.claimedAmount?.trim() ?? null}::numeric)
     returning id
   `.execute(transaction);
   const attemptId = created.rows[0]?.id;
@@ -925,12 +929,14 @@ export async function getPaymentAttempt(
     name: string;
     expected_amount: string;
     customer_reference: string;
+    reference_kind: 'TRANSACTION_ID' | 'SENDER_MOBILE';
+    payer_reference: string | null;
     claimed_amount: string | null;
     status: PaymentAttemptView['status'];
     submitted_at: Date;
   }>`
     select attempt.id, intent.order_id, intent.order_number_snapshot, method.code, method.name, intent.expected_amount::text,
-      attempt.customer_reference, attempt.claimed_amount::text, attempt.status, attempt.submitted_at
+      attempt.customer_reference, attempt.reference_kind, attempt.payer_reference, attempt.claimed_amount::text, attempt.status, attempt.submitted_at
     from payments.payment_attempts attempt join payments.payment_intents intent on intent.id = attempt.payment_intent_id
     join payments.payment_methods method on method.id = intent.payment_method_id
     where attempt.organization_id = ${organizationId} and attempt.id = ${attemptId}
@@ -945,6 +951,8 @@ export async function getPaymentAttempt(
     methodName: row.name,
     expectedAmount: row.expected_amount,
     customerReference: row.customer_reference,
+    referenceKind: row.reference_kind,
+    payerReference: row.payer_reference,
     claimedAmount: row.claimed_amount,
     status: row.status,
     submittedAt: row.submitted_at.toISOString(),

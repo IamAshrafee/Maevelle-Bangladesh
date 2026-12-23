@@ -54,6 +54,8 @@ async function paymentClaimWorkspaceInTransaction(
     ...attempt,
     currency: row.currency_code,
     reviewState: row.review_state,
+    referenceKind: attempt.referenceKind ?? 'TRANSACTION_ID',
+    payerReference: attempt.payerReference ?? null,
     receivingNumber:
       row.instructions_snapshot.receivingNumber ?? row.instructions_snapshot.accountNumber ?? null,
     instructions: row.instructions_snapshot.instructions ?? row.instructions_snapshot.text ?? null,

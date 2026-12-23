@@ -55,6 +55,8 @@ export async function listManualClaimQueue(
     orderNumber: string;
     methodName: string;
     customerReference: string;
+    referenceKind: 'TRANSACTION_ID' | 'SENDER_MOBILE';
+    payerReference: string | null;
     expectedAmount: string;
     reviewState: string;
     submittedAt: Date;
@@ -62,7 +64,7 @@ export async function listManualClaimQueue(
     ageSeconds: string;
     overdue: boolean;
     total: string;
-  }>`select a.id,i.currency_code as currency,i.order_id as "orderId",i.order_number_snapshot as "orderNumber",m.name as "methodName",a.customer_reference as "customerReference",i.expected_amount::text as "expectedAmount",a.review_state as "reviewState",a.submitted_at as "submittedAt",
+  }>`select a.id,i.currency_code as currency,i.order_id as "orderId",i.order_number_snapshot as "orderNumber",m.name as "methodName",a.customer_reference as "customerReference",a.reference_kind as "referenceKind",a.payer_reference as "payerReference",i.expected_amount::text as "expectedAmount",a.review_state as "reviewState",a.submitted_at as "submittedAt",
       i.review_expires_at as "reviewExpiresAt",extract(epoch from (now()-a.submitted_at))::bigint::text as "ageSeconds",
       (i.review_expires_at is not null and i.review_expires_at<=now()) overdue,count(*) over()::text total
     from payments.payment_attempts a join payments.payment_intents i on i.organization_id=a.organization_id and i.id=a.payment_intent_id

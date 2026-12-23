@@ -1,17 +1,24 @@
 import { Type } from 'typebox';
 import { Check } from 'typebox/value';
 import type { RuntimeConfig } from '@maevelle/config';
-import type { CheckoutPaymentMethodStatusDto, CheckoutPlacementMethod } from '@maevelle/contracts';
+import type {
+  CheckoutPaymentMethodStatusDto,
+  CheckoutPlacementMethod,
+  MfsAccountType,
+  MfsResolvedTransferAction,
+} from '@maevelle/contracts';
 import type { DatabaseClient } from '@maevelle/database';
 import {
   approvedCheckoutTax,
   CheckoutError,
   checkoutPaymentConfiguration,
+  deliveryRuleAllowsPaymentMethod,
+  deliveryServiceability,
+  resolveLatestApprovedWalletSelection,
   type CheckoutCollectionAuthorization,
   type PlacementPolicy,
 } from '@maevelle/database/checkout';
 import { resolveStorefrontContext } from '@maevelle/database/storefront';
-import { deliveryServiceability } from '@maevelle/database/checkout';
 import { checkoutDeliveryAreas } from '@maevelle/contracts';
 
 const reference = Type.String({ minLength: 1, maxLength: 160, pattern: '\\S' });
@@ -94,6 +101,8 @@ const policySchema = Type.Object(
 interface CheckoutMethodConfiguration {
   readonly paymentWindowMinutes: number | null;
   readonly deliveryAreas: readonly (keyof typeof checkoutDeliveryAreas)[];
+  readonly accountType?: MfsAccountType;
+  readonly transferAction?: MfsResolvedTransferAction;
   readonly wallet?: NonNullable<CheckoutPaymentMethodStatusDto['wallet']>;
 }
 
@@ -112,6 +121,8 @@ export interface CheckoutCommerce {
   ): Promise<ReadonlyMap<CheckoutPlacementMethod, CheckoutMethodConfiguration>>;
 }
 
+const allMethods: readonly CheckoutPlacementMethod[] = ['COD', 'BKASH_MANUAL', 'NAGAD_MANUAL'];
+
 const disabled: CheckoutCommerce = {
   placementPolicy: null,
   collection: false,
@@ -120,7 +131,13 @@ const disabled: CheckoutCommerce = {
   readyMethods: async () => [],
 };
 
-/** Operator-supplied business approvals only. Browser inputs cannot supply policy. */
+/**
+ * Operator-supplied global policy (tax/rounding/validity).
+ * When bKash/nagad are NOT explicitly pinned in CHECKOUT_PURCHASE_POLICY,
+ * wallets, deadlines, and per-delivery-rule allowed payment methods are
+ * resolved dynamically from PostgreSQL so solo operators never have to edit
+ * env JSON or restart the API to add or rotate numbers.
+ */
 export function checkoutCommerce(config: RuntimeConfig): CheckoutCommerce {
   if (!config.checkoutPurchasePolicy) return disabled;
   let data: unknown;
@@ -139,23 +156,30 @@ export function checkoutCommerce(config: RuntimeConfig): CheckoutCommerce {
   function active(organizationId: string, at: number) {
     return policy.organizationId === organizationId && at >= starts && at < ends;
   }
+
   const wallets = { BKASH_MANUAL: policy.bKash, NAGAD_MANUAL: policy.nagad };
-  const configured: CheckoutPlacementMethod[] = [];
-  if (policy.codApprovalReference) configured.push('COD');
-  if (policy.bKash) configured.push('BKASH_MANUAL');
-  if (policy.nagad) configured.push('NAGAD_MANUAL');
-  const methods = configured.filter((candidate) =>
+  const hasPinnedWallets = Boolean(policy.bKash || policy.nagad);
+
+  const configuredPinned: CheckoutPlacementMethod[] = [];
+  if (policy.codApprovalReference) configuredPinned.push('COD');
+  if (policy.bKash) configuredPinned.push('BKASH_MANUAL');
+  if (policy.nagad) configuredPinned.push('NAGAD_MANUAL');
+  const pinnedMethods = configuredPinned.filter((candidate) =>
     policy.deliveryRules.some((rule) => rule.methods.includes(candidate)),
   );
-  if (!methods.length) return disabled;
+  if (hasPinnedWallets && !pinnedMethods.length) return disabled;
 
-  function selectionFor(method: CheckoutPlacementMethod) {
-    if (method === 'COD')
+  const candidateMethods: readonly CheckoutPlacementMethod[] = hasPinnedWallets
+    ? pinnedMethods
+    : allMethods;
+
+  function pinnedSelectionFor(m: CheckoutPlacementMethod) {
+    if (m === 'COD')
       return policy.codApprovalReference
-        ? { method, approvalReference: policy.codApprovalReference }
+        ? { method: m, approvalReference: policy.codApprovalReference }
         : null;
-    const wallet = wallets[method];
-    return wallet ? { ...wallet, method } : null;
+    const pinned = wallets[m];
+    return pinned ? { ...pinned, method: m } : null;
   }
 
   async function eligibleMethods(
@@ -166,6 +190,7 @@ export function checkoutCommerce(config: RuntimeConfig): CheckoutCommerce {
     if (!active(organizationId, Date.now())) return [];
     const store = await resolveStorefrontContext(db, config.storefrontOrganizationCode);
     if (store?.organizationId !== organizationId || store.currency !== 'BDT') return [];
+
     const areaKeys = ['dhaka', 'nationwide'] as const;
     const areas = await Promise.all(
       areaKeys.map(async (area) => ({
@@ -177,36 +202,63 @@ export function checkoutCommerce(config: RuntimeConfig): CheckoutCommerce {
         })),
       })),
     );
+
     const checked = await Promise.all(
-      methods.map(async (method) => {
-        const deliveryAreas = areas
-          .filter(
-            ({ tariff }) =>
-              tariff &&
-              policy.deliveryRules.some(
-                (rule) =>
-                  rule.methods.includes(method) &&
-                  rule.id === tariff.ruleId &&
-                  rule.revision === tariff.revision,
-              ),
-          )
-          .map(({ area }) => area);
-        const selection = selectionFor(method);
-        if (!selection || !deliveryAreas.length) return null;
+      candidateMethods.map(async (m) => {
+        const deliveryAreas: (keyof typeof checkoutDeliveryAreas)[] = [];
+        for (const { area, tariff } of areas) {
+          if (!tariff) continue;
+          if (hasPinnedWallets) {
+            const matched = policy.deliveryRules.some(
+              (rule) =>
+                rule.methods.includes(m) &&
+                rule.id === tariff.ruleId &&
+                rule.revision === tariff.revision,
+            );
+            if (matched) deliveryAreas.push(area);
+          } else {
+            const allowed = await deliveryRuleAllowsPaymentMethod(
+              db,
+              organizationId,
+              tariff.ruleId,
+              m,
+            );
+            if (allowed) deliveryAreas.push(area);
+          }
+        }
+        if (!deliveryAreas.length) return null;
+
+        const selection = hasPinnedWallets
+          ? pinnedSelectionFor(m)
+          : m === 'COD'
+            ? { method: 'COD' as const, approvalReference: policy.codApprovalReference ?? 'DB_RULE' }
+            : await resolveLatestApprovedWalletSelection(db, organizationId, m);
+        if (!selection) return null;
+
         try {
           const configuration = await checkoutPaymentConfiguration(db, organizationId, selection, {
             allowDisabled,
           });
           const receivingNumber = configuration.destination?.instructions.accountNumber;
+          const accountType = configuration.destination?.instructions.accountType as
+            | MfsAccountType
+            | undefined;
+          const transferAction = configuration.destination?.instructions.transferAction as
+            | MfsResolvedTransferAction
+            | undefined;
           return [
-            method,
+            m,
             {
               paymentWindowMinutes: configuration.operatingPolicy?.submission_minutes ?? null,
               deliveryAreas,
+              ...(accountType ? { accountType } : {}),
+              ...(transferAction ? { transferAction } : {}),
               ...(receivingNumber && configuration.operatingPolicy
                 ? {
                     wallet: {
                       receivingNumberEnding: receivingNumber.slice(-4),
+                      ...(accountType ? { accountType } : {}),
+                      ...(transferAction ? { transferAction } : {}),
                       submissionMinutes: configuration.operatingPolicy.submission_minutes,
                       reviewMinutes: configuration.operatingPolicy.review_minutes,
                     },
@@ -223,28 +275,82 @@ export function checkoutCommerce(config: RuntimeConfig): CheckoutCommerce {
     );
     return checked.filter((entry) => entry !== null);
   }
+
   return {
     reviewEnabled: () => active(policy.organizationId, Date.now()),
-    methods: (organizationId) => (active(organizationId, Date.now()) ? methods.slice() : []),
+    methods: (organizationId) =>
+      active(organizationId, Date.now()) ? candidateMethods.slice() : [],
     readyMethods: async (db, organizationId) =>
-      (await eligibleMethods(db, organizationId, false)).map(([method]) => method),
+      (await eligibleMethods(db, organizationId, false)).map(([m]) => m),
     methodConfigurations: async (db, organizationId) =>
       new Map(await eligibleMethods(db, organizationId, true)),
-    placementPolicy: async (_tx, { organizationId, method, evaluation }) => {
+    placementPolicy: async (tx, { organizationId, method: chosenMethod, evaluation }) => {
       if (!active(organizationId, Date.parse(evaluation.at)))
         throw new CheckoutError('POLICY_BLOCKED', 'Final Checkout approval is unavailable.');
-      const delivery = policy.deliveryRules.find(
-        (rule) =>
-          rule.id === evaluation.tariff.ruleId &&
-          rule.revision === evaluation.tariff.revision &&
-          rule.methods.includes(method),
+
+      if (hasPinnedWallets) {
+        const delivery = policy.deliveryRules.find(
+          (rule) =>
+            rule.id === evaluation.tariff.ruleId &&
+            rule.revision === evaluation.tariff.revision &&
+            rule.methods.includes(chosenMethod),
+        );
+        const selection = pinnedSelectionFor(chosenMethod);
+        if (!selection || !delivery)
+          throw new CheckoutError(
+            'PAYMENT_METHOD_UNAVAILABLE',
+            'This method is unavailable for the approved delivery service.',
+          );
+        return {
+          revision: policy.version,
+          taxTreatment: policy.tax.mode,
+          tax: approvedCheckoutTax(evaluation.facts, policy.tax),
+          paymentFees: '0.0000',
+          rounding: 'WHOLE_BDT_V1',
+          approvalReferences: {
+            tax: policy.tax.approvalReference,
+            delivery: delivery.approvalReference,
+            method: selection.approvalReference,
+          },
+          wholeTakaPolicy: {
+            currency: 'BDT',
+            unit: '1.0000',
+            version: policy.version,
+            mode: policy.rounding,
+            boundary: 'AFTER_DISCOUNTS_SHIPPING_TAX_AND_FEES',
+            negativeTreatment: 'SYMMETRIC',
+            invoiceTreatmentReference: policy.invoiceTreatmentReference,
+            approval: policy.approval,
+          },
+          payment: selection,
+        };
+      }
+
+      // Dynamic solo-ops mode: check DB delivery rule + latest APPROVED wallet/deadlines.
+      const allowedByRule = await deliveryRuleAllowsPaymentMethod(
+        tx,
+        organizationId,
+        evaluation.tariff.ruleId,
+        chosenMethod,
       );
-      const selection = selectionFor(method);
-      if (!selection || !delivery)
+      if (!allowedByRule) {
         throw new CheckoutError(
           'PAYMENT_METHOD_UNAVAILABLE',
-          'This method is unavailable for the approved delivery service.',
+          'This payment method is not enabled for the selected delivery area.',
         );
+      }
+
+      const selection =
+        chosenMethod === 'COD'
+          ? { method: 'COD' as const }
+          : await resolveLatestApprovedWalletSelection(tx, organizationId, chosenMethod);
+      if (!selection) {
+        throw new CheckoutError(
+          'PAYMENT_METHOD_UNAVAILABLE',
+          'No approved receiving wallet or deadline policy is active for this payment method.',
+        );
+      }
+
       return {
         revision: policy.version,
         taxTreatment: policy.tax.mode,
@@ -253,8 +359,11 @@ export function checkoutCommerce(config: RuntimeConfig): CheckoutCommerce {
         rounding: 'WHOLE_BDT_V1',
         approvalReferences: {
           tax: policy.tax.approvalReference,
-          delivery: delivery.approvalReference,
-          method: selection.approvalReference,
+          delivery: `DB_RULE:${evaluation.tariff.ruleId}:v${evaluation.tariff.revision}`,
+          method:
+            selection.method === 'COD'
+              ? (policy.codApprovalReference ?? 'DB_ACTIVE_METHOD')
+              : `DB_WALLET:${selection.destinationId}:v${selection.destinationRevision}`,
         },
         wholeTakaPolicy: {
           currency: 'BDT',
@@ -269,16 +378,18 @@ export function checkoutCommerce(config: RuntimeConfig): CheckoutCommerce {
         payment: selection,
       };
     },
-    collection: (binding) => {
-      const wallet = wallets[binding.method];
-      return (
-        active(binding.organizationId, Date.now()) &&
-        methods.includes(binding.method) &&
-        !!wallet &&
-        wallet.destinationId === binding.destinationId &&
-        wallet.destinationRevision === binding.destinationRevision &&
-        wallet.operatingPolicyId === binding.operatingPolicyId
-      );
-    },
+    collection: hasPinnedWallets
+      ? (binding) => {
+          const pinned = wallets[binding.method];
+          return (
+            active(binding.organizationId, Date.now()) &&
+            pinnedMethods.includes(binding.method) &&
+            !!pinned &&
+            pinned.destinationId === binding.destinationId &&
+            pinned.destinationRevision === binding.destinationRevision &&
+            pinned.operatingPolicyId === binding.operatingPolicyId
+          );
+        }
+      : 'DYNAMIC',
   };
 }

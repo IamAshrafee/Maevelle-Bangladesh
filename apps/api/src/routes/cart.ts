@@ -58,8 +58,18 @@ function registerCartFamily(
     const base = account ? '/storefront/v1/carts/account' : '/storefront/v1/carts';
     protectCartRoutes(cart, database, config);
     if (account) registerCartMergeRoutes(cart, base, database, config, resolveShopper);
-    const resolve = async (request: Parameters<CartShopperResolver>[0]) => {
-      const resolved = await resolveCartRequest(database, config, request, resolveShopper, account);
+    const resolve = async (
+      request: Parameters<CartShopperResolver>[0],
+      allowConvertedCleanup = false,
+    ) => {
+      const resolved = await resolveCartRequest(
+        database,
+        config,
+        request,
+        resolveShopper,
+        account,
+        allowConvertedCleanup,
+      );
       if (!account && resolved.owner?.kind === 'ACCOUNT')
         throw new CartRequestError(
           'ACCOUNT_CART_NOT_READY',
@@ -83,7 +93,8 @@ function registerCartFamily(
         },
       },
       async (request, reply) => {
-        const resolved = await resolve(request);
+        const resolved = await resolve(request, !account);
+        const cleared = resolved.clearedCookies ?? [];
         const body = request.body as { organizationId?: string; currency?: string };
         // Legacy fields are checked as assertions, never used as authority.
         if (
@@ -99,16 +110,23 @@ function registerCartFamily(
           return {
             data: await establishAccountCart(database.db, requireAccountCartOwner(resolved.owner)),
           };
-        if (resolved.token) return { data: await getGuestCart(database.db, resolved.token) };
+        if (resolved.token) {
+          if (cleared.length)
+            reply.header('set-cookie', cleared.length === 1 ? cleared[0]! : [...cleared]);
+          return { data: await getGuestCart(database.db, resolved.token) };
+        }
         const created = await createGuestCart(database.db, resolved.context);
         const secure = config.nodeEnv === 'production';
         const cookie = `${guestCookiePrefix(secure)}${created.cart.id.replaceAll('-', '')}=${created.token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000${secure ? '; Secure' : ''}`;
-        reply.header('set-cookie', cookie);
+        reply.header('set-cookie', cleared.length ? [...cleared, cookie] : cookie);
         return reply.code(201).send({ data: created.cart });
       },
     );
-    cart.get(`${base}/current`, async (request) => {
-      const resolved = await resolve(request);
+    cart.get(`${base}/current`, async (request, reply) => {
+      const resolved = await resolve(request, !account);
+      const cleared = resolved.clearedCookies ?? [];
+      if (cleared.length)
+        reply.header('set-cookie', cleared.length === 1 ? cleared[0]! : [...cleared]);
       if (account)
         return {
           data: await getAccountCart(database.db, requireAccountCartOwner(resolved.owner)),

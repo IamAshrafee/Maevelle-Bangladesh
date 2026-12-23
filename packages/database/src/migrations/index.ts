@@ -188,6 +188,9 @@ export const migrations = {
   '3254_invitation_sender': invitationSender,
   '3255_email_template_versions': emailTemplateVersions,
   '3256_review_invitation_delivery': reviewInvitationDelivery,
+  '3257_manual_mfs_accounts_and_solo_ops': manualMfsAccountsAndSoloOps,
+  '3258_dynamic_checkout_payment_methods': dynamicCheckoutPaymentMethods,
+  '3259_checkout_guest_email': checkoutGuestEmail,
 } satisfies Record<string, Migration>;
 
 export const migrationProvider: MigrationProvider = {
@@ -212,6 +215,9 @@ import * as staffVerificationEmail from './3253_staff_verification_email.js';
 import * as invitationSender from './3254_invitation_sender.js';
 import * as emailTemplateVersions from './3255_email_template_versions.js';
 import * as reviewInvitationDelivery from './3256_review_invitation_delivery.js';
+import * as manualMfsAccountsAndSoloOps from './3257_manual_mfs_accounts_and_solo_ops.js';
+import * as dynamicCheckoutPaymentMethods from './3258_dynamic_checkout_payment_methods.js';
+import * as checkoutGuestEmail from './3259_checkout_guest_email.js';
 import * as shopperProfileSecurity from './3250_shopper_profile_security.js';
 import * as pendingFinanceCommands from './3246_pending_finance_commands.js';
 import * as financialEvidence from './3245_financial_evidence.js';

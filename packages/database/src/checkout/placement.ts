@@ -256,6 +256,7 @@ export function checkoutPlacementEngine(
                   actorType: 'GUEST_CHECKOUT',
                   displayName: d.recipientName,
                   phone: d.mobile,
+                  ...(d.email ? { email: d.email } : {}),
                   source: 'STOREFRONT',
                 });
           assertPurchaseAllowed(customer.activeRestrictions, input.method);

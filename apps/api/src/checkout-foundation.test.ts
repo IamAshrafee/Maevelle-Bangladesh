@@ -409,8 +409,17 @@ describe('Checkout Phase 01A on isolated PostgreSQL', () => {
         ),
       ),
     );
-    expect(attempts.filter((r) => r.status === 'fulfilled')).toHaveLength(8);
-    expect(attempts.filter((r) => r.status === 'rejected')).toHaveLength(2);
+    expect(attempts.filter((r) => r.status === 'fulfilled')).toHaveLength(10);
+    expect(attempts.filter((r) => r.status === 'rejected')).toHaveLength(0);
+    const counts = await sql<{ active: number; abandoned: number }>`
+      select
+        count(*) filter (where status='ACTIVE')::int active,
+        count(*) filter (where status='ABANDONED')::int abandoned
+      from orders.checkout_drafts
+      where organization_id=${f.organizationId} and guest_session_id=${raw.session.id}`.execute(
+      db(),
+    );
+    expect(counts.rows[0]).toEqual({ active: 8, abandoned: 2 });
   });
   it('supports real shopper sessions, account isolation, explicit adoption and logout', async () => {
     const a = await account(),

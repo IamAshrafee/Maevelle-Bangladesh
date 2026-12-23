@@ -30,9 +30,14 @@ export function normalizeDeliveryContact(input: CheckoutDeliveryInput): Checkout
     )
   )
     throw new CustomerIdentityValidationError('Select a delivery area.');
+  const emailRaw = contactText(input.email, 160, false);
+  const email = emailRaw ? emailRaw.toLowerCase() : null;
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+    throw new CustomerIdentityValidationError('Enter a valid email address.');
   return {
     recipientName: contactText(input.recipientName, 120)!,
     mobile,
+    email,
     geographyNodeId: input.geographyNodeId.toLowerCase(),
     countryCode: 'BD',
     addressLine1: contactText(input.addressLine1, 500)!,

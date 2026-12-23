@@ -20,13 +20,30 @@ const claimOperation = 'order-payment-claim.v1';
 type Access = { owner: CheckoutAuthority; draftId: string; guestCredential?: string };
 
 function canonicalClaim(input: SubmitCheckoutPaymentClaimDto) {
-  const transactionId = input.transactionId.trim();
-  if (!/^[A-Za-z0-9-]{4,128}$/.test(transactionId))
+  const transactionId = input.transactionId?.trim() || undefined;
+  const sendingMobile = input.sendingMobile?.trim() || undefined;
+  if (!transactionId && !sendingMobile) {
+    throw new CheckoutError(
+      'INVALID_REQUEST',
+      'Enter your Transaction ID (preferred) or your sending mobile number.',
+    );
+  }
+  if (transactionId !== undefined && !/^[A-Za-z0-9-]{4,128}$/.test(transactionId)) {
     throw new CheckoutError('INVALID_REQUEST', 'Enter a valid transaction ID.');
-  const sendingMobile = input.sendingMobile;
-  if (sendingMobile !== undefined && !/^01[3-9][0-9]{8}$/.test(sendingMobile))
+  }
+  if (sendingMobile !== undefined && !/^01[3-9][0-9]{8}$/.test(sendingMobile)) {
     throw new CheckoutError('INVALID_REQUEST', 'Enter a valid Bangladesh sending mobile.');
-  return { transactionId, sendingMobile };
+  }
+  const referenceKind: 'TRANSACTION_ID' | 'SENDER_MOBILE' = transactionId
+    ? 'TRANSACTION_ID'
+    : 'SENDER_MOBILE';
+  const customerReference = transactionId ?? sendingMobile!;
+  return {
+    ...(transactionId ? { transactionId } : {}),
+    ...(sendingMobile ? { sendingMobile } : {}),
+    referenceKind,
+    customerReference,
+  };
 }
 
 /** The eligible path is exercised inside disposable fixtures. Routes only use the disabled instance. */
@@ -116,7 +133,9 @@ export function checkoutOrderPaymentEngine(collectionAuthorized: CheckoutCollect
           // The Order and intent locks serialize distinct-key submissions with one another.
           const duplicate = await sql`select 1 from payments.payment_attempts
             where organization_id=${binding.organizationId} and payment_intent_id=${binding.intentId}
-              and customer_reference=${claim.transactionId} and status in ('PENDING_VERIFICATION','VERIFIED')
+              and reference_kind=${claim.referenceKind}
+              and customer_reference=${claim.customerReference}
+              and status in ('PENDING_VERIFICATION','VERIFIED')
             limit 1`.execute(tx);
           if (duplicate.rows.length)
             throw new CheckoutError(
@@ -127,8 +146,9 @@ export function checkoutOrderPaymentEngine(collectionAuthorized: CheckoutCollect
             attemptId = await recordManualClaimInTransaction(tx, {
               ...binding,
               method: view.method,
-              customerReference: claim.transactionId,
-              normalizedReference: normalizeExternalReference(claim.transactionId),
+              customerReference: claim.customerReference,
+              normalizedReference: normalizeExternalReference(claim.customerReference),
+              referenceKind: claim.referenceKind,
               ...(claim.sendingMobile ? { payerReference: claim.sendingMobile } : {}),
               actor:
                 owner.kind === 'ACCOUNT'

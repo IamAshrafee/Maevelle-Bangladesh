@@ -15,6 +15,7 @@ export type CheckoutDeliveryRatesDto = Readonly<
 export interface CheckoutDeliveryInput {
   readonly recipientName: string;
   readonly mobile: string;
+  readonly email?: string | null;
   readonly geographyNodeId: string;
   readonly addressLine1: string;
   readonly addressLine2?: string | null;

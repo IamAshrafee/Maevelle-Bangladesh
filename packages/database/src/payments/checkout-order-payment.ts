@@ -19,6 +19,7 @@ type Binding = {
 
 export type CheckoutCollectionAuthorization =
   | boolean
+  | 'DYNAMIC'
   | ((selection: {
       organizationId: string;
       method: Exclude<Binding['terms']['method'], 'COD'>;
@@ -109,7 +110,8 @@ type ClaimRow = Omit<CheckoutPaymentClaimDto, 'submittedAt'> & { submittedAt: Da
 
 export async function readCheckoutClaims(tx: Tx, binding: Binding, claimId?: string) {
   const { organizationId, intentId } = binding;
-  const selection = sql`select id, status, review_state as "reviewState", submitted_at as "submittedAt"
+  const selection = sql`select id, status, review_state as "reviewState", submitted_at as "submittedAt",
+      reference_kind as "referenceKind", customer_reference as "customerReference"
     from payments.payment_attempts where organization_id=${organizationId}
       and payment_intent_id=${intentId}`;
   const order = sql`order by submitted_at desc,id desc`;
@@ -195,15 +197,21 @@ export async function readCheckoutOrderPayment(
     claimAvailability = 'PAYMENT_SUPPORT_REQUIRED';
   else {
     const authorized =
-      typeof collectionAuthorized === 'boolean'
-        ? collectionAuthorized
-        : collectionAuthorized({
-            organizationId,
-            method: terms.method,
-            destinationId: intent.destination_id,
-            destinationRevision: intent.destination_revision,
-            operatingPolicyId: intent.operating_policy_id,
-          });
+      collectionAuthorized === 'DYNAMIC'
+        ? Boolean(
+            intent.destination_id &&
+              intent.destination_revision &&
+              intent.operating_policy_id,
+          )
+        : typeof collectionAuthorized === 'boolean'
+          ? collectionAuthorized
+          : collectionAuthorized({
+              organizationId,
+              method: terms.method,
+              destinationId: intent.destination_id,
+              destinationRevision: intent.destination_revision,
+              operatingPolicyId: intent.operating_policy_id,
+            });
     const wallet: WalletDecision =
       authorized && intent.expires_at && intent.review_expires_at
         ? await usableWallet(tx, organizationId, terms.method, intent)

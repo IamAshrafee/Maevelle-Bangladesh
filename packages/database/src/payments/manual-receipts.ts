@@ -2,7 +2,12 @@ import { appendPaymentOperationEvent } from './events.js';
 import { sql, type Kysely } from 'kysely';
 import type { IndependentReceiptEvidenceDto, VerifiedReceiptDto } from '@maevelle/contracts';
 import type { DatabaseSchema } from '../index.js';
-import { PaymentDomainError, getPayment, type PaymentView } from '../payments.js';
+import {
+  PaymentDomainError,
+  getPayment,
+  normalizeExternalReference,
+  type PaymentView,
+} from '../payments.js';
 import { claimIdempotencyRecord, IdempotencyKeyReuseError } from '../platform.js';
 import { postVerifiedReceiptInTransaction } from '../finance.js';
 import { requirePaymentCapability } from './authorization.js';
@@ -131,7 +136,8 @@ export async function verifyManualPayment(
           status: string;
           customer_reference: string;
           normalized_reference: string;
-        }>`select status,customer_reference,normalized_reference
+          reference_kind: 'TRANSACTION_ID' | 'SENDER_MOBILE';
+        }>`select status,customer_reference,normalized_reference,reference_kind
       from payments.payment_attempts where organization_id=${input.organizationId} and id=${input.attemptId} for update`.execute(
           tx,
         )
@@ -171,12 +177,15 @@ export async function verifyManualPayment(
           'VALIDATION_FAILED',
           'COD requires actual delivery collection semantics.',
         );
+      const referenceMismatch =
+        attempt.reference_kind === 'TRANSACTION_ID' &&
+        evidence.transactionId !== attempt.customer_reference;
       if (
         intent.currency_code !== evidence.currency ||
         evidence.receivingNumber !==
           (intent.instructions_snapshot.receivingNumber ??
             intent.instructions_snapshot.accountNumber) ||
-        evidence.transactionId !== attempt.customer_reference ||
+        referenceMismatch ||
         (intent.destination_id !== null &&
           intent.bound_financial_account !== evidence.financialAccountId) ||
         (intent.instructions_snapshot.financialAccountId &&
@@ -196,11 +205,11 @@ export async function verifyManualPayment(
           'VALIDATION_FAILED',
           'Receipt value time cannot be in the future.',
         );
-      // Preserve conservative legacy normalization as an additional local fence;
-      // never infer provider-global uniqueness or rewrite the actual reference.
+      // Fence the actual verified provider transaction ID (essential for sender-mobile-only claims).
+      const verifiedNormalizedReference = normalizeExternalReference(evidence.transactionId);
       const duplicate = (
         await sql`select 1 from payments.receipt_reference_fences where organization_id=${input.organizationId}
-      and payment_method_id=${intent.payment_method_id} and reference=${attempt.normalized_reference}`.execute(
+      and payment_method_id=${intent.payment_method_id} and reference=${verifiedNormalizedReference}`.execute(
           tx,
         )
       ).rows[0];
@@ -230,7 +239,7 @@ export async function verifyManualPayment(
         }>`insert into payments.payments(organization_id,payment_number,payment_method_id,currency_code,amount,
       external_reference,normalized_external_reference,source_attempt_id,confirmed_by_actor_id)
       values(${input.organizationId},'PAY-'||upper(replace(uuidv7()::text,'-','')),${intent.payment_method_id},'BDT',${input.confirmedAmount}::numeric,
-      ${evidence.transactionId},${attempt.normalized_reference},${input.attemptId},${input.actorId}) returning id`.execute(
+      ${evidence.transactionId},${verifiedNormalizedReference},${input.attemptId},${input.actorId}) returning id`.execute(
           tx,
         )
       ).rows[0]!;
