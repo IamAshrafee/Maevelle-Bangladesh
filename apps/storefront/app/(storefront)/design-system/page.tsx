@@ -91,6 +91,9 @@ export default function StorefrontDesignSystemPage() {
   const [isSortOpen, setIsSortOpen] = useState(false);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isMotionSpecOpen, setIsMotionSpecOpen] = useState(false);
+  const [isShortSheetOpen, setIsShortSheetOpen] = useState(false);
+  const [isTallSheetOpen, setIsTallSheetOpen] = useState(false);
+  const [isCenterSheetOpen, setIsCenterSheetOpen] = useState(false);
   const [isSizeGuideOpen, setIsSizeGuideOpen] = useState(false);
   const [drawerFilters, setDrawerFilters] = useState<FilterValues>(DEFAULT_FILTER_VALUES);
   const [cartCount, setCartCount] = useState(2);
@@ -1883,6 +1886,15 @@ export default function StorefrontDesignSystemPage() {
                   <SparklesIcon size={18} />
                   <span>Launch Motion Spec Bottom Sheet</span>
                 </Button>
+                <Button onClick={() => setIsShortSheetOpen(true)} variant="tonal">
+                  <span>Short Sheet (Flick Test)</span>
+                </Button>
+                <Button onClick={() => setIsTallSheetOpen(true)} variant="outline">
+                  <span>Tall Scrollable (Handoff Test)</span>
+                </Button>
+                <Button onClick={() => setIsCenterSheetOpen(true)} variant="outline">
+                  <span>Sheet → Centered Dialog</span>
+                </Button>
               </div>
               <div className="border-t border-primary/15 pt-3">
                 <p className="mb-2 font-label-sm text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
@@ -2264,6 +2276,126 @@ export default function StorefrontDesignSystemPage() {
               </div>
             ))}
           </div>
+        </div>
+      </BottomSheet>
+
+      <BottomSheet
+        footer={
+          <Button
+            className="w-full rounded-full"
+            onClick={() => setIsShortSheetOpen(false)}
+            variant="primary"
+          >
+            Got it
+          </Button>
+        }
+        isOpen={isShortSheetOpen}
+        onClose={() => setIsShortSheetOpen(false)}
+        size="md"
+        subtitle="Try a fast downward flick, slow partial drag snap-back, and upward elastic pull."
+        title="Quick Action Sheet"
+      >
+        <div className="space-y-3 px-4 py-4 sm:px-6">
+          <p className="text-body-sm text-on-surface-variant">
+            Notice the 1:1 finger tracking, drag-linked backdrop dimness, calm rubber-banding when
+            pulled upward, and bottom overscroll skirt that hides any gap beneath the sheet.
+          </p>
+          <div className="rounded-xl bg-surface-container-low p-3 text-caption text-on-surface-variant">
+            Tip: Flick downward gently (&gt; 0.55 px/ms) to dismiss immediately even over a short
+            distance.
+          </div>
+        </div>
+      </BottomSheet>
+
+      <BottomSheet
+        footer={
+          <div className="flex items-center gap-2">
+            <Button
+              className="rounded-full px-5"
+              onClick={() => setIsTallSheetOpen(false)}
+              variant="tonal"
+            >
+              Close
+            </Button>
+            <Button
+              className="flex-1 rounded-full"
+              onClick={() => {
+                showToast('Saved tall sheet action');
+                setIsTallSheetOpen(false);
+              }}
+              variant="primary"
+            >
+              Apply Selection
+            </Button>
+          </div>
+        }
+        isOpen={isTallSheetOpen}
+        onClose={() => setIsTallSheetOpen(false)}
+        size="lg"
+        subtitle="Scroll down, return to top, and pull down continuously to verify handoff."
+        title="Scroll-to-Drag Handoff Lab"
+      >
+        <div className="space-y-2.5 px-4 py-4 sm:px-6">
+          <div className="rounded-xl bg-surface-container-low p-3.5 text-caption text-on-surface-variant">
+            Dragging the header always dismisses. Inside this list, native scroll runs freely until
+            scrollTop hits 0, where pulling down hands off smoothly without triggering browser
+            pull-to-refresh.
+          </div>
+          {Array.from({ length: 18 }, (_, index) => (
+            <div
+              className="flex items-center justify-between rounded-xl border border-border-subtle bg-surface-container-lowest px-3.5 py-3"
+              key={index}
+            >
+              <div>
+                <p className="text-body-sm font-semibold text-on-surface">
+                  Heritage Piece #{index + 1}
+                </p>
+                <p className="text-caption text-on-surface-variant">
+                  Scroll momentum &amp; drag handoff row
+                </p>
+              </div>
+              <span className="font-mono text-xs font-bold tabular-nums text-primary">
+                ৳{((index + 1) * 950).toLocaleString()}
+              </span>
+            </div>
+          ))}
+        </div>
+      </BottomSheet>
+
+      <BottomSheet
+        desktopVariant="center"
+        footer={
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button
+              className="rounded-full"
+              onClick={() => setIsCenterSheetOpen(false)}
+              variant="outline"
+            >
+              Cancel
+            </Button>
+            <Button
+              className="rounded-full"
+              onClick={() => {
+                showToast('Confirmed responsive dialog action');
+                setIsCenterSheetOpen(false);
+              }}
+              variant="primary"
+            >
+              Confirm
+            </Button>
+          </div>
+        }
+        isOpen={isCenterSheetOpen}
+        onClose={() => setIsCenterSheetOpen(false)}
+        size="sm"
+        subtitle="Bottom gestural sheet on mobile, centered dialog on md+ viewports."
+        title="Responsive Sheet → Dialog"
+      >
+        <div className="space-y-3 px-4 py-4 text-body-sm text-on-surface-variant sm:px-6">
+          <p>
+            Used by ConfirmDialog, ModalDialog, SizeGuideDialog, SortDrawer, and
+            CheckoutSuccessModal to avoid stiff desktop popups on phones.
+          </p>
         </div>
       </BottomSheet>
 

@@ -144,6 +144,8 @@ export function SortDrawer<T extends string = SortOption>({
   return (
     <BottomSheet
       className="sm:max-w-lg"
+      desktopVariant="center"
+      size="md"
       footer={
         showReset && effectiveReset !== undefined ? (
           <button
@@ -164,7 +166,7 @@ export function SortDrawer<T extends string = SortOption>({
       {/* Scrollable Options List */}
       <div
         aria-label={title}
-        className="divide-y divide-border-subtle/70 overflow-y-auto py-2"
+        className="divide-y divide-border-subtle/70 py-2"
         role="radiogroup"
       >
         {resolvedOptions.map((opt) => {

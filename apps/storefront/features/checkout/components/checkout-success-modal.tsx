@@ -2,6 +2,8 @@
 
 import { useRouter } from 'next/navigation';
 
+import { BottomSheet } from '@/components/ui/bottom-sheet';
+import { Button } from '@/components/ui/button';
 import { HeartIcon, VerifiedIcon } from '@/components/ui/icons';
 import type { PlacedOrderSummary } from '../types';
 
@@ -18,90 +20,96 @@ export function CheckoutSuccessModal({
 }: CheckoutSuccessModalProps) {
   const router = useRouter();
 
-  if (!isOpen || !orderSummary) return null;
-
   return (
-    <div
-      aria-modal="true"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-on-surface/50 backdrop-blur-sm p-4 animate-in fade-in duration-200"
-      role="dialog"
+    <BottomSheet
+      ariaLabel={orderSummary ? `Order placed for ${orderSummary.customerName}` : 'Order placed'}
+      contentClassName="px-6 pt-4 pb-2"
+      desktopVariant="center"
+      footer={
+        orderSummary ? (
+          <div className="flex w-full flex-col gap-2">
+            <Button
+              className="w-full rounded-full"
+              onClick={() => {
+                onClose();
+                router.push('/');
+              }}
+              variant="primary"
+            >
+              <span>Continue Shopping</span>
+              <VerifiedIcon size={16} />
+            </Button>
+
+            <Button
+              className="w-full rounded-full"
+              onClick={() => {
+                onClose();
+                router.push('/orders');
+              }}
+              variant="tonal"
+            >
+              Track Order Status
+            </Button>
+          </div>
+        ) : undefined
+      }
+      isOpen={isOpen && Boolean(orderSummary)}
+      onClose={onClose}
+      showCloseButton={false}
+      size="sm"
     >
-      <div className="w-full max-w-sm rounded-2xl bg-surface-container-lowest p-6 shadow-2xl flex flex-col items-center text-center border border-border-subtle animate-in zoom-in-95 duration-200">
-        {/* Heart Icon Circle */}
-        <div className="mb-3 flex size-16 items-center justify-center rounded-full bg-secondary-fixed text-primary">
-          <HeartIcon className="animate-pulse" filled size={32} />
-        </div>
-
-        {/* Header */}
-        <span className="font-sans text-[11px] font-bold uppercase tracking-widest text-secondary">
-          Dhanyabad! Order Placed
-        </span>
-        <h3 className="mt-1 font-serif text-2xl font-semibold text-on-surface">
-          Thank you, {orderSummary.customerName}
-        </h3>
-        <p className="mt-2 text-xs text-on-surface-variant leading-relaxed">
-          Your Maevelle bespoke parcel{' '}
-          <span className="font-bold text-primary font-mono">{orderSummary.orderId}</span> has been
-          received. Our team will verify shortly via SMS.
-        </p>
-
-        {/* Order Details Breakdown Box */}
-        <div className="my-4 flex w-full flex-col gap-1.5 rounded-xl bg-surface-container-low p-3.5 text-left text-xs text-on-surface-variant border border-border-subtle">
-          <div className="flex justify-between">
-            <span>Delivery Mode:</span>
-            <span className="font-semibold text-on-surface text-right">
-              {orderSummary.deliveryZoneLabel}
-            </span>
+      {orderSummary ? (
+        <div className="flex flex-col items-center text-center">
+          {/* Heart Icon Circle */}
+          <div className="mb-3 flex size-16 items-center justify-center rounded-full bg-secondary-fixed text-primary">
+            <HeartIcon className="animate-pulse motion-reduce:animate-none" filled size={32} />
           </div>
-          <div className="flex justify-between">
-            <span>Payment Method:</span>
-            <span className="font-semibold text-on-surface text-right">
-              {orderSummary.paymentMethodLabel}
-            </span>
-          </div>
-          {orderSummary.transactionId ? (
-            <div className="flex justify-between items-center">
-              <span>Transaction ID:</span>
-              <span className="font-mono font-bold text-primary text-right bg-secondary-fixed/50 px-2 py-0.5 rounded text-[11px]">
-                {orderSummary.transactionId}
+
+          {/* Header */}
+          <span className="font-sans text-[11px] font-bold uppercase tracking-widest text-secondary">
+            Dhanyabad! Order Placed
+          </span>
+          <h3 className="mt-1 font-serif text-2xl font-semibold text-on-surface">
+            Thank you, {orderSummary.customerName}
+          </h3>
+          <p className="mt-2 text-xs leading-relaxed text-on-surface-variant">
+            Your Maevelle bespoke parcel{' '}
+            <span className="font-mono font-bold text-primary">{orderSummary.orderId}</span> has
+            been received. Our team will verify shortly via SMS.
+          </p>
+
+          {/* Order Details Breakdown Box */}
+          <div className="my-4 flex w-full flex-col gap-1.5 rounded-xl border border-border-subtle bg-surface-container-low p-3.5 text-left text-xs text-on-surface-variant">
+            <div className="flex justify-between gap-3">
+              <span>Delivery Mode:</span>
+              <span className="text-right font-semibold text-on-surface">
+                {orderSummary.deliveryZoneLabel}
               </span>
             </div>
-          ) : null}
-          <div className="my-1 h-px w-full bg-border-subtle" />
-          <div className="flex justify-between items-baseline">
-            <span className="font-semibold text-on-surface">Total BDT:</span>
-            <span className="text-base font-bold text-primary tabular-nums">
-              {orderSummary.totalFormatted}
-            </span>
+            <div className="flex justify-between gap-3">
+              <span>Payment Method:</span>
+              <span className="text-right font-semibold text-on-surface">
+                {orderSummary.paymentMethodLabel}
+              </span>
+            </div>
+            {orderSummary.transactionId ? (
+              <div className="flex items-center justify-between gap-3">
+                <span>Transaction ID:</span>
+                <span className="rounded bg-secondary-fixed/50 px-2 py-0.5 text-right font-mono text-[11px] font-bold text-primary">
+                  {orderSummary.transactionId}
+                </span>
+              </div>
+            ) : null}
+            <div className="my-1 h-px w-full bg-border-subtle" />
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="font-semibold text-on-surface">Total BDT:</span>
+              <span className="text-base font-bold tabular-nums text-primary">
+                {orderSummary.totalFormatted}
+              </span>
+            </div>
           </div>
         </div>
-
-        {/* Action Buttons */}
-        <div className="flex flex-col w-full gap-2">
-          <button
-            className="flex h-12 w-full select-none items-center justify-center gap-2 rounded-xl bg-primary text-on-primary font-sans text-xs font-semibold shadow-sm hover:bg-primary-hover press-cta"
-            onClick={() => {
-              onClose();
-              router.push('/');
-            }}
-            type="button"
-          >
-            <span>Continue Shopping</span>
-            <VerifiedIcon size={16} />
-          </button>
-
-          <button
-            className="h-10 w-full select-none rounded-xl bg-surface-container-low text-xs font-semibold text-on-surface hover:bg-surface-container press-cta"
-            onClick={() => {
-              onClose();
-              router.push('/orders');
-            }}
-            type="button"
-          >
-            Track Order Status
-          </button>
-        </div>
-      </div>
-    </div>
+      ) : null}
+    </BottomSheet>
   );
 }

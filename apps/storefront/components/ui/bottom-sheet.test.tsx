@@ -1,10 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
 import { BottomSheet } from './bottom-sheet';
+import { ConfirmDialog } from './confirm-dialog';
+import { ModalDialog } from './modal-dialog';
 import { SortDrawer } from '@/components/commerce/sort-drawer';
 import { FilterDrawer } from '@/components/commerce/filter-drawer';
+import { CheckoutSuccessModal } from '@/features/checkout/components/checkout-success-modal';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
+}));
 
 const themeCss = readFileSync(new URL('../../styles/theme.css', import.meta.url), 'utf8').replace(
   /\r\n/gu,
@@ -69,6 +76,11 @@ describe('Mobile Bottom Sheet — Premium Motion Specification', () => {
       expect(themeCss).toContain('@utility pb-safe {');
       expect(themeCss).toContain('padding-bottom: env(safe-area-inset-bottom, 0px);');
     });
+
+    it('defines settle duration and centered desktop modal transition rules', () => {
+      expect(themeCss).toContain('--duration-sheet-settle: 320ms');
+      expect(themeCss).toContain(".bottom-sheet-surface[data-desktop='center']");
+    });
   });
 
   describe('Component Structure & SSR Behavior', () => {
@@ -108,6 +120,34 @@ describe('Mobile Bottom Sheet — Premium Motion Specification', () => {
         <FilterDrawer isOpen={false} onApply={() => {}} onClose={() => {}} />,
       );
       expect(markup).toBe('');
+    });
+
+    it('safely renders unified ModalDialog, ConfirmDialog, and CheckoutSuccessModal in SSR', () => {
+      expect(
+        renderToStaticMarkup(
+          <ModalDialog open={false} onClose={() => {}} title="Privacy">
+            <p>Content</p>
+          </ModalDialog>,
+        ),
+      ).toBe('');
+      expect(
+        renderToStaticMarkup(
+          <ConfirmDialog
+            open={false}
+            onClose={() => {}}
+            onConfirm={async () => {}}
+            confirmLabel="Remove"
+            title="Remove item?"
+          >
+            <p>Body</p>
+          </ConfirmDialog>,
+        ),
+      ).toBe('');
+      expect(
+        renderToStaticMarkup(
+          <CheckoutSuccessModal isOpen={false} onClose={() => {}} orderSummary={null} />,
+        ),
+      ).toBe('');
     });
   });
 });

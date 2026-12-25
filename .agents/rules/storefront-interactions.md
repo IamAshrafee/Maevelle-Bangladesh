@@ -55,3 +55,24 @@ Use the asymmetric `@utility` classes in `styles/theme.css` (press-in `45ms` eas
 - **Preserve URL and cursor-paginated browsing state:** Keep shareable filters, sort order, search queries, and page numbers in URL search params (use `scroll={false}` for in-page filter/sort updates). For non-URL browsing state (such as guest filters or cursor-based "Load More" page depth), use `saveCurrentViewState` / `readCurrentViewState` from `lib/navigation/scroll-memory.ts` and merge fresh page-1 revalidations in place instead of collapsing previously loaded pages.
 - **Respect bfcache, `#hash` links, and user input:** Never override `pageshow` (`event.persisted === true`) native bfcache restores, explicit `#fragment` forward navigations, or skip-to-content links. Pending async scroll restorations must cancel immediately on any user wheel, touch, pointer, or scroll-key input.
 - **Close ephemeral overlays on traversal:** Drawers, search overlays, mega-menus, and sheets mounted in persistent layouts must close on `pathname` changes and `popstate` so Back navigation never traps shoppers behind a stale backdrop or body scroll lock.
+
+## 6. Gestural Bottom Sheets, Modals & Responsive Overlays
+- **Use the single canonical primitive:** Build mobile-facing filters, sort menus, size guides, confirmations, quick pickers, order/success modals, and drawers on `BottomSheet` (`components/ui/bottom-sheet.tsx`)—either directly or via `ModalDialog` (`components/ui/modal-dialog.tsx`) and `ConfirmDialog` (`components/ui/confirm-dialog.tsx`). Do not invent one-off raw `<dialog>` or `fixed inset-0` overlay components with custom backdrops, scroll locks, or focus traps.
+- **Responsive desktop presentation without duplicated markup:**
+  - `desktopVariant="side"` (`lg+` right-hand drawer): Cart bag, catalog filters, and multi-control responsive sheets.
+  - `desktopVariant="center"` (`md+` centered modal): Confirmations, privacy preferences, sort pickers, size guides, wishlist-to-bag pickers, and order confirmation modals.
+  - `desktopVariant="bottom"`: Sheets intentionally anchored to the bottom across breakpoints.
+  - **Keep specialized overlays separate:** Header search overlays, desktop mega-menus, full-height support chat (`ChatPanel`), desktop-only popovers (`SortControl` on `md+`), and full-screen dark media lightboxes remain dedicated patterns.
+- **Direct-manipulation physics & zero drag re-renders:**
+  - Active drags must mutate GPU-composited `transform` and backdrop `opacity` directly via DOM refs (no per-pixel React state updates and zero CSS transitions during drag).
+  - Reuse `sheet-physics.ts` (`applySheetRubberBand`, `computeDragVelocity`, `shouldDismissSheet`, `computeBackdropProgress`, `shouldHandoffScrollToDrag`) for 1:1 downward tracking, elastic upward rubber-banding (paired with the bottom overscroll skirt so no gap peeks beneath), velocity + distance dismissal, and calm critically damped snap-back.
+  - Avoid nested `overflow-y-auto` wrappers inside `BottomSheet` content so touch scroll-to-drag handoff works directly at `scrollTop <= 0` without triggering pull-to-refresh. Mark horizontally scrollable regions (e.g., size tables) with `data-sheet-no-drag=""`.
+  - Keep a generous ~44px invisible touch zone around the subtle pill grabber (`data-sheet-handle`) and allow dragging from the header bar (`data-sheet-header`) on mobile even when scrolled down.
+- **ScrollMemory-safe scroll locking & keyboard ergonomics:**
+  - Always acquire locks through `acquireScrollLock(ownerId)` (`components/ui/scroll-lock.ts`). **Never use `body { position: fixed; top: -scrollY }`**—pinning `<body>` breaks iOS Safari `visualViewport` keyboard positioning and interferes with `ScrollMemoryObserver`.
+  - Never mutate `window.history` or `__maevelleNavKey` to close a sheet; rely on passive `popstate` closing (`closeOnPopState`, enabled by default).
+  - Track `window.visualViewport` (`scale === 1`) and let focused inputs scroll gently into view above the sticky footer (`env(safe-area-inset-bottom)` clearance) without auto-focusing text inputs on open.
+- **Accessibility, stacking & reduced motion:**
+  - Preserve `role="dialog"`, `aria-modal="true"`, properly linked `aria-labelledby` / `aria-describedby`, Tab focus trap, Escape closing only the topmost sheet, backdrop tap dismissal (disabled while busy via `dismissDisabled`), and immediate focus restoration to the trigger without stealing focus from a newer open overlay.
+  - Clear any active `[data-pressed="true"]` highlights when a drag commits so `TouchPressObserver` never sticks pressed states.
+  - Under `prefers-reduced-motion: reduce`, suppress vertical transforms and settle with calm opacity transitions while keeping dismissal responsive.

@@ -191,6 +191,7 @@
   --ease-sheet-out: cubic-bezier(0.4, 0, 1, 1);
   --duration-sheet-in: 380ms;
   --duration-sheet-out: 280ms;
+  --duration-sheet-settle: 320ms;
   --duration-sheet-backdrop-in: 250ms;
   --duration-sheet-backdrop-out: 200ms;
 }
@@ -447,6 +448,29 @@
   }
   .bottom-sheet-surface[data-state='open'] {
     transform: translateY(100%);
+  }
+}
+
+@media (min-width: 768px) {
+  .bottom-sheet-surface[data-desktop='center'] {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+    transition:
+      opacity 180ms var(--ease-sheet-out, cubic-bezier(0.4, 0, 1, 1)),
+      transform 180ms var(--ease-sheet-out, cubic-bezier(0.4, 0, 1, 1));
+  }
+  .bottom-sheet-surface[data-desktop='center'][data-state='open'] {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    transition:
+      opacity 220ms var(--ease-sheet-in, cubic-bezier(0.22, 1, 0.36, 1)),
+      transform 240ms var(--ease-sheet-in, cubic-bezier(0.22, 1, 0.36, 1));
+  }
+  @starting-style {
+    .bottom-sheet-surface[data-desktop='center'][data-state='open'] {
+      opacity: 0;
+      transform: translateY(10px) scale(0.97);
+    }
   }
 }
 

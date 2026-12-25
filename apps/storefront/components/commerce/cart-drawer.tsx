@@ -5,6 +5,10 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { usePendingFlightCount } from '@/components/commerce/fly-to-target';
 import { ActivityBar } from '@/components/ui/activity-bar';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
+import {
+  SHEET_EXIT_DURATION_MS,
+  SHEET_REDUCED_MOTION_EXIT_MS,
+} from '@/components/ui/sheet-physics';
 import { ShoppingBagIcon } from '@/components/ui/icons';
 import { cartStore } from '@/features/cart/browser-runtime';
 import { cartCheckoutBlocker, firstProblemLineIndex } from '@/features/cart/checkout-readiness';
@@ -40,7 +44,9 @@ export function CartDrawer({ isOpen, onClose }: { isOpen: boolean; onClose: () =
       setRetained(true);
       return;
     }
-    const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 40 : 340;
+    const duration = matchMedia('(prefers-reduced-motion: reduce)').matches
+      ? SHEET_REDUCED_MOTION_EXIT_MS + 30
+      : SHEET_EXIT_DURATION_MS + 60;
     const timer = window.setTimeout(() => setRetained(false), duration);
     return () => window.clearTimeout(timer);
   }, [isOpen]);
