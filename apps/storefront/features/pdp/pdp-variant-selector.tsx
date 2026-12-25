@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useId, useMemo } from 'react';
+import { LayoutGroup, MotionIndicator } from '@/components/motion/storefront-motion';
 import { CheckIcon } from '@/components/ui/icons';
 
 interface OptionValue {
@@ -38,6 +39,7 @@ export function PdpVariantSelector({
   onFittingGuide,
   className = '',
 }: PdpVariantSelectorProps) {
+  const groupScopeId = useId();
   const sortedOptions = useMemo(() => {
     return [...options].sort((a, b) => {
       const aIsColor = a.values.some((v) => Boolean(v.colorHex)) || a.isVisual;
@@ -100,69 +102,85 @@ export function PdpVariantSelector({
 
             {/* Color swatches */}
             {isColor ? (
-              <div className="flex items-center gap-3 flex-wrap">
-                {axis.values.map((value) => {
-                  const active = selected[axis.id] === value.id;
-                  const possible = valuePossible(axis.id, value.id);
-                  return (
-                    <button
-                      key={value.id}
-                      type="button"
-                      title={value.label}
-                      aria-label={value.label}
-                      aria-pressed={active}
-                      disabled={disabled || !possible}
-                      onClick={() => onChoose(axis.id, value.id)}
-                      className={[
-                        'relative w-10 h-10 rounded-full p-0.5 flex items-center justify-center press-chip select-none',
-                        active
-                          ? 'ring-2 ring-primary-container ring-offset-2 ring-offset-background'
-                          : 'ring-2 ring-border hover:scale-105 motion-reduce:hover:scale-100',
-                        !possible ? 'opacity-35 cursor-not-allowed' : 'cursor-pointer',
-                      ].join(' ')}
-                    >
-                      <span
-                        className="w-full h-full rounded-full flex items-center justify-center"
-                        style={{ backgroundColor: value.colorHex ?? '#cccccc' }}
+              <LayoutGroup id={`${groupScopeId}-swatch-${axis.id}`}>
+                <div className="flex items-center gap-3 flex-wrap">
+                  {axis.values.map((value) => {
+                    const active = selected[axis.id] === value.id;
+                    const possible = valuePossible(axis.id, value.id);
+                    return (
+                      <button
+                        key={value.id}
+                        type="button"
+                        title={value.label}
+                        aria-label={value.label}
+                        aria-pressed={active}
+                        disabled={disabled || !possible}
+                        onClick={() => onChoose(axis.id, value.id)}
+                        className={[
+                          'relative w-10 h-10 rounded-full p-0.5 flex items-center justify-center press-chip select-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus',
+                          active
+                            ? 'ring-0'
+                            : 'ring-2 ring-border hover:scale-105 motion-reduce:hover:scale-100',
+                          !possible ? 'opacity-35 cursor-not-allowed' : 'cursor-pointer',
+                        ].join(' ')}
                       >
-                        {active && <CheckIcon size={14} className="text-white drop-shadow" />}
-                      </span>
-                      {!possible && (
-                        <span className="absolute inset-0 rounded-full overflow-hidden pointer-events-none">
-                          <span className="absolute inset-0 border-t border-border-strong rotate-45 origin-center" />
+                        {active ? (
+                          <MotionIndicator
+                            layoutId="swatch-active-ring"
+                            className="rounded-full ring-2 ring-primary-container ring-offset-2 ring-offset-background"
+                          />
+                        ) : null}
+                        <span
+                          className="relative z-10 w-full h-full rounded-full flex items-center justify-center"
+                          style={{ backgroundColor: value.colorHex ?? '#cccccc' }}
+                        >
+                          {active && <CheckIcon size={14} className="text-white drop-shadow" />}
                         </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+                        {!possible && (
+                          <span className="absolute inset-0 z-20 rounded-full overflow-hidden pointer-events-none">
+                            <span className="absolute inset-0 border-t border-border-strong rotate-45 origin-center" />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </LayoutGroup>
             ) : (
               /* Size/style chips */
-              <div className="grid grid-cols-3 gap-2">
-                {axis.values.map((value) => {
-                  const active = selected[axis.id] === value.id;
-                  const possible = valuePossible(axis.id, value.id);
-                  return (
-                    <button
-                      key={value.id}
-                      type="button"
-                      aria-pressed={active}
-                      disabled={disabled || !possible}
-                      onClick={() => onChoose(axis.id, value.id)}
-                      className={[
-                        'p-2.5 sm:p-3 min-h-[44px] rounded-xl flex items-center justify-center text-center press-chip select-none',
-                        'text-[12px] font-semibold',
-                        active
-                          ? 'bg-surface-container-low text-primary-container ring-2 ring-primary-container'
-                          : 'bg-surface-container-low text-on-surface ring-1 ring-border-subtle hover:bg-surface-container',
-                        !possible ? 'line-through opacity-40 cursor-not-allowed' : 'cursor-pointer',
-                      ].join(' ')}
-                    >
-                      {value.label}
-                    </button>
-                  );
-                })}
-              </div>
+              <LayoutGroup id={`${groupScopeId}-chip-${axis.id}`}>
+                <div className="grid grid-cols-3 gap-2">
+                  {axis.values.map((value) => {
+                    const active = selected[axis.id] === value.id;
+                    const possible = valuePossible(axis.id, value.id);
+                    return (
+                      <button
+                        key={value.id}
+                        type="button"
+                        aria-pressed={active}
+                        disabled={disabled || !possible}
+                        onClick={() => onChoose(axis.id, value.id)}
+                        className={[
+                          'relative p-2.5 sm:p-3 min-h-[44px] rounded-xl flex items-center justify-center text-center press-chip select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
+                          'text-[12px] font-semibold transition-colors duration-150',
+                          active
+                            ? 'text-primary-container'
+                            : 'bg-surface-container-low text-on-surface ring-1 ring-border-subtle hover:bg-surface-container',
+                          !possible ? 'line-through opacity-40 cursor-not-allowed' : 'cursor-pointer',
+                        ].join(' ')}
+                      >
+                        {active ? (
+                          <MotionIndicator
+                            layoutId="option-active-ring"
+                            className="rounded-xl bg-surface-container-low ring-2 ring-primary-container"
+                          />
+                        ) : null}
+                        <span className="relative z-10">{value.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </LayoutGroup>
             )}
           </fieldset>
         );

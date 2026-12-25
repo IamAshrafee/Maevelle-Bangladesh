@@ -1,9 +1,11 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { StorefrontProductDto } from '@maevelle/contracts';
+import { MotionChevron, MotionCollapse } from '@/components/motion/storefront-motion';
 import { ActivityBar } from '@/components/ui/activity-bar';
 import { Button } from '@/components/ui/button';
+import { ChevronDownIcon } from '@/components/ui/icons';
 import { Notice } from '@/components/ui/notice';
 import { reviewActions } from '../foundation-runtime';
 import type { ReviewSnapshot } from '../foundation-types';
@@ -31,8 +33,11 @@ export function QuotePanel({
     s = review.quote,
     q = s.current,
     draft = review.draft!;
+  const promoPanelId = useId();
   const [couponEditing, setCouponEditing] = useState(false),
+    [promoOpen, setPromoOpen] = useState(() => Boolean(q?.facts.coupons.length)),
     [actionIssue, setActionIssue] = useState('');
+  const showPromoPanel = promoOpen || Boolean(q?.facts.coupons.length);
   const heading = useRef<HTMLHeadingElement>(null),
     feedback = useRef<HTMLDivElement>(null),
     loaded = useRef('');
@@ -355,11 +360,20 @@ export function QuotePanel({
         </Notice>
       )}
       {draft.source.kind === 'BUY_NOW' ? (
-        <details className="border-t border-border-subtle pt-3.5" open={Boolean(q?.facts.coupons.length)}>
-          <summary className="cursor-pointer text-body-sm font-medium text-on-surface hover:text-primary">
-            Have a promo code?
-          </summary>
-          <div className="pt-3">
+        <div className="border-t border-border-subtle pt-3.5">
+          <button
+            aria-controls={promoPanelId}
+            aria-expanded={showPromoPanel}
+            className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-lg text-left text-body-sm font-medium text-on-surface transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            onClick={() => setPromoOpen((current) => !current)}
+            type="button"
+          >
+            <span>Have a promo code?</span>
+            <MotionChevron className="text-on-surface-variant" open={showPromoPanel}>
+              <ChevronDownIcon size={16} />
+            </MotionChevron>
+          </button>
+          <MotionCollapse id={promoPanelId} innerClassName="pt-3" open={showPromoPanel}>
             <QuoteCouponForm
               key={q?.id ?? 'new'}
               initialCodes={q?.facts.coupons.map((c) => c.code) ?? []}
@@ -368,24 +382,35 @@ export function QuotePanel({
               onEditing={setCouponEditing}
               onEvaluate={(codes) => action(() => actions.create(codes), true)}
             />
-          </div>
-        </details>
+          </MotionCollapse>
+        </div>
       ) : (
-        <details className="border-t border-border-subtle pt-3.5">
-          <summary className="cursor-pointer text-body-sm font-medium text-on-surface hover:text-primary">
-            Have a promo code?
-          </summary>
-          <p className="pt-2 text-caption leading-relaxed text-on-surface-variant">
-            Promo codes for bag orders can be added in your{' '}
-            <Link
-              className="font-semibold text-primary underline underline-offset-4 hover:text-primary-hover"
-              href="/cart"
-            >
-              shopping bag
-            </Link>
-            .
-          </p>
-        </details>
+        <div className="border-t border-border-subtle pt-3.5">
+          <button
+            aria-controls={promoPanelId}
+            aria-expanded={promoOpen}
+            className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-lg text-left text-body-sm font-medium text-on-surface transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            onClick={() => setPromoOpen((current) => !current)}
+            type="button"
+          >
+            <span>Have a promo code?</span>
+            <MotionChevron className="text-on-surface-variant" open={promoOpen}>
+              <ChevronDownIcon size={16} />
+            </MotionChevron>
+          </button>
+          <MotionCollapse id={promoPanelId} open={promoOpen}>
+            <p className="pt-2 text-caption leading-relaxed text-on-surface-variant">
+              Promo codes for bag orders can be added in your{' '}
+              <Link
+                className="font-semibold text-primary underline underline-offset-4 hover:text-primary-hover"
+                href="/cart"
+              >
+                shopping bag
+              </Link>
+              .
+            </p>
+          </MotionCollapse>
+        </div>
       )}
       {(s.issue ||
         (!isSyncing &&

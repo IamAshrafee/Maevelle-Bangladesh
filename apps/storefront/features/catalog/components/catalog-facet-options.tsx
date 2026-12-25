@@ -2,6 +2,7 @@
 
 import { useId, useState } from 'react';
 import type { StorefrontDiscoveryFacetDto } from '@maevelle/contracts';
+import { MotionCollapse } from '@/components/motion/storefront-motion';
 import { cx } from '@/components/ui/classnames';
 import { SearchIcon } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
@@ -59,21 +60,23 @@ export function CatalogFacetOptions({
         )}
       </div>
 
-      {expanded && manyOptions && (
-        <Input
-          aria-label={`Find a ${facet.label} option`}
-          className="mb-3 rounded-full max-md:text-base pointer-coarse:text-base"
-          leftIcon={<SearchIcon className="text-on-surface-variant" size={16} />}
-          placeholder={`Search ${facet.label.toLowerCase()}…`}
-          sizeVariant="md"
-          type="search"
-          autoComplete="off"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') event.preventDefault();
-          }}
-        />
+      {manyOptions && (
+        <MotionCollapse innerClassName="pb-3" open={expanded}>
+          <Input
+            aria-label={`Find a ${facet.label} option`}
+            className="rounded-full max-md:text-base pointer-coarse:text-base"
+            leftIcon={<SearchIcon className="text-on-surface-variant" size={16} />}
+            placeholder={`Search ${facet.label.toLowerCase()}…`}
+            sizeVariant="md"
+            type="search"
+            autoComplete="off"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') event.preventDefault();
+            }}
+          />
+        </MotionCollapse>
       )}
 
       <div className="flex flex-wrap gap-2" id={id}>
@@ -111,11 +114,11 @@ export function CatalogFacetOptions({
         })}
       </div>
 
-      {expanded && needle && !matchingCount && (
+      <MotionCollapse open={expanded && Boolean(needle) && !matchingCount}>
         <p role="status" className="pt-2.5 text-body-sm text-on-surface-variant">
           No matching options.
         </p>
-      )}
+      </MotionCollapse>
 
       {manyOptions && (
         <button

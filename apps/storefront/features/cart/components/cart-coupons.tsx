@@ -2,6 +2,12 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { beginAnchoredErrorScope, showButtonBubble } from '@/components/commerce/fly-to-target';
+import {
+  AnimatePresence,
+  AnimatedListRow,
+  MotionChevron,
+  MotionCollapse,
+} from '@/components/motion/storefront-motion';
 import { Button } from '@/components/ui/button';
 import { ChevronDownIcon } from '@/components/ui/icons';
 import {
@@ -151,57 +157,55 @@ export function CartCoupons({
       <button
         aria-controls={panelId}
         aria-expanded={isOpen}
-        className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 text-left text-body-sm font-medium text-on-surface-variant transition-colors duration-150 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        className="flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-lg text-left text-body-sm font-medium text-on-surface-variant transition-colors duration-150 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         onClick={handleToggle}
         type="button"
       >
         <span>Have a coupon code?</span>
-        <ChevronDownIcon
-          aria-hidden="true"
-          className={`shrink-0 transition-transform duration-150 ${isOpen ? 'rotate-180 text-primary' : ''}`}
-          size={16}
-        />
+        <MotionChevron className={isOpen ? 'text-primary' : undefined} open={isOpen}>
+          <ChevronDownIcon size={16} />
+        </MotionChevron>
       </button>
 
-      {isOpen && (
-        <div className="space-y-3 pt-0.5" id={panelId}>
-          <form className="space-y-2" onSubmit={applyCoupon} aria-busy={busy || undefined}>
-            <label className="sr-only" htmlFor={input}>
-              Coupon code
-            </label>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                ref={inputRef}
-                id={input}
-                name="couponCode"
-                placeholder="Enter code"
-                aria-describedby={feedback ? feedbackId : undefined}
-                className="min-h-11 min-w-0 flex-1 basis-32 rounded-full border border-border-subtle bg-surface-container-lowest px-4 text-base text-on-surface placeholder:text-on-surface-variant/70 transition-colors focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus sm:text-body-sm"
-                autoComplete="off"
-                autoCapitalize="characters"
-                spellCheck={false}
-                minLength={2}
-                maxLength={64}
-                pattern="[A-Za-z0-9_\-]+"
-                required
-                disabled={busy}
-                onChange={() => {
-                  if (feedback) setFeedback(null);
-                }}
-              />
-              <Button
-                className="min-h-11 rounded-full px-5"
-                ref={applyButtonRef}
-                variant="outline"
-                type="submit"
-                disabled={busy}
-              >
-                Apply
-              </Button>
-            </div>
-          </form>
+      <MotionCollapse id={panelId} innerClassName="space-y-3 pt-0.5" open={isOpen}>
+        <form className="space-y-2" onSubmit={applyCoupon} aria-busy={busy || undefined}>
+          <label className="sr-only" htmlFor={input}>
+            Coupon code
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={inputRef}
+              id={input}
+              name="couponCode"
+              placeholder="Enter code"
+              aria-describedby={feedback ? feedbackId : undefined}
+              className="min-h-11 min-w-0 flex-1 basis-32 rounded-full border border-border-subtle bg-surface-container-lowest px-4 text-base text-on-surface placeholder:text-on-surface-variant/70 transition-colors focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus sm:text-body-sm"
+              autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              minLength={2}
+              maxLength={64}
+              pattern="[A-Za-z0-9_\-]+"
+              required
+              disabled={busy}
+              onChange={() => {
+                if (feedback) setFeedback(null);
+              }}
+            />
+            <Button
+              className="min-h-11 rounded-full px-5"
+              ref={applyButtonRef}
+              variant="outline"
+              type="submit"
+              disabled={busy}
+            >
+              Apply
+            </Button>
+          </div>
+        </form>
 
-          {feedback && (
+        <MotionCollapse open={Boolean(feedback)}>
+          {feedback ? (
             <div
               id={feedbackId}
               ref={feedbackElement}
@@ -224,17 +228,16 @@ export function CartCoupons({
                 </button>
               )}
             </div>
-          )}
+          ) : null}
+        </MotionCollapse>
 
-          {cart.appliedCoupons.length > 0 && (
-            <ul aria-label="Selected coupons" className="space-y-2">
-              {cart.appliedCoupons.map((code) => {
-                const benefit = cart.commerceReview?.coupons.find((coupon) => coupon.code === code);
-                return (
-                  <li
-                    className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-2xl bg-surface-container-lowest px-3.5 py-2"
-                    key={code}
-                  >
+        <ul aria-label="Selected coupons" className="space-y-2">
+          <AnimatePresence initial={false}>
+            {cart.appliedCoupons.map((code) => {
+              const benefit = cart.commerceReview?.coupons.find((coupon) => coupon.code === code);
+              return (
+                <AnimatedListRow as="li" key={code}>
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-2xl bg-surface-container-lowest px-3.5 py-2">
                     <div className="min-w-0 break-all text-caption">
                       <p className="font-semibold tracking-wide text-on-surface">{code}</p>
                       <p className="text-on-surface-variant">
@@ -255,13 +258,13 @@ export function CartCoupons({
                     >
                       Remove
                     </Button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-      )}
+                  </div>
+                </AnimatedListRow>
+              );
+            })}
+          </AnimatePresence>
+        </ul>
+      </MotionCollapse>
     </div>
   );
 }

@@ -1,8 +1,15 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import type { CheckoutDeliveryInput } from '@maevelle/contracts';
+import {
+  AnimatePresence,
+  LayoutGroup,
+  MAEVELLE_EASE,
+  MotionIndicator,
+  m,
+} from '@/components/motion/storefront-motion';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -35,6 +42,7 @@ export function CheckoutStepAccount({
   readonly onEmailChange: (email: string) => void;
   readonly onContinue: () => void;
 }) {
+  const tabGroupId = useId();
   const [mode, setMode] = useState<'guest' | 'signin'>('guest');
   const [errors, setErrors] = useState<DeliveryErrors & { email?: string }>({});
 
@@ -90,42 +98,54 @@ export function CheckoutStepAccount({
           <span className="font-medium">Signed in to your Maevelle account</span>
         </div>
       ) : (
-        <div
-          role="tablist"
-          aria-label="Checkout account mode"
-          className="grid grid-cols-2 rounded-full border border-border-subtle bg-surface-container-low p-1"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'guest'}
-            onClick={() => setMode('guest')}
-            className={`min-h-11 rounded-full px-3 text-body-sm font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
-              mode === 'guest'
-                ? 'bg-surface-container-lowest text-on-surface shadow-2xs'
-                : 'text-on-surface-variant hover:text-on-surface'
-            }`}
+        <LayoutGroup id={`${tabGroupId}-account-mode`}>
+          <div
+            role="tablist"
+            aria-label="Checkout account mode"
+            className="grid grid-cols-2 rounded-full border border-border-subtle bg-surface-container-low p-1"
           >
-            Guest checkout
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'signin'}
-            onClick={() => setMode('signin')}
-            className={`min-h-11 rounded-full px-3 text-body-sm font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
-              mode === 'signin'
-                ? 'bg-surface-container-lowest text-on-surface shadow-2xs'
-                : 'text-on-surface-variant hover:text-on-surface'
-            }`}
-          >
-            Sign in
-          </button>
-        </div>
+            {(
+              [
+                { id: 'guest', label: 'Guest checkout' },
+                { id: 'signin', label: 'Sign in' },
+              ] as const
+            ).map((tab) => {
+              const active = mode === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setMode(tab.id)}
+                  className={`relative min-h-11 rounded-full px-3 text-body-sm font-semibold transition-colors duration-150 press-chip select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
+                    active ? 'text-on-surface' : 'text-on-surface-variant hover:text-on-surface'
+                  }`}
+                >
+                  {active ? (
+                    <MotionIndicator
+                      layoutId="checkout-account-mode-pill"
+                      className="rounded-full bg-surface-container-lowest shadow-2xs"
+                    />
+                  ) : null}
+                  <span className="relative z-10">{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </LayoutGroup>
       )}
 
-      {!isSignedIn && mode === 'signin' ? (
-        <div className="space-y-5 pt-1">
+      <AnimatePresence initial={false} mode="wait">
+        {!isSignedIn && mode === 'signin' ? (
+          <m.div
+            key="signin"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.18, ease: MAEVELLE_EASE }}
+            className="space-y-5 pt-1"
+          >
           <div className="space-y-3 rounded-xl bg-surface-container-low/70 p-4 sm:p-5">
             <div className="flex items-start gap-3">
               <span
@@ -170,10 +190,20 @@ export function CheckoutStepAccount({
                 Go to sign in
               </Link>
             }
-          />
-        </div>
-      ) : (
-        <form id="checkout-account-form" onSubmit={handleSubmit} noValidate className="space-y-5">
+            />
+          </m.div>
+        ) : (
+          <m.form
+            key="guest"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.18, ease: MAEVELLE_EASE }}
+            id="checkout-account-form"
+            onSubmit={handleSubmit}
+            noValidate
+            className="space-y-5"
+          >
           <fieldset disabled={disabled} className="min-w-0 space-y-4">
             <legend className="sr-only">Contact details</legend>
 
@@ -269,9 +299,10 @@ export function CheckoutStepAccount({
                 Continue to delivery
               </Button>
             }
-          />
-        </form>
-      )}
+            />
+          </m.form>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

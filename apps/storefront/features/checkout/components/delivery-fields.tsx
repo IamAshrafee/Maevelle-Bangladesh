@@ -5,6 +5,7 @@ import {
   type CheckoutDeliveryInput,
   type CheckoutDeliveryRatesDto,
 } from '@maevelle/contracts';
+import { MotionChevron, MotionCollapse } from '@/components/motion/storefront-motion';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Field } from '@/components/ui/field';
@@ -333,23 +334,27 @@ export function DeliveryFields({
           aria-required="true"
         />
       </Field>
-      <details
-        className="group rounded-xl border border-border-subtle bg-surface-container-low/45"
-        open={expanded}
-        onToggle={(event) => setExpanded(event.currentTarget.open)}
-      >
-        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2.5 text-body-sm font-medium text-on-surface [&::-webkit-details-marker]:hidden">
+      <div className="rounded-xl border border-border-subtle bg-surface-container-low/45">
+        <button
+          aria-controls={`${prefix}-extra-delivery`}
+          aria-expanded={expanded}
+          className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-body-sm font-medium text-on-surface transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus press-row"
+          onClick={() => setExpanded((current) => !current)}
+          type="button"
+        >
           <span>
             Apartment, floor or delivery note{' '}
             <span className="font-normal text-on-surface-variant">(optional)</span>
           </span>
-          <ChevronDownIcon
-            aria-hidden="true"
-            size={16}
-            className="shrink-0 text-on-surface-variant transition-transform duration-150 group-open:rotate-180"
-          />
-        </summary>
-        <div className="space-y-4 border-t border-border-subtle px-3.5 pt-3.5 pb-4">
+          <MotionChevron className="text-on-surface-variant" open={expanded}>
+            <ChevronDownIcon size={16} />
+          </MotionChevron>
+        </button>
+        <MotionCollapse
+          id={`${prefix}-extra-delivery`}
+          innerClassName="space-y-4 border-t border-border-subtle px-3.5 pt-3.5 pb-4"
+          open={expanded}
+        >
           <Field
             id={`${prefix}-address2`}
             label="Apartment or floor"
@@ -386,8 +391,8 @@ export function DeliveryFields({
               onChange={(e) => change('instructions', e.target.value)}
             />
           </Field>
-        </div>
-      </details>
+        </MotionCollapse>
+      </div>
     </fieldset>
   );
 }

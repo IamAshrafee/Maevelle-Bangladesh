@@ -8,6 +8,7 @@ import type {
   StorefrontDiscoverySortDto,
 } from '@maevelle/contracts';
 import { SortControl, type SortControlOption } from '@/components/commerce/sort-control';
+import { MotionCount } from '@/components/motion/storefront-motion';
 import { cx } from '@/components/ui/classnames';
 import {
   ArrowDownIcon,
@@ -172,7 +173,7 @@ export function CatalogToolbar({
             <span>Filter</span>
             {filterCount > 0 && (
               <span className="flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-[10px] leading-none font-bold tabular-nums text-white">
-                {filterCount}
+                <MotionCount value={filterCount} />
               </span>
             )}
           </button>

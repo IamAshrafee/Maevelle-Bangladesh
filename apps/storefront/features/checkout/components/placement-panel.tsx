@@ -6,6 +6,7 @@ import type {
   CheckoutFinalTermsDto,
   CheckoutPlacementMethod,
 } from '@maevelle/contracts';
+import { MotionCollapse } from '@/components/motion/storefront-motion';
 import { Button } from '@/components/ui/button';
 import { BanknoteIcon, LockIcon, PhoneIcon } from '@/components/ui/icons';
 import { Notice } from '@/components/ui/notice';
@@ -396,11 +397,9 @@ export function PlacementPanel({
                   </span>
                 </label>
                 {item !== 'COD' && (
-                  <div className="checkout-collapse" data-open={selected}>
-                    <div>
-                      <WalletPreviewSteps method={item} detail={detail} />
-                    </div>
-                  </div>
+                  <MotionCollapse open={selected}>
+                    <WalletPreviewSteps method={item} detail={detail} />
+                  </MotionCollapse>
                 )}
               </div>
             );

@@ -1,15 +1,21 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import {
   getMfsGuide,
   type CheckoutOrderPaymentDto,
   type MfsGuideLanguage,
 } from '@maevelle/contracts';
+import {
+  LayoutGroup,
+  MotionChevron,
+  MotionCollapse,
+  MotionIndicator,
+} from '@/components/motion/storefront-motion';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { Money } from '@/components/commerce/price';
-import { CheckIcon, CopyIcon } from '@/components/ui/icons';
+import { CheckIcon, ChevronDownIcon, CopyIcon } from '@/components/ui/icons';
 import {
   accountTypeLabel,
   formatCleanBdtCopyValue,
@@ -89,7 +95,10 @@ export function WalletInstructionsCard({
   lang?: MfsGuideLanguage;
   compactGuide?: boolean;
 }) {
+  const channelGroupId = useId();
+  const guidePanelId = useId();
   const [channel, setChannel] = useState<'app' | 'ussd'>('app');
+  const [guideOpen, setGuideOpen] = useState(!compactGuide);
   const isAvailable = payment.transferAvailability === 'AVAILABLE' && payment.instructions !== null;
   const isBn = lang === 'bn';
 
@@ -180,56 +189,68 @@ export function WalletInstructionsCard({
       </div>
 
       {/* App vs USSD step-by-step guide — collapsible on desktop so claim form stays above the fold */}
-      <details
-        className="group rounded-xl border border-border-subtle bg-surface-container-low/65"
-        open={!compactGuide}
-      >
-        <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2 text-xs font-semibold text-on-surface hover:text-primary [&::-webkit-details-marker]:hidden">
+      <div className="rounded-xl border border-border-subtle bg-surface-container-low/65">
+        <button
+          aria-controls={guidePanelId}
+          aria-expanded={guideOpen}
+          className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-left text-xs font-semibold text-on-surface transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus press-row"
+          onClick={() => setGuideOpen((current) => !current)}
+          type="button"
+        >
           <span>
             {isBn ? 'কীভাবে পেমেন্ট করবেন (ধাপগুলো দেখুন)' : 'How to pay (step-by-step guide)'}
           </span>
-          <span className="text-caption font-medium text-primary group-open:hidden">
-            {isBn ? 'দেখুন' : 'Show'}
+          <span className="inline-flex items-center gap-1 text-caption font-medium text-primary">
+            <span>{guideOpen ? (isBn ? 'লুকান' : 'Hide') : isBn ? 'দেখুন' : 'Show'}</span>
+            <MotionChevron open={guideOpen}>
+              <ChevronDownIcon size={14} />
+            </MotionChevron>
           </span>
-          <span className="hidden text-caption font-medium text-primary group-open:inline">
-            {isBn ? 'লুকান' : 'Hide'}
-          </span>
-        </summary>
-        <div className="space-y-3 border-t border-border-subtle px-3.5 pt-3 pb-3.5">
+        </button>
+        <MotionCollapse
+          id={guidePanelId}
+          innerClassName="space-y-3 border-t border-border-subtle px-3.5 pt-3 pb-3.5"
+          open={guideOpen}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-caption text-on-surface-variant">
               {isBn ? 'মাধ্যম বেছে নিন:' : 'Choose method:'}
             </span>
-            <div
-              role="group"
-              aria-label={isBn ? 'পেমেন্ট মাধ্যম' : 'Payment guide method'}
-              className="inline-flex items-center rounded-full border border-border-subtle bg-surface-container-lowest p-0.5"
-            >
-              <button
-                type="button"
-                aria-pressed={channel === 'app'}
-                onClick={() => setChannel('app')}
-                className={`min-h-8 rounded-full px-3 text-xs font-semibold transition-colors duration-150 ${
-                  channel === 'app'
-                    ? 'bg-primary text-white'
-                    : 'text-on-surface-variant hover:text-on-surface'
-                }`}
+            <LayoutGroup id={`${channelGroupId}-wallet-channel`}>
+              <div
+                role="group"
+                aria-label={isBn ? 'পেমেন্ট মাধ্যম' : 'Payment guide method'}
+                className="inline-flex items-center rounded-full border border-border-subtle bg-surface-container-lowest p-0.5"
               >
-                {isBn ? 'অ্যাপ' : 'App'}
-              </button>
-              <button
-                type="button"
-                aria-pressed={channel === 'ussd'}
-                onClick={() => setChannel('ussd')}
-                className={`min-h-8 rounded-full px-3 text-xs font-semibold transition-colors duration-150 ${
-                  channel === 'ussd'
-                    ? 'bg-primary text-white'
-                    : 'text-on-surface-variant hover:text-on-surface'
-                }`}
-              >
-                {guide.ussdCode}
-              </button>
-            </div>
+                {(
+                  [
+                    { id: 'app', label: isBn ? 'অ্যাপ' : 'App' },
+                    { id: 'ussd', label: guide.ussdCode },
+                  ] as const
+                ).map((option) => {
+                  const active = channel === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setChannel(option.id)}
+                      className={`relative min-h-8 rounded-full px-3 text-xs font-semibold transition-colors duration-150 press-chip select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
+                        active ? 'text-white' : 'text-on-surface-variant hover:text-on-surface'
+                      }`}
+                    >
+                      {active ? (
+                        <MotionIndicator
+                          layoutId="wallet-channel-pill"
+                          className="rounded-full bg-primary"
+                        />
+                      ) : null}
+                      <span className="relative z-10">{option.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </LayoutGroup>
           </div>
 
           <ol className="space-y-1.5 text-xs leading-relaxed text-on-surface-variant">
@@ -244,8 +265,8 @@ export function WalletInstructionsCard({
           </ol>
 
           <p className="text-caption leading-relaxed text-on-surface-variant">{guide.feeNote}</p>
-        </div>
-      </details>
+        </MotionCollapse>
+      </div>
 
       {deadline && (
         <p className="text-xs font-medium text-warning">

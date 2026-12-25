@@ -4,11 +4,9 @@ import Link from 'next/link';
 import type { CollectionDiscoveryDto, StorefrontDiscoveryResultDto } from '@maevelle/contracts';
 import { SearchTracker } from '@/components/analytics/search-tracker';
 import { Money } from '@/components/commerce/price';
-import { filterChipClass } from '@/components/ui/chip';
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
-  CloseIcon,
   ShoppingBagIcon,
 } from '@/components/ui/icons';
 import { LinkPending } from '@/components/ui/link-pending';
@@ -22,6 +20,7 @@ import {
   type CatalogQuery,
 } from '../search-params';
 import { CatalogClearFiltersButton } from './catalog-clear-filters-button';
+import { CatalogFilterChips } from './catalog-filter-chips';
 import { CatalogRetry } from './catalog-retry';
 import { CatalogToolbar } from './catalog-toolbar';
 import { CatalogPendingRegion, CatalogTransitionProvider } from './catalog-transition';
@@ -187,31 +186,18 @@ export function CatalogResults({
         )}
 
         {filtered && (
-          <nav
-            aria-label="Applied filters"
-            className="-mx-gutter flex items-center gap-2 overflow-x-auto px-gutter py-0.5 no-scrollbar md:mx-0 md:flex-wrap md:px-0"
-          >
-            {appliedChips.map(({ label, name, href }) => (
-              <Link
-                key={href}
-                href={href}
-                aria-label={`Remove filter: ${name}`}
-                scroll={false}
-                prefetch={false}
-                className={filterChipClass()}
-              >
-                <span className="whitespace-nowrap">{label}</span>
-                <CloseIcon aria-hidden="true" size={12} className="shrink-0" />
-              </Link>
-            ))}
-            <CatalogClearFiltersButton
-              className={`${catalogQuietLinkStyle} cursor-pointer`}
-              clearHref={clearHref}
-              filterCount={filterCount}
-              label="Clear all"
-              previousHref={currentHref}
-            />
-          </nav>
+          <CatalogFilterChips
+            chips={appliedChips.map((chip) => ({ ...chip, key: chip.href }))}
+            trailing={
+              <CatalogClearFiltersButton
+                className={`${catalogQuietLinkStyle} cursor-pointer`}
+                clearHref={clearHref}
+                filterCount={filterCount}
+                label="Clear all"
+                previousHref={currentHref}
+              />
+            }
+          />
         )}
 
         <CatalogPendingRegion className="space-y-8">

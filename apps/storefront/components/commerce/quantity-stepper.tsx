@@ -1,5 +1,6 @@
 'use client';
 
+import { MotionCount } from '@/components/motion/storefront-motion';
 import { cx } from '@/components/ui/classnames';
 import { wholeQuantity } from '@/lib/format/money';
 
@@ -114,11 +115,11 @@ export function QuantityStepper({
       <span
         aria-live="polite"
         className={cx(
-          'text-center font-label-md font-semibold text-on-surface tabular-nums select-none',
+          'flex items-center justify-center text-center font-label-md font-semibold text-on-surface tabular-nums select-none',
           currentSize.val,
         )}
       >
-        {safeValue}
+        <MotionCount value={safeValue} />
       </span>
 
       <button

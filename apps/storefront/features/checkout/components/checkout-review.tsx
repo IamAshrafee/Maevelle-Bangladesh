@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { checkoutDeliveryAreas, type CheckoutDeliveryInput } from '@maevelle/contracts';
 import { Container } from '@/components/layout/container';
 import { setCheckoutBackTarget } from '@/components/layout/checkout-back-link';
+import { MotionChevron, MotionCollapse } from '@/components/motion/storefront-motion';
 import { ActivityBar } from '@/components/ui/activity-bar';
 import { Button } from '@/components/ui/button';
 import {
@@ -877,15 +878,9 @@ export function CheckoutReview() {
                   <span>
                     {mobileSummaryOpen ? 'Hide order summary' : 'Show order summary'} ({totalItems})
                   </span>
-                  <ChevronDownIcon
-                    aria-hidden="true"
-                    size={16}
-                    className={
-                      mobileSummaryOpen
-                        ? 'rotate-180 transition-transform duration-150'
-                        : 'transition-transform duration-150'
-                    }
-                  />
+                  <MotionChevron open={mobileSummaryOpen}>
+                    <ChevronDownIcon size={16} />
+                  </MotionChevron>
                 </span>
                 {stickyTotalLabel ? (
                   <span className="text-body-md font-semibold tabular-nums text-on-surface">
@@ -895,15 +890,13 @@ export function CheckoutReview() {
                   <Skeleton aria-hidden="true" variant="text" className="h-5 w-16 shrink-0" />
                 ) : null}
               </button>
-              <div
+              <MotionCollapse
                 id="mobile-order-summary-panel"
-                className="checkout-collapse"
-                data-open={mobileSummaryOpen}
+                innerClassName="pt-3"
+                open={mobileSummaryOpen}
               >
-                <div className={mobileSummaryOpen ? 'pt-3' : ''}>
-                  {renderSummaryContent('mobile-quote-heading')}
-                </div>
-              </div>
+                {renderSummaryContent('mobile-quote-heading')}
+              </MotionCollapse>
             </div>
 
             <div

@@ -1,8 +1,10 @@
 'use client';
 
+import { useId } from 'react';
 import { SortControl, type SortControlOption } from '@/components/commerce/sort-control';
+import { LayoutGroup, MotionIndicator, m } from '@/components/motion/storefront-motion';
+import { cx } from '@/components/ui/classnames';
 import { Button } from '@/components/ui/button';
-import { CategoryPill } from '@/components/ui/chip';
 import { ArrowDownIcon, ArrowUpIcon, ClockIcon, HistoryIcon } from '@/components/ui/icons';
 import type { WishlistSort } from './wishlist-view-model';
 
@@ -46,21 +48,45 @@ export function WishlistCategoryFilters({
   active: string;
   onChange: (category: string) => void;
 }) {
+  const railGroupId = useId();
   if (categories.length < 2) return null;
+  const items = [{ value: 'all', label: 'All pieces' }, ...categories.map((c) => ({ value: c, label: c }))];
+
   return (
-    <nav
-      aria-label="Wishlist category filters"
-      className="flex min-w-0 items-center gap-2 overflow-x-auto py-1 no-scrollbar"
-    >
-      <CategoryPill active={active === 'all'} onClick={() => onChange('all')}>
-        All pieces
-      </CategoryPill>
-      {categories.map((category) => (
-        <CategoryPill active={active === category} key={category} onClick={() => onChange(category)}>
-          {category}
-        </CategoryPill>
-      ))}
-    </nav>
+    <LayoutGroup id={`${railGroupId}-wishlist-categories`}>
+      <nav aria-label="Wishlist category filters" className="min-w-0">
+        <m.div
+          className="flex min-w-0 items-center gap-2 overflow-x-auto py-1 no-scrollbar"
+          layoutScroll
+        >
+          {items.map((item) => {
+            const isActive = active === item.value;
+            return (
+              <button
+                aria-pressed={isActive}
+                className={cx(
+                  'relative inline-flex min-h-9 shrink-0 touch-manipulation select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 py-1.5 text-label-md font-semibold pointer-coarse:min-h-10 press-chip focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
+                  isActive
+                    ? 'text-white'
+                    : 'bg-surface-container-low text-on-surface hover:bg-surface-container',
+                )}
+                key={item.value}
+                onClick={() => onChange(item.value)}
+                type="button"
+              >
+                {isActive ? (
+                  <MotionIndicator
+                    className="rounded-full bg-primary shadow-xs"
+                    layoutId="wishlist-category-pill"
+                  />
+                ) : null}
+                <span className="relative z-10">{item.label}</span>
+              </button>
+            );
+          })}
+        </m.div>
+      </nav>
+    </LayoutGroup>
   );
 }
 

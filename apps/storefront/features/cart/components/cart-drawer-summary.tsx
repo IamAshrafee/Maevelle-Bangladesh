@@ -1,5 +1,7 @@
 'use client';
 
+import { useId, useState } from 'react';
+import { MotionChevron, MotionCollapse } from '@/components/motion/storefront-motion';
 import { ChevronDownIcon } from '@/components/ui/icons';
 import type { CartView } from '../types';
 import { CartCoupons } from './cart-coupons';
@@ -19,21 +21,32 @@ export function CartDrawerSummary({
   busy: boolean;
   onReviewIssue: () => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+
   return (
-    <details className="group rounded-2xl bg-surface-container-low/75">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 text-body-sm font-semibold text-on-surface transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus [&::-webkit-details-marker]:hidden">
+    <div className="rounded-2xl bg-surface-container-low/75">
+      <button
+        aria-controls={panelId}
+        aria-expanded={open}
+        className="flex min-h-11 w-full cursor-pointer select-none items-center justify-between gap-3 rounded-2xl px-4 text-left text-body-sm font-semibold text-on-surface transition-colors duration-150 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus press-row"
+        onClick={() => setOpen((current) => !current)}
+        type="button"
+      >
         <span>Order summary &amp; coupons</span>
-        <ChevronDownIcon
-          aria-hidden="true"
-          className="shrink-0 text-on-surface-variant transition-transform duration-150 motion-reduce:transition-none group-open:rotate-180"
-          size={16}
-        />
-      </summary>
-      <div className="space-y-4 border-t border-border-subtle/80 px-4 py-3.5">
+        <MotionChevron className="text-on-surface-variant" open={open}>
+          <ChevronDownIcon size={16} />
+        </MotionChevron>
+      </button>
+      <MotionCollapse
+        id={panelId}
+        innerClassName="space-y-4 border-t border-border-subtle/80 px-4 py-3.5"
+        open={open}
+      >
         <MerchandiseTotals cart={cart} />
         <CartCoupons cart={cart} busy={busy} onReviewIssue={onReviewIssue} />
         <CartPricingNote />
-      </div>
-    </details>
+      </MotionCollapse>
+    </div>
   );
 }

@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from 'react';
-import { categoryPillClass } from '@/components/ui/chip';
+import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { LayoutGroup, MotionIndicator, m } from '@/components/motion/storefront-motion';
 import { cx } from '@/components/ui/classnames';
 import { ArrowRightIcon, ChevronLeftIcon, ChevronRightIcon } from '@/components/ui/icons';
 import { LinkPending } from '@/components/ui/link-pending';
@@ -45,6 +45,7 @@ export function CategoryPillRail({
   }, []);
 
   const railId = `category-rail:${ariaLabel}`;
+  const railGroupId = useId();
 
   useEffect(() => {
     const el = scrollerRef.current;
@@ -172,47 +173,63 @@ export function CategoryPillRail({
         </button>
       )}
 
-      <div
-        className={cx(
-          '-mx-gutter flex items-center gap-2 overflow-x-auto px-gutter py-1 no-scrollbar scroll-px-gutter md:mx-0 md:px-0 md:scroll-px-0',
-          (overflow.left || overflow.right) && 'md:cursor-grab',
-          isDragging && 'md:cursor-grabbing select-none',
-          centered && 'md:mx-auto md:w-fit md:max-w-full',
-        )}
-        onClickCapture={(event) => {
-          if (dragStateRef.current.dragged) {
-            event.preventDefault();
-            event.stopPropagation();
-          }
-        }}
-        onPointerCancel={endDrag}
-        onPointerDown={handlePointerDown}
-        onPointerLeave={endDrag}
-        onPointerMove={handlePointerMove}
-        onPointerUp={endDrag}
-        data-scroll-rail={railId}
-        ref={scrollerRef}
-      >
-        {items.map((item) => (
-          <Link
-            aria-current={item.active ? 'page' : undefined}
-            className={categoryPillClass({
-              active: item.active,
-              variant: item.quiet ? 'quiet' : 'tonal',
-            })}
-            draggable={false}
-            href={item.href}
-            key={item.key}
-            prefetch={false}
-          >
-            <span>{item.label}</span>
-            <LinkPending label={item.pendingLabel ?? `Opening ${item.label}…`} />
-            {item.trailingArrow && (
-              <ArrowRightIcon aria-hidden="true" className="text-current" size={14} />
-            )}
-          </Link>
-        ))}
-      </div>
+      <LayoutGroup id={`${railGroupId}-${railId}`}>
+        <m.div
+          className={cx(
+            '-mx-gutter flex items-center gap-2 overflow-x-auto px-gutter py-1 no-scrollbar scroll-px-gutter md:mx-0 md:px-0 md:scroll-px-0',
+            (overflow.left || overflow.right) && 'md:cursor-grab',
+            isDragging && 'md:cursor-grabbing select-none',
+            centered && 'md:mx-auto md:w-fit md:max-w-full',
+          )}
+          layoutScroll
+          onClickCapture={(event) => {
+            if (dragStateRef.current.dragged) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
+          onPointerCancel={endDrag}
+          onPointerDown={handlePointerDown}
+          onPointerLeave={endDrag}
+          onPointerMove={handlePointerMove}
+          onPointerUp={endDrag}
+          data-scroll-rail={railId}
+          ref={scrollerRef}
+        >
+          {items.map((item) => (
+            <Link
+              aria-current={item.active ? 'page' : undefined}
+              className={cx(
+                'relative inline-flex min-h-9 shrink-0 touch-manipulation items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 py-1.5 text-label-md font-semibold pointer-coarse:min-h-10 press-chip',
+                'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus select-none',
+                item.active
+                  ? 'text-white'
+                  : item.quiet
+                    ? 'bg-transparent text-on-surface-variant hover:bg-surface-container-low hover:text-primary'
+                    : 'bg-surface-container-low text-on-surface hover:bg-surface-container',
+              )}
+              draggable={false}
+              href={item.href}
+              key={item.key}
+              prefetch={false}
+            >
+              {item.active ? (
+                <MotionIndicator
+                  className="rounded-full bg-primary shadow-xs"
+                  layoutId="category-rail-active-pill"
+                />
+              ) : null}
+              <span className="relative z-10 inline-flex items-center gap-1.5">
+                <span>{item.label}</span>
+                <LinkPending label={item.pendingLabel ?? `Opening ${item.label}…`} />
+                {item.trailingArrow && (
+                  <ArrowRightIcon aria-hidden="true" className="text-current" size={14} />
+                )}
+              </span>
+            </Link>
+          ))}
+        </m.div>
+      </LayoutGroup>
     </nav>
   );
 }

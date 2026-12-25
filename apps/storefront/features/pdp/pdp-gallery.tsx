@@ -1,6 +1,13 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
+import {
+  AnimatePresence,
+  LayoutGroup,
+  MAEVELLE_MEDIA_FADE,
+  MotionIndicator,
+  m,
+} from '@/components/motion/storefront-motion';
 import { CloseIcon, ZoomInIcon } from '@/components/ui/icons';
 import { WishlistButton } from '@/components/commerce/wishlist-button';
 import { publicMediaPath, stripMediaVersion } from '@/lib/media/url';
@@ -34,8 +41,8 @@ export function PdpGallery({
   wishlistPending = false,
   onWishlistToggle,
 }: PdpGalleryProps) {
+  const galleryGroupId = useId();
   const lightboxRef = useRef<HTMLDialogElement>(null);
-  const [fading, setFading] = useState(false);
   const [fallbackUrls, setFallbackUrls] = useState<Record<string, string>>({});
 
   const retryUnversioned = (event: React.SyntheticEvent<HTMLImageElement>, url: string, fallbackSelector: string) => {
@@ -57,11 +64,7 @@ export function PdpGallery({
 
   function switchTo(index: number) {
     if (index === activeIndex) return;
-    setFading(true);
-    setTimeout(() => {
-      onSelect(index);
-      setFading(false);
-    }, 150);
+    onSelect(index);
   }
 
   const handleTouchStart = (e: React.TouchEvent) => {
@@ -99,40 +102,45 @@ export function PdpGallery({
         onTouchEnd={handleTouchEnd}
       >
         {current ? (
-          <>
+          <AnimatePresence initial={false} mode="popLayout">
+            <m.div
+              key={current.id}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={MAEVELLE_MEDIA_FADE}
+              className="absolute inset-0"
+            >
               {(() => {
                 const versioned = publicMediaPath(current.id, 'pdp', current.renditionVersions?.pdp);
                 return (
                   <img
-                    key={current.id}
                     src={fallbackUrls[versioned] ?? versioned}
                     alt=""
                     width={960}
                     height={960}
                     fetchPriority="high"
                     onError={(e) => retryUnversioned(e, versioned, '[data-gallery-fallback]')}
-                    className={[
-                      'w-full h-full object-cover transition-opacity duration-150',
-                      fading ? 'opacity-40' : 'opacity-100',
-                    ].join(' ')}
+                    className="w-full h-full object-cover"
                   />
                 );
               })()}
-            <div
-              data-gallery-fallback
-              className="w-full h-full hidden flex-col items-center justify-center bg-gradient-to-br from-[#faf2ee] to-[#eee7e3] text-center p-6 select-none"
-            >
-              <div className="w-20 h-20 rounded-full bg-white/80 shadow-xs flex items-center justify-center mb-3">
-                <span className="text-4xl text-primary font-serif font-semibold">M</span>
+              <div
+                data-gallery-fallback
+                className="w-full h-full hidden flex-col items-center justify-center bg-gradient-to-br from-[#faf2ee] to-[#eee7e3] text-center p-6 select-none"
+              >
+                <div className="w-20 h-20 rounded-full bg-white/80 shadow-xs flex items-center justify-center mb-3">
+                  <span className="text-4xl text-primary font-serif font-semibold">M</span>
+                </div>
+                <p className="text-[15px] font-serif font-semibold text-on-surface max-w-xs line-clamp-2 px-4 leading-snug">
+                  {productTitle}
+                </p>
+                <span className="text-[11px] font-semibold text-outline uppercase tracking-widest mt-1.5">
+                  Maevelle Bangladesh Edition
+                </span>
               </div>
-              <p className="text-[15px] font-serif font-semibold text-on-surface max-w-xs line-clamp-2 px-4 leading-snug">
-                {productTitle}
-              </p>
-              <span className="text-[11px] font-semibold text-outline uppercase tracking-widest mt-1.5">
-                Maevelle Bangladesh Edition
-              </span>
-            </div>
-          </>
+            </m.div>
+          </AnimatePresence>
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#faf2ee] to-[#eee7e3] text-center p-6 select-none">
             <div className="w-20 h-20 rounded-full bg-white/80 shadow-xs flex items-center justify-center mb-3">
@@ -200,44 +208,58 @@ export function PdpGallery({
 
       {/* Thumbnail scroller */}
       {total > 1 && (
-        <div className="flex items-center gap-2.5 px-4 py-3 overflow-x-auto no-scrollbar">
-          {media.map((asset, index) => (
-            <button
-              key={asset.id}
-              type="button"
-              aria-label={`View image ${index + 1}`}
-              aria-pressed={activeIndex === index}
-              onClick={() => switchTo(index)}
-              className={[
-                'relative shrink-0 w-14 h-14 rounded-lg overflow-hidden press-chip select-none transition-[opacity,box-shadow] duration-150 border-0 p-0 cursor-pointer bg-surface-container-high focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
-                activeIndex === index
-                  ? 'ring-2 ring-primary opacity-100'
-                  : 'opacity-70 hover:opacity-100 ring-0',
-              ].join(' ')}
-            >
-              {(() => {
-                const versioned = publicMediaPath(asset.id, 'thumbnail', asset.renditionVersions?.thumbnail);
-                return (
-                  <img
-                    src={fallbackUrls[versioned] ?? versioned}
-                    alt=""
-                    width={96}
-                    height={96}
-                    decoding="async"
-                    onError={(e) => retryUnversioned(e, versioned, '[data-thumb-fallback]')}
-                    className="w-full h-full object-cover"
-                  />
-                );
-              })()}
-              <div
-                data-thumb-fallback
-                className="w-full h-full hidden items-center justify-center bg-surface-container-high text-primary font-serif font-bold text-sm"
-              >
-                M
-              </div>
-            </button>
-          ))}
-        </div>
+        <LayoutGroup id={`${galleryGroupId}-thumbs`}>
+          <m.div
+            layoutScroll
+            className="flex items-center gap-2.5 px-4 py-3 overflow-x-auto no-scrollbar"
+          >
+            {media.map((asset, index) => {
+              const active = activeIndex === index;
+              return (
+                <button
+                  key={asset.id}
+                  type="button"
+                  aria-label={`View image ${index + 1}`}
+                  aria-pressed={active}
+                  onClick={() => switchTo(index)}
+                  className={[
+                    'relative shrink-0 w-14 h-14 rounded-lg press-chip select-none transition-opacity duration-150 border-0 p-0 cursor-pointer bg-surface-container-high focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
+                    active ? 'opacity-100' : 'opacity-70 hover:opacity-100',
+                  ].join(' ')}
+                >
+                  {active ? (
+                    <MotionIndicator
+                      layoutId="gallery-thumb-ring"
+                      className="z-10 rounded-lg ring-2 ring-primary ring-offset-1 ring-offset-surface-container-low"
+                    />
+                  ) : null}
+                  <span className="block h-full w-full overflow-hidden rounded-lg">
+                    {(() => {
+                      const versioned = publicMediaPath(asset.id, 'thumbnail', asset.renditionVersions?.thumbnail);
+                      return (
+                        <img
+                          src={fallbackUrls[versioned] ?? versioned}
+                          alt=""
+                          width={96}
+                          height={96}
+                          decoding="async"
+                          onError={(e) => retryUnversioned(e, versioned, '[data-thumb-fallback]')}
+                          className="w-full h-full object-cover"
+                        />
+                      );
+                    })()}
+                    <span
+                      data-thumb-fallback
+                      className="w-full h-full hidden items-center justify-center bg-surface-container-high text-primary font-serif font-bold text-sm"
+                    >
+                      M
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </m.div>
+        </LayoutGroup>
       )}
 
       {/* Lightbox dialog */}

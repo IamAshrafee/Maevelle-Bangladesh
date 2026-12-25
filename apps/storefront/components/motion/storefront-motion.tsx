@@ -3,12 +3,13 @@
 import type { ReactNode } from 'react';
 import {
   AnimatePresence as MotionAnimatePresence,
+  LayoutGroup as MotionLayoutGroup,
   LazyMotion,
   MotionConfig,
-  domAnimation,
   m,
   type Transition,
 } from 'motion/react';
+import { cx } from '@/components/ui/classnames';
 
 /** Matches `--ease-sheet-in` in `styles/theme.css`. */
 export const MAEVELLE_EASE = [0.22, 1, 0.36, 1] as const;
@@ -22,6 +23,14 @@ export const MAEVELLE_SPRING = {
   stiffness: 390,
   damping: 33,
   mass: 0.78,
+} satisfies Transition;
+
+/** Crisp indicator glide spring for `layoutId` pills, rings, and tabs. */
+export const MAEVELLE_INDICATOR_SPRING = {
+  type: 'spring' as const,
+  stiffness: 430,
+  damping: 36,
+  mass: 0.72,
 } satisfies Transition;
 
 export const MAEVELLE_TOAST_EXIT = {
@@ -39,13 +48,35 @@ export const MAEVELLE_ROW_EXIT = {
   ease: MAEVELLE_EXIT_EASE,
 } satisfies Transition;
 
+export const MAEVELLE_COLLAPSE_ENTER = {
+  duration: 0.26,
+  ease: MAEVELLE_EASE,
+} satisfies Transition;
+
+export const MAEVELLE_COLLAPSE_EXIT = {
+  duration: 0.2,
+  ease: MAEVELLE_EXIT_EASE,
+} satisfies Transition;
+
+export const MAEVELLE_MEDIA_FADE = {
+  duration: 0.22,
+  ease: MAEVELLE_EASE,
+} satisfies Transition;
+
 /**
- * Root storefront motion provider using `LazyMotion` + `domAnimation` to keep
- * the shopper bundle lean while honoring OS `prefers-reduced-motion` everywhere.
+ * Dynamically imports Motion's `domMax` feature bundle off the critical initial
+ * hydration path while unlocking full `layout` and `layoutId` shared-element projection.
+ */
+const loadMotionFeatures = () => import('./motion-features').then((mod) => mod.domMax);
+
+/**
+ * Root storefront motion provider using async `LazyMotion` (`domMax`, strict mode)
+ * so the shopper bundle stays lean while enabling shared-element spatial transitions
+ * and honoring OS `prefers-reduced-motion` everywhere.
  */
 export function StorefrontMotionProvider({ children }: { readonly children: ReactNode }) {
   return (
-    <LazyMotion features={domAnimation}>
+    <LazyMotion features={loadMotionFeatures} strict>
       <MotionConfig reducedMotion="user" transition={MAEVELLE_ROW_ENTER}>
         {children}
       </MotionConfig>
@@ -54,18 +85,23 @@ export function StorefrontMotionProvider({ children }: { readonly children: Reac
 }
 
 /**
- * Smooth editorial row enter/collapse wrapper for Bag and Wishlist lists.
+ * Smooth editorial row enter/collapse wrapper for Bag, Wishlist, and Coupon lists.
  * Clips strictly while animating height so `:focus-visible` rings never clip at rest.
+ * Pass `as="li"` when used directly inside semantic `<ul>` / `<ol>` lists.
  */
 export function AnimatedListRow({
   children,
   className,
+  as = 'div',
 }: {
   readonly children: ReactNode;
   readonly className?: string | undefined;
+  readonly as?: 'div' | 'li';
 }) {
+  const Component = as === 'li' ? m.li : m.div;
+
   return (
-    <m.div
+    <Component
       animate={{
         opacity: 1,
         height: 'auto',
@@ -85,8 +121,140 @@ export function AnimatedListRow({
       transition={MAEVELLE_ROW_ENTER}
     >
       {children}
-    </m.div>
+    </Component>
   );
 }
 
-export { MotionAnimatePresence as AnimatePresence, m };
+/**
+ * Silky height + opacity collapse wrapper for accordions, disclosures, and conditional panels.
+ *
+ * - Uses `AnimatePresence initial={false}` so panels already open during SSR render
+ *   immediately visible (zero LCP or hydration pop).
+ * - Clips `overflow: hidden` strictly while transitioning and restores `overflow: visible`
+ *   via `transitionEnd` so `:focus-visible` outlines, shadows, and popovers never clip at rest.
+ */
+export function MotionCollapse({
+  open,
+  children,
+  id,
+  className,
+  innerClassName,
+}: {
+  readonly open: boolean;
+  readonly children: ReactNode;
+  readonly id?: string | undefined;
+  readonly className?: string | undefined;
+  readonly innerClassName?: string | undefined;
+}) {
+  return (
+    <MotionAnimatePresence initial={false}>
+      {open ? (
+        <m.div
+          key="motion-collapse-content"
+          id={id}
+          initial={{ height: 0, opacity: 0, overflow: 'hidden' }}
+          animate={{
+            height: 'auto',
+            opacity: 1,
+            transition: MAEVELLE_COLLAPSE_ENTER,
+            transitionEnd: { overflow: 'visible' },
+          }}
+          exit={{
+            height: 0,
+            opacity: 0,
+            overflow: 'hidden',
+            transition: MAEVELLE_COLLAPSE_EXIT,
+          }}
+          className={className}
+        >
+          {innerClassName ? <div className={innerClassName}>{children}</div> : children}
+        </m.div>
+      ) : null}
+    </MotionAnimatePresence>
+  );
+}
+
+/**
+ * Sibling shared-element indicator layer for tabs, pills, swatches, and active rings.
+ * Always mount inside a scoped `<LayoutGroup id="...">` and keep text/labels in a
+ * separate element (`relative z-10`) so transforms never distort typography.
+ */
+export function MotionIndicator({
+  layoutId,
+  className,
+  transition = MAEVELLE_INDICATOR_SPRING,
+}: {
+  readonly layoutId: string;
+  readonly className?: string | undefined;
+  readonly transition?: Transition | undefined;
+}) {
+  return (
+    <m.span
+      aria-hidden="true"
+      className={cx('pointer-events-none absolute inset-0', className)}
+      layoutId={layoutId}
+      transition={transition}
+    />
+  );
+}
+
+/**
+ * Subtle rotating wrapper for disclosure chevrons synced to `MAEVELLE_EASE`.
+ * Automatically suppresses transform animation under `prefers-reduced-motion: reduce`.
+ */
+export function MotionChevron({
+  open,
+  children,
+  className,
+}: {
+  readonly open: boolean;
+  readonly children: ReactNode;
+  readonly className?: string | undefined;
+}) {
+  return (
+    <m.span
+      aria-hidden="true"
+      animate={{ rotate: open ? 180 : 0 }}
+      className={cx('inline-flex shrink-0 items-center justify-center', className)}
+      initial={false}
+      transition={{ duration: 0.2, ease: MAEVELLE_EASE }}
+    >
+      {children}
+    </m.span>
+  );
+}
+
+/**
+ * Zero-layout-shift numeric swap for quantity steppers and counters.
+ * Renders SSR content at full opacity (`initial={false}`).
+ */
+export function MotionCount({
+  value,
+  className,
+}: {
+  readonly value: string | number;
+  readonly className?: string | undefined;
+}) {
+  return (
+    <span className={cx('inline-grid place-items-center overflow-hidden tabular-nums', className)}>
+      <MotionAnimatePresence initial={false} mode="popLayout">
+        <m.span
+          key={String(value)}
+          animate={{ opacity: 1, y: 0 }}
+          className="col-start-1 row-start-1 inline-block"
+          exit={{
+            opacity: 0,
+            y: '-0.4em',
+            transition: { duration: 0.12, ease: MAEVELLE_EXIT_EASE },
+          }}
+          initial={{ opacity: 0, y: '0.4em' }}
+          transition={{ duration: 0.18, ease: MAEVELLE_EASE }}
+        >
+          {value}
+        </m.span>
+      </MotionAnimatePresence>
+    </span>
+  );
+}
+
+export { MotionAnimatePresence as AnimatePresence, MotionLayoutGroup as LayoutGroup, m };
