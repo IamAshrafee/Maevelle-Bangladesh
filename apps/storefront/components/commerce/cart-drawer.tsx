@@ -5,6 +5,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import {
   AnimatePresence,
   AnimatedListRow,
+  RollingNumber,
+  useResolvedFromSkeleton,
 } from '@/components/motion/storefront-motion';
 import { usePendingFlightCount } from '@/components/commerce/fly-to-target';
 import { TopProgressActivity } from '@/components/navigation/navigation-progress-store';
@@ -40,10 +42,7 @@ import {
 } from '@/features/cart/types';
 import { useCartSnapshot } from '@/features/cart/use-cart';
 import { useCartObservation } from '@/features/cart/use-cart-observation';
-import {
-  catalogQuietLinkStyle,
-  formatPieceCount,
-} from '@/features/catalog/components/listing-layout';
+import { catalogQuietLinkStyle } from '@/features/catalog/components/listing-layout';
 import { formatMoney } from '@/lib/format/money';
 
 /**
@@ -147,7 +146,10 @@ function BagDrawerView({
         </span>
       ) : undefined
     ) : (
-      <span className="tabular-nums">{formatPieceCount(count)} in bag</span>
+      <span className="inline-flex items-baseline gap-1 tabular-nums">
+        <RollingNumber numericValue={count} value={count} />
+        <span>{count === 1 ? 'piece in bag' : 'pieces in bag'}</span>
+      </span>
     );
 
   return (
@@ -195,7 +197,7 @@ function BagDrawerView({
           <span>Please check your bag message.</span>
           <button
             type="button"
-            className="min-h-8 shrink-0 cursor-pointer rounded-full bg-surface-container-lowest px-3 text-caption font-semibold text-primary transition-colors hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            className="min-h-8 shrink-0 cursor-pointer rounded-full bg-surface-container-lowest px-3 text-caption font-semibold text-primary press-chip hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             onClick={() => document.getElementById(feedbackId)?.focus()}
           >
             Review
@@ -256,7 +258,7 @@ function BagDrawerView({
             {hasCriticalIssue ? (
               <button
                 type="button"
-                className="inline-flex min-h-11 cursor-pointer items-center rounded-full bg-primary px-6 text-label-md font-semibold text-white transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                className="inline-flex min-h-11 cursor-pointer items-center rounded-full bg-primary px-6 text-label-md font-semibold text-white press-cta hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                 onClick={() => document.getElementById(feedbackId)?.focus()}
               >
                 Review bag message
@@ -264,7 +266,7 @@ function BagDrawerView({
             ) : (
               <div className="flex flex-col items-center gap-2.5 pt-1">
                 <Link
-                  className="inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-6 text-label-md font-semibold text-white transition-colors duration-150 hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                  className="inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-6 text-label-md font-semibold text-white press-cta hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                   href="/shop"
                   onNavigate={close}
                 >
@@ -339,6 +341,8 @@ function BagDrawerFooter({
         })
       : undefined;
   const hasDiscount = Boolean(cart && Number(cart.discountTotal) > 0);
+  const resolvedTotal = useResolvedFromSkeleton(!cart);
+  const resolvedDiscount = useResolvedFromSkeleton(discountPending);
 
   return (
     <div aria-label="Bag checkout actions" className="space-y-2.5">
@@ -349,7 +353,11 @@ function BagDrawerFooter({
           </span>
           {hasDiscount && cart && !discountPending && (
             <span className="shrink-0 rounded-full bg-primary-fixed/50 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-primary">
-              −{formatMoney(cart.discountTotal, cart.currency)}
+              <RollingNumber
+                fromSkeleton={resolvedDiscount}
+                numericValue={Number(cart.discountTotal)}
+                value={`−${formatMoney(cart.discountTotal, cart.currency)}`}
+              />
             </span>
           )}
           {discountPending && (
@@ -362,7 +370,13 @@ function BagDrawerFooter({
         </div>
         <span className="shrink-0 text-price-lg font-semibold tabular-nums text-on-surface">
           {cart ? (
-            formatMoney(cart.merchandiseNet, cart.currency)
+            <RollingNumber
+              align="right"
+              fromSkeleton={resolvedTotal}
+              minWidthClassName="min-w-[8ch]"
+              numericValue={Number(cart.merchandiseNet)}
+              value={formatMoney(cart.merchandiseNet, cart.currency)}
+            />
           ) : (
             <NumericValueSlot loading minWidthClassName="min-w-[8ch]" preset="price" srLabel="" />
           )}
@@ -379,7 +393,7 @@ function BagDrawerFooter({
 
       <div className="flex items-center gap-2.5">
         <Link
-          className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-surface-container-low px-5 text-label-md font-semibold text-on-surface transition-colors duration-150 hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-surface-container-low px-5 text-label-md font-semibold text-on-surface press-chip hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
           href="/cart"
           onNavigate={onClose}
         >

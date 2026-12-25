@@ -1,6 +1,10 @@
 'use client';
 
-import { MotionCollapse } from '@/components/motion/storefront-motion';
+import {
+  MotionCollapse,
+  RollingNumber,
+  useResolvedFromSkeleton,
+} from '@/components/motion/storefront-motion';
 import { InlineTokenSkeleton } from '@/components/ui/inline-token-skeleton';
 import { formatMoney } from '@/lib/format/money';
 import type { CartView } from '../types';
@@ -14,13 +18,19 @@ export function MerchandiseTotals({
   discountPending?: boolean;
 }) {
   const hasDiscount = Number(cart.discountTotal) > 0 || discountPending;
+  const resolvedFromSkeleton = useResolvedFromSkeleton(discountPending);
 
   return (
     <dl className="text-body-sm tabular-nums">
       <div className="flex flex-wrap justify-between gap-x-3 pb-2.5 text-on-surface-variant">
         <dt>Subtotal</dt>
         <dd className="font-medium text-on-surface">
-          {formatMoney(cart.merchandiseGross, cart.currency)}
+          <RollingNumber
+            align="right"
+            minWidthClassName="min-w-[8ch]"
+            numericValue={Number(cart.merchandiseGross)}
+            value={formatMoney(cart.merchandiseGross, cart.currency)}
+          />
         </dd>
       </div>
       <MotionCollapse innerClassName="pb-2.5" open={hasDiscount}>
@@ -34,7 +44,13 @@ export function MerchandiseTotals({
                 srLabel="Recalculating discount"
               />
             ) : (
-              <>−{formatMoney(cart.discountTotal, cart.currency)}</>
+              <RollingNumber
+                align="right"
+                fromSkeleton={resolvedFromSkeleton}
+                minWidthClassName="min-w-[8ch]"
+                numericValue={Number(cart.discountTotal)}
+                value={`−${formatMoney(cart.discountTotal, cart.currency)}`}
+              />
             )}
           </dd>
         </div>
@@ -49,7 +65,13 @@ export function MerchandiseTotals({
               srLabel="Calculating merchandise total"
             />
           ) : (
-            formatMoney(cart.merchandiseNet, cart.currency)
+            <RollingNumber
+              align="right"
+              fromSkeleton={resolvedFromSkeleton}
+              minWidthClassName="min-w-[9ch]"
+              numericValue={Number(cart.merchandiseNet)}
+              value={formatMoney(cart.merchandiseNet, cart.currency)}
+            />
           )}
         </dd>
       </div>

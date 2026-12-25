@@ -96,7 +96,7 @@ export function Button({
             </span>
           ) : (
             <span
-              className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1.5"
+              className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1.5 animate-in fade-in-0 zoom-in-95 duration-150 motion-reduce:animate-none"
               role="status"
             >
               <CheckIcon aria-hidden="true" size={16} strokeWidth="2.5" />

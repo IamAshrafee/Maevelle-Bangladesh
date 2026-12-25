@@ -51,7 +51,7 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(function Che
         {/* Custom Luxury Checkbox Box */}
         <div
           className={cx(
-            'flex size-5 shrink-0 items-center justify-center rounded-[5px] border transition-[background-color,border-color,box-shadow,transform] duration-150',
+            'flex size-5 shrink-0 items-center justify-center rounded-[5px] border transition-[background-color,border-color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]',
             // Default unchecked state
             'border-border-strong/60 bg-surface-container-lowest group-hover:border-primary/60 group-hover:bg-surface-container-low',
             // Checked state
@@ -65,7 +65,7 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(function Che
           )}
         >
           <CheckIcon
-            className="opacity-0 transition-opacity duration-150 group-has-checked:opacity-100"
+            className="scale-75 opacity-0 transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] group-has-checked:scale-100 group-has-checked:opacity-100"
             size={13}
           />
         </div>
@@ -135,7 +135,7 @@ export const Radio = forwardRef<HTMLInputElement, RadioProps>(function Radio(
         {/* Custom Luxury Radio Circle */}
         <div
           className={cx(
-            'flex size-5 shrink-0 items-center justify-center rounded-full border transition-[background-color,border-color,box-shadow,transform] duration-150',
+            'flex size-5 shrink-0 items-center justify-center rounded-full border transition-[background-color,border-color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]',
             // Default unchecked state
             'border-border-strong/60 bg-surface-container-lowest group-hover:border-primary/60 group-hover:bg-surface-container-low',
             // Checked state
@@ -148,7 +148,7 @@ export const Radio = forwardRef<HTMLInputElement, RadioProps>(function Radio(
             hasError && 'border-error peer-checked:border-error',
           )}
         >
-          <span className="size-2.5 rounded-full bg-primary opacity-0 scale-50 transition-[transform,opacity] duration-150 group-has-checked:opacity-100 group-has-checked:scale-100" />
+          <span className="size-2.5 scale-50 rounded-full bg-primary opacity-0 transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] group-has-checked:scale-100 group-has-checked:opacity-100" />
         </div>
       </div>
 
@@ -228,7 +228,7 @@ export const RadioCard = forwardRef<HTMLInputElement, RadioCardProps>(function R
               'peer-checked:border-primary',
             )}
           >
-            <span className="size-2.5 rounded-full bg-primary opacity-0 scale-50 transition-[transform,opacity] duration-150 group-has-checked:opacity-100 group-has-checked:scale-100" />
+            <span className="size-2.5 scale-50 rounded-full bg-primary opacity-0 transition-[transform,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] group-has-checked:scale-100 group-has-checked:opacity-100" />
           </div>
         </div>
 

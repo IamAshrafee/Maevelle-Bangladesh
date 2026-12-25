@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { checkoutDeliveryAreas, type CheckoutDeliveryInput } from '@maevelle/contracts';
 import { Container } from '@/components/layout/container';
 import { setCheckoutBackTarget } from '@/components/layout/checkout-back-link';
-import { MotionChevron, MotionCollapse } from '@/components/motion/storefront-motion';
+import { MotionChevron, MotionCollapse, RollingNumber } from '@/components/motion/storefront-motion';
 import { TopProgressActivity } from '@/components/navigation/navigation-progress-store';
 import { Button } from '@/components/ui/button';
 import {
@@ -983,7 +983,11 @@ export function CheckoutReview() {
                 </span>
                 {stickyTotalLabel ? (
                   <span className="min-w-[8ch] text-right text-body-md font-semibold tabular-nums text-on-surface">
-                    {stickyTotalLabel}
+                    <RollingNumber
+                      align="right"
+                      minWidthClassName="min-w-[8ch]"
+                      value={stickyTotalLabel}
+                    />
                   </span>
                 ) : (catalog.loading || busy) ? (
                   <span className="text-body-md font-semibold tabular-nums text-on-surface">

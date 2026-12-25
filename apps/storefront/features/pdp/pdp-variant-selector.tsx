@@ -164,7 +164,7 @@ export function PdpVariantSelector({
                       >
                         {active ? (
                           <MotionIndicator
-                            layoutId="swatch-active-ring"
+                            layoutId={`swatch-ring-${axis.id}`}
                             className="rounded-full ring-2 ring-primary-container ring-offset-2 ring-offset-background"
                           />
                         ) : null}
@@ -232,7 +232,7 @@ export function PdpVariantSelector({
                       >
                         {active ? (
                           <MotionIndicator
-                            layoutId="option-active-ring"
+                            layoutId={`option-ring-${axis.id}`}
                             className="rounded-xl bg-primary-subtle/30 ring-2 ring-primary-container"
                           />
                         ) : null}

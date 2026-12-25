@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { showButtonBubble } from '@/components/commerce/fly-to-target';
 import { QuantityStepper } from '@/components/commerce/quantity-stepper';
+import { RollingNumber } from '@/components/motion/storefront-motion';
 import { Button } from '@/components/ui/button';
 import { cx } from '@/components/ui/classnames';
 import { HeartIcon, ShoppingBagIcon } from '@/components/ui/icons';
@@ -476,18 +477,31 @@ function LineAmount({ line, currency }: { line: CartView['lines'][number]; curre
       {Number(line.discount) > 0 ? (
         <>
           <p className="font-semibold text-on-surface">
-            {formatMoney(line.net, currency)}{' '}
+            <RollingNumber
+              minWidthClassName="min-w-[6ch]"
+              numericValue={Number(line.net)}
+              value={formatMoney(line.net, currency)}
+            />{' '}
             <span className="text-caption font-normal text-on-surface-variant">after discount</span>
           </p>
           <p className="text-caption text-on-surface-variant">
             <span className="sr-only">Before discount: </span>
-            <span className="line-through">{formatMoney(line.gross, currency)}</span>
+            <span className="line-through">
+              <RollingNumber
+                numericValue={Number(line.gross)}
+                value={formatMoney(line.gross, currency)}
+              />
+            </span>
           </p>
         </>
       ) : (
         <p className="font-semibold text-on-surface">
           <span className="sr-only">Line total: </span>
-          {formatMoney(line.gross, currency)}
+          <RollingNumber
+            minWidthClassName="min-w-[6ch]"
+            numericValue={Number(line.gross)}
+            value={formatMoney(line.gross, currency)}
+          />
         </p>
       )}
     </div>

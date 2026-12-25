@@ -1,7 +1,7 @@
 'use client';
 
 import type { CheckoutQuoteFactsDto } from '@maevelle/contracts';
-import { MotionCollapse } from '@/components/motion/storefront-motion';
+import { MotionCollapse, RollingNumber } from '@/components/motion/storefront-motion';
 import { formatExactMoney } from '@/lib/format/exact-money';
 
 export function QuoteBreakdown({
@@ -19,21 +19,36 @@ export function QuoteBreakdown({
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-3 pb-2">
           <dt className="text-on-surface-variant">Subtotal</dt>
           <dd className="min-w-[8ch] text-right font-medium tabular-nums text-on-surface">
-            {amount(facts.merchandiseSubtotal)}
+            <RollingNumber
+              align="right"
+              minWidthClassName="min-w-[8ch]"
+              numericValue={Number(facts.merchandiseSubtotal)}
+              value={amount(facts.merchandiseSubtotal)}
+            />
           </dd>
         </div>
         <MotionCollapse innerClassName="pb-2" open={hasDiscount}>
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-3">
             <dt className="text-on-surface-variant">Discount</dt>
             <dd className="min-w-[8ch] text-right font-medium tabular-nums text-primary">
-              −{amount(facts.discountTotal)}
+              <RollingNumber
+                align="right"
+                minWidthClassName="min-w-[8ch]"
+                numericValue={Number(facts.discountTotal)}
+                value={`−${amount(facts.discountTotal)}`}
+              />
             </dd>
           </div>
         </MotionCollapse>
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-3">
           <dt className="text-on-surface-variant">Delivery</dt>
           <dd className="min-w-[8ch] text-right font-medium tabular-nums text-on-surface">
-            {amount(facts.shipping)}
+            <RollingNumber
+              align="right"
+              minWidthClassName="min-w-[8ch]"
+              numericValue={Number(facts.shipping)}
+              value={amount(facts.shipping)}
+            />
           </dd>
         </div>
       </dl>
@@ -45,7 +60,12 @@ export function QuoteBreakdown({
           )}
         </div>
         <p className="min-w-[8ch] text-right text-price-lg font-semibold tabular-nums text-on-surface">
-          {amount(facts.evaluatedTotal)}
+          <RollingNumber
+            align="right"
+            minWidthClassName="min-w-[8ch]"
+            numericValue={Number(facts.evaluatedTotal)}
+            value={amount(facts.evaluatedTotal)}
+          />
         </p>
       </div>
     </div>

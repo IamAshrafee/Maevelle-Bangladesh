@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef } from 'react';
 import { SortControl, type SortControlOption } from '@/components/commerce/sort-control';
 import { LayoutGroup, MotionIndicator, m } from '@/components/motion/storefront-motion';
+import { ScrollRailFades, useScrollRailEdges } from '@/components/ui/scroll-rail-fades';
 import { cx } from '@/components/ui/classnames';
 import { Button } from '@/components/ui/button';
 import { ArrowDownIcon, ArrowUpIcon, ClockIcon, HistoryIcon } from '@/components/ui/icons';
@@ -51,6 +52,7 @@ export function WishlistCategoryFilters({
 }) {
   const railGroupId = useId();
   const railRef = useRef<HTMLDivElement>(null);
+  const { overflow } = useScrollRailEdges(railRef, categories.join('|'));
 
   useEffect(() => {
     const el = railRef.current;
@@ -66,9 +68,10 @@ export function WishlistCategoryFilters({
 
   return (
     <LayoutGroup id={`${railGroupId}-wishlist-categories`}>
-      <nav aria-label="Wishlist category filters" className="min-w-0">
+      <nav aria-label="Wishlist category filters" className="relative min-w-0">
+        <ScrollRailFades overflow={overflow} />
         <m.div
-          className="flex min-w-0 items-center gap-2 overflow-x-auto py-1 no-scrollbar"
+          className="flex min-w-0 items-center gap-2 overflow-x-auto overscroll-x-contain py-1 no-scrollbar"
           data-scroll-rail="wishlist-categories"
           layoutScroll
           ref={railRef}

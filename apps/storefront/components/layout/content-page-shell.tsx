@@ -75,7 +75,7 @@ export function ContentPageShell({
         {hasNav && navLinks && (
           <nav
             aria-label={navLabel}
-            className="-mx-gutter mb-6 flex items-center gap-2 overflow-x-auto px-gutter py-1 no-scrollbar md:-mx-gutter-desktop md:px-gutter-desktop lg:hidden"
+            className="-mx-gutter mb-6 flex items-center gap-2 overflow-x-auto overscroll-x-contain px-gutter py-1 no-scrollbar md:-mx-gutter-desktop md:px-gutter-desktop lg:hidden"
           >
             {navLinks.map((link) => {
               const active = activeHref === link.href;

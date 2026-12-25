@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { type CSSProperties, type FormEvent, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type FormEvent, useEffect, useId, useRef, useState } from 'react';
 
 import type { StorefrontCategoryDto } from '@maevelle/contracts';
+import { LayoutGroup, MotionIndicator } from '@/components/motion/storefront-motion';
 import { CountBadge } from '@/components/ui/badge';
 import { cx } from '@/components/ui/classnames';
 import {
@@ -298,6 +299,7 @@ export function DesktopNavbar({
   const isSearchOverlay = isSearchFocused && isPrimaryRowHidden;
 
   const primaryRowRef = useRef<HTMLElement>(null);
+  const navGroupId = useId();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchBoxRef = useRef<HTMLDivElement>(null);
   const menuContainerRef = useRef<HTMLDivElement>(null);
@@ -732,65 +734,74 @@ export function DesktopNavbar({
       >
         <div className="mx-auto flex h-12 max-w-7xl items-center justify-between px-6 lg:px-8">
             {/* Category Navigation Links */}
-            <nav aria-label="Store categories" className="flex min-w-0 items-center gap-1 sm:gap-2">
-              {menuItems.map((item) => {
-                const isOpen = activeMenu === item.id;
-                const isCurrent = pathname === item.path || pathname.startsWith(`${item.path}/`);
-                const hasDropdown = item.hasDropdown && Boolean(MEGA_MENUS[item.id]);
+            <LayoutGroup id={`${navGroupId}-desktop-nav`}>
+              <nav aria-label="Store categories" className="flex min-w-0 items-center gap-1 sm:gap-2">
+                {menuItems.map((item) => {
+                  const isOpen = activeMenu === item.id;
+                  const isCurrent = pathname === item.path || pathname.startsWith(`${item.path}/`);
+                  const hasDropdown = item.hasDropdown && Boolean(MEGA_MENUS[item.id]);
 
-                return (
-                  <div
-                    className="relative min-w-0"
-                    key={item.id}
-                    onMouseEnter={() => hasDropdown && handleMouseEnterMenu(item.id)}
-                    onMouseLeave={handleMouseLeaveMenu}
-                  >
-                    <Link
-                      aria-expanded={hasDropdown ? isOpen : undefined}
-                      aria-current={pathname === item.path ? 'page' : undefined}
-                      className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-label-md text-[13px] font-medium press-chip select-none ${
-                        isOpen
-                          ? 'bg-primary-fixed/25 text-primary font-semibold'
-                          : isCurrent
-                            ? 'text-primary font-semibold'
-                            : 'text-on-surface hover:text-primary hover:bg-surface-container-low'
-                      }`}
-                      href={item.path}
-                      prefetch={false}
-                      onPointerEnter={(event) => {
-                        if (event.pointerType === 'mouse') schedulePrefetch(item.path);
-                      }}
-                      onPointerLeave={cancelPrefetch}
-                      onFocus={() => prefetchNow(item.path)}
-                      onClick={() =>
-                        setActiveMenu((prev) => (hasDropdown && prev !== item.id ? item.id : null))
-                      }
+                  return (
+                    <div
+                      className="relative min-w-0"
+                      key={item.id}
+                      onMouseEnter={() => hasDropdown && handleMouseEnterMenu(item.id)}
+                      onMouseLeave={handleMouseLeaveMenu}
                     >
-                      <span className="truncate">{item.label}</span>
+                      <Link
+                        aria-expanded={hasDropdown ? isOpen : undefined}
+                        aria-current={pathname === item.path ? 'page' : undefined}
+                        className={`relative flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-label-md text-[13px] font-medium press-chip select-none ${
+                          isOpen
+                            ? 'bg-primary-fixed/25 text-primary font-semibold'
+                            : isCurrent
+                              ? 'text-primary font-semibold'
+                              : 'text-on-surface hover:text-primary hover:bg-surface-container-low'
+                        }`}
+                        href={item.path}
+                        prefetch={false}
+                        onPointerEnter={(event) => {
+                          if (event.pointerType === 'mouse') schedulePrefetch(item.path);
+                        }}
+                        onPointerLeave={cancelPrefetch}
+                        onFocus={() => prefetchNow(item.path)}
+                        onClick={() =>
+                          setActiveMenu((prev) => (hasDropdown && prev !== item.id ? item.id : null))
+                        }
+                      >
+                        <span className="truncate">{item.label}</span>
 
-                      {item.isNew && (
-                        <span className="flex h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
-                      )}
+                        {item.isNew && (
+                          <span className="flex h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
+                        )}
 
-                      {item.badge && (
-                        <span className="rounded-full bg-primary-fixed px-1.5 py-0.2 font-label-sm text-[9px] font-bold uppercase text-on-primary-fixed">
-                          {item.badge}
-                        </span>
-                      )}
+                        {item.badge && (
+                          <span className="rounded-full bg-primary-fixed px-1.5 py-0.2 font-label-sm text-[9px] font-bold uppercase text-on-primary-fixed">
+                            {item.badge}
+                          </span>
+                        )}
 
-                      {hasDropdown && (
-                        <ChevronDownIcon
-                          className={`text-on-surface-variant transition-transform duration-150 ${
-                            isOpen ? 'rotate-180 text-primary' : ''
-                          }`}
-                          size={14}
-                        />
-                      )}
-                    </Link>
-                  </div>
-                );
-              })}
-            </nav>
+                        {hasDropdown && (
+                          <ChevronDownIcon
+                            className={`text-on-surface-variant transition-transform duration-150 ${
+                              isOpen ? 'rotate-180 text-primary' : ''
+                            }`}
+                            size={14}
+                          />
+                        )}
+                        {isCurrent && !isOpen ? (
+                          <MotionIndicator
+                            layoutId="desktop-nav-active-underline"
+                            positionClassName="inset-x-3 bottom-0.5"
+                            className="h-[1.5px] rounded-full bg-primary"
+                          />
+                        ) : null}
+                      </Link>
+                    </div>
+                  );
+                })}
+              </nav>
+            </LayoutGroup>
 
             {/* Right Action Utilities in Row 2 (stacked in one grid cell to avoid width shift) */}
             <div className="grid h-8 shrink-0 items-center justify-items-end">

@@ -12,6 +12,7 @@ import {
 } from '@/components/motion/storefront-motion';
 import { filterChipClass } from '@/components/ui/chip';
 import { CloseIcon } from '@/components/ui/icons';
+import { ScrollRailFades, useScrollRailEdges } from '@/components/ui/scroll-rail-fades';
 import { readRestoredRailOffset } from '@/lib/navigation/scroll-memory';
 import { useCatalogTransition } from './catalog-transition';
 
@@ -36,6 +37,7 @@ export function CatalogFilterChips({
 }) {
   const groupId = useId();
   const railRef = useRef<HTMLDivElement>(null);
+  const { overflow } = useScrollRailEdges(railRef, chips.length);
   const router = useRouter();
   const { startTransition } = useCatalogTransition();
 
@@ -59,9 +61,14 @@ export function CatalogFilterChips({
 
   return (
     <LayoutGroup id={`${groupId}-applied-filters`}>
-      <nav aria-label="Applied filters" className="min-w-0">
+      <nav aria-label="Applied filters" className="relative min-w-0">
+        <ScrollRailFades
+          leftClassName="-left-gutter md:hidden"
+          overflow={overflow}
+          rightClassName="-right-gutter md:hidden"
+        />
         <m.div
-          className="-mx-gutter flex items-center gap-2 overflow-x-auto px-gutter py-0.5 no-scrollbar md:mx-0 md:flex-wrap md:px-0"
+          className="-mx-gutter flex items-center gap-2 overflow-x-auto overscroll-x-contain px-gutter py-0.5 no-scrollbar md:mx-0 md:flex-wrap md:px-0"
           data-scroll-rail="catalog-applied-filters"
           layoutScroll
           ref={railRef}

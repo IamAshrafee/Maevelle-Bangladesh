@@ -20,6 +20,7 @@ import {
 } from '@/components/motion/storefront-motion';
 import { WishlistButton } from '@/components/commerce/wishlist-button';
 import { cx } from '@/components/ui/classnames';
+import { ScrollRailFades, useScrollRailEdges } from '@/components/ui/scroll-rail-fades';
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -111,6 +112,7 @@ export function PdpGallery({
   const lastMediaIdRef = useRef<string | undefined>(undefined);
 
   const total = media.length;
+  const { overflow: thumbOverflow } = useScrollRailEdges(thumbRailRef, total);
   const safeIndex = total > 0 ? Math.max(0, Math.min(total - 1, activeIndex)) : 0;
   const current = media[safeIndex];
 
@@ -582,14 +584,16 @@ export function PdpGallery({
 
       {/* ─── THUMBNAIL RAIL (shared mobile & desktop with layoutId ring) ─── */}
       {total > 1 ? (
-        <LayoutGroup id={`${galleryGroupId}-thumbs`}>
-          <m.div
-            ref={thumbRailRef}
-            layoutScroll
-            data-scroll-rail="pdp-thumbnails"
-            aria-label="Product thumbnails"
-            className="flex items-center gap-2.5 overflow-x-auto px-4 py-3 no-scrollbar"
-          >
+        <div className="relative min-w-0">
+          <ScrollRailFades overflow={thumbOverflow} tone="surface-container-low" />
+          <LayoutGroup id={`${galleryGroupId}-thumbs`}>
+            <m.div
+              ref={thumbRailRef}
+              layoutScroll
+              data-scroll-rail="pdp-thumbnails"
+              aria-label="Product thumbnails"
+              className="flex items-center gap-2.5 overflow-x-auto overscroll-x-contain px-4 py-3 no-scrollbar"
+            >
             {media.map((asset, index) => {
               const active = safeIndex === index;
               return (
@@ -639,8 +643,9 @@ export function PdpGallery({
                 </button>
               );
             })}
-          </m.div>
-        </LayoutGroup>
+            </m.div>
+          </LayoutGroup>
+        </div>
       ) : null}
 
       {/* ─── UNIFIED iOS PHOTOS-STYLE FULLSCREEN LIGHTBOX ─── */}

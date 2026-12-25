@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { type PointerEvent as ReactPointerEvent, useEffect, useId, useRef, useState } from 'react';
 import { LayoutGroup, MotionIndicator, m } from '@/components/motion/storefront-motion';
 import { cx } from '@/components/ui/classnames';
 import { ArrowRightIcon, ChevronLeftIcon, ChevronRightIcon } from '@/components/ui/icons';
+import { ScrollRailFades, useScrollRailEdges } from '@/components/ui/scroll-rail-fades';
 import { useIntentPrefetch } from '@/lib/navigation/intent-prefetch';
 import { readRestoredRailOffset, wasRailRecentlyRestored } from '@/lib/navigation/scroll-memory';
 
@@ -31,18 +32,8 @@ export function CategoryPillRail({
   const scrollerRef = useRef<HTMLDivElement>(null);
   const { schedulePrefetch, prefetchNow, cancelPrefetch } = useIntentPrefetch();
   const dragStateRef = useRef({ active: false, dragged: false, startX: 0, startScrollLeft: 0 });
-  const [overflow, setOverflow] = useState({ left: false, right: false });
+  const { overflow, updateOverflow } = useScrollRailEdges(scrollerRef, items.length);
   const [isDragging, setIsDragging] = useState(false);
-
-  const updateOverflow = useCallback(() => {
-    const el = scrollerRef.current;
-    if (!el) return;
-    const maxScroll = el.scrollWidth - el.clientWidth;
-    setOverflow({
-      left: el.scrollLeft > 4,
-      right: maxScroll - el.scrollLeft > 4,
-    });
-  }, []);
 
   const railId = `category-rail:${ariaLabel}`;
   const railGroupId = useId();
@@ -68,16 +59,6 @@ export function CategoryPillRail({
     }
 
     updateOverflow();
-    const observer =
-      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateOverflow);
-    observer?.observe(el);
-    el.addEventListener('scroll', updateOverflow, { passive: true });
-    window.addEventListener('resize', updateOverflow, { passive: true });
-    return () => {
-      observer?.disconnect();
-      el.removeEventListener('scroll', updateOverflow);
-      window.removeEventListener('resize', updateOverflow);
-    };
   }, [items, railId, updateOverflow]);
 
   const scrollByDirection = (direction: -1 | 1) => {
@@ -136,19 +117,10 @@ export function CategoryPillRail({
   return (
     <nav aria-label={ariaLabel} className={cx('relative min-w-0', className)}>
       {/* Edge fade masks communicate horizontal scroll affordance without borders. */}
-      <div
-        aria-hidden="true"
-        className={cx(
-          'pointer-events-none absolute inset-y-0 -left-gutter z-10 w-12 bg-gradient-to-r from-surface via-surface/85 to-transparent transition-opacity duration-150 md:left-0 md:w-14',
-          overflow.left ? 'opacity-100' : 'opacity-0',
-        )}
-      />
-      <div
-        aria-hidden="true"
-        className={cx(
-          'pointer-events-none absolute inset-y-0 -right-gutter z-10 w-12 bg-gradient-to-l from-surface via-surface/85 to-transparent transition-opacity duration-150 md:right-0 md:w-14',
-          overflow.right ? 'opacity-100' : 'opacity-0',
-        )}
+      <ScrollRailFades
+        leftClassName="-left-gutter w-12 md:left-0 md:w-14"
+        overflow={overflow}
+        rightClassName="-right-gutter w-12 md:right-0 md:w-14"
       />
 
       {/* Quiet desktop overflow chevrons */}
@@ -176,7 +148,7 @@ export function CategoryPillRail({
       <LayoutGroup id={`${railGroupId}-${railId}`}>
         <m.div
           className={cx(
-            '-mx-gutter flex items-center gap-2 overflow-x-auto px-gutter py-1 no-scrollbar scroll-px-gutter md:mx-0 md:px-0 md:scroll-px-0',
+            '-mx-gutter flex items-center gap-2 overflow-x-auto overscroll-x-contain px-gutter py-1 no-scrollbar scroll-px-gutter md:mx-0 md:px-0 md:scroll-px-0',
             (overflow.left || overflow.right) && 'md:cursor-grab',
             isDragging && 'md:cursor-grabbing select-none',
             centered && 'md:mx-auto md:w-fit md:max-w-full',

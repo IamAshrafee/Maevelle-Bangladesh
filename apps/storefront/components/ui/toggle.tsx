@@ -67,7 +67,7 @@ export function Toggle({
       >
         <span
           className={cx(
-            'pointer-events-none inline-block size-5 rounded-full bg-white shadow-sm ring-0 transition-transform duration-200 ease-in-out motion-safe:group-active:scale-95',
+            'pointer-events-none inline-block size-5 rounded-full bg-white shadow-sm ring-0 transition-transform duration-180 ease-[cubic-bezier(0.22,1,0.36,1)] motion-safe:group-active:scale-95',
             checked ? 'translate-x-5' : 'translate-x-0',
           )}
         />

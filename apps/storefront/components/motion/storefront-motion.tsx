@@ -12,6 +12,29 @@ import {
   type Transition,
 } from 'motion/react';
 import { cx } from '@/components/ui/classnames';
+import {
+  MAEVELLE_BADGE_POP_SPRING,
+  MAEVELLE_COUNTER_ENTER,
+  MAEVELLE_COUNTER_EXIT,
+  MAEVELLE_REDUCED_TRANSITION,
+  RollingCountValue,
+  RollingNumber,
+  useResolvedFromSkeleton,
+  type NumberTransitionMode,
+  type RollDirection,
+} from './rolling-number';
+
+/**
+ * Unified Maevelle Tactile Micro-Motion Grammar
+ *
+ * - Press feedback: CSS-first asymmetric utilities (`press-cta`, `press-icon`,
+ *   `press-chip`, `press-link`, `press-row`, `press-card`) in `styles/theme.css`
+ *   (45ms ease-out press-in, 170–200ms composed release, zero JS overhead).
+ * - Selection glide: `MAEVELLE_INDICATOR_SPRING` (critically damped, zero overshoot).
+ * - Numeric roll: `MAEVELLE_COUNTER_ENTER` / `MAEVELLE_COUNTER_EXIT` via `RollingNumber`.
+ * - Disclosure & lists: `MAEVELLE_EASE` / `MAEVELLE_EXIT_EASE` / `MAEVELLE_COLLAPSE_*`.
+ * - Reduced motion: `MotionConfig reducedMotion="user"` + `MAEVELLE_REDUCED_TRANSITION`.
+ */
 
 /** Matches `--ease-sheet-in` in `styles/theme.css`. */
 export const MAEVELLE_EASE = [0.22, 1, 0.36, 1] as const;
@@ -192,16 +215,19 @@ export function MotionCollapse({
 export function MotionIndicator({
   layoutId,
   className,
+  positionClassName = 'inset-0',
   transition = MAEVELLE_INDICATOR_SPRING,
 }: {
   readonly layoutId: string;
   readonly className?: string | undefined;
+  /** Positioning utilities (defaults to `'inset-0'`; pass `'inset-x-3 bottom-0.5'` for underlines). */
+  readonly positionClassName?: string | undefined;
   readonly transition?: Transition | undefined;
 }) {
   return (
     <m.span
       aria-hidden="true"
-      className={cx('pointer-events-none absolute inset-0', className)}
+      className={cx('pointer-events-none absolute', positionClassName, className)}
       layoutId={layoutId}
       transition={transition}
     />
@@ -235,35 +261,27 @@ export function MotionChevron({
 }
 
 /**
- * Zero-layout-shift numeric swap for quantity steppers and counters.
- * Renders SSR content at full opacity (`initial={false}`).
+ * Zero-layout-shift direction-aware numeric swap for quantity steppers and counters.
+ * Renders SSR content at full opacity (`initial={false}`) and exposes one clean SR label.
  */
 export function MotionCount({
   value,
+  numericValue,
+  fromSkeleton,
   className,
 }: {
   readonly value: string | number;
+  readonly numericValue?: number | null | undefined;
+  readonly fromSkeleton?: boolean | undefined;
   readonly className?: string | undefined;
 }) {
   return (
-    <span className={cx('inline-grid place-items-center overflow-hidden tabular-nums', className)}>
-      <MotionAnimatePresence initial={false} mode="popLayout">
-        <m.span
-          key={String(value)}
-          animate={{ opacity: 1, y: 0 }}
-          className="col-start-1 row-start-1 inline-block"
-          exit={{
-            opacity: 0,
-            y: '-0.4em',
-            transition: { duration: 0.12, ease: MAEVELLE_EXIT_EASE },
-          }}
-          initial={{ opacity: 0, y: '0.4em' }}
-          transition={{ duration: 0.18, ease: MAEVELLE_EASE }}
-        >
-          {value}
-        </m.span>
-      </MotionAnimatePresence>
-    </span>
+    <RollingNumber
+      className={className}
+      fromSkeleton={fromSkeleton}
+      numericValue={numericValue}
+      value={value}
+    />
   );
 }
 
@@ -271,6 +289,15 @@ export {
   animate,
   MotionAnimatePresence as AnimatePresence,
   MotionLayoutGroup as LayoutGroup,
+  MAEVELLE_BADGE_POP_SPRING,
+  MAEVELLE_COUNTER_ENTER,
+  MAEVELLE_COUNTER_EXIT,
+  MAEVELLE_REDUCED_TRANSITION,
+  RollingCountValue,
+  RollingNumber,
+  useResolvedFromSkeleton,
   m,
   type AnimationPlaybackControls,
+  type NumberTransitionMode,
+  type RollDirection,
 };

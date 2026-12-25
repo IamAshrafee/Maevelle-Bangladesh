@@ -1,6 +1,10 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  MAEVELLE_BADGE_POP_SPRING,
+  m,
+} from '@/components/motion/storefront-motion';
 import { cx } from '../ui/classnames';
 import { HeartIcon } from '../ui/icons';
 import { bounceControl, flyDotToTarget, notifyWishlistIfNoTarget } from './fly-to-target';
@@ -26,6 +30,17 @@ export function WishlistButton({
   size = 'md',
   variant = 'surface',
 }: WishlistButtonProps) {
+  const [pulseKey, setPulseKey] = useState(0);
+  const prevActiveRef = useRef(active);
+
+  useEffect(() => {
+    const prev = prevActiveRef.current;
+    prevActiveRef.current = active;
+    if (prev === active || prev === null || active === null) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (active) setPulseKey((k) => k + 1);
+  }, [active]);
+
   const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
     e.stopPropagation();
@@ -33,6 +48,7 @@ export function WishlistButton({
       const nextActive = !active;
       bounceControl(e.currentTarget);
       if (nextActive) {
+        setPulseKey((k) => k + 1);
         flyDotToTarget('wishlist', e.currentTarget);
       } else {
         notifyWishlistIfNoTarget(false);
@@ -77,11 +93,19 @@ export function WishlistButton({
       onClick={handleClick}
       type="button"
     >
-      <HeartIcon
-        className={cx(active && 'scale-110')}
-        filled={active === true}
-        size={size === 'xs' ? 16 : size === 'sm' ? 18 : size === 'lg' ? 22 : 20}
-      />
+      <m.span
+        key={pulseKey}
+        animate={{ scale: 1 }}
+        className="inline-flex items-center justify-center"
+        initial={pulseKey === 0 ? false : { scale: 0.78 }}
+        transition={MAEVELLE_BADGE_POP_SPRING}
+      >
+        <HeartIcon
+          className="transition-[fill,stroke,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          filled={active === true}
+          size={size === 'xs' ? 16 : size === 'sm' ? 18 : size === 'lg' ? 22 : 20}
+        />
+      </m.span>
     </button>
   );
 }

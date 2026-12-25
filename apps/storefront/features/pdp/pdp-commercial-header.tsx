@@ -4,10 +4,10 @@ import {
   AnimatePresence,
   MAEVELLE_EASE,
   MAEVELLE_EXIT_EASE,
+  RollingNumber,
   m,
 } from '@/components/motion/storefront-motion';
-import type { ProductRatingSummaryDto } from '@maevelle/contracts';
-import { Money } from '@/components/commerce/price';
+import { presentMoney, type ProductRatingSummaryDto } from '@maevelle/contracts';
 import { StarIcon } from '@/components/ui/icons';
 
 function savingsPercent(price: string, compareAt: string): number {
@@ -122,31 +122,44 @@ export function PdpCommercialHeader({
         <AnimatePresence initial={false} mode="popLayout">
           {price?.type === 'exact' ? (
             <m.div
-              key={`${price.amount}-${price.compareAtAmount ?? ''}-${price.isStartingFrom ? 'from' : 'exact'}`}
-              initial={{ opacity: 0, y: 4 }}
+              key={price.isStartingFrom ? 'price-from' : 'price-exact'}
+              initial={{ opacity: 0, y: 3 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4, transition: { duration: 0.12, ease: MAEVELLE_EXIT_EASE } }}
-              transition={{ duration: 0.18, ease: MAEVELLE_EASE }}
+              exit={{ opacity: 0, y: -3, transition: { duration: 0.12, ease: MAEVELLE_EXIT_EASE } }}
+              transition={{ duration: 0.16, ease: MAEVELLE_EASE }}
               className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 tabular-nums"
             >
               {price.isStartingFrom ? (
                 <span className="text-body-sm font-medium text-on-surface-variant">From</span>
               ) : null}
-              <Money
-                amount={price.amount}
-                currency={price.currency}
+              <span
                 className="text-[22px] leading-tight font-bold tracking-tight text-primary lg:text-[26px]"
-              />
-              {hasSavings && price.compareAtAmount ? (
-                <Money
-                  amount={price.compareAtAmount}
-                  currency={price.currency}
-                  className="text-[16px] font-medium text-foreground-subtle line-through lg:text-[17px]"
+                translate="no"
+              >
+                <RollingNumber
+                  align="left"
+                  numericValue={Number(price.amount)}
+                  value={presentMoney(price.amount, { currency: price.currency, mode: 'RETAIL' }).text}
                 />
+              </span>
+              {hasSavings && price.compareAtAmount ? (
+                <span
+                  className="text-[16px] font-medium text-foreground-subtle line-through lg:text-[17px]"
+                  translate="no"
+                >
+                  <RollingNumber
+                    align="left"
+                    numericValue={Number(price.compareAtAmount)}
+                    value={presentMoney(price.compareAtAmount, {
+                      currency: price.currency,
+                      mode: 'RETAIL',
+                    }).text}
+                  />
+                </span>
               ) : null}
               {savings > 0 ? (
                 <span className="rounded-full bg-secondary-fixed px-2.5 py-0.5 text-label-sm font-bold whitespace-nowrap tabular-nums text-on-secondary-fixed">
-                  Save {savings}%
+                  Save <RollingNumber numericValue={savings} value={savings} />%
                 </span>
               ) : null}
             </m.div>

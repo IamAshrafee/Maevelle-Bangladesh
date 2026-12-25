@@ -3,6 +3,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { SortDrawer, type SortDrawerOption } from '@/components/commerce/sort-drawer';
+import {
+  AnimatePresence,
+  MAEVELLE_EASE,
+  MAEVELLE_EXIT_EASE,
+  m,
+} from '@/components/motion/storefront-motion';
 import { cx } from '@/components/ui/classnames';
 import { CheckIcon, ChevronDownIcon } from '@/components/ui/icons';
 
@@ -171,53 +177,65 @@ export function SortControl<T extends string>({
           />
         </button>
 
-        {menuOpen && (
-          <div
-            aria-label={ariaLabel}
-            className="absolute right-0 top-full z-30 mt-2 hidden w-64 rounded-2xl border border-border-subtle bg-surface-container-lowest p-1.5 shadow-floating md:block"
-            id={menuId}
-            onKeyDown={handleMenuKeyDown}
-            role="menu"
-          >
-            {options.map((option) => {
-              const selected = value === option.id;
-              const Icon = option.icon;
-              return (
-                <button
-                  aria-checked={selected}
-                  className={cx(
-                    'flex w-full cursor-pointer select-none items-center gap-3 rounded-xl px-3 py-2.5 text-left press-row focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
-                    selected
-                      ? 'bg-primary-fixed/30 text-primary active:bg-primary-fixed/45'
-                      : 'text-on-surface hover:bg-surface-container-low',
-                  )}
-                  key={option.id}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onChange(option.id);
-                  }}
-                  role="menuitemradio"
-                  type="button"
-                >
-                  <Icon
-                    aria-hidden="true"
-                    className={selected ? 'text-primary' : 'text-on-surface-variant'}
-                    size={16}
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-label-md font-semibold">{option.title}</span>
-                    <span className="block text-[11px] leading-snug text-on-surface-variant">
-                      {option.subtitle}
+        <AnimatePresence initial={false}>
+          {menuOpen && (
+            <m.div
+              key="sort-popover"
+              aria-label={ariaLabel}
+              initial={{ opacity: 0, y: -4, scale: 0.985 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{
+                opacity: 0,
+                y: -3,
+                scale: 0.985,
+                transition: { duration: 0.12, ease: MAEVELLE_EXIT_EASE },
+              }}
+              transition={{ duration: 0.16, ease: MAEVELLE_EASE }}
+              className="absolute right-0 top-full z-30 mt-2 hidden w-64 origin-top-right rounded-2xl border border-border-subtle bg-surface-container-lowest p-1.5 shadow-floating md:block"
+              id={menuId}
+              onKeyDown={handleMenuKeyDown}
+              role="menu"
+            >
+              {options.map((option) => {
+                const selected = value === option.id;
+                const Icon = option.icon;
+                return (
+                  <button
+                    aria-checked={selected}
+                    className={cx(
+                      'flex w-full cursor-pointer select-none items-center gap-3 rounded-xl px-3 py-2.5 text-left press-row focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
+                      selected
+                        ? 'bg-primary-fixed/30 text-primary active:bg-primary-fixed/45'
+                        : 'text-on-surface hover:bg-surface-container-low',
+                    )}
+                    key={option.id}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onChange(option.id);
+                    }}
+                    role="menuitemradio"
+                    type="button"
+                  >
+                    <Icon
+                      aria-hidden="true"
+                      className={selected ? 'text-primary' : 'text-on-surface-variant'}
+                      size={16}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-label-md font-semibold">{option.title}</span>
+                      <span className="block text-[11px] leading-snug text-on-surface-variant">
+                        {option.subtitle}
+                      </span>
                     </span>
-                  </span>
-                  {selected && (
-                    <CheckIcon aria-hidden="true" className="shrink-0 text-primary" size={15} />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        )}
+                    {selected && (
+                      <CheckIcon aria-hidden="true" className="shrink-0 text-primary" size={15} />
+                    )}
+                  </button>
+                );
+              })}
+            </m.div>
+          )}
+        </AnimatePresence>
       </div>
 
       <SortDrawer<T>

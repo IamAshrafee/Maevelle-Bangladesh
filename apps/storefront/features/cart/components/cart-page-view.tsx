@@ -5,6 +5,8 @@ import { useEffect, useId, useRef } from 'react';
 import {
   AnimatePresence,
   AnimatedListRow,
+  RollingNumber,
+  useResolvedFromSkeleton,
 } from '@/components/motion/storefront-motion';
 import { Container } from '@/components/layout/container';
 import { TopProgressActivity } from '@/components/navigation/navigation-progress-store';
@@ -58,6 +60,7 @@ export function CartPageView() {
   const sessionLocked = cartSessionLocked(snapshot);
   const optimisticPending = cartHasOptimisticPending(snapshot);
   const discountPending = cartDiscountPending(snapshot);
+  const resolvedTotal = useResolvedFromSkeleton(discountPending);
   const isChecking =
     snapshot.sync === 'refreshing' ||
     snapshot.sync === 'pending' ||
@@ -112,8 +115,9 @@ export function CartPageView() {
                 {snapshot.owner === 'account' ? 'Your account bag' : 'Your shopping bag'}
               </h1>
               {cart && itemCount !== null ? (
-                <p className="text-body-sm tabular-nums text-on-surface-variant">
-                  {formatPieceCount(itemCount)} in bag
+                <p className="inline-flex items-baseline gap-1 text-body-sm tabular-nums text-on-surface-variant">
+                  <RollingNumber numericValue={itemCount} value={itemCount} />
+                  <span>{itemCount === 1 ? 'piece in bag' : 'pieces in bag'}</span>
                 </p>
               ) : loading ? (
                 <p className="text-body-sm tabular-nums text-on-surface-variant">
@@ -124,7 +128,7 @@ export function CartPageView() {
             {snapshot.owner === 'account' && (
               <Link
                 href="/cart/merge"
-                className="inline-flex min-h-10 shrink-0 items-center rounded-full bg-surface-container-low px-4 text-label-md font-semibold text-on-surface transition-colors duration-150 hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                className="inline-flex min-h-10 shrink-0 items-center rounded-full bg-surface-container-low px-4 text-label-md font-semibold text-on-surface press-chip hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
               >
                 Review guest bags
               </Link>
@@ -332,7 +336,13 @@ export function CartPageView() {
                       srLabel="Calculating merchandise total"
                     />
                   ) : (
-                    formatMoney(cart.merchandiseNet, cart.currency)
+                    <RollingNumber
+                      align="left"
+                      fromSkeleton={resolvedTotal}
+                      minWidthClassName="min-w-[8ch]"
+                      numericValue={Number(cart.merchandiseNet)}
+                      value={formatMoney(cart.merchandiseNet, cart.currency)}
+                    />
                   )}
                 </p>
               </div>

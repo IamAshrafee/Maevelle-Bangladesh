@@ -1,5 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react';
 
+import { RollingCountValue } from '@/components/motion/rolling-number';
 import { cx } from '@/components/ui/classnames';
 
 export type BadgeVariant =
@@ -56,7 +57,7 @@ export function CountBadge({ className, count, max = 99, ...props }: CountBadgeP
       )}
       {...props}
     >
-      {count > max ? `${max}+` : count}
+      <RollingCountValue count={count} max={max} />
     </span>
   );
 }
