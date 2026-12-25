@@ -5,7 +5,6 @@ import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useId, 
 import { LayoutGroup, MotionIndicator, m } from '@/components/motion/storefront-motion';
 import { cx } from '@/components/ui/classnames';
 import { ArrowRightIcon, ChevronLeftIcon, ChevronRightIcon } from '@/components/ui/icons';
-import { LinkPending } from '@/components/ui/link-pending';
 import { readRestoredRailOffset, wasRailRecentlyRestored } from '@/lib/navigation/scroll-memory';
 
 export type PillRailItem = {
@@ -13,7 +12,6 @@ export type PillRailItem = {
   readonly href: string;
   readonly key: string;
   readonly label: string;
-  readonly pendingLabel?: string;
   readonly quiet?: boolean;
   readonly trailingArrow?: boolean;
 };
@@ -221,7 +219,6 @@ export function CategoryPillRail({
               ) : null}
               <span className="relative z-10 inline-flex items-center gap-1.5">
                 <span>{item.label}</span>
-                <LinkPending label={item.pendingLabel ?? `Opening ${item.label}…`} />
                 {item.trailingArrow && (
                   <ArrowRightIcon aria-hidden="true" className="text-current" size={14} />
                 )}

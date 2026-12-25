@@ -111,7 +111,6 @@ export function CategoryShortcuts({
             label: allLabel,
             href: allHref,
             active: allActive,
-            pendingLabel: `Opening ${allLabel}…`,
           },
         ]
       : []),
@@ -120,7 +119,6 @@ export function CategoryShortcuts({
       label: category.name,
       href: categoryHref(category.path),
       active: activePath !== undefined && category.path === activePath,
-      pendingLabel: `Opening ${category.name}…`,
     })),
     ...(showDirectory
       ? [
@@ -130,7 +128,6 @@ export function CategoryShortcuts({
             href: '/categories',
             quiet: true,
             trailingArrow: true,
-            pendingLabel: 'Opening categories…',
           },
         ]
       : []),

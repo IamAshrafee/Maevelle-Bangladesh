@@ -52,7 +52,7 @@ function NavigationProgressInner() {
   const debounceTimer = useRef<number | null>(null);
   const safetyTimer = useRef<number | null>(null);
   const activityTimer = useRef<number | null>(null);
-  const pendingAnchor = useRef<HTMLAnchorElement | null>(null);
+  const pendingTarget = useRef<HTMLElement | null>(null);
 
   const clearPendingState = () => {
     if (debounceTimer.current !== null) {
@@ -63,9 +63,9 @@ function NavigationProgressInner() {
       window.clearTimeout(safetyTimer.current);
       safetyTimer.current = null;
     }
-    if (pendingAnchor.current) {
-      delete pendingAnchor.current.dataset.navPending;
-      pendingAnchor.current = null;
+    if (pendingTarget.current) {
+      delete pendingTarget.current.dataset.navPending;
+      pendingTarget.current = null;
     }
     setNavActive(false);
   };
@@ -102,16 +102,34 @@ function NavigationProgressInner() {
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const target = event.target;
       if (!(target instanceof Element)) return;
-      const anchor = target.closest<HTMLAnchorElement>('a[href]');
-      if (!anchor || !isInternalNavigationLink(anchor)) return;
+      let anchor = target.closest<HTMLAnchorElement>('a[href]');
+      let dimTarget: HTMLElement | null = anchor;
+
+      // Support clickable cards (e.g. ProductCard) that route via article.onClick.
+      if (!anchor && !target.closest('button, input, select, textarea, [role="button"]')) {
+        const card = target.closest<HTMLElement>('[data-product-id], [data-scroll-anchor]');
+        if (card) {
+          anchor = card.querySelector<HTMLAnchorElement>('a[href]');
+          dimTarget = card;
+        }
+      } else if (anchor) {
+        // When tapping the transparent overlay link inside a product card, dim the card itself
+        // so the pending cue is actually visible instead of fading an empty anchor.
+        const card = anchor.closest<HTMLElement>('[data-product-id], [data-scroll-anchor]');
+        if (card && anchor.getAttribute('aria-hidden') === 'true') {
+          dimTarget = card;
+        }
+      }
+
+      if (!anchor || !dimTarget || !isInternalNavigationLink(anchor)) return;
 
       clearPendingState();
-      pendingAnchor.current = anchor;
+      pendingTarget.current = dimTarget;
 
       debounceTimer.current = window.setTimeout(() => {
         debounceTimer.current = null;
-        if (pendingAnchor.current?.isConnected) {
-          pendingAnchor.current.dataset.navPending = 'true';
+        if (pendingTarget.current?.isConnected) {
+          pendingTarget.current.dataset.navPending = 'true';
         }
         setNavActive(true);
       }, NAV_FEEDBACK_DELAY_MS);

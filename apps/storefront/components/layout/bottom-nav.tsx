@@ -1,6 +1,6 @@
 'use client';
 
-import Link, { useLinkStatus } from 'next/link';
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
@@ -10,7 +10,6 @@ import { CountBadge } from '@/components/ui/badge';
 import { cx } from '@/components/ui/classnames';
 import { GridIcon, HeartIcon, PersonIcon, StorefrontIcon } from '@/components/ui/icons';
 import { WishlistDrawer } from '@/features/wishlist/components/wishlist-drawer';
-import { Spinner } from '@/components/ui/spinner';
 import { useWishlistSummary } from '@/features/wishlist/use-wishlist';
 import { usePendingFlightCount } from '@/components/commerce/fly-to-target';
 
@@ -164,7 +163,7 @@ export function BottomNav({
                   href={tab.href}
                   onClick={() => onTabClick?.(tab.id)}
                 >
-                  <BottomNavLinkIcon Icon={tab.Icon} label={tab.label} />
+                  <tab.Icon aria-hidden="true" size={21} />
                   {tab.label}
                 </Link>
               );
@@ -174,18 +173,5 @@ export function BottomNav({
       </nav>
       <WishlistDrawer isOpen={wishlistOpen} onClose={() => setWishlistOpen(false)} />
     </>
-  );
-}
-
-function BottomNavLinkIcon({ Icon, label }: { Icon: typeof StorefrontIcon; label: string }) {
-  const { pending } = useLinkStatus();
-
-  return (
-    <span className="grid size-[21px] place-items-center">
-      {pending ? <Spinner aria-hidden="true" size="sm" /> : <Icon size={21} />}
-      <span className="sr-only" role="status">
-        {pending ? `Opening ${label}…` : ''}
-      </span>
-    </span>
   );
 }

@@ -9,7 +9,6 @@ import {
   ChevronRightIcon,
   ShoppingBagIcon,
 } from '@/components/ui/icons';
-import { LinkPending } from '@/components/ui/link-pending';
 import { searchPublicCatalog } from '@/lib/api/server/catalog';
 import { searchAutomaticSource, searchPublicCollection } from '@/lib/api/server/merchandising';
 import {
@@ -328,7 +327,6 @@ export function CatalogResults({
                   >
                     <ChevronLeftIcon aria-hidden="true" size={16} />
                     <span>Previous</span>
-                    <LinkPending label="Opening previous page…" />
                   </Link>
                 ) : (
                   <span
@@ -355,7 +353,6 @@ export function CatalogResults({
                     prefetch={false}
                   >
                     <span>Next</span>
-                    <LinkPending label="Opening next page…" />
                     <ChevronRightIcon aria-hidden="true" size={16} />
                   </Link>
                 ) : (

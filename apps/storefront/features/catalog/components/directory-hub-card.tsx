@@ -1,6 +1,5 @@
 import Link from 'next/link';
 import { ArrowRightIcon } from '@/components/ui/icons';
-import { LinkPending } from '@/components/ui/link-pending';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StorefrontImage } from '@/components/ui/storefront-image';
 import { publicMediaPath } from '@/lib/media/url';
@@ -92,7 +91,6 @@ export function DirectoryHubCard({
               prefetch={false}
             >
               {title}
-              <LinkPending className="ml-2 inline-flex" label={`Opening ${title}…`} />
             </Link>
           </h2>
           <span
