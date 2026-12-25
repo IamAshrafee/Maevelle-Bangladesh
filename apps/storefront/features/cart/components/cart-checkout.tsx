@@ -59,6 +59,7 @@ export function CartCheckoutMobileNotice({ onReviewIssue }: { onReviewIssue: () 
 export function CartCheckout({
   cart,
   busy,
+  optimisticOnly = false,
   refreshing,
   hasIssue,
   onReviewIssue,
@@ -71,6 +72,7 @@ export function CartCheckout({
 }: {
   cart: CartView;
   busy: boolean;
+  optimisticOnly?: boolean;
   refreshing: boolean;
   hasIssue: boolean;
   onReviewIssue: () => void;
@@ -82,7 +84,14 @@ export function CartCheckout({
   getContinuationGuard?: () => () => boolean;
 }) {
   const sharedController = useContext(CartCheckoutContext);
-  const reason = cartCheckoutBlocker({ cart, busy, refreshing, hasIssue, checkoutPending });
+  const reason = cartCheckoutBlocker({
+    cart,
+    busy,
+    optimisticOnly,
+    refreshing,
+    hasIssue,
+    checkoutPending,
+  });
   return (
     <div className={compact ? 'shrink-0' : 'space-y-1'}>
       <CheckoutEntry

@@ -15,10 +15,12 @@ import { MerchandiseTotals } from './merchandise-totals';
 export function CartDrawerSummary({
   cart,
   busy,
+  discountPending = false,
   onReviewIssue,
 }: {
   cart: CartView;
   busy: boolean;
+  discountPending?: boolean;
   onReviewIssue: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -43,7 +45,7 @@ export function CartDrawerSummary({
         innerClassName="space-y-4 border-t border-border-subtle/80 px-4 py-3.5"
         open={open}
       >
-        <MerchandiseTotals cart={cart} />
+        <MerchandiseTotals cart={cart} discountPending={discountPending} />
         <CartCoupons cart={cart} busy={busy} onReviewIssue={onReviewIssue} />
         <CartPricingNote />
       </MotionCollapse>

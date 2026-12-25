@@ -29,7 +29,15 @@ import { CartFeedback } from '@/features/cart/components/cart-feedback';
 import { CartLine } from '@/features/cart/components/cart-line';
 import { CartLineSkeleton } from '@/features/cart/components/cart-loading';
 import { isTransientCartIssue } from '@/features/cart/errors';
-import { cartIsBusy, confirmedCartCount, type CartView } from '@/features/cart/types';
+import {
+  cartDiscountPending,
+  cartHasOptimisticPending,
+  cartIsBusy,
+  cartSessionLocked,
+  confirmedCartCount,
+  displayCart,
+  type CartView,
+} from '@/features/cart/types';
 import { useCartSnapshot } from '@/features/cart/use-cart';
 import { useCartObservation } from '@/features/cart/use-cart-observation';
 import {
@@ -108,14 +116,17 @@ function BagDrawerView({
   const { count: wishlistCount, mode: wishlistMode } = useWishlistSummary();
   const showWishlistBridge =
     wishlistCount > 0 && wishlistMode !== 'resolving' && wishlistMode !== 'expired';
-  const cart = snapshot.confirmed;
+  const cart = displayCart(snapshot);
   const rawCount = confirmedCartCount(snapshot);
   const count = rawCount === null ? null : Math.max(0, rawCount - pendingBagArrivals);
   const busy = cartIsBusy(snapshot);
+  const sessionLocked = cartSessionLocked(snapshot);
+  const optimisticPending = cartHasOptimisticPending(snapshot);
+  const discountPending = cartDiscountPending(snapshot);
   const hasCriticalIssue = Boolean(snapshot.issue && !isTransientCartIssue(snapshot.issue));
   const empty =
     snapshot.mode === 'empty' ||
-    Boolean(cart && !cart.lines.length && !cart.appliedCoupons.length);
+    Boolean(cart && !cart.lines.length && !cart.appliedCoupons.length && !optimisticPending);
   const issueIndex = firstProblemLineIndex(cart);
   const issueFocusId = issueIndex >= 0 ? `${linePrefix}-line-${issueIndex}` : undefined;
 
@@ -148,6 +159,8 @@ function BagDrawerView({
         empty ? undefined : (
           <BagDrawerFooter
             busy={busy}
+            optimisticOnly={optimisticPending}
+            discountPending={discountPending}
             cart={cart}
             checkoutPending={checkoutPending}
             feedbackId={feedbackId}
@@ -200,7 +213,7 @@ function BagDrawerView({
                 {cart.lines.map((line, index) => (
                   <AnimatedListRow key={line.id}>
                     <CartLine
-                      busy={busy}
+                      busy={sessionLocked}
                       cart={cart}
                       confirmationPlacement="bottom-sheet"
                       eagerImage={index < 2}
@@ -218,6 +231,7 @@ function BagDrawerView({
             <CartDrawerSummary
               cart={cart}
               busy={busy || checkoutPending}
+              discountPending={discountPending}
               onReviewIssue={() => document.getElementById(feedbackId)?.focus()}
             />
           </div>
@@ -289,6 +303,8 @@ function BagDrawerView({
 function BagDrawerFooter({
   cart,
   busy,
+  optimisticOnly = false,
+  discountPending = false,
   refreshing,
   hasIssue,
   onClose,
@@ -300,6 +316,8 @@ function BagDrawerFooter({
 }: {
   cart: CartView | null;
   busy: boolean;
+  optimisticOnly?: boolean;
+  discountPending?: boolean;
   refreshing: boolean;
   hasIssue: boolean;
   onClose: () => void;
@@ -311,7 +329,14 @@ function BagDrawerFooter({
 }) {
   const blockerReason =
     cart && cart.lines.length > 0
-      ? cartCheckoutBlocker({ cart, busy, refreshing, hasIssue, checkoutPending })
+      ? cartCheckoutBlocker({
+          cart,
+          busy,
+          optimisticOnly,
+          refreshing,
+          hasIssue,
+          checkoutPending,
+        })
       : undefined;
   const hasDiscount = Boolean(cart && Number(cart.discountTotal) > 0);
 
@@ -322,10 +347,17 @@ function BagDrawerFooter({
           <span className="text-caption text-on-surface-variant">
             {hasIssue ? 'Last confirmed total' : 'Merchandise total'}
           </span>
-          {hasDiscount && cart && (
+          {hasDiscount && cart && !discountPending && (
             <span className="shrink-0 rounded-full bg-primary-fixed/50 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-primary">
               −{formatMoney(cart.discountTotal, cart.currency)}
             </span>
+          )}
+          {discountPending && (
+            <InlineTokenSkeleton
+              className="w-[6ch] rounded-full"
+              preset="price"
+              srLabel="Recalculating discount"
+            />
           )}
         </div>
         <span className="shrink-0 text-price-lg font-semibold tabular-nums text-on-surface">
@@ -358,6 +390,7 @@ function BagDrawerFooter({
             <CartCheckout
               cart={cart}
               busy={busy}
+              optimisticOnly={optimisticOnly}
               compact
               refreshing={refreshing}
               hasIssue={hasIssue}

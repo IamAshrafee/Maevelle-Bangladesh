@@ -170,3 +170,22 @@ Use the asymmetric `@utility` classes in `styles/theme.css` (press-in `45ms` eas
 - **Locked numeric columns:** Wrap right-aligned monetary totals and counters in `NumericValueSlot` (or `tabular-nums` + explicit `min-w-[...ch]`).
 - **Strict single-line breadcrumbs:** `Breadcrumb` (`components/ui/breadcrumb.tsx`) stays `flex-nowrap whitespace-nowrap min-h-[1.25rem] overflow-hidden` with `shrink-0` ancestor links and `min-w-0 truncate` on the final/current segment so long product titles never wrap on 360px–390px viewports or push the PDP gallery downward.
 - **1:1 structural skeleton parity:** Repeating cold skeletons (`CartLineSkeleton`, `ProductGridSkeleton`, `DirectoryHubGridSkeleton`, `WishlistCardSkeleton`, `OrderListSkeleton`, `AddressListSkeleton`) must match their real component's exact `aspect-ratio`, padding, border radius, grid tracks, and typography line boxes.
+
+## 13. Optimistic UI & Mutation Safety Standard
+- **Strict Tier Boundaries (Optimistic vs. Server-Authoritative):**
+  - **Tier A — Instant Optimistic:** Wishlist heart toggles, Add-to-Bag count delta (with immediate rollback on rejection), and non-financial preference toggles (such as selecting a default saved shipping address).
+  - **Tier B — Optimistic + Coalesced:** Bag and mini-cart quantity steppers (`+` / `-`). Update UI on Frame 1 via exact `BigInt` 4-decimal math (`features/cart/optimistic-money.ts`), debounce outbound `PATCH` per line (`~300ms` via `features/cart/optimistic-queue.ts`), and never send colliding requests.
+  - **Tier C — Optimistic + Undo Window:** Single-line bag removal (and stepper `1 → 0`) and wishlist item removal. Collapse the row immediately on Frame 1, defer the destructive server `DELETE` until the `5.5s` Undo toast expires (or a flush barrier fires), and cancel the timer locally on Undo for zero-race restoration in the exact original list position.
+  - **Tier D — Strictly Server-Authoritative (Never Faked):** Coupon/promo code validation (display `<InlineTokenSkeleton>` on discount/total while validating), dynamic shipping/tax quotes, checkout order placement, payments, and irreversible account/security actions. Never invent discounts, unit prices, or order truth on the client.
+- **Single Authoritative Layer & Race Protection:**
+  - Keep `state.confirmed` strictly authoritative for versions and transactional commands; render projected UI from the memoized `displayCart(snapshot)` overlay (`features/cart/types.ts`) and keep `confirmedCartCount(snapshot)` / `useWishlistSummary()` synchronized across navbar, bottom nav, drawer, bag page, PDP, and product cards.
+  - Protect every optimistic entity with monotonic sequence IDs (`seq`) so stale in-flight responses never overwrite newer user intent, and fence non-forced background `refresh()` calls while local optimistic edits are dirty.
+  - Fail fast when `navigator.onLine === false` instead of queuing stuck ghost optimistic state.
+- **Smart Rollback, Stock-Cap Clamping & Retry:**
+  - On transient network/5xx errors, roll back cleanly to the exact prior confirmed snapshot and emit a quiet Retry toast (`showStorefrontToast`) whose action replays idempotently.
+  - On stock/limit rejections (`UNAVAILABLE`, `INSUFFICIENT_STOCK`, `LIMIT_EXCEEDED`), refresh the authoritative `CartView`, clamp cleanly to `commerceReview.issues[].suggestedQuantity` when provided, and surface a clear recovery message.
+- **Checkout Flush Barrier:**
+  - Never disable **Checkout** merely because a debounced quantity edit or deferred Undo removal is pending. When **Checkout** starts (`features/checkout/components/checkout-entry.tsx`), immediately invoke `cartStore.flushOptimistic()`, dismiss forced Undo toasts, read the freshly flushed `cart.intentRevision`, and halt Checkout navigation with a clear recovery notice if flushing fails.
+  - Also flush pending optimistic cart mutations on `visibilitychange` (hidden) and `pagehide`.
+- **No Spinners on Optimistic Controls:**
+  - Never render loading spinners or disabled-flicker states on controls that resolve optimistically (wishlist hearts, cart quantity `+`/`-`, cart line removal, default address toggle). Keep background sync quiet unless an error or stock clamp occurs.

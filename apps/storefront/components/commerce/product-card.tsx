@@ -426,7 +426,7 @@ export function ProductCard({
             <WishlistButton
               active={saved}
               className="shadow-sm"
-              disabled={saved === null || wishlistPending}
+              disabled={saved === null}
               pending={wishlistPending}
               onToggle={handleWishlistToggle}
               productTitle={title}

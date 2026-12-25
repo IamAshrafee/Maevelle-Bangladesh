@@ -8,6 +8,11 @@ import { forgetGuestSession } from './session-recovery';
 import { cartObservationCommand, cartRejectionReason } from './observation';
 import { createCartActivity } from './activity';
 import type { CartApi } from './api';
+import {
+  createOptimisticCartQueue,
+  type OptimisticFlushResult,
+  type OptimisticRejectionEvent,
+} from './optimistic-queue';
 import { CART_INTENT_MAX_AGE, type CartJournal } from './pending-journal';
 import { CartCoordinationError, cartIssue, isUncertain, cartOwnerUnavailable } from './errors';
 import {
@@ -30,6 +35,10 @@ interface Dependencies {
   surface?: () => string;
   observe?: (interaction: CartInteraction) => void;
   observeCommittedAdd?: (intent: CartIntent, view: CartView) => void;
+  onOptimisticRejection?: (event: OptimisticRejectionEvent) => void;
+  isOnline?: () => boolean;
+  quantityDebounceMs?: number;
+  removeUndoMs?: number;
   now?: () => number;
   uuid?: () => string;
 }
@@ -73,6 +82,22 @@ export function createCartController(deps: Dependencies) {
     };
     for (const listener of listeners) listener();
   }
+  const optimistic = createOptimisticCartQueue({
+    commitQuantity: (lineId, quantity) => command({ kind: 'set', lineId, quantity: String(quantity) }),
+    commitRemove: (lineId, observed) => command({ kind: 'remove', lineId }, observed),
+    refreshCart: () => refresh(true),
+    getConfirmed: () => state.confirmed,
+    onChange: (overlay) => {
+      publish({ optimistic: overlay });
+    },
+    ...(deps.onOptimisticRejection ? { onRejection: deps.onOptimisticRejection } : {}),
+    ...(deps.isOnline ? { isOnline: deps.isOnline } : {}),
+    ...(deps.quantityDebounceMs !== undefined
+      ? { quantityDebounceMs: deps.quantityDebounceMs }
+      : {}),
+    ...(deps.removeUndoMs !== undefined ? { removeUndoMs: deps.removeUndoMs } : {}),
+    now,
+  });
   function current(e: number) {
     if (e !== epoch)
       throw new CartCoordinationError(
@@ -212,6 +237,7 @@ export function createCartController(deps: Dependencies) {
   }
   async function refresh(force = false): Promise<CartView | null> {
     if (ownerPending || resetting) return null;
+    if (!force && optimistic.hasPending()) return state.confirmed;
     if (now() < (state.issue?.retryAt ?? 0)) return state.confirmed;
     if (readFlight && !force) return readFlight;
     if (force) readAbort?.abort();
@@ -362,6 +388,7 @@ export function createCartController(deps: Dependencies) {
     recovering = false,
     surface = deps.surface?.(),
     observationCommand?: CartObservationCommand,
+    onSettledBeforePublish?: () => void,
   ): Promise<CartView> {
     current(e);
     if (now() - intent.createdAt > CART_INTENT_MAX_AGE)
@@ -392,6 +419,7 @@ export function createCartController(deps: Dependencies) {
       });
       current(e);
       if (!view.outcome) throw new Error('The mutation outcome was not returned.');
+      onSettledBeforePublish?.();
       apply(view, e, ticket, true);
       journal.save(null);
       unresolvedIntent = null;
@@ -439,6 +467,7 @@ export function createCartController(deps: Dependencies) {
       }
       return view;
     } catch (error) {
+      onSettledBeforePublish?.();
       if (e !== epoch) throw error;
       const reason = attempted && observationCommand ? cartRejectionReason(error) : null;
       if (reason && observationCommand)
@@ -494,6 +523,7 @@ export function createCartController(deps: Dependencies) {
     observed?: Pick<CartView, 'ownerContext' | 'version'>,
     expectedPartition?: string | null,
     observationCommand = cartObservationCommand(command),
+    onSettledBeforePublish?: () => void,
   ): Promise<CartView> {
     if (expectedPartition !== undefined && (ownerPending || expectedPartition !== partition))
       return Promise.reject(
@@ -586,6 +616,7 @@ export function createCartController(deps: Dependencies) {
           false,
           surface,
           observationCommand,
+          onSettledBeforePublish,
         );
       })
       .finally(() => {
@@ -608,6 +639,33 @@ export function createCartController(deps: Dependencies) {
     initialize,
     addItem: (variantId: string, quantity: number) =>
       command({ kind: 'add', variantId, quantity: String(quantity) }),
+    addItemOptimistic(variantId: string, quantity: number): Promise<CartView> {
+      optimistic.assertOnline();
+      const release = optimistic.trackOptimisticAdd(quantity);
+      let released = false;
+      const releaseOnce = () => {
+        if (released) return;
+        released = true;
+        release();
+      };
+      return command(
+        { kind: 'add', variantId, quantity: String(quantity) },
+        undefined,
+        undefined,
+        cartObservationCommand({ kind: 'add', variantId, quantity: String(quantity) }),
+        releaseOnce,
+      ).finally(releaseOnce);
+    },
+    queueQuantity: (lineId: string, quantity: number) => optimistic.queueQuantity(lineId, quantity),
+    removeItemOptimistic: (
+      lineId: string,
+      observed?: Pick<CartView, 'ownerContext' | 'version'>,
+      options?: { onForceCommit?: () => void },
+    ) => optimistic.scheduleRemove(lineId, observed, options),
+    undoRemoveOptimistic: (lineId: string) => optimistic.undoRemove(lineId),
+    flushOptimistic: (): Promise<OptimisticFlushResult> => optimistic.flush(),
+    hasPendingOptimistic: () => optimistic.hasPending(),
+    resetOptimistic: () => optimistic.reset(),
     addGuestSavedItem: (
       variantId: string,
       quantity: string,
@@ -629,8 +687,10 @@ export function createCartController(deps: Dependencies) {
       command({ kind: 'remove', lineId }, observed),
     applyCoupon: (couponCode: string) => command({ kind: 'apply-coupon', couponCode }),
     removeCoupon: (couponCode: string) => command({ kind: 'remove-coupon', couponCode }),
-    clearCart: (observed?: Pick<CartView, 'ownerContext' | 'version'>) =>
-      command({ kind: 'clear' }, observed),
+    clearCart: (observed?: Pick<CartView, 'ownerContext' | 'version'>) => {
+      optimistic.reset();
+      return command({ kind: 'clear' }, observed);
+    },
     mergeGuest(request: CartMergeCommitRequestDto) {
       if (!partition || parked.has(null) || deps.journal.read())
         return Promise.reject(
@@ -658,6 +718,7 @@ export function createCartController(deps: Dependencies) {
       const matchesSelected = selected?.toLowerCase() === normalized;
       const matchesConfirmed = state.confirmed?.ownerContext.toLowerCase() === normalized;
       if (!matchesSelected && !matchesConfirmed) return;
+      optimistic.reset();
       epoch++;
       readAbort?.abort();
       readFlight = null;
@@ -694,6 +755,7 @@ export function createCartController(deps: Dependencies) {
           ),
         );
       resetting = true;
+      optimistic.reset();
       const e = ++epoch;
       externalFence++;
       readAbort?.abort();
@@ -871,6 +933,7 @@ export function createCartController(deps: Dependencies) {
     },
     ownerTransition(preserveContext = false) {
       ownerPending = true;
+      optimistic.reset();
       epoch++;
       issued++;
       accepted = 0;

@@ -6,6 +6,11 @@ import { shopperAuthRequest } from '@/lib/auth/shopper-auth-request';
 
 import { emitCartObservation } from '@/lib/analytics/cart-telemetry';
 import { measureCartAddition } from '@/lib/analytics/confirmed-commerce';
+import {
+  ACTION_TOAST_DURATION_MS,
+  showStorefrontToast,
+} from '@/components/ui/storefront-toast';
+import { hasRecentAnchoredBubble } from '@/components/commerce/fly-to-target';
 import { cartApi, createCartApi } from './api';
 import { createCartController, type CartController } from './controller';
 import { createCartJournal } from './pending-journal';
@@ -174,6 +179,24 @@ function createRuntime() {
       void emitCartObservation(interaction);
     },
     observeCommittedAdd: measureCartAddition,
+    onOptimisticRejection: (event) => {
+      if (hasRecentAnchoredBubble()) return;
+      showStorefrontToast({
+        message: event.issue.message,
+        icon: 'alert',
+        tone: 'danger',
+        durationMs: ACTION_TOAST_DURATION_MS,
+        ...(event.retry
+          ? {
+              action: {
+                label: 'Retry',
+                ariaLabel: 'Retry updating your bag',
+                onClick: event.retry,
+              },
+            }
+          : {}),
+      });
+    },
     sessionSignal: (phase) => {
       post({ kind: 'session', phase });
       try {
@@ -369,6 +392,10 @@ function createRuntime() {
         onHidden: () => {
           // Cancel in-flight authority check when backgrounded, but preserve confirmed cart UI.
           authorityAbort?.abort();
+          // Flush debounced quantity taps and deferred Undo deletes when leaving the tab.
+          if (controller.hasPendingOptimistic()) {
+            void controller.flushOptimistic().catch(() => undefined);
+          }
         },
         onReturn: () => {
           if (authHold) return;
@@ -385,6 +412,15 @@ function createRuntime() {
           if (!authHold) void checkOwner(false, true).catch(() => undefined);
         },
       });
+      addEventListener(
+        'pagehide',
+        () => {
+          if (controller.hasPendingOptimistic()) {
+            void controller.flushOptimistic().catch(() => undefined);
+          }
+        },
+        options,
+      );
       const timer = setInterval(() => {
         const current = controller.getSnapshot();
         if (
@@ -439,6 +475,18 @@ export const cartStore = {
   acquireActiveSurface: () => instance().acquireActiveSurface(),
   reconcile: () => instance().reconcile(),
   addItem: (id: string, quantity: number) => invoke((c) => c.addItem(id, quantity)),
+  addItemOptimistic: (id: string, quantity: number) =>
+    invoke((c) => c.addItemOptimistic(id, quantity)),
+  queueQuantity: (lineId: string, quantity: number) =>
+    invoke((c) => c.queueQuantity(lineId, quantity)),
+  removeItemOptimistic: (...args: Parameters<CartController['removeItemOptimistic']>) =>
+    invoke((c) => c.removeItemOptimistic(...args)),
+  undoRemoveOptimistic: (lineId: string) => invoke((c) => c.undoRemoveOptimistic(lineId)),
+  flushOptimistic: () => invoke((c) => c.flushOptimistic()),
+  hasPendingOptimistic: () =>
+    typeof window === 'undefined' ? false : invoke((c) => c.hasPendingOptimistic()),
+  resetOptimistic: () =>
+    typeof window === 'undefined' ? undefined : invoke((c) => c.resetOptimistic()),
   addGuestSavedItem: (...args: Parameters<CartController['addGuestSavedItem']>) =>
     invoke((c) => c.addGuestSavedItem(...args)),
   transferWishlistItem: (...args: Parameters<CartController['transferWishlistItem']>) =>

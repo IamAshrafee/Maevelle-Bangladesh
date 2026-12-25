@@ -5,6 +5,10 @@ import { useRouter } from 'next/navigation';
 import type { ShopperAddressDto } from '@maevelle/contracts';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import {
+  ACTION_TOAST_DURATION_MS,
+  showStorefrontToast,
+} from '@/components/ui/storefront-toast';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
 import { ShopperAccountAccess } from '../shopper-account-access';
 import { AddressListSkeleton } from '../account-loading';
@@ -66,6 +70,7 @@ function AddressBook({
   const [sessionInvalid, setSessionInvalid] = useState(false);
   const lifecycle = useRef<AbortController | null>(null);
   const writeLock = useRef(false);
+  const defaultSeqRef = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const recheck = useRef(onSessionChange);
   useEffect(() => {
@@ -175,6 +180,59 @@ function AddressBook({
     } finally {
       writeLock.current = false;
       if (!signal.aborted) setWriting(false);
+    }
+  }
+
+  async function makeDefaultOptimistic(target: ShopperAddressDto) {
+    const signal = lifecycle.current?.signal;
+    if (!signal || signal.aborted || !items) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      showStorefrontToast({
+        message: "You're offline. Reconnect to change your default address.",
+        icon: 'alert',
+        tone: 'danger',
+        durationMs: ACTION_TOAST_DURATION_MS,
+      });
+      return;
+    }
+    const prior = items;
+    const seq = ++defaultSeqRef.current;
+    setError('');
+    setNotice('');
+    // Tier A optimistic flip: move the Default badge immediately on Frame 1.
+    setItems((current) =>
+      current
+        ? current.map((entry) => ({
+            ...entry,
+            isDefault: entry.id === target.id,
+          }))
+        : current,
+    );
+    accountReadCache().invalidate();
+    try {
+      await writeAddress(partition, addressActionIntent(target, 'default'), signal);
+      if (signal.aborted || seq !== defaultSeqRef.current) return;
+      showStorefrontToast({
+        message: 'Default address updated.',
+        icon: 'check',
+      });
+      await load(0, signal);
+    } catch (cause) {
+      if (signal.aborted || seq !== defaultSeqRef.current) return;
+      setItems(prior);
+      const message = fail(cause, 'Could not update your default address.');
+      setError(message);
+      showStorefrontToast({
+        message,
+        icon: 'alert',
+        tone: 'danger',
+        durationMs: ACTION_TOAST_DURATION_MS,
+        action: {
+          label: 'Retry',
+          ariaLabel: 'Retry setting default address',
+          onClick: () => void makeDefaultOptimistic(target),
+        },
+      });
     }
   }
 
@@ -294,10 +352,8 @@ function AddressBook({
             {!address.isDefault && addressHasDeliveryDetails(address) && (
               <Button
                 variant="ghost"
-                disabled={locked || editing !== undefined}
-                onClick={() =>
-                  void run(addressActionIntent(address, 'default')).catch(() => undefined)
-                }
+                disabled={Boolean(pending) || editing !== undefined}
+                onClick={() => void makeDefaultOptimistic(address)}
               >
                 Make default
               </Button>

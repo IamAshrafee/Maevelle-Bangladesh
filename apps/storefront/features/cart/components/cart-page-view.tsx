@@ -20,7 +20,14 @@ import { formatMoney } from '@/lib/format/money';
 import { cartStore } from '../browser-runtime';
 import { firstProblemLineIndex } from '../checkout-readiness';
 import { isTransientCartIssue } from '../errors';
-import { cartIsBusy, confirmedCartCount } from '../types';
+import {
+  cartDiscountPending,
+  cartHasOptimisticPending,
+  cartIsBusy,
+  cartSessionLocked,
+  confirmedCartCount,
+  displayCart,
+} from '../types';
 import { useCartSnapshot } from '../use-cart';
 import { useCartCouponAnchor } from '../use-cart-coupon-anchor';
 import { useCartObservation } from '../use-cart-observation';
@@ -44,17 +51,20 @@ export function CartPageView() {
     void cartStore.refresh().catch(() => undefined);
   }, []);
 
-  const cart = snapshot.confirmed;
+  const cart = displayCart(snapshot);
   const cartContext = cart?.ownerContext;
   useCartCouponAnchor(cartContext);
   const busy = cartIsBusy(snapshot);
+  const sessionLocked = cartSessionLocked(snapshot);
+  const optimisticPending = cartHasOptimisticPending(snapshot);
+  const discountPending = cartDiscountPending(snapshot);
   const isChecking =
     snapshot.sync === 'refreshing' ||
     snapshot.sync === 'pending' ||
     snapshot.sync === 'resetting';
   const hasCriticalIssue = Boolean(snapshot.issue && !isTransientCartIssue(snapshot.issue));
   const loading = snapshot.mode === 'loading' || snapshot.mode === 'idle';
-  const empty = !cart?.lines.length && !cart?.appliedCoupons.length;
+  const empty = !cart?.lines.length && !cart?.appliedCoupons.length && !optimisticPending;
   const itemCount = confirmedCartCount(snapshot);
   const hasLines = Boolean(cart && cart.lines.length > 0);
   const firstIssueIndex = firstProblemLineIndex(cart);
@@ -247,7 +257,7 @@ export function CartPageView() {
                           <CartLine
                             cart={cart}
                             line={line}
-                            busy={busy}
+                            busy={sessionLocked}
                             eagerImage={index < 2}
                             fallbackFocusId="cart-heading"
                             focusId={`${itemPrefix}-line-${index}`}
@@ -281,6 +291,8 @@ export function CartPageView() {
               <CartSummary
                 cart={cart}
                 busy={busy}
+                optimisticOnly={optimisticPending}
+                discountPending={discountPending}
                 refreshing={snapshot.sync === 'refreshing'}
                 hasIssue={hasCriticalIssue}
                 hideCheckoutOnMobile={hasLines}
@@ -313,12 +325,21 @@ export function CartPageView() {
                   </a>
                 </div>
                 <p className="text-price-md font-semibold leading-tight tabular-nums text-on-surface">
-                  {formatMoney(cart.merchandiseNet, cart.currency)}
+                  {discountPending ? (
+                    <InlineTokenSkeleton
+                      className="w-[9ch]"
+                      preset="price"
+                      srLabel="Calculating merchandise total"
+                    />
+                  ) : (
+                    formatMoney(cart.merchandiseNet, cart.currency)
+                  )}
                 </p>
               </div>
               <CartCheckout
                 cart={cart}
                 busy={busy}
+                optimisticOnly={optimisticPending}
                 compact
                 refreshing={snapshot.sync === 'refreshing'}
                 hasIssue={hasCriticalIssue}

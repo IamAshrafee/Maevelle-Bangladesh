@@ -64,6 +64,28 @@ export function useCheckoutEntryController(): CheckoutEntryController {
     setMessage('');
     setNeedsBagReview(false);
     try {
+      // Checkout Flush Barrier: immediately flush any debounced quantity edits or deferred
+      // Undo removals so Checkout never initiates against a stale cart revision.
+      let effectiveSource = source;
+      if (source.kind === 'CART' && cartStore.hasPendingOptimistic()) {
+        const flushed = await cartStore.flushOptimistic();
+        if (!flushed.ok) {
+          setNeedsBagReview(true);
+          setMessage(flushed.issue.message);
+          return;
+        }
+        const latest = cartStore.getSnapshot().confirmed;
+        if (!latest || latest.lines.length === 0) {
+          setNeedsBagReview(true);
+          setMessage('Your bag is empty. Add an item before continuing to checkout.');
+          return;
+        }
+        effectiveSource = {
+          kind: 'CART',
+          cartId: latest.id,
+          cartRevision: latest.intentRevision,
+        };
+      }
       const currentAvailability = await readCheckoutAvailability().catch(() => null);
       if (!currentAvailability) {
         setMessage('We could not check checkout availability. Try again.');
@@ -71,14 +93,14 @@ export function useCheckoutEntryController(): CheckoutEntryController {
       }
       if (!availableCheckoutMethods(currentAvailability?.methods).length) {
         setMessage(
-          source.kind === 'CART'
+          effectiveSource.kind === 'CART'
             ? 'Checkout is temporarily unavailable. Your bag is saved.'
             : 'Checkout is temporarily unavailable.',
         );
         return;
       }
       const { startReview } = await import('../foundation-runtime');
-      await startReview(source, handles);
+      await startReview(effectiveSource, handles);
       if (canContinue && !canContinue()) {
         setMessage('Your bag is ready for checkout. Select Checkout to continue.');
         return;

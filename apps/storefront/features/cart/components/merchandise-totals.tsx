@@ -1,11 +1,19 @@
 'use client';
 
 import { MotionCollapse } from '@/components/motion/storefront-motion';
+import { InlineTokenSkeleton } from '@/components/ui/inline-token-skeleton';
 import { formatMoney } from '@/lib/format/money';
 import type { CartView } from '../types';
 
-export function MerchandiseTotals({ cart }: { cart: CartView }) {
-  const hasDiscount = Number(cart.discountTotal) > 0;
+export function MerchandiseTotals({
+  cart,
+  discountPending = false,
+}: {
+  cart: CartView;
+  /** True while coupon validation or optimistic quantity sync awaits server discount recalculation. */
+  discountPending?: boolean;
+}) {
+  const hasDiscount = Number(cart.discountTotal) > 0 || discountPending;
 
   return (
     <dl className="text-body-sm tabular-nums">
@@ -18,13 +26,31 @@ export function MerchandiseTotals({ cart }: { cart: CartView }) {
       <MotionCollapse innerClassName="pb-2.5" open={hasDiscount}>
         <div className="flex flex-wrap justify-between gap-x-3 text-primary">
           <dt>Current discounts</dt>
-          <dd className="font-medium">−{formatMoney(cart.discountTotal, cart.currency)}</dd>
+          <dd className="font-medium">
+            {discountPending ? (
+              <InlineTokenSkeleton
+                className="w-[8ch]"
+                preset="price"
+                srLabel="Recalculating discount"
+              />
+            ) : (
+              <>−{formatMoney(cart.discountTotal, cart.currency)}</>
+            )}
+          </dd>
         </div>
       </MotionCollapse>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 border-t border-border-subtle pt-3 text-on-surface">
         <dt className="font-semibold">Merchandise total</dt>
         <dd className="text-price-md font-semibold">
-          {formatMoney(cart.merchandiseNet, cart.currency)}
+          {discountPending ? (
+            <InlineTokenSkeleton
+              className="w-[9ch]"
+              preset="price"
+              srLabel="Calculating merchandise total"
+            />
+          ) : (
+            formatMoney(cart.merchandiseNet, cart.currency)
+          )}
         </dd>
       </div>
     </dl>

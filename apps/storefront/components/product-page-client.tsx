@@ -38,7 +38,7 @@ export function ProductPageClient({
   }, [mode, listVersion, ownerGeneration, initialProduct.id]);
 
   async function handleAddToCart(variantId: string, quantity: number) {
-    await cartStore.addItem(variantId, quantity);
+    await cartStore.addItemOptimistic(variantId, quantity);
   }
 
   function handleWishlistToggle(preferredVariantId: string | null) {

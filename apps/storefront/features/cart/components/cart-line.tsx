@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRef, useState } from 'react';
-import { beginAnchoredErrorScope, showButtonBubble } from '@/components/commerce/fly-to-target';
+import { showButtonBubble } from '@/components/commerce/fly-to-target';
 import { QuantityStepper } from '@/components/commerce/quantity-stepper';
 import { Button } from '@/components/ui/button';
 import { cx } from '@/components/ui/classnames';
@@ -10,6 +10,7 @@ import { HeartIcon, ShoppingBagIcon } from '@/components/ui/icons';
 import { StorefrontImage } from '@/components/ui/storefront-image';
 import {
   ACTION_TOAST_DURATION_MS,
+  dismissStorefrontToast,
   showStorefrontToast,
 } from '@/components/ui/storefront-toast';
 import { toggleWishlistItem, useWishlistItemState } from '@/features/wishlist/use-wishlist';
@@ -18,7 +19,7 @@ import { publicMediaPath } from '@/lib/media/url';
 import { useIntentPrefetch } from '@/lib/navigation/intent-prefetch';
 import { seedPdpPreview } from '@/lib/navigation/pdp-seed-store';
 import { cartStore } from '../browser-runtime';
-import { cartIssue, isTransientCartIssue } from '../errors';
+import { cartIssue } from '../errors';
 import type { CartView } from '../types';
 import { CartVariantEditor } from './cart-variant-editor';
 
@@ -53,7 +54,6 @@ export function CartLine({
   layout?: 'default' | 'page' | 'sheet';
   eagerImage?: boolean;
 }) {
-  const [removing, setRemoving] = useState(false);
   const [actionFailed, setActionFailed] = useState(false);
   const [editorExpanded, setEditorExpanded] = useState(false);
   const stepperRef = useRef<HTMLDivElement>(null);
@@ -88,10 +88,9 @@ export function CartLine({
   const isPage = layout === 'page';
   const isSheet = layout === 'sheet';
 
-  async function removeWithUndo() {
-    if (busy || removing) return;
+  function removeWithUndo() {
+    if (busy) return;
     setActionFailed(false);
-    setRemoving(true);
     const snapshot = {
       lineId: line.id,
       variantId: line.variantId,
@@ -100,69 +99,64 @@ export function CartLine({
       ownerContext: cart.ownerContext,
       version: cart.version,
     };
-    const endAnchoredScope = beginAnchoredErrorScope();
-    try {
-      await cartStore.removeItem(snapshot.lineId, {
+    let toastRevision = 0;
+    const scheduled = cartStore.removeItemOptimistic(
+      snapshot.lineId,
+      {
         ownerContext: snapshot.ownerContext,
         version: snapshot.version,
-      });
-      showStorefrontToast({
-        message: `Removed “${snapshot.title}”`,
-        icon: 'bag',
-        durationMs: ACTION_TOAST_DURATION_MS,
-        action: {
-          label: 'Undo',
-          ariaLabel: `Undo removing ${snapshot.title}`,
-          onClick: async () => {
-            try {
-              await cartStore.addItem(snapshot.variantId, snapshot.quantity);
-            } catch (error) {
-              const parsed = cartIssue(error, Date.now(), true);
-              showStorefrontToast({
-                message: parsed.message,
-                icon: 'alert',
-                tone: 'danger',
-                durationMs: ACTION_TOAST_DURATION_MS,
-              });
-            }
-          },
+      },
+      {
+        onForceCommit: () => {
+          if (toastRevision) dismissStorefrontToast(toastRevision);
         },
-      });
-    } catch (error) {
+      },
+    );
+    if (!scheduled) {
       setActionFailed(true);
-      const parsed = cartIssue(error, Date.now(), true);
-      showStorefrontToast({
-        message: parsed.message,
-        icon: 'alert',
-        tone: 'danger',
-        durationMs: ACTION_TOAST_DURATION_MS,
-      });
-    } finally {
-      setRemoving(false);
-      endAnchoredScope();
+      return;
     }
+    toastRevision = showStorefrontToast({
+      message: `Removed “${snapshot.title}”`,
+      icon: 'bag',
+      durationMs: ACTION_TOAST_DURATION_MS,
+      action: {
+        label: 'Undo',
+        ariaLabel: `Undo removing ${snapshot.title}`,
+        onClick: async () => {
+          // Fast zero-race path: cancel the deferred DELETE before it hits the network.
+          if (cartStore.undoRemoveOptimistic(snapshot.lineId)) {
+            return;
+          }
+          // Fallback only if DELETE already entered flight (e.g. triggered by tab hide/flush).
+          try {
+            await cartStore.addItem(snapshot.variantId, snapshot.quantity);
+          } catch (error) {
+            const parsed = cartIssue(error, Date.now(), true);
+            showStorefrontToast({
+              message: parsed.message,
+              icon: 'alert',
+              tone: 'danger',
+              durationMs: ACTION_TOAST_DURATION_MS,
+            });
+          }
+        },
+      },
+    });
   }
 
-  async function updateQuantity(next: number) {
+  function updateQuantity(next: number) {
     if (next <= 0) {
-      await removeWithUndo();
+      removeWithUndo();
       return;
     }
     setActionFailed(false);
-    const endAnchoredScope = beginAnchoredErrorScope();
-    try {
-      await cartStore.setQuantity(line.id, String(next));
-    } catch (error) {
-      const parsed = cartIssue(error, Date.now(), true);
-      if (
-        isTransientCartIssue(parsed) &&
-        showButtonBubble(stepperRef.current, parsed.message, { tone: 'danger' })
-      ) {
-        return;
-      }
+    const accepted = cartStore.queueQuantity(line.id, next);
+    if (!accepted) {
       setActionFailed(true);
-    } finally {
-      endAnchoredScope();
+      showButtonBubble(stepperRef.current, "You're offline. Reconnect to update your bag.", {
+        tone: 'danger',
+      });
     }
   }
 
@@ -328,8 +322,8 @@ export function CartLine({
                 variant="pill"
                 min={0}
                 max={code === 'AVAILABLE' ? 99 : quantity}
-                disabled={busy || removing}
-                onChange={(next) => void updateQuantity(next)}
+                disabled={busy}
+                onChange={(next) => updateQuantity(next)}
               />
             </div>
           )}
@@ -346,10 +340,8 @@ export function CartLine({
             size="sm"
             variant="ghost"
             aria-label={`Remove ${selection} from bag`}
-            disabled={busy || removing}
-            loading={removing}
-            loadingLabel="Removing"
-            onClick={() => void removeWithUndo()}
+            disabled={busy}
+            onClick={() => removeWithUndo()}
           >
             Remove
           </Button>
@@ -418,11 +410,10 @@ function CartLineWishlistAction({
   productId: string;
   recoverLabel?: string | undefined;
 }) {
-  const { saved, pending } = useWishlistItemState(productId);
+  const { saved } = useWishlistItemState(productId);
   const isSaved = saved === true;
 
   function handleToggle() {
-    if (pending) return;
     const wasSaved = isSaved;
     const nowSaved = toggleWishlistItem(
       {
@@ -469,7 +460,6 @@ function CartLineWishlistAction({
         'rounded-full',
         isSaved ? 'text-primary' : 'text-on-surface-variant hover:text-primary',
       )}
-      disabled={pending}
       onClick={handleToggle}
       size="sm"
       variant="ghost"

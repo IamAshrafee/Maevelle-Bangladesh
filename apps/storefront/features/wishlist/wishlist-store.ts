@@ -163,13 +163,23 @@ function compose(): readonly WishlistItem[] {
     (a, b) => (b.savedAt ?? '').localeCompare(a.savedAt ?? '') || b.id.localeCompare(a.id),
   );
 }
+function optimisticAccountCount(): number {
+  let count = accountCount;
+  if (recoveredAccountIntent) return count;
+  for (const [id, intent] of desired) {
+    const isConfirmedSaved = savedMembership.has(id);
+    if (intent.kind === 'save' && !isConfirmedSaved) count += 1;
+    else if (intent.kind === 'remove' && isConfirmedSaved) count = Math.max(0, count - 1);
+  }
+  return count;
+}
 function publish(update: Partial<WishlistSnapshot> = {}) {
   snapshot = { ...snapshot, ...update, items: [] };
   snapshot = {
     ...snapshot,
     ownerPartition: snapshot.mode === 'account' ? partition : null,
     items: compose(),
-    count: snapshot.mode === 'account' ? accountCount : guest.items.length,
+    count: snapshot.mode === 'account' ? optimisticAccountCount() : guest.items.length,
     nextCursor: snapshot.mode === 'account' ? nextCursor : null,
     loadingMore,
     ownerGeneration,
@@ -598,10 +608,11 @@ async function drain() {
         });
       }
       nextCursor = null;
-      if (desired.get(id) === intent) desired.delete(id);
+      const superseded = desired.get(id) !== intent;
+      if (!superseded) desired.delete(id);
       persistAccountIntents();
       publish({ sync: desired.size ? 'pending' : 'synced', message: null });
-      if (confirmedAbsent && liveSaves.has(intent) && result.version > beforeVersion) {
+      if (!superseded && confirmedAbsent && liveSaves.has(intent) && result.version > beforeVersion) {
         const title = presentations.get(id)?.title;
         if (
           title &&
@@ -628,6 +639,18 @@ async function drain() {
         } catch {
           /* Preserve intent below. */
         }
+      }
+      const isOffline =
+        typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (isOffline) {
+        // Fail fast offline without leaving stuck ghost intents in the optimistic overlay.
+        if (desired.get(id) === intent) desired.delete(id);
+        persistAccountIntents();
+        publish({
+          sync: 'error',
+          message: "You're offline. Reconnect to save products to your account.",
+        });
+        break;
       }
       const rateLimited = error instanceof WishlistApiError && error.status === 429;
       if (!rateLimited) recoveredAccountIntent = true;
@@ -976,6 +999,13 @@ export const wishlistStore = {
       if (saved && !alreadySaved) measureWishlistAddition(preferredVariantId, item.title);
       return saved;
     }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      publish({
+        sync: 'error',
+        message: "You're offline. Reconnect to save products to your account.",
+      });
+      return false;
+    }
     const intent: Intent = {
       kind: 'save',
       ...(preferredVariantId !== undefined ? { preference: preferredVariantId } : {}),
@@ -1007,6 +1037,13 @@ export const wishlistStore = {
       } catch {
         return memoryGuestChange(id, 'remove', null);
       }
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      publish({
+        sync: 'error',
+        message: "You're offline. Reconnect to update your saved products.",
+      });
+      return false;
     }
     desired.set(id, { kind: 'remove', attempts: 0 });
     const retained = persistAccountIntents();

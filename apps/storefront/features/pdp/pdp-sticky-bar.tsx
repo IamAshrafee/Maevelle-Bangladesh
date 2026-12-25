@@ -97,9 +97,9 @@ export function PdpStickyBar({
             {isSoldOut && onWishlistToggle ? (
               <Button
                 className="min-w-0 flex-1 rounded-full"
-                disabled={wishlisted === null || wishlistPending}
-                loading={wishlistPending}
-                loadingLabel="Saving…"
+                aria-busy={wishlistPending || undefined}
+                aria-pressed={wishlisted === null ? undefined : wishlisted}
+                disabled={wishlisted === null}
                 onClick={onWishlistToggle}
                 variant={wishlisted ? 'tonal' : 'primary'}
               >

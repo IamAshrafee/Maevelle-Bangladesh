@@ -447,17 +447,17 @@ export function PdpView({
     setActionFeedback(null);
     const sourceRect = captureSourceRect(sourceEl);
     bounceControl(sourceEl);
+    const activeAsset = shownMedia[activeMedia] ?? shownMedia[0];
+    const flew = flyDotToTarget('bag', sourceRect, {
+      delta: quantity,
+      imageUrl: activeAsset
+        ? publicMediaPath(activeAsset.id, 'thumbnail', activeAsset.renditionVersions?.thumbnail)
+        : undefined,
+    });
     const endAnchoredScope = beginAnchoredErrorScope();
 
     try {
       await onAddToCart(selectedVariant.id, quantity);
-      const activeAsset = shownMedia[activeMedia] ?? shownMedia[0];
-      const flew = flyDotToTarget('bag', sourceRect, {
-        delta: quantity,
-        imageUrl: activeAsset
-          ? publicMediaPath(activeAsset.id, 'thumbnail', activeAsset.renditionVersions?.thumbnail)
-          : undefined,
-      });
       if (!flew) notifyBagAdded(quantity);
       if (justAddedTimerRef.current) clearTimeout(justAddedTimerRef.current);
       setJustAdded(true);
@@ -572,9 +572,8 @@ export function PdpView({
                       {onWishlistToggle ? (
                         <Button
                           className="min-w-0 flex-1 rounded-full"
-                          disabled={wishlisted === null || wishlistPending}
-                          loading={wishlistPending}
-                          loadingLabel="Saving…"
+                          disabled={wishlisted === null}
+                          aria-pressed={wishlisted === null ? undefined : wishlisted}
                           onClick={() => onWishlistToggle(wishlistVariantId)}
                           variant={wishlisted ? 'tonal' : 'primary'}
                         >
@@ -641,7 +640,8 @@ export function PdpView({
                         {onWishlistToggle ? (
                           <button
                             type="button"
-                            disabled={wishlisted === null || wishlistPending}
+                            disabled={wishlisted === null}
+                            aria-pressed={wishlisted === null ? undefined : wishlisted}
                             onClick={() => onWishlistToggle(wishlistVariantId)}
                             className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full bg-surface-container-lowest px-3 font-semibold text-primary ring-1 ring-border-subtle press-chip hover:ring-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                           >

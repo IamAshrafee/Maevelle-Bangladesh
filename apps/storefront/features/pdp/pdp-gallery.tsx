@@ -352,7 +352,7 @@ export function PdpGallery({
           {onWishlistToggle ? (
             <WishlistButton
               active={wishlisted}
-              disabled={wishlisted === null || wishlistPending}
+              disabled={wishlisted === null}
               pending={wishlistPending}
               onToggle={onWishlistToggle}
               productTitle={productTitle}
@@ -476,7 +476,7 @@ export function PdpGallery({
           {onWishlistToggle ? (
             <WishlistButton
               active={wishlisted}
-              disabled={wishlisted === null || wishlistPending}
+              disabled={wishlisted === null}
               pending={wishlistPending}
               onToggle={onWishlistToggle}
               productTitle={productTitle}

@@ -10,6 +10,8 @@ import { MerchandiseTotals } from './merchandise-totals';
 export function CartSummary({
   cart,
   busy,
+  optimisticOnly = false,
+  discountPending = false,
   refreshing,
   hasIssue,
   onReviewIssue,
@@ -18,6 +20,8 @@ export function CartSummary({
 }: {
   cart: CartView;
   busy: boolean;
+  optimisticOnly?: boolean;
+  discountPending?: boolean;
   refreshing: boolean;
   hasIssue: boolean;
   onReviewIssue: () => void;
@@ -34,7 +38,7 @@ export function CartSummary({
       <h2 className="font-serif text-headline-md font-semibold text-on-surface">
         Merchandise summary
       </h2>
-      <MerchandiseTotals cart={cart} />
+      <MerchandiseTotals cart={cart} discountPending={discountPending} />
       <div
         id="cart-coupons"
         tabIndex={-1}
@@ -49,6 +53,7 @@ export function CartSummary({
             <CartCheckout
               cart={cart}
               busy={busy}
+              optimisticOnly={optimisticOnly}
               refreshing={refreshing}
               hasIssue={hasIssue}
               onReviewIssue={onReviewIssue}
