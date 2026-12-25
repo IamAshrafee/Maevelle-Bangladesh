@@ -49,7 +49,7 @@ export function ImageLightbox({
             className="flex min-h-10 select-none items-center gap-2 rounded-full bg-white/15 px-4 text-label-md font-semibold text-white backdrop-blur-md press-cta hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             download={fileName ?? 'chat-image'}
             href={downloadPath}
-            rel="noreferrer"
+            rel="noopener noreferrer"
             target="_blank"
           >
             <DownloadIcon size={17} />

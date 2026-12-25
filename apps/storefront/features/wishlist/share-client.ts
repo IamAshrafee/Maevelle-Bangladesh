@@ -1,5 +1,6 @@
 import type { WishlistShareCreateDto, WishlistShareCreatedDto } from '@maevelle/contracts';
 import { requestStorefrontClient, StorefrontClientApiError } from '@/lib/api/client/http';
+import { copyTextToClipboard } from '@/lib/browser/clipboard';
 import type { WishlistItem } from './types';
 
 export type GuestShare = WishlistShareCreatedDto & { manageToken: string; revoked?: boolean };
@@ -84,20 +85,7 @@ export function shareError(error: unknown) {
     : 'The request could not be completed. Try again.';
 }
 export async function copyPublicLink(token: string) {
-  const url = shareUrl(token);
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(url);
-    return;
-  }
-  const input = document.createElement('textarea');
-  input.value = url;
-  input.setAttribute('readonly', '');
-  input.style.position = 'fixed';
-  input.style.opacity = '0';
-  document.body.append(input);
-  input.select();
-  const copied = document.execCommand('copy');
-  input.remove();
+  const copied = await copyTextToClipboard(shareUrl(token));
   if (!copied) throw new Error('Could not copy the link.');
 }
 export async function nativeShare(token: string) {

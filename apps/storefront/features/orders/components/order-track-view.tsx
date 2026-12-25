@@ -135,7 +135,7 @@ export function OrderTrackView() {
   };
 
   return (
-    <div className="relative min-h-screen w-full bg-surface">
+    <div className="relative min-h-svh w-full bg-surface">
       {/* Mobile Top Header */}
       <OrderTrackHeader />
 

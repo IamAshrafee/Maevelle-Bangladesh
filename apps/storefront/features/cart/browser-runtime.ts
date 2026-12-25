@@ -46,9 +46,27 @@ function createRuntime() {
   let deferredCheckTimer: ReturnType<typeof setTimeout> | undefined;
   const seen = new Set<string>();
   const storage = {
-    getItem: (key: string) => window.sessionStorage.getItem(key),
-    setItem: (key: string, value: string) => window.sessionStorage.setItem(key, value),
-    removeItem: (key: string) => window.sessionStorage.removeItem(key),
+    getItem: (key: string) => {
+      try {
+        return window.sessionStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    },
+    setItem: (key: string, value: string) => {
+      try {
+        window.sessionStorage.setItem(key, value);
+      } catch {
+        /* Storage is optional in restricted WebViews. */
+      }
+    },
+    removeItem: (key: string) => {
+      try {
+        window.sessionStorage.removeItem(key);
+      } catch {
+        /* Storage is optional in restricted WebViews. */
+      }
+    },
   };
   const guestJournal = createCartJournal(storage);
   const accountMarker = 'maevelle_cart_account_seen_v1';

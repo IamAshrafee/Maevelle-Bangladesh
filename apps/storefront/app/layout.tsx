@@ -43,7 +43,14 @@ export const metadata: Metadata = {
     'Shop Maevelle fashion with clear sizing, secure checkout, and dependable order tracking.',
 };
 
+// Deliberately keep default `resizes-visual` (do not set `interactiveWidget: 'resizes-content'`):
+// shrinking `window.innerHeight` on Android Chrome/WebView would collapse the
+// `layoutHeight - visualHeight` delta used by `KeyboardViewportObserver` and trap fixed bottom
+// chrome above the keyboard. Pinch-zoom remains unlocked for WCAG accessibility.
 export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
   colorScheme: 'light',
   themeColor: '#fffaf7',
 };

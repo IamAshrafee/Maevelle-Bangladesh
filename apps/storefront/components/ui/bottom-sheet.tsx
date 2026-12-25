@@ -505,14 +505,17 @@ export function BottomSheet({
     };
   }, [initialFocusRef, isMounted, titleId]);
 
-  // Dynamic visualViewport sizing for mobile keyboards & Safari toolbars
+  // Dynamic visualViewport sizing for mobile keyboards & Safari/IAB toolbars
   useEffect(() => {
     const viewport = window.visualViewport;
     const container = viewportRef.current;
     if (!isMounted || !viewport || !container) return;
 
+    let frame = 0;
+    let blurTimer: number | null = null;
+
     const syncViewport = () => {
-      if (viewport.scale !== 1) {
+      if (Math.abs(viewport.scale - 1) > 0.01) {
         container.style.height = '';
         container.style.top = '';
         delete container.dataset.keyboardOpen;
@@ -533,12 +536,28 @@ export function BottomSheet({
       }
     };
 
+    const scheduleSync = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(syncViewport);
+    };
+
+    const onFocusOut = () => {
+      if (blurTimer !== null) window.clearTimeout(blurTimer);
+      blurTimer = window.setTimeout(scheduleSync, 120);
+    };
+
     syncViewport();
-    viewport.addEventListener('resize', syncViewport);
-    viewport.addEventListener('scroll', syncViewport);
+    viewport.addEventListener('resize', scheduleSync, { passive: true });
+    viewport.addEventListener('scroll', scheduleSync, { passive: true });
+    window.addEventListener('orientationchange', scheduleSync, { passive: true });
+    container.addEventListener('focusout', onFocusOut, { passive: true });
     return () => {
-      viewport.removeEventListener('resize', syncViewport);
-      viewport.removeEventListener('scroll', syncViewport);
+      cancelAnimationFrame(frame);
+      if (blurTimer !== null) window.clearTimeout(blurTimer);
+      viewport.removeEventListener('resize', scheduleSync);
+      viewport.removeEventListener('scroll', scheduleSync);
+      window.removeEventListener('orientationchange', scheduleSync);
+      container.removeEventListener('focusout', onFocusOut);
       container.style.height = '';
       container.style.top = '';
       delete container.dataset.keyboardOpen;

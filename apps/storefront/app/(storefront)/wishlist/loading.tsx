@@ -3,8 +3,8 @@ import { WishlistLoading } from '@/features/wishlist/components/wishlist-loading
 
 export default function WishlistRouteLoading() {
   return (
-    <DelayedFallback placeholderClassName="min-h-screen bg-surface">
-      <main className="min-h-screen bg-surface">
+    <DelayedFallback placeholderClassName="min-h-svh bg-surface">
+      <main className="min-h-svh bg-surface">
         <WishlistLoading inDrawer={false} label="Loading your wishlist" />
       </main>
     </DelayedFallback>

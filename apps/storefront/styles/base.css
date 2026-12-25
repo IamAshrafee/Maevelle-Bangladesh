@@ -19,6 +19,7 @@
     --sans:
       var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, system-ui, sans-serif;
     --serif: var(--font-playfair), Georgia, 'Times New Roman', serif;
+    min-height: 100vh;
     min-height: 100svh;
     margin: 0;
     background: var(--color-background);
@@ -245,6 +246,11 @@
 
 .field-error-collapse > div {
   overflow: hidden;
+}
+
+/* Drop redundant home-indicator safe-area padding inside chat while soft keyboard is open. */
+[data-chat-panel][data-keyboard-open='true'] [data-chat-footer] {
+  padding-bottom: 0.75rem;
 }
 
 /* Yield fixed mobile bottom chrome while soft keyboard is active (CSS-first for zero frame lag). */

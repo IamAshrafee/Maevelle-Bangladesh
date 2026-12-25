@@ -42,6 +42,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Surface } from '@/components/ui/surface';
 import { Textarea } from '@/components/ui/textarea';
 import { Toggle } from '@/components/ui/toggle';
+import { copyTextToClipboard } from '@/lib/browser/clipboard';
 import { Money, Price } from '@/components/commerce/price';
 import { DesktopProductCard, MobileProductCard } from '@/components/commerce/product-card';
 import { QuantityStepper } from '@/components/commerce/quantity-stepper';
@@ -120,8 +121,9 @@ export default function StorefrontDesignSystemPage() {
   };
 
   const copyToken = (name: string, hex: string) => {
-    navigator.clipboard?.writeText(hex);
-    showToast(`Copied ${name}: ${hex}`);
+    void copyTextToClipboard(hex).then((ok) => {
+      showToast(ok ? `Copied ${name}: ${hex}` : `Copy failed — select ${hex} manually`);
+    });
   };
 
   const removeFilter = (filter: string) => {
@@ -130,7 +132,7 @@ export default function StorefrontDesignSystemPage() {
   };
 
   return (
-    <div className="relative min-h-screen bg-surface font-body-md text-on-surface antialiased pb-28">
+    <div className="relative min-h-svh bg-surface font-body-md text-on-surface antialiased pb-28">
       <div className="flex flex-wrap gap-2 p-4">
         <Button variant="outline" onClick={() => setConfirmOpen(true)}>
           Preview confirmation dialog

@@ -224,7 +224,14 @@ export function useChat(input: {
     if (phase !== 'ready' || !visitorSessionId || !conversationId) return;
     const controller = new AbortController();
     const scope = 'maevelle:website-chat:v2:' + visitorSessionId + ':' + conversationId;
-    const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(scope);
+    let channel: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        channel = new BroadcastChannel(scope);
+      }
+    } catch {
+      channel = null;
+    }
     const locks = channel ? navigator.locks : undefined;
     let cursor = readChatCursor(scope);
     channel?.addEventListener('message', scheduleRefresh);

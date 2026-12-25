@@ -324,7 +324,7 @@ export function PdpGallery({
           <div
             ref={mobileRailRef}
             onScroll={handleMobileRailScroll}
-            className="flex size-full snap-x snap-mandatory overflow-x-auto overscroll-x-contain no-scrollbar"
+            className="flex size-full snap-x snap-mandatory overflow-x-auto overscroll-x-contain touch-pan-x touch-pan-y no-scrollbar"
           >
             {media.map((asset, idx) => {
               const src = publicMediaPath(asset.id, 'pdp', asset.renditionVersions?.pdp);

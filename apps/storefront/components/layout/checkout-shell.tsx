@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Container } from '@/components/layout/container';
 import { CheckoutBackLink } from '@/components/layout/checkout-back-link';
+import { CheckoutPolicyLink } from '@/components/layout/checkout-policy-link';
 import { CheckoutSupportLink } from '@/components/layout/checkout-support-link';
 import { LockIcon } from '@/components/ui/icons';
 
@@ -51,38 +52,30 @@ export function CheckoutShell({
             <CheckoutSupportLink />
           </div>
           <nav aria-label="Checkout policies" className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <Link
+            <CheckoutPolicyLink
               className="transition-colors duration-150 hover:text-primary"
               href="/policies/shipping"
-              rel="noopener noreferrer"
-              target="_blank"
             >
-              Shipping<span className="sr-only"> (opens in a new tab)</span>
-            </Link>
-            <Link
+              Shipping
+            </CheckoutPolicyLink>
+            <CheckoutPolicyLink
               className="transition-colors duration-150 hover:text-primary"
               href="/policies/returns"
-              rel="noopener noreferrer"
-              target="_blank"
             >
-              Returns<span className="sr-only"> (opens in a new tab)</span>
-            </Link>
-            <Link
+              Returns
+            </CheckoutPolicyLink>
+            <CheckoutPolicyLink
               className="transition-colors duration-150 hover:text-primary"
               href="/policies/privacy"
-              rel="noopener noreferrer"
-              target="_blank"
             >
-              Privacy<span className="sr-only"> (opens in a new tab)</span>
-            </Link>
-            <Link
+              Privacy
+            </CheckoutPolicyLink>
+            <CheckoutPolicyLink
               className="transition-colors duration-150 hover:text-primary"
               href="/policies/terms"
-              rel="noopener noreferrer"
-              target="_blank"
             >
-              Terms<span className="sr-only"> (opens in a new tab)</span>
-            </Link>
+              Terms
+            </CheckoutPolicyLink>
           </nav>
         </Container>
       </footer>

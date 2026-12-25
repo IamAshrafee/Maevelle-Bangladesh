@@ -21,7 +21,7 @@ export default async function WishlistPage({
   const initialSharingOpen = shareParam === '1';
 
   return (
-    <main className="min-h-screen bg-surface">
+    <main className="min-h-svh bg-surface">
       <WishlistPageShell initialSharingOpen={initialSharingOpen} />
     </main>
   );

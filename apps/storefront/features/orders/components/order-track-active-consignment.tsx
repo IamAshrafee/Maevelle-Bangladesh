@@ -10,6 +10,8 @@ import {
   BikeIcon,
   PhoneIcon,
 } from '@/components/ui/icons';
+import { showStorefrontToast } from '@/components/ui/storefront-toast';
+import { copyTextToClipboard } from '@/lib/browser/clipboard';
 
 export interface OrderTrackActiveConsignmentProps {
   readonly consignment: ConsignmentData;
@@ -21,13 +23,17 @@ export function OrderTrackActiveConsignment({
   const [copiedWaybill, setCopiedWaybill] = useState(false);
 
   const handleCopyWaybill = async () => {
-    try {
-      await navigator.clipboard.writeText(consignment.trackingWaybill);
+    const ok = await copyTextToClipboard(consignment.trackingWaybill);
+    if (ok) {
       setCopiedWaybill(true);
-      setTimeout(() => setCopiedWaybill(false), 2000);
-    } catch {
-      setCopiedWaybill(true);
-      setTimeout(() => setCopiedWaybill(false), 2000);
+      showStorefrontToast({ message: 'Tracking code copied', icon: 'check' });
+      window.setTimeout(() => setCopiedWaybill(false), 2000);
+    } else {
+      showStorefrontToast({
+        message: 'Could not copy automatically. Select and copy the tracking code.',
+        icon: 'alert',
+        tone: 'danger',
+      });
     }
   };
 

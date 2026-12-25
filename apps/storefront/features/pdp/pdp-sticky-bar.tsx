@@ -68,7 +68,8 @@ export function PdpStickyBar({
             opacity: 0,
             transition: { duration: 0.2, ease: MAEVELLE_EXIT_EASE },
           }}
-          className="fixed inset-x-0 bottom-0 z-40 border-t border-border-subtle bg-surface-container-lowest/92 px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom,0px))] shadow-floating backdrop-blur-md lg:hidden"
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-border-subtle bg-surface-container-lowest/92 pt-2.5 pr-[max(1rem,env(safe-area-inset-right,0px))] pb-[max(0.625rem,env(safe-area-inset-bottom,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] shadow-floating backdrop-blur-md lg:hidden"
+          data-storefront-bottom-controls
         >
           <div className="mx-auto flex max-w-lg items-center gap-3">
             <div className="flex min-w-0 shrink flex-col leading-tight">

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { CheckIcon, CopyIcon } from '@/components/ui/icons';
 import { showStorefrontToast } from '@/components/ui/storefront-toast';
+import { copyTextToClipboard } from '@/lib/browser/clipboard';
 
 export function CopyOrderButton({ orderNumber }: { readonly orderNumber: string }) {
   const [copied, setCopied] = useState(false);
@@ -14,11 +15,11 @@ export function CopyOrderButton({ orderNumber }: { readonly orderNumber: string 
   }, [copied]);
 
   async function handleCopy() {
-    try {
-      await navigator.clipboard.writeText(orderNumber);
+    const ok = await copyTextToClipboard(orderNumber);
+    if (ok) {
       setCopied(true);
       showStorefrontToast({ message: 'Order number copied', icon: 'check' });
-    } catch {
+    } else {
       showStorefrontToast({
         message: 'Could not copy automatically. Select and copy the order number.',
         icon: 'alert',

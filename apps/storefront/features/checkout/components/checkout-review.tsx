@@ -606,7 +606,7 @@ export function CheckoutReview() {
 
   if (isEmpty) {
     return (
-      <main id="main-content" tabIndex={-1} className="min-h-[60vh] bg-background">
+      <main id="main-content" tabIndex={-1} className="min-h-[60svh] bg-background">
         <Container className="py-8 sm:py-12">
           <CheckoutEmptyState />
         </Container>
@@ -767,7 +767,7 @@ export function CheckoutReview() {
     <main
       id="main-content"
       tabIndex={-1}
-      className={`min-h-[60vh] bg-background outline-none ${draft && !orderStage ? 'pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-0' : ''}`}
+      className={`min-h-[60svh] bg-background outline-none ${draft && !orderStage ? 'pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-0' : ''}`}
     >
       <Container className="space-y-5 py-5 sm:py-8 md:py-10">
         <header className="relative flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-3">
@@ -1129,7 +1129,7 @@ export function CheckoutReview() {
         )}
 
         {draft && !orderStage && !state.suspended && !expired && !hideStickyForKeyboard && (
-          <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border-subtle bg-surface/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden">
+          <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border-subtle bg-surface/95 pt-3 pr-[max(1rem,env(safe-area-inset-right,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] backdrop-blur-md lg:hidden">
             <div className="mx-auto flex max-w-2xl items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-caption text-on-surface-variant">

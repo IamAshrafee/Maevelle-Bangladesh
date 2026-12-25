@@ -20,7 +20,7 @@ export function OrderTrackHeader({ onOpenSupport }: OrderTrackHeaderProps) {
   };
 
   return (
-    <header className="sticky top-0 w-full z-40 bg-surface/90 backdrop-blur-xl border-b border-border-subtle/80 shadow-[0_1px_8px_rgba(0,0,0,0.03)] transition-colors lg:hidden">
+    <header className="sticky top-0 w-full z-40 bg-surface/90 pt-safe backdrop-blur-xl border-b border-border-subtle/80 shadow-[0_1px_8px_rgba(0,0,0,0.03)] transition-colors lg:hidden">
       <div className="h-16 max-w-6xl mx-auto px-4 sm:px-6 flex items-center justify-between gap-3">
         {/* Back Button & Brand Monogram */}
         <div className="flex items-center gap-1.5">

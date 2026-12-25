@@ -194,6 +194,7 @@ export function Composer({
         'relative shrink-0 border-t border-border-subtle bg-surface-container-lowest px-3.5 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] pt-3 transition-colors duration-150 md:rounded-b-3xl md:px-4 md:pb-3.5',
         isDraggingOver && 'border-primary/50 bg-primary-subtle/20',
       )}
+      data-chat-footer=""
       onDragLeave={handleDragLeave}
       onDragOver={handleDragOver}
       onDrop={handleDrop}

@@ -24,9 +24,10 @@ export function StickyCtaBar({
   return (
     <div
       className={cx(
-        'fixed inset-x-0 bottom-0 z-40 border-t border-border-subtle bg-surface-container-lowest/95 p-3 pb-safe shadow-[0_-8px_24px_rgba(158,42,75,0.08)] backdrop-blur-xl',
+        'fixed inset-x-0 bottom-0 z-40 border-t border-border-subtle bg-surface-container-lowest/95 pt-3 pr-[max(0.75rem,env(safe-area-inset-right,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] pl-[max(0.75rem,env(safe-area-inset-left,0px))] shadow-[0_-8px_24px_rgba(158,42,75,0.08)] backdrop-blur-xl',
         className,
       )}
+      data-storefront-bottom-controls
     >
       <div className="mx-auto max-w-lg">
         <button

@@ -310,7 +310,8 @@ export function CartPageView() {
 
       {hasLines && cart && (
         <div
-          className="fixed inset-x-0 bottom-0 z-30 border-t border-border-subtle bg-surface/95 px-gutter pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] shadow-floating backdrop-blur-md sm:px-gutter-desktop lg:hidden"
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-border-subtle bg-surface/95 pt-2.5 pr-[max(0.75rem,env(safe-area-inset-right,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] pl-[max(0.75rem,env(safe-area-inset-left,0px))] shadow-floating backdrop-blur-md sm:px-gutter-desktop lg:hidden"
+          data-storefront-bottom-controls
           ref={mobileBarRef}
         >
           <div className="mx-auto max-w-storefront space-y-1.5">
@@ -364,7 +365,7 @@ export function CartPageView() {
   );
 
   return (
-    <main className="min-h-[60vh] bg-surface" ref={mainRef}>
+    <main className="min-h-[60svh] bg-surface" ref={mainRef}>
       {hasLines ? <CartCheckoutScope>{content}</CartCheckoutScope> : content}
     </main>
   );

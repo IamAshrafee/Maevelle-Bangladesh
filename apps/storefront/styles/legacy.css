@@ -177,6 +177,7 @@ h3 {
 .home-hero {
   display: grid;
   min-height: min(48rem, calc(100vh - 5rem));
+  min-height: min(48rem, calc(100svh - 5rem));
   grid-template-columns: minmax(0, 1fr) minmax(22rem, 0.86fr);
   background: #e8ded4;
 }
@@ -1722,6 +1723,7 @@ h3 {
 .gallery-dialog {
   width: min(100% - 2rem, 60rem);
   max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
   border: 0;
   box-shadow: 0 20px 80px #0005;
   padding: 0;

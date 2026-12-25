@@ -1,11 +1,11 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import type {
   CheckoutAvailabilityMethodDetailDto,
   CheckoutFinalTermsDto,
   CheckoutPlacementMethod,
 } from '@maevelle/contracts';
+import { CheckoutPolicyLink } from '@/components/layout/checkout-policy-link';
 import { MotionCollapse } from '@/components/motion/storefront-motion';
 import { Button } from '@/components/ui/button';
 import { BanknoteIcon, LockIcon, PhoneIcon } from '@/components/ui/icons';
@@ -122,23 +122,19 @@ function FinalApproval({
       <LockIcon aria-hidden="true" size={12} className="text-primary" />
       <span>
         By placing your order, you agree to our{' '}
-        <Link
+        <CheckoutPolicyLink
           href="/policies/shipping"
-          rel="noopener noreferrer"
-          target="_blank"
           className="underline underline-offset-2 hover:text-primary"
         >
-          Shipping<span className="sr-only"> (opens in a new tab)</span>
-        </Link>{' '}
+          Shipping
+        </CheckoutPolicyLink>{' '}
         and{' '}
-        <Link
+        <CheckoutPolicyLink
           href="/policies/returns"
-          rel="noopener noreferrer"
-          target="_blank"
           className="underline underline-offset-2 hover:text-primary"
         >
-          Return<span className="sr-only"> (opens in a new tab)</span>
-        </Link>{' '}
+          Return
+        </CheckoutPolicyLink>{' '}
         policies.
       </span>
     </span>

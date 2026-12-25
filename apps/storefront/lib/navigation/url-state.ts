@@ -5,7 +5,16 @@ import {
 
 /** Marketing / attribution query keys preserved untouched during catalog URL normalization. */
 const ATTRIBUTION_PARAM_PREFIXES = ['utm_'] as const;
-const ATTRIBUTION_PARAM_KEYS = new Set(['fbclid', 'gclid', 'ttclid', 'msclkid']);
+const ATTRIBUTION_PARAM_KEYS = new Set([
+  'fbclid',
+  'igshid',
+  'fb_action_ids',
+  'fb_action_types',
+  'fb_source',
+  'gclid',
+  'ttclid',
+  'msclkid',
+]);
 
 export function isAttributionParam(key: string): boolean {
   const lower = key.toLowerCase();
@@ -23,6 +32,37 @@ export function extractAttributionParams(search: string | URLSearchParams): URLS
   }
   kept.sort();
   return kept;
+}
+
+/** Removes tracking/attribution query params (`fbclid`, `igshid`, `utm_*`, etc.) while keeping functional params intact. */
+export function stripAttributionParams(search: string | URLSearchParams): URLSearchParams {
+  const source = typeof search === 'string' ? new URLSearchParams(search) : search;
+  const cleaned = new URLSearchParams();
+  for (const [key, value] of source.entries()) {
+    if (!isAttributionParam(key)) {
+      cleaned.append(key, value);
+    }
+  }
+  return cleaned;
+}
+
+/**
+ * Returns a clean, shareable URL stripped of personal ad/click-ID tracking params
+ * (`fbclid`, `igshid`, `utm_*`, etc.) while keeping intentional variant/filter params and `#hash`.
+ */
+export function buildCleanShareUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  try {
+    const isAbsolute = /^[a-z][a-z\d+\-.]*:\/\//i.test(trimmed);
+    const parsed = new URL(trimmed, 'https://maevelle.local');
+    const cleaned = stripAttributionParams(parsed.searchParams);
+    const query = cleaned.toString();
+    const pathWithQuery = `${parsed.pathname}${query ? `?${query}` : ''}${parsed.hash}`;
+    return isAbsolute ? `${parsed.origin}${pathWithQuery}` : pathWithQuery;
+  } catch {
+    return trimmed;
+  }
 }
 
 export function mergeSearchParams(

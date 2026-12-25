@@ -16,6 +16,8 @@ import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { Money } from '@/components/commerce/price';
 import { CheckIcon, ChevronDownIcon, CopyIcon } from '@/components/ui/icons';
+import { showStorefrontToast } from '@/components/ui/storefront-toast';
+import { copyTextToClipboard } from '@/lib/browser/clipboard';
 import {
   accountTypeLabel,
   formatCleanBdtCopyValue,
@@ -45,12 +47,16 @@ function CopyableField({
   const [copied, setCopied] = useState(false);
 
   async function handleCopy() {
-    try {
-      await navigator.clipboard.writeText(value);
+    const ok = await copyTextToClipboard(value);
+    if (ok) {
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Clipboard API may be unavailable in restricted contexts
+      window.setTimeout(() => setCopied(false), 2000);
+    } else {
+      showStorefrontToast({
+        message: 'Could not copy automatically. Long-press the text to copy.',
+        icon: 'alert',
+        tone: 'danger',
+      });
     }
   }
 

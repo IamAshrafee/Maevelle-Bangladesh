@@ -27,8 +27,20 @@ const initiateOnce =
   >();
 function createRuntime() {
   const journal = createReviewJournal({
-    getItem: (key) => sessionStorage.getItem(key),
-    setItem: (key, value) => sessionStorage.setItem(key, value),
+    getItem: (key) => {
+      try {
+        return sessionStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    },
+    setItem: (key, value) => {
+      try {
+        sessionStorage.setItem(key, value);
+      } catch {
+        /* Storage is optional in restricted WebViews. */
+      }
+    },
   });
   const controller = createReviewController({
     api: reviewApi,

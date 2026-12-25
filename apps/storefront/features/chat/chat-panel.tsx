@@ -6,7 +6,9 @@ import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { cx } from '@/components/ui/classnames';
 import { CloseIcon, RefreshCwIcon, SupportAgentIcon, TagIcon } from '@/components/ui/icons';
+import { acquireScrollLock } from '@/components/ui/scroll-lock';
 import { Spinner } from '@/components/ui/spinner';
+import { computeKeyboardViewportState } from '@/lib/forms/mobile-form-utils';
 
 import { Composer } from './composer';
 import { ContactForm } from './contact-form';
@@ -76,38 +78,72 @@ export function ChatPanel({
     onUnreadChange,
     open,
   });
-  const [viewportStyle, setViewportStyle] = useState<React.CSSProperties>({});
-
-  // Mobile virtual keyboard & visual viewport positioning
+  // Mobile virtual keyboard & visual viewport positioning (direct-DOM, rAF-throttled)
   useEffect(() => {
-    if (!open) return;
+    const node = panel.current;
+    if (!open || !node) return;
+    const viewport = typeof window === 'undefined' ? undefined : window.visualViewport;
+    if (!viewport) return;
 
-    const updateViewport = () => {
+    let frame = 0;
+    let blurTimer: number | null = null;
+
+    const clearStyles = () => {
+      node.style.height = '';
+      node.style.top = '';
+      delete node.dataset.keyboardOpen;
+    };
+
+    const syncViewport = () => {
       if (
-        typeof window !== 'undefined' &&
-        window.visualViewport &&
-        window.matchMedia('(max-width: 767px)').matches
+        !window.matchMedia('(max-width: 767px)').matches ||
+        Math.abs(viewport.scale - 1) > 0.01
       ) {
-        const vv = window.visualViewport;
-        setViewportStyle({
-          height: `${vv.height}px`,
-          top: `${vv.offsetTop}px`,
-        });
+        clearStyles();
+        return;
+      }
+      node.style.height = `${viewport.height}px`;
+      node.style.top = `${viewport.offsetTop}px`;
+      const keyboard = computeKeyboardViewportState({
+        layoutHeight: window.innerHeight,
+        visualHeight: viewport.height,
+        offsetTop: viewport.offsetTop,
+        scale: viewport.scale,
+      });
+      if (keyboard.open) {
+        node.dataset.keyboardOpen = 'true';
       } else {
-        setViewportStyle({});
+        delete node.dataset.keyboardOpen;
       }
     };
 
-    updateViewport();
-    window.visualViewport?.addEventListener('resize', updateViewport);
-    window.visualViewport?.addEventListener('scroll', updateViewport);
+    const scheduleSync = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(syncViewport);
+    };
+
+    const onFocusOut = () => {
+      if (blurTimer !== null) window.clearTimeout(blurTimer);
+      blurTimer = window.setTimeout(scheduleSync, 120);
+    };
+
+    syncViewport();
+    viewport.addEventListener('resize', scheduleSync, { passive: true });
+    viewport.addEventListener('scroll', scheduleSync, { passive: true });
+    window.addEventListener('orientationchange', scheduleSync, { passive: true });
+    node.addEventListener('focusout', onFocusOut, { passive: true });
     return () => {
-      window.visualViewport?.removeEventListener('resize', updateViewport);
-      window.visualViewport?.removeEventListener('scroll', updateViewport);
+      cancelAnimationFrame(frame);
+      if (blurTimer !== null) window.clearTimeout(blurTimer);
+      viewport.removeEventListener('resize', scheduleSync);
+      viewport.removeEventListener('scroll', scheduleSync);
+      window.removeEventListener('orientationchange', scheduleSync);
+      node.removeEventListener('focusout', onFocusOut);
+      clearStyles();
     };
   }, [open]);
 
-  // Focus trap, body lock, Escape key handling
+  // Focus trap, ref-counted ScrollMemory-safe body lock, Escape key handling
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -117,11 +153,10 @@ export function ChatPanel({
     const previousInert = siblings.map((element) => element.inert);
     for (const element of siblings) element.inert = true;
     const mobile = window.matchMedia('(max-width: 767px)').matches;
-    const previousOverflow = document.body.style.overflow;
-    if (mobile) document.body.style.overflow = 'hidden';
+    const releaseLock = mobile ? acquireScrollLock('maevelle-chat-panel') : undefined;
 
     // Focus panel on open
-    panel.current?.focus();
+    panel.current?.focus({ preventScroll: true });
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
@@ -146,7 +181,7 @@ export function ChatPanel({
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = previousOverflow;
+      releaseLock?.();
       siblings.forEach((element, index) => {
         element.inert = previousInert[index] ?? false;
       });
@@ -180,9 +215,9 @@ export function ChatPanel({
           'fixed inset-0 z-50 flex h-dvh flex-col overflow-hidden bg-background shadow-modal md:inset-auto md:bottom-6 md:right-6 md:h-[min(43rem,calc(100dvh-3rem))] md:w-full md:max-w-[26.5rem] md:rounded-3xl md:border md:border-border/70',
           !open && 'hidden pointer-events-none',
         )}
+        data-chat-panel=""
         ref={panel}
         role="dialog"
-        style={viewportStyle}
         tabIndex={-1}
       >
         <header className="flex shrink-0 items-center justify-between gap-3 bg-primary px-4 pb-3.5 pt-[calc(0.875rem+env(safe-area-inset-top,0px))] text-on-primary shadow-xs md:rounded-t-3xl md:pt-3.5">

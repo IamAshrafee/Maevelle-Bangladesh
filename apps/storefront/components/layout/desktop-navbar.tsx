@@ -717,7 +717,7 @@ export function DesktopNavbar({
       <div
         ref={menuContainerRef}
         className={cx(
-          'sticky top-0 z-40 w-full border-b transition-[background-color,border-color] duration-200',
+          'sticky top-0 z-40 w-full border-b pt-safe transition-[background-color,border-color] duration-200',
           isPrimaryRowHidden
             ? 'border-border/80 bg-surface/98 backdrop-blur-2xl'
             : 'border-border/40 bg-surface/90 backdrop-blur-xl',

@@ -1165,6 +1165,7 @@ export function MediaLightbox({
                       poster={current.posterSrc ?? current.thumbnailSrc}
                       controls
                       playsInline
+                      preload="metadata"
                       className="max-h-[76dvh] max-w-full rounded-xl bg-black shadow-modal"
                     />
                   ) : (

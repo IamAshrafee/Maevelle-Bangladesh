@@ -107,6 +107,7 @@ export function KeyboardViewportObserver() {
     viewport.addEventListener('resize', schedule, { passive: true });
     viewport.addEventListener('scroll', schedule, { passive: true });
     window.addEventListener('orientationchange', schedule, { passive: true });
+    window.addEventListener('pageshow', schedule, { passive: true });
     document.addEventListener('focusin', schedule, { passive: true });
     document.addEventListener('focusout', onFocusOut, { passive: true });
 
@@ -116,6 +117,7 @@ export function KeyboardViewportObserver() {
       viewport.removeEventListener('resize', schedule);
       viewport.removeEventListener('scroll', schedule);
       window.removeEventListener('orientationchange', schedule);
+      window.removeEventListener('pageshow', schedule);
       document.removeEventListener('focusin', schedule);
       document.removeEventListener('focusout', onFocusOut);
       setKeyboardSnapshot(false, 0);
