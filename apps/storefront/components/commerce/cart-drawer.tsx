@@ -351,21 +351,20 @@ function BagDrawerFooter({
           <span className="text-caption text-on-surface-variant">
             {hasIssue ? 'Last confirmed total' : 'Merchandise total'}
           </span>
-          {hasDiscount && cart && !discountPending && (
-            <span className="shrink-0 rounded-full bg-primary-fixed/50 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-primary">
+          {hasDiscount && cart && (
+            <span
+              className={
+                discountPending
+                  ? 'shrink-0 rounded-full bg-primary-fixed/50 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-primary opacity-70 transition-opacity duration-150'
+                  : 'shrink-0 rounded-full bg-primary-fixed/50 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-primary transition-opacity duration-150'
+              }
+            >
               <RollingNumber
                 fromSkeleton={resolvedDiscount}
                 numericValue={Number(cart.discountTotal)}
                 value={`−${formatMoney(cart.discountTotal, cart.currency)}`}
               />
             </span>
-          )}
-          {discountPending && (
-            <InlineTokenSkeleton
-              className="w-[6ch] rounded-full"
-              preset="price"
-              srLabel="Recalculating discount"
-            />
           )}
         </div>
         <span className="shrink-0 text-price-lg font-semibold tabular-nums text-on-surface">

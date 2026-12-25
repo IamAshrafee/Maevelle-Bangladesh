@@ -329,22 +329,20 @@ export function CartPageView() {
                     Details
                   </a>
                 </div>
-                <p className="text-price-md font-semibold leading-tight tabular-nums text-on-surface">
-                  {discountPending ? (
-                    <InlineTokenSkeleton
-                      className="w-[9ch]"
-                      preset="price"
-                      srLabel="Calculating merchandise total"
-                    />
-                  ) : (
-                    <RollingNumber
-                      align="left"
-                      fromSkeleton={resolvedTotal}
-                      minWidthClassName="min-w-[8ch]"
-                      numericValue={Number(cart.merchandiseNet)}
-                      value={formatMoney(cart.merchandiseNet, cart.currency)}
-                    />
-                  )}
+                <p
+                  className={
+                    discountPending
+                      ? 'text-price-md font-semibold leading-tight tabular-nums text-on-surface opacity-70 transition-opacity duration-150'
+                      : 'text-price-md font-semibold leading-tight tabular-nums text-on-surface transition-opacity duration-150'
+                  }
+                >
+                  <RollingNumber
+                    align="left"
+                    fromSkeleton={resolvedTotal}
+                    minWidthClassName="min-w-[8ch]"
+                    numericValue={Number(cart.merchandiseNet)}
+                    value={formatMoney(cart.merchandiseNet, cart.currency)}
+                  />
                 </p>
               </div>
               <CartCheckout

@@ -37,19 +37,19 @@ const sizeStyles: Record<
   sm: {
     container: 'h-7 rounded-lg',
     btn: 'w-7 text-xs',
-    val: 'w-7 text-xs',
+    val: 'min-w-[2.5ch] w-7 text-xs',
     text: 'text-xs',
   },
   md: {
     container: 'h-9 rounded-lg',
     btn: 'w-9 text-sm',
-    val: 'w-9 text-sm',
+    val: 'min-w-[2.5ch] w-9 text-sm',
     text: 'text-sm',
   },
   lg: {
     container: 'h-11 rounded-xl',
     btn: 'w-11 text-base',
-    val: 'w-11 text-base',
+    val: 'min-w-[2.5ch] w-11 text-base',
     text: 'text-base',
   },
 };

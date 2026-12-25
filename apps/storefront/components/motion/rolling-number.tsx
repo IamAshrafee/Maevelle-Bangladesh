@@ -1,12 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import {
-  AnimatePresence,
-  m,
-  useReducedMotion,
-  type Transition,
-} from 'motion/react';
+import { type Transition } from 'motion/react';
 import { cx } from '@/components/ui/classnames';
 
 /** Shared ease curves kept local to avoid circular imports with storefront-motion.tsx. */
@@ -111,155 +106,144 @@ export function resolveNumberTransitionMode(params: {
   return 'roll';
 }
 
-function readDocumentHidden(): boolean {
-  return typeof document !== 'undefined' && document.hidden === true;
-}
-
 export type RollingNumberProps = {
   /** Formatted display value (e.g. `14`, `"৳3,248"`, `"−৳250"`). */
   readonly value: string | number;
-  /** Optional raw numeric magnitude for direction detection (defaults to parsing `value`). */
+  /** Optional raw numeric magnitude kept for API compatibility. */
   readonly numericValue?: number | null | undefined;
-  /** Set true on the render immediately resolving from an `InlineTokenSkeleton` to suppress vertical roll. */
+  /** Kept for API compatibility; single-node updates never roll or flash. */
   readonly fromSkeleton?: boolean | undefined;
   readonly className?: string | undefined;
   /** Reserved `min-w` utility (e.g. `min-w-[8ch]`) to keep adjacent chrome completely still. */
   readonly minWidthClassName?: string | undefined;
-  /** Horizontal alignment inside the clipped grid cell. */
+  /** Horizontal alignment inside the reserved readout box. */
   readonly align?: 'left' | 'center' | 'right' | undefined;
-  /** Optional accessible override (defaults to `String(value)`). */
+  /** Optional accessible override (defaults to visible text). */
   readonly ariaLabel?: string | undefined;
 };
 
+const LATIN_DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
+const BANGLA_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'] as const;
+
+type ReelPart =
+  | { readonly kind: 'digit'; readonly key: string; readonly digit: number; readonly bangla: boolean }
+  | { readonly kind: 'static'; readonly key: string; readonly char: string };
+
 /**
- * Zero-CLS, direction-aware numeric transition primitive.
+ * Splits a formatted display string into right-aligned keyed parts so changing
+ * digit count (e.g. `9` → `10` or `৳950` → `৳1,900`) keeps existing place-value
+ * reels mounted and smoothly rolling in place instead of remounting.
+ */
+function splitIntoReelParts(text: string): ReelPart[] {
+  const parts: ReelPart[] = [];
+  let digitPlace = 0;
+  let staticIndex = 0;
+
+  for (let i = text.length - 1; i >= 0; i--) {
+    const char = text[i]!;
+    const code = char.charCodeAt(0);
+    if (code >= 48 && code <= 57) {
+      parts.push({ kind: 'digit', key: `d-${digitPlace++}`, digit: code - 48, bangla: false });
+    } else if (code >= BANGLA_DIGIT_OFFSET && code <= BANGLA_DIGIT_OFFSET + 9) {
+      parts.push({
+        kind: 'digit',
+        key: `d-${digitPlace++}`,
+        digit: code - BANGLA_DIGIT_OFFSET,
+        bangla: true,
+      });
+    } else {
+      parts.push({ kind: 'static', key: `s-${staticIndex++}-${char}`, char });
+    }
+  }
+
+  parts.reverse();
+  return parts;
+}
+
+/**
+ * Zero-CLS, zero-ghosting vertical odometer reel for prices, totals, steppers, and counts.
  *
- * - Never rolls on mount/SSR hydration or first resolution from an `InlineTokenSkeleton`.
- * - Suppresses queued animations while `document.hidden` (safe with cross-tab sync).
- * - Exposes a single clean `sr-only` readout so screen readers never hear duplicate digits.
- * - Automatically collapses vertical travel to an opacity crossfade under `prefers-reduced-motion`.
+ * - Each digit uses a single GPU-composited `translate3d` reel of 0–9 (or ০–৯).
+ * - Zero `AnimatePresence` or `key={value}` remounts: rapid taps smoothly interrupt
+ *   and retarget mid-flight with zero overlapping/ghosting DOM nodes.
+ * - Zero bounce: uses calm critically damped `cubic-bezier(0.22, 1, 0.36, 1)`.
+ * - Zero second-flicker: if server confirmation matches the optimistic value,
+ *   the transform does not change and no animation runs.
+ * - Respects `prefers-reduced-motion: reduce` via `motion-reduce:transition-none`.
  */
 export function RollingNumber({
   value,
-  numericValue,
   fromSkeleton = false,
   className,
   minWidthClassName,
   align = 'center',
   ariaLabel,
 }: RollingNumberProps) {
-  const prefersReduced = Boolean(useReducedMotion());
   const displayText = String(value);
-  const parsedNumeric = numericValue !== undefined ? numericValue : parseNumericValue(value);
-
-  const prevRef = useRef<{
-    text: string;
-    numeric: number | null;
-    direction: RollDirection;
-    mode: NumberTransitionMode;
-    wasFromSkeleton: boolean;
-  }>({
-    text: displayText,
-    numeric: parsedNumeric,
-    direction: 0,
-    mode: 'none',
-    wasFromSkeleton: fromSkeleton,
-  });
-
-  // Compute transition synchronously for the current render so AnimatePresence
-  // receives the exact entering/exiting direction before paint.
-  const prev = prevRef.current;
-  const changed = prev.text !== displayText;
-  const isHidden = readDocumentHidden();
-
-  let direction = prev.direction;
-  let mode = prev.mode;
-  if (changed) {
-    mode = resolveNumberTransitionMode({
-      hasPrevious: true,
-      changed: true,
-      isDocumentHidden: isHidden,
-      prefersReducedMotion: prefersReduced,
-      fromSkeleton: fromSkeleton || prev.wasFromSkeleton,
-    });
-    direction = mode === 'roll' ? computeRollDirection(prev.numeric, parsedNumeric) : 0;
-  }
-
-  useEffect(() => {
-    prevRef.current = {
-      text: displayText,
-      numeric: parsedNumeric,
-      direction,
-      mode,
-      wasFromSkeleton: fromSkeleton,
-    };
-  }, [displayText, parsedNumeric, direction, mode, fromSkeleton]);
-
-  const shouldRoll = mode === 'roll' && direction !== 0;
-  const shouldFade = mode === 'fade' || (mode === 'roll' && direction === 0);
-  const enterY = shouldRoll ? (direction > 0 ? '0.38em' : '-0.38em') : 0;
-  const exitY = shouldRoll ? (direction > 0 ? '-0.38em' : '0.38em') : 0;
+  const parts = splitIntoReelParts(displayText);
 
   const alignClass =
     align === 'right'
-      ? 'justify-items-end text-right'
+      ? 'justify-end text-right'
       : align === 'left'
-        ? 'justify-items-start text-left'
-        : 'justify-items-center text-center';
-
-  // Fast path: when tab is hidden or no animation should run on a swap, render quietly without flight.
-  const skipAnimation = mode === 'none' && changed;
+        ? 'justify-start text-left'
+        : 'justify-center text-center';
 
   return (
     <span
       className={cx(
-        'relative inline-grid items-center overflow-hidden py-[0.06em] -my-[0.06em] align-baseline tabular-nums lining-nums leading-[inherit]',
+        'relative inline-flex items-center align-baseline tabular-nums lining-nums leading-[1.15]',
         alignClass,
         minWidthClassName,
         className,
       )}
     >
       <span className="sr-only">{ariaLabel ?? displayText}</span>
-      {skipAnimation ? (
-        <span aria-hidden="true" className="col-start-1 row-start-1 inline-block whitespace-nowrap">
-          {displayText}
-        </span>
-      ) : (
-        <AnimatePresence custom={direction} initial={false} mode="popLayout">
-          <m.span
-            key={displayText}
-            aria-hidden="true"
-            custom={direction}
-            animate={{ opacity: 1, y: 0 }}
-            className="col-start-1 row-start-1 inline-block whitespace-nowrap"
-            exit={
-              shouldRoll
-                ? { opacity: 0, y: exitY, transition: MAEVELLE_COUNTER_EXIT }
-                : shouldFade
-                  ? { opacity: 0, transition: MAEVELLE_REDUCED_TRANSITION }
-                  : { opacity: 0, transition: { duration: 0.01 } }
-            }
-            initial={
-              shouldRoll
-                ? { opacity: 0, y: enterY }
-                : shouldFade
-                  ? { opacity: 0 }
-                  : false
-            }
-            transition={shouldRoll ? MAEVELLE_COUNTER_ENTER : MAEVELLE_REDUCED_TRANSITION}
-          >
-            {displayText}
-          </m.span>
-        </AnimatePresence>
-      )}
+      <span
+        aria-hidden="true"
+        className="inline-flex h-[1.15em] select-none items-start overflow-hidden leading-[1.15em]"
+      >
+        {parts.map((part) => {
+          if (part.kind === 'static') {
+            return (
+              <span key={part.key} className="inline-block h-[1.15em] whitespace-pre leading-[1.15em]">
+                {part.char}
+              </span>
+            );
+          }
+
+          const strip = part.bangla ? BANGLA_DIGITS : LATIN_DIGITS;
+          return (
+            <span
+              key={part.key}
+              className="relative inline-block h-[1.15em] w-[1ch] overflow-hidden leading-[1.15em]"
+            >
+              <span
+                className={cx(
+                  'flex flex-col will-change-transform',
+                  fromSkeleton
+                    ? 'transition-none'
+                    : 'transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+                )}
+                style={{ transform: `translate3d(0, -${part.digit * 10}%, 0)` }}
+              >
+                {strip.map((glyph) => (
+                  <span key={glyph} className="block h-[1.15em] text-center leading-[1.15em]">
+                    {glyph}
+                  </span>
+                ))}
+              </span>
+            </span>
+          );
+        })}
+      </span>
     </span>
   );
 }
 
 /**
  * Tiny client leaf that remembers whether an adjacent `InlineTokenSkeleton` was
- * just shown, so the very first committed numeric value crossfades quietly instead
- * of rolling vertically.
+ * just shown, so the very first committed numeric value lands cleanly without rolling.
  */
 export function useResolvedFromSkeleton(loading: boolean): boolean {
   const wasLoadingRef = useRef(loading);
@@ -283,9 +267,8 @@ export function useResolvedFromSkeleton(loading: boolean): boolean {
 }
 
 /**
- * Subtle damped micro-pop + direction-aware rolling count for fixed `CountBadge` pills.
- * Stays strictly inside the badge's existing positioned geometry and skips pop/roll on
- * mount, when `document.hidden`, or when `prefers-reduced-motion: reduce`.
+ * Smooth rolling count readout for fixed `CountBadge` pills.
+ * Reuses the zero-ghosting odometer reel directly with zero remounting or scale bounce.
  */
 export function RollingCountValue({
   count,
@@ -294,28 +277,11 @@ export function RollingCountValue({
   readonly count: number;
   readonly max?: number;
 }) {
-  const prefersReduced = Boolean(useReducedMotion());
-  const prevCountRef = useRef(count);
-  const [popKey, setPopKey] = useState(0);
-
-  useEffect(() => {
-    const prev = prevCountRef.current;
-    prevCountRef.current = count;
-    if (prev === count || prefersReduced || readDocumentHidden()) return;
-    setPopKey((k) => k + 1);
-  }, [count, prefersReduced]);
-
   const label = count > max ? `${max}+` : String(count);
 
   return (
-    <m.span
-      key={popKey}
-      animate={{ scale: 1 }}
-      className="inline-flex items-center justify-center leading-none"
-      initial={popKey === 0 || prefersReduced ? false : { scale: 1.16 }}
-      transition={MAEVELLE_BADGE_POP_SPRING}
-    >
+    <span className="inline-flex items-center justify-center leading-none">
       <RollingNumber numericValue={count} value={label} />
-    </m.span>
+    </span>
   );
 }

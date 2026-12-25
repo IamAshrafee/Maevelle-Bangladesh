@@ -134,6 +134,21 @@ backend and frontend task:
   full-screen dialog, sheet, or dedicated route when space, scrolling, keyboard
   use, or recovery would otherwise be difficult.
 
+### Zero-Flicker Dynamic Text & Numeric Updates
+
+- Never wrap inline text, prices, totals, stock badges, SKUs, or rapidly tapped
+  stepper values in `AnimatePresence` + `key={value}` (causes doubling/ghosting
+  and flicker). Update dynamic text directly in place as a single node.
+- Never put Motion `layout` (scale FLIP) on elements containing dynamic text;
+  use `layout="position"` only on structural containers where sibling
+  repositioning is required.
+- Always apply `tabular-nums` and stable width (`min-w-[...ch]`) to dynamic
+  counters, badges, steppers, and currency values so digit changes never nudge
+  adjacent controls.
+- Never flash skeletons or re-animate numbers when optimistic mutations
+  reconcile with server responses; keep already-rendered values visible in place
+  (using a restrained opacity settle only if pending state must be indicated).
+
 ## Admin Portal visual system and styling architecture
 
 The Admin Portal styling architecture is standardized on **Tailwind CSS v4** and

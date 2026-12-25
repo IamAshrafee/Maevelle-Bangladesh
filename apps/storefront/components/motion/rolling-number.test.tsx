@@ -102,7 +102,7 @@ describe('RollingNumber pure numeric & motion guard helpers', () => {
 });
 
 describe('RollingNumber & RollingCountValue SSR output', () => {
-  it('renders a single accessible sr-only readout and aria-hidden visual layer', () => {
+  it('renders a single accessible sr-only readout with GPU translate3d digit reels', () => {
     const html = renderToStaticMarkup(
       <StorefrontMotionProvider>
         <RollingNumber align="right" minWidthClassName="min-w-[8ch]" value="৳3,248" />
@@ -113,9 +113,14 @@ describe('RollingNumber & RollingCountValue SSR output', () => {
     expect(html).toContain('min-w-[8ch]');
     expect(html).toContain('<span class="sr-only">৳3,248</span>');
     expect(html).toContain('aria-hidden="true"');
+    expect(html).toContain('translate3d(0, -30%, 0)'); // 3
+    expect(html).toContain('translate3d(0, -20%, 0)'); // 2
+    expect(html).toContain('translate3d(0, -40%, 0)'); // 4
+    expect(html).toContain('translate3d(0, -80%, 0)'); // 8
+    expect(html).toContain('motion-reduce:transition-none');
   });
 
-  it('clamps RollingCountValue display above max while keeping SSR clean', () => {
+  it('clamps RollingCountValue display above max while keeping rolling digit reel SSR clean', () => {
     const html = renderToStaticMarkup(
       <StorefrontMotionProvider>
         <RollingCountValue count={120} max={99} />
@@ -124,5 +129,6 @@ describe('RollingNumber & RollingCountValue SSR output', () => {
 
     expect(html).toContain('<span class="sr-only">99+</span>');
     expect(html).toContain('aria-hidden="true"');
+    expect(html).toContain('translate3d(0, -90%, 0)');
   });
 });
