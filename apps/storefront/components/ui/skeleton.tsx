@@ -16,6 +16,13 @@ const variantClasses: Record<SkeletonVariant, string> = {
   button: 'h-11 w-28 rounded-full',
 };
 
+export {
+  InlineTokenSkeleton,
+  NumericValueSlot,
+  type InlineTokenPreset,
+  type InlineTokenSkeletonProps,
+} from './inline-token-skeleton';
+
 export function Skeleton({
   className,
   variant = 'rounded',

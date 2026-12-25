@@ -1,6 +1,6 @@
-import Link from 'next/link';
+import { IntentPrefetchLink } from '@/components/navigation/intent-prefetch-link';
 import { ArrowRightIcon } from '@/components/ui/icons';
-import { Skeleton } from '@/components/ui/skeleton';
+import { InlineTokenSkeleton, Skeleton } from '@/components/ui/skeleton';
 import { StorefrontImage } from '@/components/ui/storefront-image';
 import { publicMediaPath } from '@/lib/media/url';
 import { formatPieceCount } from './listing-layout';
@@ -85,13 +85,12 @@ export function DirectoryHubCard({
       <div className="flex flex-1 flex-col pt-3.5">
         <div className="flex items-start justify-between gap-3">
           <h2 className="min-w-0 font-serif text-[1.375rem] leading-snug font-semibold text-on-surface wrap-anywhere transition-colors duration-150 group-hover:text-primary">
-            <Link
+            <IntentPrefetchLink
               className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus after:absolute after:inset-0 after:rounded-2xl"
               href={href}
-              prefetch={false}
             >
               {title}
-            </Link>
+            </IntentPrefetchLink>
           </h2>
           <span
             aria-hidden="true"
@@ -114,13 +113,12 @@ export function DirectoryHubCard({
           >
             {childLinks.slice(0, 5).map((child) => (
               <li className="min-w-0" key={child.id}>
-                <Link
+                <IntentPrefetchLink
                   className="inline-flex min-h-8 max-w-full items-center rounded-full bg-surface-container-low px-3 text-label-sm font-medium text-on-surface-variant wrap-anywhere transition-colors duration-150 hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus pointer-coarse:min-h-9"
                   href={child.href}
-                  prefetch={false}
                 >
                   <span>{child.label}</span>
-                </Link>
+                </IntentPrefetchLink>
               </li>
             ))}
             {childLinks.length > 5 && (
@@ -137,19 +135,28 @@ export function DirectoryHubCard({
   );
 }
 
+/**
+ * 1:1 metric-matched directory hub skeleton matching `DirectoryHubCard`'s
+ * `aspect-[4/3]` media frame, `font-serif text-[1.375rem] leading-snug` title box,
+ * `size-8` arrow medallion, and `min-h-8` child link pills.
+ */
 export function DirectoryHubGridSkeleton({ count = 6 }: { readonly count?: number }) {
   return (
     <div aria-hidden="true" className={directoryHubGridClass}>
       {Array.from({ length: count }, (_, index) => (
-        <div className="space-y-3" key={index}>
-          <Skeleton className="aspect-[4/3] w-full rounded-2xl" />
-          <div className="flex items-center justify-between gap-3">
-            <Skeleton variant="text" className="h-6 w-1/2 rounded-md" />
-            <Skeleton variant="circular" className="size-8 shrink-0" />
-          </div>
-          <div className="flex gap-1.5">
-            <Skeleton variant="button" className="h-7 w-16 rounded-full" />
-            <Skeleton variant="button" className="h-7 w-20 rounded-full" />
+        <div className="flex min-w-0 flex-col" key={index}>
+          <Skeleton className="aspect-[4/3] w-full animate-none rounded-2xl" />
+          <div className="flex flex-1 flex-col pt-3.5">
+            <div className="flex items-start justify-between gap-3">
+              <h2 className="min-w-0 font-serif text-[1.375rem] leading-snug font-semibold text-on-surface">
+                <InlineTokenSkeleton preset="label" widthClassName="w-[14ch]" />
+              </h2>
+              <Skeleton variant="circular" className="mt-1 size-8 shrink-0 animate-none" />
+            </div>
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              <Skeleton variant="button" className="h-8 w-20 animate-none rounded-full" />
+              <Skeleton variant="button" className="h-8 w-24 animate-none rounded-full" />
+            </div>
           </div>
         </div>
       ))}

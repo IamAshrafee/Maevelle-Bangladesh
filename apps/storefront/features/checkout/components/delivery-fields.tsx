@@ -11,7 +11,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Field } from '@/components/ui/field';
 import { ChevronDownIcon, MapPinIcon, TruckIcon } from '@/components/ui/icons';
 import { Select } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
+import { NumericValueSlot } from '@/components/ui/inline-token-skeleton';
 import { DeliveryAreaPicker } from './delivery-area-picker';
 import { formatMoney } from '@/lib/format/money';
 import {
@@ -325,15 +325,18 @@ export function DeliveryFields({
                   </span>
                   {showDeliveryEstimate &&
                     (rate ? (
-                      <span className="shrink-0 text-body-sm font-semibold tabular-nums text-on-surface">
+                      <span className="min-w-[6ch] shrink-0 text-right text-body-sm font-semibold tabular-nums text-on-surface">
                         {formatMoney(rate.amount, rate.currency)}
                       </span>
                     ) : (
-                      <Skeleton
-                        aria-hidden="true"
-                        variant="text"
-                        className="h-4 w-10 shrink-0"
-                      />
+                      <span className="shrink-0 text-body-sm font-semibold tabular-nums text-on-surface">
+                        <NumericValueSlot
+                          loading
+                          minWidthClassName="min-w-[6ch]"
+                          preset="price-sm"
+                          srLabel="Loading delivery charge"
+                        />
+                      </span>
                     ))}
                 </label>
               );

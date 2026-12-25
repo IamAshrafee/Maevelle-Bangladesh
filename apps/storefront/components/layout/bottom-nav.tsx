@@ -9,7 +9,7 @@ import { BottomNavSelection } from '@/components/layout/bottom-nav-selection';
 import { CountBadge } from '@/components/ui/badge';
 import { cx } from '@/components/ui/classnames';
 import { GridIcon, HeartIcon, PersonIcon, StorefrontIcon } from '@/components/ui/icons';
-import { WishlistDrawer } from '@/features/wishlist/components/wishlist-drawer';
+import { preloadWishlistDrawer, WishlistDrawer } from '@/features/wishlist/components/wishlist-drawer';
 import { useWishlistSummary } from '@/features/wishlist/use-wishlist';
 import { usePendingFlightCount } from '@/components/commerce/fly-to-target';
 
@@ -131,6 +131,11 @@ export function BottomNav({
                     onClick={() => {
                       setWishlistOpen(true);
                       onTabClick?.(tab.id);
+                    }}
+                    onFocus={preloadWishlistDrawer}
+                    onPointerDown={preloadWishlistDrawer}
+                    onPointerEnter={(event) => {
+                      if (event.pointerType === 'mouse') preloadWishlistDrawer();
                     }}
                     type="button"
                   >

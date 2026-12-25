@@ -5,7 +5,7 @@ import type { MfsGuideLanguage } from '@maevelle/contracts';
 import { TopProgressActivity } from '@/components/navigation/navigation-progress-store';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
-import { Skeleton } from '@/components/ui/skeleton';
+import { InlineTokenSkeleton, NumericValueSlot } from '@/components/ui/inline-token-skeleton';
 import { RefreshCwIcon } from '@/components/ui/icons';
 import { reviewActions } from '../foundation-runtime';
 import type { ReviewSnapshot } from '../foundation-types';
@@ -164,13 +164,32 @@ export function OrderPaymentPanel({
         >
           <p className="sr-only">Loading payment details…</p>
           <div className="flex items-center justify-between gap-3 border-b border-border-subtle pb-3">
-            <Skeleton variant="text" className="h-5 w-40" />
-            <Skeleton variant="button" className="h-6 w-24 rounded-full" />
+            <p className="text-body-sm font-semibold text-on-surface">
+              <InlineTokenSkeleton preset="label" widthClassName="w-[16ch]" />
+            </p>
+            <span className="inline-flex min-h-6 items-center rounded-full bg-surface-container-low px-2.5 text-caption font-medium">
+              <InlineTokenSkeleton preset="price-sm" />
+            </span>
           </div>
-          <div className="grid gap-2.5 sm:grid-cols-2">
-            <Skeleton className="h-16 w-full rounded-xl" />
-            <Skeleton className="h-16 w-full rounded-xl" />
-            <Skeleton className="h-16 w-full rounded-xl sm:col-span-2" />
+          <div aria-hidden="true" className="grid gap-2.5 sm:grid-cols-2">
+            <div className="space-y-1 rounded-xl bg-surface-container-low/65 p-3">
+              <p className="text-caption text-on-surface-variant">Amount payable</p>
+              <p className="text-body-md font-semibold tabular-nums text-on-surface">
+                <NumericValueSlot loading minWidthClassName="min-w-[8ch]" preset="price" srLabel="" />
+              </p>
+            </div>
+            <div className="space-y-1 rounded-xl bg-surface-container-low/65 p-3">
+              <p className="text-caption text-on-surface-variant">Status</p>
+              <p className="text-body-md font-semibold text-on-surface">
+                <InlineTokenSkeleton preset="label" widthClassName="w-[10ch]" />
+              </p>
+            </div>
+            <div className="space-y-1 rounded-xl bg-surface-container-low/65 p-3 sm:col-span-2">
+              <p className="text-caption text-on-surface-variant">Payment instructions</p>
+              <p className="text-body-sm text-on-surface">
+                <InlineTokenSkeleton preset="title" widthClassName="w-[26ch]" />
+              </p>
+            </div>
           </div>
         </div>
       )}

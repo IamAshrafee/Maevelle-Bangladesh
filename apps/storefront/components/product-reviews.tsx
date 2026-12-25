@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import type { ProductRatingSummaryDto, PublicReviewDto } from '@maevelle/contracts';
 
+import { DelayedFallback } from '@/components/ui/delayed-loading';
 import {
   defaultPublicReviewFilters,
   type PublicReviewFilters,
@@ -107,16 +108,18 @@ export function ProductReviews({
           ) : null}
 
           {loading ? (
-            <div className="reviews-skeleton-list" aria-label="Loading reviews" role="status">
-              {[1, 2, 3].map((n) => (
-                <div key={n} className="review-card-skeleton" aria-hidden="true">
-                  <div className="skeleton-line skeleton-stars" />
-                  <div className="skeleton-line skeleton-title" />
-                  <div className="skeleton-line skeleton-body" />
-                  <div className="skeleton-line skeleton-meta" />
-                </div>
-              ))}
-            </div>
+            <DelayedFallback placeholderClassName="min-h-[12rem]">
+              <div className="reviews-skeleton-list" aria-label="Loading reviews" role="status">
+                {[1, 2, 3].map((n) => (
+                  <div key={n} className="review-card-skeleton" aria-hidden="true">
+                    <div className="skeleton-line skeleton-stars" />
+                    <div className="skeleton-line skeleton-title" />
+                    <div className="skeleton-line skeleton-body" />
+                    <div className="skeleton-line skeleton-meta" />
+                  </div>
+                ))}
+              </div>
+            </DelayedFallback>
           ) : null}
 
           {reviews.length > 0 ? (

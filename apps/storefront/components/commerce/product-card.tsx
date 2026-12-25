@@ -11,6 +11,8 @@ import { Money } from '@/components/commerce/price';
 import { WishlistButton } from '@/components/commerce/wishlist-button';
 import { StorefrontImage } from '@/components/ui/storefront-image';
 import { stripMediaVersion, stripMediaVersionFromSrcSet } from '@/lib/media/url';
+import { useIntentPrefetch } from '@/lib/navigation/intent-prefetch';
+import { extractProductHandle, seedPdpPreview } from '@/lib/navigation/pdp-seed-store';
 import {
   beginAnchoredErrorScope,
   bounceControl,
@@ -193,29 +195,21 @@ export function ProductCard({
   const [fallbackImage, setFallbackImage] = useState<Record<string, string>>({});
   const [alternateRequested, setAlternateRequested] = useState(false);
   const [readyAlternate, setReadyAlternate] = useState<string>();
-  const prefetchedHref = useRef<string | undefined>(undefined);
-  const hoverPrefetchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const { schedulePrefetch, prefetchNow, cancelPrefetch } = useIntentPrefetch(href);
   const quickAddTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const mountedRef = useRef(true);
-
-  const cancelHoverPrefetch = () => {
-    if (hoverPrefetchTimer.current !== undefined) {
-      clearTimeout(hoverPrefetchTimer.current);
-      hoverPrefetchTimer.current = undefined;
-    }
-  };
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      cancelHoverPrefetch();
+      cancelPrefetch();
       if (quickAddTimer.current !== undefined) {
         clearTimeout(quickAddTimer.current);
         quickAddTimer.current = undefined;
       }
     };
-  }, []);
+  }, [cancelPrefetch]);
 
   const flashQuickAdded = () => {
     if (!mountedRef.current) return;
@@ -227,19 +221,23 @@ export function ProductCard({
     }, 1400);
   };
 
-  const prefetchProduct = () => {
-    cancelHoverPrefetch();
-    if (!href || prefetchedHref.current === href) return;
-    prefetchedHref.current = href;
-    router.prefetch(href);
-  };
-
-  const scheduleHoverPrefetch = () => {
-    if (!href || prefetchedHref.current === href || hoverPrefetchTimer.current !== undefined) return;
-    hoverPrefetchTimer.current = setTimeout(() => {
-      hoverPrefetchTimer.current = undefined;
-      prefetchProduct();
-    }, 100);
+  const seedProduct = () => {
+    const handle = extractProductHandle(href);
+    if (!handle) return;
+    seedPdpPreview({
+      handle,
+      id,
+      title,
+      imageUrl: currentImage || undefined,
+      imageAlt: imageAlt ?? title,
+      imageSourceSet: resolvedSourceSet,
+      price,
+      originalPrice: originalPrice ?? null,
+      currency,
+      pricePrefix,
+      rating,
+      variantLabel,
+    });
   };
 
   const activeDeliveryPill = deliveryPill || shippingTag;
@@ -291,6 +289,7 @@ export function ProductCard({
       return;
     }
     if (href && !(e.target as HTMLElement).closest('button, a, input, select')) {
+      seedProduct();
       router.push(href);
     }
   };
@@ -307,15 +306,20 @@ export function ProductCard({
       data-product-id={id}
       data-scroll-anchor={`product:${id}`}
       onClick={handleCardClick}
-      onFocus={prefetchProduct}
-      onTouchStart={prefetchProduct}
+      onFocus={() => prefetchNow()}
+      onPointerDown={(event) => {
+        if (event.pointerType !== 'mouse') {
+          prefetchNow();
+        }
+        seedProduct();
+      }}
       onPointerEnter={(event) => {
         if (event.pointerType === 'mouse') {
-          scheduleHoverPrefetch();
+          schedulePrefetch();
           if (secondaryImageUrl) setAlternateRequested(true);
         }
       }}
-      onPointerLeave={cancelHoverPrefetch}
+      onPointerLeave={cancelPrefetch}
     >
       {/* 3:4 Aspect Ratio Hero Container */}
       <div

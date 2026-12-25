@@ -5,6 +5,7 @@ import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useId, 
 import { LayoutGroup, MotionIndicator, m } from '@/components/motion/storefront-motion';
 import { cx } from '@/components/ui/classnames';
 import { ArrowRightIcon, ChevronLeftIcon, ChevronRightIcon } from '@/components/ui/icons';
+import { useIntentPrefetch } from '@/lib/navigation/intent-prefetch';
 import { readRestoredRailOffset, wasRailRecentlyRestored } from '@/lib/navigation/scroll-memory';
 
 export type PillRailItem = {
@@ -28,6 +29,7 @@ export function CategoryPillRail({
   readonly items: readonly PillRailItem[];
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const { schedulePrefetch, prefetchNow, cancelPrefetch } = useIntentPrefetch();
   const dragStateRef = useRef({ active: false, dragged: false, startX: 0, startScrollLeft: 0 });
   const [overflow, setOverflow] = useState({ left: false, right: false });
   const [isDragging, setIsDragging] = useState(false);
@@ -210,6 +212,20 @@ export function CategoryPillRail({
               href={item.href}
               key={item.key}
               prefetch={false}
+              onPointerEnter={(event) => {
+                if (event.pointerType === 'mouse' && !item.active) {
+                  schedulePrefetch(item.href);
+                }
+              }}
+              onPointerLeave={cancelPrefetch}
+              onPointerDown={(event) => {
+                if (event.pointerType !== 'mouse' && !item.active) {
+                  prefetchNow(item.href);
+                }
+              }}
+              onFocus={() => {
+                if (!item.active) prefetchNow(item.href);
+              }}
             >
               {item.active ? (
                 <MotionIndicator

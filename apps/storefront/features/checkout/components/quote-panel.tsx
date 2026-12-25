@@ -6,6 +6,7 @@ import { MotionChevron, MotionCollapse } from '@/components/motion/storefront-mo
 import { TopProgressActivity } from '@/components/navigation/navigation-progress-store';
 import { Button } from '@/components/ui/button';
 import { ChevronDownIcon } from '@/components/ui/icons';
+import { NumericValueSlot } from '@/components/ui/inline-token-skeleton';
 import { Notice } from '@/components/ui/notice';
 import { reviewActions } from '../foundation-runtime';
 import type { ReviewSnapshot } from '../foundation-types';
@@ -340,6 +341,38 @@ export function QuotePanel({
             </div>
           )}
         </>
+      )}
+      {!q && s.phase === 'loading' && (
+        <div
+          aria-busy="true"
+          className="space-y-3.5 border-t border-border-subtle pt-4"
+          role="status"
+        >
+          <span className="sr-only">Calculating your order total…</span>
+          <dl className="text-body-sm">
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-3 pb-2">
+              <dt className="text-on-surface-variant">Subtotal</dt>
+              <dd className="min-w-[8ch] text-right font-medium tabular-nums text-on-surface">
+                <NumericValueSlot loading minWidthClassName="min-w-[8ch]" preset="price" srLabel="" />
+              </dd>
+            </div>
+            <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-3">
+              <dt className="text-on-surface-variant">Delivery</dt>
+              <dd className="min-w-[8ch] text-right font-medium tabular-nums text-on-surface">
+                <NumericValueSlot loading minWidthClassName="min-w-[8ch]" preset="price-sm" srLabel="" />
+              </dd>
+            </div>
+          </dl>
+          <div className="flex items-baseline justify-between gap-3 border-t border-border-subtle pt-3.5">
+            <div>
+              <p className="text-body-md font-semibold text-on-surface">Total</p>
+              <p className="text-caption text-on-surface-variant">Taxes included where applicable</p>
+            </div>
+            <p className="min-w-[8ch] text-right text-price-lg font-semibold tabular-nums text-on-surface">
+              <NumericValueSlot loading minWidthClassName="min-w-[8ch]" preset="price" srLabel="" />
+            </p>
+          </div>
+        </div>
       )}
       {!q && s.phase !== 'loading' && !inputNeedsReview && !expired && (
         <Button

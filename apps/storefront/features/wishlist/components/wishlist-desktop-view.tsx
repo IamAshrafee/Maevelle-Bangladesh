@@ -9,6 +9,7 @@ import { Container } from '@/components/layout/container';
 import { Breadcrumb } from '@/components/ui/breadcrumb';
 import { Button } from '@/components/ui/button';
 import { HeartIcon, ShareIcon, StorefrontIcon } from '@/components/ui/icons';
+import { InlineTokenSkeleton } from '@/components/ui/inline-token-skeleton';
 import {
   catalogPrimaryPillLinkStyle,
   catalogQuietLinkStyle,
@@ -38,6 +39,7 @@ export function WishlistDesktopView(props: WishlistViewProps) {
     onLoadMore,
     onShare,
     showSharing,
+    validatingCatalog = false,
     onNavigate,
   } = props;
 
@@ -129,6 +131,7 @@ export function WishlistDesktopView(props: WishlistViewProps) {
                       onNavigate={onNavigate}
                       onRemove={onRemove}
                       pending={pendingIds.includes(item.entry.id)}
+                      validating={validatingCatalog}
                       variant="desktop"
                     />
                   </AnimatedListRow>
@@ -177,7 +180,11 @@ export function WishlistDesktopView(props: WishlistViewProps) {
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-on-surface-variant">Available in view</span>
                   <span className="font-semibold tabular-nums text-on-surface">
-                    {availableVisible.toLocaleString('en-BD')}
+                    {validatingCatalog ? (
+                      <InlineTokenSkeleton preset="count" srLabel="Checking available count" />
+                    ) : (
+                      availableVisible.toLocaleString('en-BD')
+                    )}
                   </span>
                 </div>
                 {mode === 'account' && count > totalVisible ? (

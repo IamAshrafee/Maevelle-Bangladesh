@@ -5,15 +5,19 @@ import type { ReactNode } from 'react';
 import { Money } from '@/components/commerce/price';
 import { IconButton } from '@/components/ui/icon-button';
 import { TrashIcon } from '@/components/ui/icons';
+import { InlineTokenSkeleton } from '@/components/ui/inline-token-skeleton';
 import { StorefrontImage } from '@/components/ui/storefront-image';
 import { catalogQuietLinkStyle } from '@/features/catalog/components/listing-layout';
 import { publicMediaPath } from '@/lib/media/url';
+import { useIntentPrefetch } from '@/lib/navigation/intent-prefetch';
+import { seedPdpPreview } from '@/lib/navigation/pdp-seed-store';
 import type { WishlistDisplayItem } from './wishlist-view-model';
 
 export interface WishlistItemCardProps {
   item: WishlistDisplayItem;
   onRemove: (item: WishlistDisplayItem) => void;
   pending: boolean;
+  validating?: boolean | undefined;
   bagActions?: ReactNode;
   variant?: 'mobile' | 'desktop' | 'sheet';
   onNavigate?: (() => void) | undefined;
@@ -23,19 +27,43 @@ export function WishlistItemCard({
   item,
   onRemove,
   pending,
+  validating = false,
   bagActions,
   variant = 'mobile',
   onNavigate,
 }: WishlistItemCardProps) {
   const { entry, product } = item;
   const isSheet = variant === 'sheet';
-  const title = product?.title ?? 'Product unavailable';
+  const isPendingSeed = !product && validating;
+  const title = product?.title ?? (isPendingSeed ? entry.title : 'Product unavailable');
   const image =
     product?.imageUrl ??
     (product?.primaryMediaAssetId
       ? publicMediaPath(product.primaryMediaAssetId, isSheet ? 'thumbnail' : 'card')
-      : null);
-  const productHref = product?.handle ? `/products/${product.handle}` : null;
+      : isPendingSeed
+        ? (entry.imageUrl || null)
+        : null);
+  const productHref = product?.handle
+    ? `/products/${product.handle}`
+    : isPendingSeed && entry.handle
+      ? `/products/${entry.handle}`
+      : null;
+  const displayPrice = product?.price ?? (isPendingSeed ? (entry.price ?? null) : null);
+  const { schedulePrefetch, prefetchNow, cancelPrefetch } = useIntentPrefetch(productHref);
+  const seedProduct = () => {
+    const targetHandle = product?.handle ?? (isPendingSeed ? entry.handle : null);
+    if (!targetHandle) return;
+    seedPdpPreview({
+      handle: targetHandle,
+      id: entry.id,
+      title,
+      imageUrl: image ?? undefined,
+      imageAlt: title,
+      price: displayPrice,
+      currency: 'BDT',
+      categoryName: product?.categoryName ?? undefined,
+    });
+  };
 
   const artwork = image ? (
     <StorefrontImage
@@ -50,17 +78,23 @@ export function WishlistItemCard({
     </span>
   );
 
-  const statusTone = !product
-    ? 'bg-surface-container-high text-on-surface-variant'
-    : product.available
-      ? 'bg-success-subtle text-success-foreground'
-      : 'bg-warning-subtle text-warning-foreground';
+  const statusTone = isPendingSeed
+    ? 'bg-surface-container-low text-on-surface-variant'
+    : !product
+      ? 'bg-surface-container-high text-on-surface-variant'
+      : product.available
+        ? 'bg-success-subtle text-success-foreground'
+        : 'bg-warning-subtle text-warning-foreground';
 
-  const statusLabel = !product
-    ? 'Unavailable'
-    : product.available
-      ? 'Available'
-      : 'Out of stock';
+  const statusLabel = isPendingSeed ? (
+    <InlineTokenSkeleton preset="price-sm" srLabel="Checking availability" />
+  ) : !product ? (
+    'Unavailable'
+  ) : product.available ? (
+    'Available'
+  ) : (
+    'Out of stock'
+  );
 
   return (
     <article
@@ -85,7 +119,20 @@ export function WishlistItemCard({
             aria-label={`View ${title}`}
             className="block size-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             href={productHref}
-            onClick={() => onNavigate?.()}
+            prefetch={false}
+            onPointerEnter={(event) => {
+              if (event.pointerType === 'mouse') schedulePrefetch();
+            }}
+            onPointerLeave={cancelPrefetch}
+            onPointerDown={() => {
+              prefetchNow();
+              seedProduct();
+            }}
+            onFocus={() => prefetchNow()}
+            onClick={() => {
+              seedProduct();
+              onNavigate?.();
+            }}
           >
             {artwork}
           </Link>
@@ -101,8 +148,8 @@ export function WishlistItemCard({
           <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pt-0.5">
               <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold leading-tight ${
-                  isSheet ? '' : 'px-2.5 text-[11px]'
+                className={`inline-flex items-center rounded-full py-0.5 text-[10px] font-semibold leading-tight ${
+                  isSheet ? 'px-2' : 'min-h-5 px-2.5 text-[11px]'
                 } ${statusTone}`}
               >
                 {statusLabel}
@@ -134,7 +181,20 @@ export function WishlistItemCard({
               <Link
                 className="transition-colors duration-150 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                 href={productHref}
-                onClick={() => onNavigate?.()}
+                prefetch={false}
+                onPointerEnter={(event) => {
+                  if (event.pointerType === 'mouse') schedulePrefetch();
+                }}
+                onPointerLeave={cancelPrefetch}
+                onPointerDown={() => {
+                  prefetchNow();
+                  seedProduct();
+                }}
+                onFocus={() => prefetchNow()}
+                onClick={() => {
+                  seedProduct();
+                  onNavigate?.();
+                }}
               >
                 {title}
               </Link>
@@ -149,7 +209,7 @@ export function WishlistItemCard({
             </p>
           ) : null}
 
-          {!product ? (
+          {!product && !isPendingSeed ? (
             <p className="text-caption text-on-surface-variant">
               This piece is no longer public.
             </p>
@@ -161,7 +221,13 @@ export function WishlistItemCard({
                 isSheet ? 'text-body-md' : 'text-price-md'
               } font-semibold tabular-nums text-on-surface`}
             >
-              {product?.price ? <Money amount={product.price} /> : 'Price unavailable'}
+              {displayPrice !== null ? (
+                <Money amount={displayPrice} />
+              ) : isPendingSeed ? (
+                <InlineTokenSkeleton preset="price" srLabel="Checking live price" />
+              ) : (
+                'Price unavailable'
+              )}
             </p>
             {entry.preferredVariantId ? (
               <p className="mt-0.5 text-caption text-on-surface-variant">
@@ -180,7 +246,20 @@ export function WishlistItemCard({
               <Link
                 className={catalogQuietLinkStyle}
                 href={productHref}
-                onClick={() => onNavigate?.()}
+                prefetch={false}
+                onPointerEnter={(event) => {
+                  if (event.pointerType === 'mouse') schedulePrefetch();
+                }}
+                onPointerLeave={cancelPrefetch}
+                onPointerDown={() => {
+                  prefetchNow();
+                  seedProduct();
+                }}
+                onFocus={() => prefetchNow()}
+                onClick={() => {
+                  seedProduct();
+                  onNavigate?.();
+                }}
               >
                 View piece
               </Link>

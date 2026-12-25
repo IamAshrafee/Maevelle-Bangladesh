@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { CartView } from '../types';
 
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), prefetch: vi.fn() }),
+}));
 vi.mock('../configurations', () => ({ loadCartReplacementConfigurations: vi.fn() }));
 
 import { CartLine } from './cart-line';

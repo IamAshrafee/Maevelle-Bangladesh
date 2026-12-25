@@ -1,13 +1,15 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { StorefrontSearchSuggestionDto } from '@maevelle/contracts';
 
 import { ArrowRightIcon, SearchIcon } from '@/components/ui/icons';
+import { InlineTokenSkeleton } from '@/components/ui/inline-token-skeleton';
 import { requestStorefrontClient } from '@/lib/api/client/http';
+import { useIntentPrefetch } from '@/lib/navigation/intent-prefetch';
+import { seedPdpPreview } from '@/lib/navigation/pdp-seed-store';
 import { StorefrontQueryProvider } from '@/lib/query/provider';
 
 interface ProductSuggestionsProps {
@@ -25,7 +27,7 @@ export function SearchProductSuggestions(props: ProductSuggestionsProps) {
 }
 
 function ProductSuggestionList({ organizationId, term, onNavigate }: ProductSuggestionsProps) {
-  const router = useRouter();
+  const { schedulePrefetch, prefetchNow, cancelPrefetch } = useIntentPrefetch();
   const [settled, setSettled] = useState('');
   useEffect(() => {
     const delay = setTimeout(() => setSettled(term), 240);
@@ -63,9 +65,24 @@ function ProductSuggestionList({ organizationId, term, onNavigate }: ProductSugg
 
   if (!suggestions.data) {
     return (
-      <p className="px-3 py-2 text-body-sm text-on-surface-variant" role="status">
-        Searching pieces…
-      </p>
+      <div aria-busy="true" className="space-y-0.5" role="status">
+        <span className="sr-only">Searching pieces…</span>
+        {[0, 1, 2].map((idx) => (
+          <div
+            aria-hidden="true"
+            className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-body-md font-medium"
+            key={idx}
+          >
+            <SearchIcon className="shrink-0 text-on-surface-variant/40" size={15} />
+            <span className="min-w-0 flex-1">
+              <InlineTokenSkeleton
+                preset="title"
+                widthClassName={idx === 0 ? 'w-[62%]' : idx === 1 ? 'w-[48%]' : 'w-[56%]'}
+              />
+            </span>
+          </div>
+        ))}
+      </div>
     );
   }
 
@@ -81,15 +98,31 @@ function ProductSuggestionList({ organizationId, term, onNavigate }: ProductSugg
     <ul aria-label="Product suggestions" className="space-y-0.5">
       {suggestions.data.map((item) => {
         const href = `/products/${encodeURIComponent(item.handle)}`;
+        const seedItem = () =>
+          seedPdpPreview({
+            handle: item.handle,
+            id: item.id,
+            title: item.title,
+          });
         return (
           <li key={item.id}>
             <Link
               href={href}
               prefetch={false}
-              onPointerEnter={() => router.prefetch(href)}
-              onFocus={() => router.prefetch(href)}
+              onPointerEnter={(event) => {
+                if (event.pointerType === 'mouse') schedulePrefetch(href);
+              }}
+              onPointerLeave={cancelPrefetch}
+              onPointerDown={() => {
+                prefetchNow(href);
+                seedItem();
+              }}
+              onFocus={() => prefetchNow(href)}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => onNavigate?.()}
+              onClick={() => {
+                seedItem();
+                onNavigate?.();
+              }}
               className="group flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-body-md font-medium text-on-surface press-row hover:bg-surface-container-low hover:text-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
             >
               <SearchIcon

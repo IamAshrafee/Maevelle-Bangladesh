@@ -6,7 +6,7 @@ import {
   type ListingTrackingProps,
 } from '@/lib/analytics/listing-contract';
 import { ProductCard } from './product-card';
-import { Skeleton } from '@/components/ui/skeleton';
+import { InlineTokenSkeleton, Skeleton } from '@/components/ui/skeleton';
 import { WishlistMembershipHydrator } from '@/features/wishlist/wishlist-membership-hydrator';
 
 const grid =
@@ -54,14 +54,27 @@ export function ProductGrid({
   );
 }
 
+/**
+ * 1:1 metric-matched product card skeleton mirroring `ProductCard`'s exact
+ * `aspect-[3/4]` image box, `mt-2.5` gap, `text-headline-sm leading-snug` title
+ * line box, and `text-price-md` price line box.
+ */
 export function ProductGridSkeleton() {
   return (
     <div className={grid} aria-hidden="true">
       {Array.from({ length: 8 }, (_, index) => (
-        <div className="space-y-2" key={index}>
+        <div className="flex min-w-0 flex-col" key={index}>
           <Skeleton className="aspect-[3/4] w-full animate-none rounded-xl" />
-          <Skeleton variant="text" className="w-4/5 animate-none" />
-          <Skeleton variant="text" className="w-2/5 animate-none" />
+          <div className="mt-2.5 flex flex-col gap-0.5">
+            <h3 className="font-headline-sm text-headline-sm font-semibold leading-snug text-on-surface">
+              <InlineTokenSkeleton preset="title" widthClassName="w-[82%]" />
+            </h3>
+            <div className="mt-0.5 flex items-baseline">
+              <span className="text-price-md font-semibold tabular-nums">
+                <InlineTokenSkeleton preset="price" />
+              </span>
+            </div>
+          </div>
         </div>
       ))}
     </div>

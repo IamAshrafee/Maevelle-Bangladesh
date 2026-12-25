@@ -22,7 +22,11 @@ import { CatalogClearFiltersButton } from './catalog-clear-filters-button';
 import { CatalogFilterChips } from './catalog-filter-chips';
 import { CatalogRetry } from './catalog-retry';
 import { CatalogToolbar } from './catalog-toolbar';
-import { CatalogPendingRegion, CatalogTransitionProvider } from './catalog-transition';
+import {
+  CatalogPendingRegion,
+  CatalogTransitionLink,
+  CatalogTransitionProvider,
+} from './catalog-transition';
 import {
   catalogPillLinkStyle,
   catalogPrimaryPillLinkStyle,
@@ -248,9 +252,9 @@ export function CatalogResults({
               </div>
               <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
                 {pagination.outOfRange ? (
-                  <Link className={catalogPrimaryPillLinkStyle} href={pageHref(1)} prefetch={false}>
+                  <CatalogTransitionLink className={catalogPrimaryPillLinkStyle} href={pageHref(1)}>
                     Go to first page
-                  </Link>
+                  </CatalogTransitionLink>
                 ) : filtered ? (
                   <>
                     <CatalogClearFiltersButton
@@ -319,15 +323,14 @@ export function CatalogResults({
 
               <div className="flex items-center justify-center gap-3">
                 {pagination.previousPage ? (
-                  <Link
+                  <CatalogTransitionLink
                     className={catalogPillLinkStyle}
                     rel="prev"
                     href={pageHref(pagination.previousPage)}
-                    prefetch={false}
                   >
                     <ChevronLeftIcon aria-hidden="true" size={16} />
                     <span>Previous</span>
-                  </Link>
+                  </CatalogTransitionLink>
                 ) : (
                   <span
                     aria-disabled="true"
@@ -346,15 +349,14 @@ export function CatalogResults({
                 </span>
 
                 {pagination.nextPage ? (
-                  <Link
+                  <CatalogTransitionLink
                     className={catalogPillLinkStyle}
                     rel="next"
                     href={pageHref(pagination.nextPage)}
-                    prefetch={false}
                   >
                     <span>Next</span>
                     <ChevronRightIcon aria-hidden="true" size={16} />
-                  </Link>
+                  </CatalogTransitionLink>
                 ) : (
                   <span
                     aria-disabled="true"

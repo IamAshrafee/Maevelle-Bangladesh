@@ -12,7 +12,7 @@ import {
   TruckIcon,
 } from '@/components/ui/icons';
 import { Notice } from '@/components/ui/notice';
-import { Skeleton } from '@/components/ui/skeleton';
+import { InlineTokenSkeleton } from '@/components/ui/inline-token-skeleton';
 import { Money } from '@/components/commerce/price';
 import { openStorefrontChat } from '@/features/chat/page-context';
 import { CopyOrderButton } from '@/features/orders/components/copy-order-button';
@@ -272,10 +272,14 @@ export function PlacementConfirmation({
           </span>
         </div>
       ) : (
-        <div role="status" aria-busy="true" className="flex gap-2">
+        <div role="status" aria-busy="true" className="flex min-h-[1.75rem] flex-wrap items-center gap-2">
           <p className="sr-only">Checking order status…</p>
-          <Skeleton variant="button" className="h-6 w-20 rounded-full" />
-          <Skeleton variant="button" className="h-6 w-20 rounded-full" />
+          <span className="inline-flex min-h-[1.75rem] items-center rounded-full border border-border-subtle bg-surface-container-lowest px-2.5 py-1 text-caption font-medium">
+            <InlineTokenSkeleton preset="label" widthClassName="w-[8ch]" />
+          </span>
+          <span className="inline-flex min-h-[1.75rem] items-center rounded-full bg-surface-container-low px-2.5 py-1 text-caption font-semibold">
+            <InlineTokenSkeleton preset="price-sm" widthClassName="w-[7ch]" />
+          </span>
         </div>
       )}
 

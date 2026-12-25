@@ -15,6 +15,8 @@ import {
 import { toggleWishlistItem, useWishlistItemState } from '@/features/wishlist/use-wishlist';
 import { formatMoney, wholeQuantity } from '@/lib/format/money';
 import { publicMediaPath } from '@/lib/media/url';
+import { useIntentPrefetch } from '@/lib/navigation/intent-prefetch';
+import { seedPdpPreview } from '@/lib/navigation/pdp-seed-store';
 import { cartStore } from '../browser-runtime';
 import { cartIssue, isTransientCartIssue } from '../errors';
 import type { CartView } from '../types';
@@ -66,6 +68,21 @@ export function CartLine({
   const options = line.options.map(({ name, value }) => `${name}: ${value}`).join(' · ');
   const selection = options ? `${line.productTitle} (${options})` : line.productTitle;
   const url = line.productHandle ? `/products/${encodeURIComponent(line.productHandle)}` : null;
+  const { schedulePrefetch, prefetchNow, cancelPrefetch } = useIntentPrefetch(url);
+  const seedProduct = () => {
+    if (!line.productHandle) return;
+    seedPdpPreview({
+      handle: line.productHandle,
+      id: line.productId ?? undefined,
+      title: line.productTitle,
+      imageUrl: line.mediaAssetId ? publicMediaPath(line.mediaAssetId, 'card') : undefined,
+      imageAlt: line.productTitle,
+      price: line.unitPrice,
+      originalPrice: line.compareAtUnitPrice,
+      currency: cart.currency,
+      variantLabel: options || undefined,
+    });
+  };
   const showVariantEditor = Boolean(url && (line.options.length > 0 || code !== 'AVAILABLE'));
   const hasLineIssue = code !== 'AVAILABLE' && code !== 'EMPTY_CART';
   const isPage = layout === 'page';
@@ -195,6 +212,17 @@ export function CartLine({
             aria-label={`View ${line.productTitle}`}
             className="group shrink-0 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             href={url}
+            prefetch={false}
+            onPointerEnter={(event) => {
+              if (event.pointerType === 'mouse') schedulePrefetch();
+            }}
+            onPointerLeave={cancelPrefetch}
+            onPointerDown={() => {
+              prefetchNow();
+              seedProduct();
+            }}
+            onFocus={() => prefetchNow()}
+            onClick={seedProduct}
             {...(onNavigate ? { onNavigate } : {})}
           >
             {thumbnail}
@@ -214,6 +242,17 @@ export function CartLine({
               <Link
                 className="underline-offset-4 transition-colors hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                 href={url}
+                prefetch={false}
+                onPointerEnter={(event) => {
+                  if (event.pointerType === 'mouse') schedulePrefetch();
+                }}
+                onPointerLeave={cancelPrefetch}
+                onPointerDown={() => {
+                  prefetchNow();
+                  seedProduct();
+                }}
+                onFocus={() => prefetchNow()}
+                onClick={seedProduct}
                 {...(onNavigate ? { onNavigate } : {})}
               >
                 {line.productTitle}

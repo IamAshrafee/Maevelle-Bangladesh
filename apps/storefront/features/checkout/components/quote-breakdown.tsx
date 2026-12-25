@@ -18,21 +18,21 @@ export function QuoteBreakdown({
       <dl className="text-body-sm">
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-3 pb-2">
           <dt className="text-on-surface-variant">Subtotal</dt>
-          <dd className="text-right font-medium tabular-nums text-on-surface">
+          <dd className="min-w-[8ch] text-right font-medium tabular-nums text-on-surface">
             {amount(facts.merchandiseSubtotal)}
           </dd>
         </div>
         <MotionCollapse innerClassName="pb-2" open={hasDiscount}>
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-3">
             <dt className="text-on-surface-variant">Discount</dt>
-            <dd className="text-right font-medium tabular-nums text-primary">
+            <dd className="min-w-[8ch] text-right font-medium tabular-nums text-primary">
               −{amount(facts.discountTotal)}
             </dd>
           </div>
         </MotionCollapse>
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-3">
           <dt className="text-on-surface-variant">Delivery</dt>
-          <dd className="text-right font-medium tabular-nums text-on-surface">
+          <dd className="min-w-[8ch] text-right font-medium tabular-nums text-on-surface">
             {amount(facts.shipping)}
           </dd>
         </div>
@@ -44,7 +44,7 @@ export function QuoteBreakdown({
             <p className="text-caption text-on-surface-variant">Taxes included where applicable</p>
           )}
         </div>
-        <p className="text-price-lg font-semibold tabular-nums text-on-surface">
+        <p className="min-w-[8ch] text-right text-price-lg font-semibold tabular-nums text-on-surface">
           {amount(facts.evaluatedTotal)}
         </p>
       </div>

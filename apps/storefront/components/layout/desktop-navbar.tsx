@@ -23,6 +23,7 @@ import { usePendingFlightCount } from '@/components/commerce/fly-to-target';
 import { SEARCH_PLACEHOLDER } from './search-constants';
 import { SearchDropdownPanel } from './search-dropdown-panel';
 import { categoryHref } from '@/features/catalog/search-params';
+import { useIntentPrefetch } from '@/lib/navigation/intent-prefetch';
 import { useRecentSearches } from './use-recent-searches';
 
 export type DesktopNavbarProps = {
@@ -288,6 +289,7 @@ export function DesktopNavbar({
       : `View Wishlist (${availableWishlistCount} items)`;
 
   const { addRecentSearch } = useRecentSearches();
+  const { schedulePrefetch, prefetchNow, cancelPrefetch } = useIntentPrefetch();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchFocused, setIsSearchFocused] = useState(false);
@@ -755,6 +757,11 @@ export function DesktopNavbar({
                       }`}
                       href={item.path}
                       prefetch={false}
+                      onPointerEnter={(event) => {
+                        if (event.pointerType === 'mouse') schedulePrefetch(item.path);
+                      }}
+                      onPointerLeave={cancelPrefetch}
+                      onFocus={() => prefetchNow(item.path)}
                       onClick={() =>
                         setActiveMenu((prev) => (hasDropdown && prev !== item.id ? item.id : null))
                       }

@@ -18,7 +18,7 @@ import {
   VerifiedIcon,
 } from '@/components/ui/icons';
 import { Notice } from '@/components/ui/notice';
-import { Skeleton } from '@/components/ui/skeleton';
+import { InlineTokenSkeleton, NumericValueSlot } from '@/components/ui/inline-token-skeleton';
 import { openStorefrontChat } from '@/features/chat/page-context';
 import { cartStore } from '@/features/cart/browser-runtime';
 import { formatExactMoney } from '@/lib/format/exact-money';
@@ -650,21 +650,42 @@ export function CheckoutReview() {
             )}
             {(!estimate || !estimate.complete) &&
               (catalog.loading ? (
-                <div
-                  aria-hidden="true"
-                  className="space-y-3 border-t border-border-subtle pt-4"
-                >
-                  <div className="flex justify-between gap-3">
-                    <Skeleton variant="text" className="h-4 w-16" />
-                    <Skeleton variant="text" className="h-4 w-14" />
-                  </div>
-                  <div className="flex justify-between gap-3">
-                    <Skeleton variant="text" className="h-4 w-16" />
-                    <Skeleton variant="text" className="h-4 w-16" />
-                  </div>
+                <div className="space-y-3 border-t border-border-subtle pt-4">
+                  <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 text-body-sm">
+                    <dt className="text-on-surface-variant">Subtotal</dt>
+                    <dd className="text-right font-medium tabular-nums text-on-surface">
+                      <NumericValueSlot
+                        loading
+                        minWidthClassName="min-w-[8ch]"
+                        preset="price"
+                        srLabel="Calculating subtotal"
+                      />
+                    </dd>
+                    <dt className="text-on-surface-variant">Delivery</dt>
+                    <dd className="text-right font-medium tabular-nums text-on-surface">
+                      <NumericValueSlot
+                        loading
+                        minWidthClassName="min-w-[8ch]"
+                        preset="price-sm"
+                        srLabel="Calculating delivery"
+                      />
+                    </dd>
+                  </dl>
                   <div className="flex items-baseline justify-between gap-3 border-t border-border-subtle pt-3">
-                    <Skeleton variant="text" className="h-5 w-24" />
-                    <Skeleton variant="text" className="h-6 w-20" />
+                    <div>
+                      <p className="text-body-md font-semibold text-on-surface">Estimated total</p>
+                      <p className="text-caption text-on-surface-variant">
+                        Confirmed before you place order
+                      </p>
+                    </div>
+                    <p className="text-price-lg font-semibold tabular-nums text-on-surface">
+                      <NumericValueSlot
+                        loading
+                        minWidthClassName="min-w-[8ch]"
+                        preset="price"
+                        srLabel="Calculating total"
+                      />
+                    </p>
                   </div>
                 </div>
               ) : (
@@ -898,11 +919,18 @@ export function CheckoutReview() {
                   </MotionChevron>
                 </span>
                 {stickyTotalLabel ? (
-                  <span className="text-body-md font-semibold tabular-nums text-on-surface">
+                  <span className="min-w-[8ch] text-right text-body-md font-semibold tabular-nums text-on-surface">
                     {stickyTotalLabel}
                   </span>
                 ) : (catalog.loading || busy) ? (
-                  <Skeleton aria-hidden="true" variant="text" className="h-5 w-16 shrink-0" />
+                  <span className="text-body-md font-semibold tabular-nums text-on-surface">
+                    <NumericValueSlot
+                      loading
+                      minWidthClassName="min-w-[8ch]"
+                      preset="price"
+                      srLabel="Calculating total"
+                    />
+                  </span>
                 ) : null}
               </button>
               <MotionCollapse
@@ -1045,7 +1073,9 @@ export function CheckoutReview() {
                     {stickyTotalLabel}
                   </p>
                 ) : (catalog.loading || busy) ? (
-                  <Skeleton aria-hidden="true" variant="text" className="mt-0.5 h-5 w-16" />
+                  <p className="text-body-md font-semibold tabular-nums text-on-surface">
+                    <InlineTokenSkeleton preset="price" srLabel="Calculating total" />
+                  </p>
                 ) : (
                   <p className="truncate text-body-md font-semibold tabular-nums text-on-surface">
                     —

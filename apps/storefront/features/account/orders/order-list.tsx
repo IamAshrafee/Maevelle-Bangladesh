@@ -1,7 +1,7 @@
 'use client';
 
 import { AccountSupportButton } from '../account-support-button';
-import { AccountLoading } from '../account-loading';
+import { OrderListSkeleton } from '../account-loading';
 import { accountReadCache } from '../account-read-cache';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -283,7 +283,7 @@ function Orders({
           (page ? (
             <p role="status">Checking your orders…</p>
           ) : (
-            <AccountLoading label="Loading your orders…" />
+            <OrderListSkeleton label="Loading your orders…" />
           ))}
         {error && (
           <div role="alert" className="space-y-2">

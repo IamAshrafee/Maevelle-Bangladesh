@@ -3,7 +3,8 @@ import type { StorefrontCategoryDto } from '@maevelle/contracts';
 import { Container } from '@/components/layout/container';
 import { Breadcrumb, type BreadcrumbItemDef } from '@/components/ui/breadcrumb';
 import { cx } from '@/components/ui/classnames';
-import { Skeleton } from '@/components/ui/skeleton';
+import { FilterIcon } from '@/components/ui/icons';
+import { InlineTokenSkeleton } from '@/components/ui/inline-token-skeleton';
 import { categoryHref } from '../search-params';
 import { CategoryPillRail, type PillRailItem } from './category-pill-rail';
 import { ProductGridSkeleton } from './product-grid';
@@ -148,11 +149,18 @@ export function ListingLoading() {
       <p role="status" className="sr-only">
         Loading products…
       </p>
-      <div className="flex items-center justify-between gap-3 py-1">
-        <Skeleton variant="text" className="hidden h-4 w-20 sm:block" />
+      <div aria-hidden="true" className="flex items-center justify-between gap-3 py-1">
+        <span className="hidden text-label-md font-medium tabular-nums text-on-surface-variant sm:block">
+          <InlineTokenSkeleton preset="count-phrase" />
+        </span>
         <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end">
-          <Skeleton variant="button" className="h-10 w-24 rounded-full" />
-          <Skeleton variant="button" className="h-10 w-36 rounded-full" />
+          <span className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full bg-surface-container-low px-3.5 text-label-md font-semibold text-on-surface-variant sm:px-4">
+            <FilterIcon size={15} className="text-primary/60" />
+            <span>Filter</span>
+          </span>
+          <span className="inline-flex min-h-10 min-w-[8.5rem] shrink-0 items-center justify-center rounded-full bg-surface-container-low px-4 text-label-md font-semibold text-on-surface-variant">
+            Sort
+          </span>
         </div>
       </div>
       <ProductGridSkeleton />

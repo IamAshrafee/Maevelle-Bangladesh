@@ -1,6 +1,6 @@
-import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Container } from '@/components/layout/container';
+import { IntentPrefetchLink } from '@/components/navigation/intent-prefetch-link';
 import { Breadcrumb, type BreadcrumbItemDef } from '@/components/ui/breadcrumb';
 import { categoryPillClass } from '@/components/ui/chip';
 import { cx } from '@/components/ui/classnames';
@@ -80,15 +80,14 @@ export function ContentPageShell({
             {navLinks.map((link) => {
               const active = activeHref === link.href;
               return (
-                <Link
+                <IntentPrefetchLink
                   aria-current={active ? 'page' : undefined}
                   className={categoryPillClass({ active })}
                   href={link.href}
                   key={link.href}
-                  prefetch={false}
                 >
                   {link.label}
-                </Link>
+                </IntentPrefetchLink>
               );
             })}
           </nav>
@@ -111,7 +110,7 @@ export function ContentPageShell({
                     const active = activeHref === link.href;
                     return (
                       <li key={link.href}>
-                        <Link
+                        <IntentPrefetchLink
                           aria-current={active ? 'page' : undefined}
                           className={cx(
                             'flex min-h-10 items-center rounded-full px-3.5 text-label-md transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
@@ -120,10 +119,9 @@ export function ContentPageShell({
                               : 'font-medium text-on-surface-variant hover:bg-surface-container-low hover:text-primary',
                           )}
                           href={link.href}
-                          prefetch={false}
                         >
                           {link.label}
-                        </Link>
+                        </IntentPrefetchLink>
                       </li>
                     );
                   })}

@@ -10,7 +10,7 @@ import { MotionCollapse } from '@/components/motion/storefront-motion';
 import { Button } from '@/components/ui/button';
 import { BanknoteIcon, LockIcon, PhoneIcon } from '@/components/ui/icons';
 import { Notice } from '@/components/ui/notice';
-import { Skeleton } from '@/components/ui/skeleton';
+import { InlineTokenSkeleton, Skeleton } from '@/components/ui/skeleton';
 import { Money } from '@/components/commerce/price';
 import { formatMoney } from '@/lib/format/money';
 import { reviewActions } from '../foundation-runtime';
@@ -146,7 +146,11 @@ function FinalApproval({
 
   const submitButton = (
     <Button
-      className={stepMode ? 'min-h-12 w-full rounded-full px-8 sm:w-auto' : 'min-h-12 w-full rounded-full'}
+      className={
+        stepMode
+          ? 'min-h-12 w-full rounded-full px-8 tabular-nums sm:w-auto'
+          : 'min-h-12 w-full rounded-full tabular-nums'
+      }
       type="submit"
       size="lg"
       disabled={busy}
@@ -318,13 +322,19 @@ export function PlacementPanel({
             <div
               key={item}
               aria-hidden="true"
-              className="flex min-h-[76px] items-center gap-3 rounded-xl border border-border-subtle bg-surface-container-lowest px-4 py-3.5"
+              className="flex min-h-[76px] items-start gap-3 rounded-xl border border-border-subtle bg-surface-container-lowest px-4 py-3.5"
             >
-              <Skeleton variant="circular" className="size-4 shrink-0" />
-              <Skeleton variant="circular" className="size-8 shrink-0" />
-              <div className="flex-1 space-y-2">
-                <Skeleton variant="text" className="h-4 w-32" />
-                <Skeleton variant="text" className="h-3.5 w-52 max-w-full" />
+              <Skeleton variant="circular" className="mt-1 size-4 shrink-0 animate-none" />
+              <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-container-low text-primary/40">
+                {item === 0 ? <BanknoteIcon size={16} /> : <PhoneIcon size={16} />}
+              </span>
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <p className="text-body-sm font-semibold text-on-surface">
+                  <InlineTokenSkeleton preset="label" widthClassName="w-[14ch]" />
+                </p>
+                <p className="text-caption text-on-surface-variant">
+                  <InlineTokenSkeleton preset="title" widthClassName="w-[24ch]" />
+                </p>
               </div>
             </div>
           ))}

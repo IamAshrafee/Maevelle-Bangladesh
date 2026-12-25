@@ -40,5 +40,6 @@ export interface WishlistViewProps {
   onLoadMore: () => void;
   onShare: () => void;
   showSharing: boolean;
+  validatingCatalog?: boolean | undefined;
   onNavigate?: (() => void) | undefined;
 }

@@ -1,7 +1,8 @@
 'use client';
 
-import { useId, type ReactNode } from 'react';
+import { useId, type MouseEvent, type ReactNode } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   AnimatePresence,
   LayoutGroup,
@@ -11,6 +12,7 @@ import {
 } from '@/components/motion/storefront-motion';
 import { filterChipClass } from '@/components/ui/chip';
 import { CloseIcon } from '@/components/ui/icons';
+import { useCatalogTransition } from './catalog-transition';
 
 export type AppliedFilterChipItem = {
   readonly key: string;
@@ -21,7 +23,8 @@ export type AppliedFilterChipItem = {
 
 /**
  * Horizontally scrollable active filter chip rail with scoped layout projection
- * so dismissing a filter smoothly reflows remaining chips without shifting scroll.
+ * so dismissing a filter smoothly reflows remaining chips without shifting scroll
+ * or wiping the visible grid into a skeleton.
  */
 export function CatalogFilterChips({
   chips,
@@ -31,6 +34,17 @@ export function CatalogFilterChips({
   readonly trailing?: ReactNode;
 }) {
   const groupId = useId();
+  const router = useRouter();
+  const { startTransition } = useCatalogTransition();
+
+  const handleChipClick = (event: MouseEvent<HTMLAnchorElement>, href: string) => {
+    if (event.defaultPrevented || event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    startTransition(() => {
+      router.push(href, { scroll: false });
+    });
+  };
 
   return (
     <LayoutGroup id={`${groupId}-applied-filters`}>
@@ -59,6 +73,7 @@ export function CatalogFilterChips({
                   aria-label={`Remove filter: ${name}`}
                   scroll={false}
                   prefetch={false}
+                  onClick={(event) => handleChipClick(event, href)}
                   className={filterChipClass()}
                 >
                   <span className="whitespace-nowrap">{label}</span>

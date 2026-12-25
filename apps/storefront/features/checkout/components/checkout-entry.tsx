@@ -2,7 +2,11 @@
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { CheckoutSourceDto } from '@maevelle/contracts';
+import { MotionCollapse } from '@/components/motion/storefront-motion';
 import { Button } from '@/components/ui/button';
+import { useDelayedLoading } from '@/components/ui/delayed-loading';
+import { Notice } from '@/components/ui/notice';
+import { Spinner } from '@/components/ui/spinner';
 import { cartStore } from '@/features/cart/browser-runtime';
 import { readCheckoutAvailability, useCheckoutAvailability } from '../use-checkout-availability';
 import { availableCheckoutMethods } from '../availability';
@@ -193,6 +197,54 @@ function StandaloneCheckoutEntry(props: {
   return <CheckoutEntryView {...props} controller={controller} />;
 }
 
+type CheckoutFeedbackNotice = {
+  readonly variant: 'warning' | 'danger';
+  readonly text: string;
+  readonly action?: 'retry' | 'review-bag';
+};
+
+function resolveCheckoutNotice({
+  label,
+  loading,
+  availabilityError,
+  available,
+  message,
+  needsBagReview,
+}: {
+  label: 'Buy now' | 'Checkout';
+  loading: boolean;
+  availabilityError: boolean;
+  available: boolean;
+  message: string;
+  needsBagReview: boolean;
+}): CheckoutFeedbackNotice | null {
+  if (message) {
+    return {
+      variant: needsBagReview ? 'warning' : 'danger',
+      text: message,
+      ...(needsBagReview ? { action: 'review-bag' as const } : {}),
+    };
+  }
+  if (loading) return null;
+  if (availabilityError) {
+    return {
+      variant: 'warning',
+      text: 'We could not check checkout availability.',
+      action: 'retry',
+    };
+  }
+  if (!available) {
+    return {
+      variant: 'warning',
+      text:
+        label === 'Checkout'
+          ? 'Checkout is temporarily unavailable. Your bag is saved.'
+          : 'Checkout is temporarily unavailable. You can still add this piece to your bag or save it.',
+    };
+  }
+  return null;
+}
+
 function CheckoutEntryView({
   source,
   handles,
@@ -217,30 +269,52 @@ function CheckoutEntryView({
   compact: boolean;
 }) {
   const { available, availabilityError, busy, loading, message, needsBagReview } = controller;
-  const statusText = loading
-    ? 'Checking checkout availability…'
-    : availabilityError
-      ? 'We could not check checkout availability.'
-      : !available
-        ? label === 'Checkout'
-          ? 'Checkout is temporarily unavailable. Your bag is saved.'
-          : 'Checkout is temporarily unavailable.'
-        : null;
+  const checkingAvailability = loading && !busy && !availabilityError;
+  const showDelayedChecking = useDelayedLoading(checkingAvailability);
+  const showCheckingOnButton =
+    showDelayedChecking && (label === 'Checkout' || Boolean(source));
+
+  const activeNotice = compact
+    ? null
+    : resolveCheckoutNotice({
+        label,
+        loading,
+        availabilityError,
+        available,
+        message,
+        needsBagReview,
+      });
+  const activeDisabledReason = compact ? undefined : disabledReason;
+  const hasFeedback = Boolean(activeNotice || activeDisabledReason);
+
+  const lastFeedbackRef = useRef<{
+    notice: CheckoutFeedbackNotice | null;
+    disabledReason: string | undefined;
+  }>({ notice: activeNotice, disabledReason: activeDisabledReason });
+  if (hasFeedback) {
+    lastFeedbackRef.current = {
+      notice: activeNotice,
+      disabledReason: activeDisabledReason,
+    };
+  }
+  const displayFeedback = hasFeedback
+    ? { notice: activeNotice, disabledReason: activeDisabledReason }
+    : lastFeedbackRef.current;
+
+  const buttonClassName = compact
+    ? 'min-h-11 min-w-36 rounded-full px-6'
+    : 'min-h-12 rounded-full';
 
   return (
-    <div className={compact ? 'min-w-0' : 'min-w-0 space-y-2'}>
+    <div className="min-w-0">
       <Button
-        className={
-          label === 'Checkout'
-            ? compact
-              ? 'min-h-11 min-w-36 rounded-full px-6'
-              : 'min-h-12 rounded-full'
-            : undefined
-        }
+        aria-busy={busy || checkingAvailability || undefined}
+        className={buttonClassName}
         variant={label === 'Checkout' ? 'primary' : 'outline'}
         fullWidth={!compact}
         disabled={disabled || !source || !available || loading}
         loading={busy}
+        loadingLabel={label === 'Checkout' ? 'Opening checkout…' : 'Starting checkout…'}
         onClick={() =>
           void controller.begin({
             source,
@@ -252,37 +326,56 @@ function CheckoutEntryView({
           })
         }
       >
-        {label}
+        {showCheckingOnButton ? (
+          <>
+            <span aria-hidden="true" className="invisible">
+              {label}
+            </span>
+            <span className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 text-body-sm">
+              <Spinner label="Checking checkout availability…" size="xs" />
+              <span aria-hidden="true">{compact ? 'Checking…' : 'Checking availability…'}</span>
+            </span>
+          </>
+        ) : (
+          label
+        )}
       </Button>
-      {!compact && statusText && (
-        <p role="status" aria-live="polite" className="text-caption text-on-surface-variant">
-          {statusText}
-        </p>
-      )}
-      {!compact && disabledReason && (
-        <p role="status" className="text-caption text-on-surface-variant">
-          {disabledReason}
-        </p>
-      )}
-      {!compact && availabilityError && (
-        <Button className="rounded-full" size="sm" variant="ghost" onClick={controller.retryAvailability}>
-          Try checking again
-        </Button>
-      )}
-      {!compact && message && (
-        <p role="status" className="text-caption text-on-surface-variant">
-          {message}
-        </p>
-      )}
-      {!compact && needsBagReview && (
-        <Button
-          className="rounded-full"
-          size="sm"
-          variant="ghost"
-          onClick={() => controller.reviewBag(onContinue)}
-        >
-          Review bag
-        </Button>
+      {!compact && (
+        <MotionCollapse open={hasFeedback} innerClassName="flex flex-col gap-2 pt-2.5">
+          {displayFeedback.notice && (
+            <Notice
+              variant={displayFeedback.notice.variant}
+              action={
+                displayFeedback.notice.action === 'retry' ? (
+                  <Button
+                    className="rounded-full"
+                    size="sm"
+                    variant="outline"
+                    onClick={controller.retryAvailability}
+                  >
+                    Try again
+                  </Button>
+                ) : displayFeedback.notice.action === 'review-bag' ? (
+                  <Button
+                    className="rounded-full"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => controller.reviewBag(onContinue)}
+                  >
+                    Review bag
+                  </Button>
+                ) : undefined
+              }
+            >
+              {displayFeedback.notice.text}
+            </Notice>
+          )}
+          {displayFeedback.disabledReason && (
+            <p role="status" className="m-0 text-caption text-on-surface-variant">
+              {displayFeedback.disabledReason}
+            </p>
+          )}
+        </MotionCollapse>
       )}
     </div>
   );

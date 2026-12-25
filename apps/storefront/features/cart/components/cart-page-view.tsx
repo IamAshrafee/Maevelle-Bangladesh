@@ -9,6 +9,7 @@ import {
 import { Container } from '@/components/layout/container';
 import { TopProgressActivity } from '@/components/navigation/navigation-progress-store';
 import { ArrowLeftIcon, HeartIcon, ShoppingBagIcon } from '@/components/ui/icons';
+import { InlineTokenSkeleton } from '@/components/ui/inline-token-skeleton';
 import { useWishlistSummary } from '@/features/wishlist/use-wishlist';
 import {
   catalogPrimaryPillLinkStyle,
@@ -100,11 +101,15 @@ export function CartPageView() {
               >
                 {snapshot.owner === 'account' ? 'Your account bag' : 'Your shopping bag'}
               </h1>
-              {cart && itemCount !== null && (
+              {cart && itemCount !== null ? (
                 <p className="text-body-sm tabular-nums text-on-surface-variant">
                   {formatPieceCount(itemCount)} in bag
                 </p>
-              )}
+              ) : loading ? (
+                <p className="text-body-sm tabular-nums text-on-surface-variant">
+                  <InlineTokenSkeleton preset="count-phrase" srLabel="Loading item count" /> in bag
+                </p>
+              ) : null}
             </div>
             {snapshot.owner === 'account' && (
               <Link

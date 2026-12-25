@@ -9,11 +9,13 @@ import {
 import { usePendingFlightCount } from '@/components/commerce/fly-to-target';
 import { TopProgressActivity } from '@/components/navigation/navigation-progress-store';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
+import { Button } from '@/components/ui/button';
 import {
   SHEET_EXIT_DURATION_MS,
   SHEET_REDUCED_MOTION_EXIT_MS,
 } from '@/components/ui/sheet-physics';
 import { HeartIcon, ShoppingBagIcon } from '@/components/ui/icons';
+import { InlineTokenSkeleton, NumericValueSlot } from '@/components/ui/inline-token-skeleton';
 import { useWishlistSummary } from '@/features/wishlist/use-wishlist';
 import { cartStore } from '@/features/cart/browser-runtime';
 import { cartCheckoutBlocker, firstProblemLineIndex } from '@/features/cart/checkout-readiness';
@@ -25,6 +27,7 @@ import {
 import { CartDrawerSummary } from '@/features/cart/components/cart-drawer-summary';
 import { CartFeedback } from '@/features/cart/components/cart-feedback';
 import { CartLine } from '@/features/cart/components/cart-line';
+import { CartLineSkeleton } from '@/features/cart/components/cart-loading';
 import { isTransientCartIssue } from '@/features/cart/errors';
 import { cartIsBusy, confirmedCartCount, type CartView } from '@/features/cart/types';
 import { useCartSnapshot } from '@/features/cart/use-cart';
@@ -128,7 +131,9 @@ function BagDrawerView({
   const subtitle =
     count === null ? (
       snapshot.mode === 'loading' || snapshot.mode === 'idle' ? (
-        'Checking your bag…'
+        <span className="tabular-nums">
+          <InlineTokenSkeleton preset="count-phrase" srLabel="Loading item count" /> in bag
+        </span>
       ) : undefined
     ) : (
       <span className="tabular-nums">{formatPieceCount(count)} in bag</span>
@@ -270,18 +275,10 @@ function BagDrawerView({
             )}
           </div>
         ) : (
-          <div aria-busy="true" className="space-y-3 py-4" role="status">
+          <div aria-busy="true" className="divide-y divide-border-subtle py-1" role="status">
             <p className="sr-only">Loading your bag…</p>
-            {[0, 1].map((item) => (
-              <div aria-hidden="true" className="flex gap-3 py-2" key={item}>
-                <div className="aspect-[3/4] w-[4.5rem] shrink-0 animate-pulse rounded-xl bg-surface-container-high motion-reduce:animate-none" />
-                <div className="flex flex-1 flex-col justify-center gap-2">
-                  <div className="h-4 w-3/4 animate-pulse rounded bg-surface-container-high motion-reduce:animate-none" />
-                  <div className="h-3.5 w-1/3 animate-pulse rounded bg-surface-container-high motion-reduce:animate-none" />
-                  <div className="mt-1 h-9 w-28 animate-pulse rounded-full bg-surface-container-high motion-reduce:animate-none" />
-                </div>
-              </div>
-            ))}
+            <CartLineSkeleton layout="sheet" />
+            <CartLineSkeleton layout="sheet" />
           </div>
         )}
       </div>
@@ -320,23 +317,25 @@ function BagDrawerFooter({
 
   return (
     <div aria-label="Bag checkout actions" className="space-y-2.5">
-      {cart && (
-        <div className="flex items-baseline justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="text-caption text-on-surface-variant">
-              {hasIssue ? 'Last confirmed total' : 'Merchandise total'}
-            </span>
-            {hasDiscount && (
-              <span className="shrink-0 rounded-full bg-primary-fixed/50 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-primary">
-                −{formatMoney(cart.discountTotal, cart.currency)}
-              </span>
-            )}
-          </div>
-          <span className="shrink-0 text-price-lg font-semibold tabular-nums text-on-surface">
-            {formatMoney(cart.merchandiseNet, cart.currency)}
+      <div className="flex items-baseline justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="text-caption text-on-surface-variant">
+            {hasIssue ? 'Last confirmed total' : 'Merchandise total'}
           </span>
+          {hasDiscount && cart && (
+            <span className="shrink-0 rounded-full bg-primary-fixed/50 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-primary">
+              −{formatMoney(cart.discountTotal, cart.currency)}
+            </span>
+          )}
         </div>
-      )}
+        <span className="shrink-0 text-price-lg font-semibold tabular-nums text-on-surface">
+          {cart ? (
+            formatMoney(cart.merchandiseNet, cart.currency)
+          ) : (
+            <NumericValueSlot loading minWidthClassName="min-w-[8ch]" preset="price" srLabel="" />
+          )}
+        </span>
+      </div>
 
       <CartCheckoutMobileNotice onReviewIssue={() => document.getElementById(feedbackId)?.focus()} />
 
@@ -370,7 +369,17 @@ function BagDrawerFooter({
               onContinue={onClose}
             />
           </div>
-        ) : null}
+        ) : (
+          <Button
+            type="button"
+            disabled
+            aria-busy="true"
+            variant="primary-cta"
+            className="min-h-11 min-w-0 flex-1 rounded-full"
+          >
+            Checkout
+          </Button>
+        )}
       </div>
     </div>
   );

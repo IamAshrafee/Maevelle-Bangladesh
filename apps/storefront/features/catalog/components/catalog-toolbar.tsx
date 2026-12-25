@@ -80,7 +80,7 @@ export function CatalogToolbar({
   readonly sortSubtitle?: string;
 }) {
   const router = useRouter();
-  const { pending, startTransition } = useCatalogTransition();
+  const { pending, showPendingCue, startTransition } = useCatalogTransition();
   const [sheet, setSheet] = useState({ open: false, session: 0 });
 
   const showRelevance = Boolean(query.query || sort === 'RELEVANCE');
@@ -121,10 +121,10 @@ export function CatalogToolbar({
             aria-live="polite"
             className={cx(
               'min-w-0 truncate text-label-md font-medium tabular-nums text-on-surface-variant',
-              !pending && !showCount && 'hidden lg:block',
+              !showPendingCue && !showCount && 'hidden lg:block',
             )}
           >
-            {pending ? 'Updating…' : showCount ? formatPieceCount(total) : ''}
+            {showPendingCue ? 'Updating…' : showCount ? formatPieceCount(total) : ''}
           </p>
         )}
 
@@ -137,12 +137,12 @@ export function CatalogToolbar({
             'flex items-center gap-2',
             hasShortcuts
               ? 'w-full justify-between lg:w-auto lg:shrink-0 lg:justify-end'
-              : !pending && !showCount
+              : !showPendingCue && !showCount
                 ? 'w-full justify-between lg:w-auto lg:shrink-0 lg:justify-end'
                 : 'shrink-0 justify-end',
           )}
         >
-          {hasShortcuts && pending && (
+          {hasShortcuts && showPendingCue && (
             <span
               role="status"
               aria-live="polite"

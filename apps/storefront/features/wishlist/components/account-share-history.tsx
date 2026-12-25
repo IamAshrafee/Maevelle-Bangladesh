@@ -5,6 +5,7 @@ import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import type { WishlistShareMetadataDto, WishlistSharePageDto } from '@maevelle/contracts';
 import { Button } from '@/components/ui/button';
 import { CopyIcon, ShareIcon, WhatsAppIcon } from '@/components/ui/icons';
+import { InlineTokenSkeleton } from '@/components/ui/inline-token-skeleton';
 import { Select } from '@/components/ui/select';
 import { requestStorefrontClient, StorefrontClientApiError } from '@/lib/api/client/http';
 import { StorefrontQueryProvider } from '@/lib/query/provider';
@@ -262,9 +263,32 @@ function AccountSharePages({ owner, onCheckSession }: { owner: string; onCheckSe
       ) : null}
 
       {history.isPending && history.fetchStatus !== 'paused' ? (
-        <p className="text-body-sm text-on-surface-variant" role="status">
-          Loading links…
-        </p>
+        <ul aria-busy="true" className="space-y-3" role="status">
+          <li className="sr-only">Loading links…</li>
+          {[0, 1].map((idx) => (
+            <li
+              aria-hidden="true"
+              className="space-y-3 rounded-2xl border border-border-subtle bg-surface-container-lowest p-4 sm:p-5"
+              key={idx}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex h-5 w-14 rounded-full bg-surface-container-low" />
+                  <p className="text-label-md font-semibold tabular-nums text-on-surface">
+                    <InlineTokenSkeleton preset="count-phrase" />
+                  </p>
+                </div>
+                <span className="text-caption tabular-nums text-on-surface-variant">
+                  <InlineTokenSkeleton preset="date" widthClassName="w-[16ch]" />
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="inline-flex h-9 w-20 rounded-full bg-surface-container-low" />
+                <span className="inline-flex h-9 w-16 rounded-full bg-surface-container-low" />
+              </div>
+            </li>
+          ))}
+        </ul>
       ) : null}
 
       {!items.length && history.isSuccess ? (

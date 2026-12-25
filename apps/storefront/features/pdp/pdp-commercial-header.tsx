@@ -57,12 +57,12 @@ export function PdpCommercialHeader({
 
   return (
     <header className={`flex flex-col gap-2.5 lg:gap-3 ${className}`}>
-      {/* Rating pill + calm availability cue */}
-      <div className="flex flex-wrap items-center gap-2">
+      {/* Rating pill + reserved availability slot (zero vertical shift when variant resolves) */}
+      <div className="flex min-h-8 flex-wrap items-center gap-2">
         {count > 0 ? (
           <a
             href="#reviews"
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-surface-container-low px-3 py-1 text-caption text-on-surface no-underline press-chip hover:bg-surface-container-high focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full bg-surface-container-low px-3 py-1 text-caption text-on-surface whitespace-nowrap no-underline press-chip hover:bg-surface-container-high focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             aria-label={`Rated ${avg} out of 5, ${count} ${count === 1 ? 'review' : 'reviews'}`}
           >
             <StarIcon aria-hidden="true" size={13} className="fill-current text-primary-container" />
@@ -74,40 +74,42 @@ export function PdpCommercialHeader({
         ) : (
           <a
             href="#reviews"
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-surface-container-low px-3 py-1 text-caption font-medium text-primary no-underline press-chip hover:bg-surface-container-high focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            className="inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full bg-surface-container-low px-3 py-1 text-caption font-medium text-primary whitespace-nowrap no-underline press-chip hover:bg-surface-container-high focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
           >
             <StarIcon aria-hidden="true" size={13} className="text-primary-container" />
             <span>Be the first to review</span>
           </a>
         )}
 
-        <AnimatePresence initial={false} mode="popLayout">
-          {availabilityState === 'in-stock' ? (
-            <m.span
-              key="in-stock"
-              initial={{ opacity: 0, y: 3 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -3, transition: { duration: 0.12, ease: MAEVELLE_EXIT_EASE } }}
-              transition={{ duration: 0.18, ease: MAEVELLE_EASE }}
-              className="inline-flex items-center gap-1.5 rounded-full bg-success-subtle px-2.5 py-1 text-label-sm font-semibold text-success-foreground"
-            >
-              <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
-              In stock
-            </m.span>
-          ) : availabilityState === 'out-of-stock' || availabilityState === 'sold-out' ? (
-            <m.span
-              key={availabilityState}
-              initial={{ opacity: 0, y: 3 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -3, transition: { duration: 0.12, ease: MAEVELLE_EXIT_EASE } }}
-              transition={{ duration: 0.18, ease: MAEVELLE_EASE }}
-              className="inline-flex items-center gap-1.5 rounded-full bg-surface-container-high px-2.5 py-1 text-label-sm font-semibold text-on-surface-variant"
-            >
-              <span aria-hidden="true" className="size-1.5 rounded-full bg-outline" />
-              {availabilityState === 'sold-out' ? 'Sold out' : 'Unavailable'}
-            </m.span>
-          ) : null}
-        </AnimatePresence>
+        <div className="inline-flex min-h-6 min-w-[5.25rem] shrink-0 items-center">
+          <AnimatePresence initial={false} mode="popLayout">
+            {availabilityState === 'in-stock' ? (
+              <m.span
+                key="in-stock"
+                initial={{ opacity: 0, y: 3 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -3, transition: { duration: 0.12, ease: MAEVELLE_EXIT_EASE } }}
+                transition={{ duration: 0.18, ease: MAEVELLE_EASE }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-success-subtle px-2.5 py-1 text-label-sm font-semibold whitespace-nowrap text-success-foreground"
+              >
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
+                In stock
+              </m.span>
+            ) : availabilityState === 'out-of-stock' || availabilityState === 'sold-out' ? (
+              <m.span
+                key={availabilityState}
+                initial={{ opacity: 0, y: 3 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -3, transition: { duration: 0.12, ease: MAEVELLE_EXIT_EASE } }}
+                transition={{ duration: 0.18, ease: MAEVELLE_EASE }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-surface-container-high px-2.5 py-1 text-label-sm font-semibold whitespace-nowrap text-on-surface-variant"
+              >
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-outline" />
+                {availabilityState === 'sold-out' ? 'Sold out' : 'Unavailable'}
+              </m.span>
+            ) : null}
+          </AnimatePresence>
+        </div>
       </div>
 
       {/* Product title — single semantic H1 shared across mobile and desktop */}
@@ -115,67 +117,71 @@ export function PdpCommercialHeader({
         {title}
       </h1>
 
-      {/* Price hierarchy — calm crossfade on variant switch (SSR instant via initial={false}) */}
-      <AnimatePresence initial={false} mode="popLayout">
-        {price?.type === 'exact' ? (
-          <m.div
-            key={`${price.amount}-${price.compareAtAmount ?? ''}-${price.isStartingFrom ? 'from' : 'exact'}`}
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4, transition: { duration: 0.12, ease: MAEVELLE_EXIT_EASE } }}
-            transition={{ duration: 0.18, ease: MAEVELLE_EASE }}
-            className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 pt-0.5"
-          >
-            {price.isStartingFrom ? (
-              <span className="text-body-sm font-medium text-on-surface-variant">From</span>
-            ) : null}
-            <Money
-              amount={price.amount}
-              currency={price.currency}
-              className="text-[22px] leading-tight font-bold tracking-tight text-primary lg:text-[26px]"
-            />
-            {hasSavings && price.compareAtAmount ? (
+      {/* Price hierarchy — locked min-height prevents button shift across variant price changes */}
+      <div className="min-h-[2.25rem] pt-0.5 lg:min-h-[2.5rem]">
+        <AnimatePresence initial={false} mode="popLayout">
+          {price?.type === 'exact' ? (
+            <m.div
+              key={`${price.amount}-${price.compareAtAmount ?? ''}-${price.isStartingFrom ? 'from' : 'exact'}`}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4, transition: { duration: 0.12, ease: MAEVELLE_EXIT_EASE } }}
+              transition={{ duration: 0.18, ease: MAEVELLE_EASE }}
+              className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 tabular-nums"
+            >
+              {price.isStartingFrom ? (
+                <span className="text-body-sm font-medium text-on-surface-variant">From</span>
+              ) : null}
               <Money
-                amount={price.compareAtAmount}
+                amount={price.amount}
                 currency={price.currency}
-                className="text-[16px] font-medium text-foreground-subtle line-through lg:text-[17px]"
+                className="text-[22px] leading-tight font-bold tracking-tight text-primary lg:text-[26px]"
               />
-            ) : null}
-            {savings > 0 ? (
-              <span className="rounded-full bg-secondary-fixed px-2.5 py-0.5 text-label-sm font-bold tabular-nums text-on-secondary-fixed">
-                Save {savings}%
-              </span>
-            ) : null}
-          </m.div>
-        ) : (
-          <m.p
-            key="price-unavailable"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.15, ease: MAEVELLE_EASE }}
-            className="m-0 text-body-sm font-medium text-on-surface-variant"
-          >
-            Price unavailable for this selection.
-          </m.p>
-        )}
-      </AnimatePresence>
+              {hasSavings && price.compareAtAmount ? (
+                <Money
+                  amount={price.compareAtAmount}
+                  currency={price.currency}
+                  className="text-[16px] font-medium text-foreground-subtle line-through lg:text-[17px]"
+                />
+              ) : null}
+              {savings > 0 ? (
+                <span className="rounded-full bg-secondary-fixed px-2.5 py-0.5 text-label-sm font-bold whitespace-nowrap tabular-nums text-on-secondary-fixed">
+                  Save {savings}%
+                </span>
+              ) : null}
+            </m.div>
+          ) : (
+            <m.p
+              key="price-unavailable"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15, ease: MAEVELLE_EASE }}
+              className="m-0 text-body-sm font-medium text-on-surface-variant"
+            >
+              Price unavailable for this selection.
+            </m.p>
+          )}
+        </AnimatePresence>
+      </div>
 
-      {/* Quiet SKU reference when exact variant is resolved */}
-      <AnimatePresence initial={false} mode="popLayout">
-        {selectedSku ? (
-          <m.p
-            key={selectedSku}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0, transition: { duration: 0.1 } }}
-            transition={{ duration: 0.16, ease: MAEVELLE_EASE }}
-            className="m-0 font-label-sm text-caption tracking-wide text-foreground-subtle tabular-nums"
-          >
-            SKU: <span className="select-text text-on-surface-variant">{selectedSku}</span>
-          </m.p>
-        ) : null}
-      </AnimatePresence>
+      {/* Reserved SKU slot — always occupies one line so variant selectors and CTAs never jump */}
+      <div className="min-h-[1.25rem] leading-[1.25rem]">
+        <AnimatePresence initial={false} mode="popLayout">
+          {selectedSku ? (
+            <m.p
+              key={selectedSku}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0, transition: { duration: 0.1 } }}
+              transition={{ duration: 0.16, ease: MAEVELLE_EASE }}
+              className="m-0 font-label-sm text-caption leading-[1.25rem] tracking-wide text-foreground-subtle tabular-nums"
+            >
+              SKU: <span className="select-text text-on-surface-variant">{selectedSku}</span>
+            </m.p>
+          ) : null}
+        </AnimatePresence>
+      </div>
     </header>
   );
 }

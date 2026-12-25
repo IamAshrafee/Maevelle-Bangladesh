@@ -2,8 +2,6 @@ import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { notFound, permanentRedirect } from 'next/navigation';
 
-import { ProductReviews } from '@/components/product-reviews';
-import { StorefrontQueryProvider } from '@/lib/query/provider';
 import { ProductPageClient } from '@/components/product-page-client';
 import { publicMediaPath } from '@/lib/media/url';
 import { absoluteStorefrontUrl } from '@/lib/seo/url';
@@ -11,12 +9,12 @@ import { breadcrumbJsonLd, faqJsonLd, productJsonLd, safeJsonLd } from '@/lib/se
 import {
   loadPublicCategories,
   loadPublicProduct,
-  loadPublicProductReviews,
   loadPublicSizeGuide,
   loadPublicStorefrontContext,
 } from '@/lib/api/server/catalog';
 import { buildProductBreadcrumbs } from '@/lib/navigation/breadcrumbs';
 import { PdpRecommendations } from '@/features/pdp/pdp-recommendations';
+import { PdpReviewsFallback, PdpReviewsSection } from '@/features/pdp/pdp-reviews-section';
 import { PdpViewTracker } from '@/features/pdp/pdp-view-tracker';
 import { productHref, resolveInitialVariant } from '@/features/pdp/variant-selection';
 
@@ -71,21 +69,14 @@ export default async function ProductPage({ params, searchParams }: ProductRoute
   const initialVariant = resolveInitialVariant(product, selectedParameters.variant);
   if (product.handle !== handle) permanentRedirect(productHref(product.handle, initialVariant?.id));
 
-  const [reviewsData, sizeGuide, categories] = await Promise.all([
-    loadPublicProductReviews(product.id, context.organizationId),
+  // Size guide and categories run in parallel; reviews stream inside their own Suspense island
+  // so slower review queries never block first-frame hero, price, options, or Add to Bag.
+  const [sizeGuide, categories] = await Promise.all([
     loadPublicSizeGuide(product.handle, context.organizationId),
     categoriesRequest,
   ]);
 
   const canonical = absoluteStorefrontUrl(`/products/${encodeURIComponent(product.handle)}`);
-
-  const publishedReviewsForSeo = reviewsData?.page.reviews.map((r) => ({
-    authorName: r.publicDisplayName,
-    rating: r.rating,
-    title: r.title,
-    body: r.body,
-    datePublished: r.submittedAt,
-  }));
 
   const breadcrumbItems = buildProductBreadcrumbs(product, categories);
   const viewVariant =
@@ -105,7 +96,7 @@ export default async function ProductPage({ params, searchParams }: ProductRoute
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: safeJsonLd(productJsonLd(product, canonical, publishedReviewsForSeo)),
+          __html: safeJsonLd(productJsonLd(product, canonical)),
         }}
       />
       {product.faqs.length > 0 ? (
@@ -139,14 +130,13 @@ export default async function ProductPage({ params, searchParams }: ProductRoute
           }}
         />
       )}
-      <StorefrontQueryProvider>
-        <ProductReviews
+      <Suspense fallback={<PdpReviewsFallback summary={product.ratingSummary} />}>
+        <PdpReviewsSection
           productId={product.id}
           organizationId={context.organizationId}
-          seed={reviewsData}
           fallbackSummary={product.ratingSummary}
         />
-      </StorefrontQueryProvider>
+      </Suspense>
       <Suspense fallback={null}>
         <PdpRecommendations
           handle={product.handle}

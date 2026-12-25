@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/storefront-toast';
 import { Container } from '@/components/layout/container';
 import { StatePageCard } from '@/components/layout/state-page-card';
+import { TopProgressActivity } from '@/components/navigation/navigation-progress-store';
 import { Button } from '@/components/ui/button';
 import { cx } from '@/components/ui/classnames';
 import { LockIcon } from '@/components/ui/icons';
@@ -409,8 +410,10 @@ function WishlistPageContent({
       }
     },
     showSharing: true,
+    validatingCatalog: loadingCatalog,
     onNavigate,
   };
+  const showSeededWhileLoading = loadingCatalog && items.length > 0 && !loadError;
   return (
     <div
       className={cx(
@@ -419,6 +422,11 @@ function WishlistPageContent({
         className,
       )}
     >
+      <TopProgressActivity
+        active={loadingCatalog}
+        activeLabel="Checking latest prices and availability…"
+        doneLabel="Wishlist updated."
+      />
       {!inDrawer && (
         <WishlistBagFeedback
           id={feedbackId}
@@ -591,10 +599,10 @@ function WishlistPageContent({
               </Container>
             )
           ) : null}
-          {loadingCatalog ? (
+          {loadingCatalog && !showSeededWhileLoading ? (
             <WishlistLoading inDrawer={inDrawer} label="Loading current product details" />
           ) : null}
-          {!loadingCatalog && !loadError && !sharingOpen ? (
+          {(!loadingCatalog || showSeededWhileLoading) && !loadError && !sharingOpen ? (
             <>
               <div
                 className={

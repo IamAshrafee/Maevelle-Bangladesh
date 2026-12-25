@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useId, useState } from 'react';
 import { QuantityStepper } from '@/components/commerce/quantity-stepper';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { InlineTokenSkeleton } from '@/components/ui/inline-token-skeleton';
 import { Select } from '@/components/ui/select';
 import { loadCartConfigurations } from '@/features/cart/configurations';
 import type { CartView, WishlistTransfer } from '@/features/cart/types';
@@ -80,9 +81,22 @@ export function WishlistBagDialog({
         </p>
 
         {!options && !failed && (
-          <p className="text-body-sm text-on-surface-variant" role="status">
-            Loading current selections…
-          </p>
+          <div aria-busy="true" className="space-y-4" role="status">
+            <span className="sr-only">Loading current selections…</span>
+            <div className="space-y-1.5">
+              <p className="text-label-md font-semibold text-on-surface">Choose a selection</p>
+              <div className="flex h-12 w-full items-center rounded-xl border border-border-subtle bg-surface-container-low/70 px-4 text-body-sm text-on-surface-variant">
+                <InlineTokenSkeleton preset="label" widthClassName="w-[18ch]" />
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <span className="text-label-md font-semibold text-on-surface">Quantity</span>
+              <span
+                aria-hidden="true"
+                className="inline-flex h-10 w-32 rounded-full bg-surface-container-low"
+              />
+            </div>
+          </div>
         )}
 
         {failed && (

@@ -8,6 +8,7 @@ import {
 import { Container } from '@/components/layout/container';
 import { Button } from '@/components/ui/button';
 import { HeartIcon, ShareIcon } from '@/components/ui/icons';
+import { InlineTokenSkeleton } from '@/components/ui/inline-token-skeleton';
 import {
   catalogPrimaryPillLinkStyle,
   catalogQuietLinkStyle,
@@ -37,6 +38,7 @@ export function WishlistMobileView(props: WishlistViewProps & { inDrawer?: boole
     onLoadMore,
     onShare,
     showSharing,
+    validatingCatalog = false,
     onNavigate,
     inDrawer = false,
   } = props;
@@ -112,6 +114,7 @@ export function WishlistMobileView(props: WishlistViewProps & { inDrawer?: boole
                       onNavigate={onNavigate}
                       onRemove={onRemove}
                       pending={pendingIds.includes(item.entry.id)}
+                      validating={validatingCatalog}
                       variant="sheet"
                     />
                   </AnimatedListRow>
@@ -246,6 +249,7 @@ export function WishlistMobileView(props: WishlistViewProps & { inDrawer?: boole
                     onNavigate={onNavigate}
                     onRemove={onRemove}
                     pending={pendingIds.includes(item.entry.id)}
+                    validating={validatingCatalog}
                   />
                 </AnimatedListRow>
               ))}
@@ -288,7 +292,11 @@ export function WishlistMobileView(props: WishlistViewProps & { inDrawer?: boole
             </div>
             <p className="text-caption leading-relaxed text-on-surface-variant">
               <span className="font-medium tabular-nums text-on-surface">
-                {availableVisible.toLocaleString('en-BD')}
+                {validatingCatalog ? (
+                  <InlineTokenSkeleton preset="count" srLabel="Checking available count" />
+                ) : (
+                  availableVisible.toLocaleString('en-BD')
+                )}
               </span>{' '}
               available in this view. Prices and stock are checked live when you return.
             </p>

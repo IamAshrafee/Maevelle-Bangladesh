@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
 import { ShopperAccountAccess } from '../shopper-account-access';
-import { AccountLoading } from '../account-loading';
+import { AddressListSkeleton } from '../account-loading';
 import { accountReadCache } from '../account-read-cache';
 import { AddressCard, addressHasDeliveryDetails } from './address-card';
 import { AddressEditor } from './address-editor';
@@ -262,7 +262,7 @@ function AddressBook({
             Updating addresses…
           </p>
         ) : (
-          <AccountLoading label="Loading addresses…" />
+          <AddressListSkeleton label="Loading addresses…" />
         ))}
       {readError && (
         <div className="mb-4 space-y-2">

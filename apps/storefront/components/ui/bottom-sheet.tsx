@@ -981,7 +981,7 @@ export function BottomSheet({
               </h2>
               {subtitle ? (
                 <div
-                  className="mt-0.5 text-caption leading-snug text-on-surface-variant"
+                  className="mt-0.5 min-h-[1.125rem] text-caption leading-snug tabular-nums text-on-surface-variant"
                   id={subtitleId}
                 >
                   {subtitle}

@@ -4,13 +4,15 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityBar } from '@/components/ui/activity-bar';
 import {
+  DEFAULT_LOADING_DELAY_MS,
+  DEFAULT_MIN_DISPLAY_MS,
+  useDelayedLoading,
+} from '@/components/ui/delayed-loading';
+import {
   getServerTopProgressSnapshot,
   hasTopProgressActivity,
   subscribeTopProgressActivity,
 } from './navigation-progress-store';
-
-/** Debounce before showing navigation chrome so instant/cached navigations never flash. */
-const NAV_FEEDBACK_DELAY_MS = 135;
 
 /** Safety cap so aborted or blocked navigations never leave progress stuck. */
 const NAV_SAFETY_TIMEOUT_MS = 8000;
@@ -42,23 +44,24 @@ function NavigationProgressInner() {
   const searchParams = useSearchParams();
   const routeKey = `${pathname}?${searchParams.toString()}`;
 
-  const [navActive, setNavActive] = useState(false);
-  const [activityActive, setActivityActive] = useState(false);
+  const [navPending, setNavPending] = useState(false);
   const hasBackgroundActivity = useSyncExternalStore(
     subscribeTopProgressActivity,
     hasTopProgressActivity,
     getServerTopProgressSnapshot,
   );
-  const debounceTimer = useRef<number | null>(null);
+  const navActive = useDelayedLoading(navPending, {
+    delayMs: DEFAULT_LOADING_DELAY_MS,
+    minDisplayMs: DEFAULT_MIN_DISPLAY_MS,
+  });
+  const activityActive = useDelayedLoading(hasBackgroundActivity, {
+    delayMs: DEFAULT_LOADING_DELAY_MS,
+    minDisplayMs: DEFAULT_MIN_DISPLAY_MS,
+  });
   const safetyTimer = useRef<number | null>(null);
-  const activityTimer = useRef<number | null>(null);
   const pendingTarget = useRef<HTMLElement | null>(null);
 
   const clearPendingState = () => {
-    if (debounceTimer.current !== null) {
-      window.clearTimeout(debounceTimer.current);
-      debounceTimer.current = null;
-    }
     if (safetyTimer.current !== null) {
       window.clearTimeout(safetyTimer.current);
       safetyTimer.current = null;
@@ -67,14 +70,7 @@ function NavigationProgressInner() {
       delete pendingTarget.current.dataset.navPending;
       pendingTarget.current = null;
     }
-    setNavActive(false);
-  };
-
-  const clearActivityTimer = () => {
-    if (activityTimer.current !== null) {
-      window.clearTimeout(activityTimer.current);
-      activityTimer.current = null;
-    }
+    setNavPending(false);
   };
 
   // Clear pending route state immediately whenever the active route/query finishes updating.
@@ -82,19 +78,16 @@ function NavigationProgressInner() {
     clearPendingState();
   }, [routeKey]);
 
-  // Debounce background cart/checkout/sheet activities so fast refreshes never flash the bar.
+  // Apply subtle target dimming only after the anti-flash threshold actually crosses.
   useEffect(() => {
-    clearActivityTimer();
-    if (!hasBackgroundActivity) {
-      setActivityActive(false);
-      return;
+    const target = pendingTarget.current;
+    if (!target) return;
+    if (navActive && navPending && target.isConnected) {
+      target.dataset.navPending = 'true';
+    } else if (!navPending) {
+      delete target.dataset.navPending;
     }
-    activityTimer.current = window.setTimeout(() => {
-      activityTimer.current = null;
-      setActivityActive(true);
-    }, NAV_FEEDBACK_DELAY_MS);
-    return clearActivityTimer;
-  }, [hasBackgroundActivity]);
+  }, [navActive, navPending]);
 
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
@@ -125,14 +118,7 @@ function NavigationProgressInner() {
 
       clearPendingState();
       pendingTarget.current = dimTarget;
-
-      debounceTimer.current = window.setTimeout(() => {
-        debounceTimer.current = null;
-        if (pendingTarget.current?.isConnected) {
-          pendingTarget.current.dataset.navPending = 'true';
-        }
-        setNavActive(true);
-      }, NAV_FEEDBACK_DELAY_MS);
+      setNavPending(true);
 
       safetyTimer.current = window.setTimeout(() => {
         safetyTimer.current = null;
@@ -142,15 +128,12 @@ function NavigationProgressInner() {
 
     const onPageHide = () => {
       clearPendingState();
-      clearActivityTimer();
-      setActivityActive(false);
     };
 
     document.addEventListener('click', onClick, { passive: true, capture: true });
     window.addEventListener('pagehide', onPageHide, { passive: true });
     return () => {
       clearPendingState();
-      clearActivityTimer();
       document.removeEventListener('click', onClick, { capture: true });
       window.removeEventListener('pagehide', onPageHide);
     };
