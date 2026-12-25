@@ -229,7 +229,7 @@ export function Composer({
               ) : null}
               <button
                 aria-label={`Remove ${attachment.file.name}`}
-                className="absolute -right-1.5 -top-1.5 grid size-6 place-items-center rounded-full bg-inverse-surface text-inverse-on-surface shadow-xs ring-2 ring-surface-container-lowest transition-transform duration-120 hover:scale-105 active:scale-95"
+                className="absolute -right-1.5 -top-1.5 grid size-6 select-none place-items-center rounded-full bg-inverse-surface text-inverse-on-surface shadow-xs ring-2 ring-surface-container-lowest press-icon hover:scale-105 motion-reduce:hover:scale-100"
                 disabled={sending}
                 onClick={() => {
                   URL.revokeObjectURL(attachment.previewUrl);
@@ -270,7 +270,7 @@ export function Composer({
             />
             <button
               aria-label="Attach images"
-              className="grid size-10 shrink-0 place-items-center rounded-xl text-on-surface-variant transition-[background-color,color,transform] duration-150 hover:bg-primary-subtle/70 hover:text-primary active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-45"
+              className="grid size-10 shrink-0 select-none place-items-center rounded-xl text-on-surface-variant press-icon hover:bg-primary-subtle/70 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-45"
               disabled={disabled || sending || attachments.length >= maximumCount}
               onClick={() => fileInput.current?.click()}
               type="button"
@@ -319,7 +319,7 @@ export function Composer({
           className={cx(
             'grid size-10 shrink-0 place-items-center rounded-xl transition-[background-color,color,transform,box-shadow] duration-150 ease-maevelle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
             canSend
-              ? 'bg-primary text-on-primary shadow-xs hover:bg-primary-hover active:scale-95'
+              ? 'bg-primary text-on-primary shadow-xs press-icon hover:bg-primary-hover'
               : sending
                 ? 'bg-primary text-on-primary opacity-85 cursor-wait'
                 : 'bg-surface-container text-on-surface-variant/55 cursor-not-allowed',

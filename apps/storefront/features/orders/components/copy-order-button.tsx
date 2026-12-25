@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { CheckIcon, CopyIcon } from '@/components/ui/icons';
+import { showStorefrontToast } from '@/components/ui/storefront-toast';
 
 export function CopyOrderButton({ orderNumber }: { readonly orderNumber: string }) {
   const [copied, setCopied] = useState(false);
@@ -16,8 +17,13 @@ export function CopyOrderButton({ orderNumber }: { readonly orderNumber: string 
     try {
       await navigator.clipboard.writeText(orderNumber);
       setCopied(true);
+      showStorefrontToast({ message: 'Order number copied', icon: 'check' });
     } catch {
-      // Clipboard may be unavailable in restricted contexts; ignore silently.
+      showStorefrontToast({
+        message: 'Could not copy automatically. Select and copy the order number.',
+        icon: 'alert',
+        tone: 'danger',
+      });
     }
   }
 
@@ -26,7 +32,7 @@ export function CopyOrderButton({ orderNumber }: { readonly orderNumber: string 
       type="button"
       onClick={() => void handleCopy()}
       aria-label={copied ? 'Order number copied' : `Copy order number ${orderNumber}`}
-      className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-full border border-border-subtle bg-surface-container-low/80 px-3.5 py-1 text-caption font-semibold text-on-surface transition-colors duration-150 hover:border-primary/40 hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+      className="inline-flex min-h-9 cursor-pointer select-none items-center gap-2 rounded-full border border-border-subtle bg-surface-container-low/80 px-3.5 py-1 text-caption font-semibold text-on-surface press-chip hover:border-primary/40 hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
     >
       <span className="font-mono tabular-nums" translate="no">
         Order {orderNumber}

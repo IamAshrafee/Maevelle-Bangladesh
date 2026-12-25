@@ -79,7 +79,7 @@ export function CheckoutSuccessModal({
         {/* Action Buttons */}
         <div className="flex flex-col w-full gap-2">
           <button
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary text-on-primary font-sans text-xs font-semibold shadow-sm hover:bg-primary-hover active:scale-95 transition-colors duration-150 transition-transform"
+            className="flex h-12 w-full select-none items-center justify-center gap-2 rounded-xl bg-primary text-on-primary font-sans text-xs font-semibold shadow-sm hover:bg-primary-hover press-cta"
             onClick={() => {
               onClose();
               router.push('/');
@@ -91,7 +91,7 @@ export function CheckoutSuccessModal({
           </button>
 
           <button
-            className="h-10 w-full rounded-xl bg-surface-container-low text-xs font-semibold text-on-surface hover:bg-surface-container active:scale-95 transition-colors duration-150 transition-transform"
+            className="h-10 w-full select-none rounded-xl bg-surface-container-low text-xs font-semibold text-on-surface hover:bg-surface-container press-cta"
             onClick={() => {
               onClose();
               router.push('/orders');

@@ -35,10 +35,9 @@ export function Surface({
   return (
     <Element
       className={cx(
-        'border transition-[background-color,border-color,box-shadow] duration-150',
+        'border',
+        interactive ? 'cursor-pointer press-cta hover:border-border-strong/70 hover:shadow-xs' : 'transition-[background-color,border-color,box-shadow] duration-150',
         variants[variant],
-        interactive &&
-          'cursor-pointer hover:border-border-strong/70 hover:shadow-xs active:scale-[0.99]',
         className,
       )}
       {...props}

@@ -133,8 +133,8 @@ export function SortControl<T extends string>({
           aria-haspopup="menu"
           aria-label={`${ariaLabel}: ${current?.title ?? pillText}`}
           className={cx(
-            'inline-flex min-h-10 max-w-full shrink-0 cursor-pointer touch-manipulation items-center gap-1.5 rounded-full bg-surface-container-low px-3.5 text-label-md font-semibold text-on-surface sm:px-4 pointer-coarse:min-h-11',
-            'transition-[background-color,color,transform] duration-150 ease-maevelle hover:bg-surface-container active:scale-95 motion-reduce:active:scale-100',
+            'inline-flex min-h-10 max-w-full shrink-0 cursor-pointer select-none touch-manipulation items-center gap-1.5 rounded-full bg-surface-container-low px-3.5 text-label-md font-semibold text-on-surface sm:px-4 pointer-coarse:min-h-11 press-chip',
+            'hover:bg-surface-container',
             'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
             (menuOpen || sheetOpen) && 'bg-surface-container text-primary',
             disabled && 'cursor-wait opacity-60',
@@ -170,9 +170,9 @@ export function SortControl<T extends string>({
                 <button
                   aria-checked={selected}
                   className={cx(
-                    'flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
+                    'flex w-full cursor-pointer select-none items-center gap-3 rounded-xl px-3 py-2.5 text-left press-row focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
                     selected
-                      ? 'bg-primary-fixed/30 text-primary'
+                      ? 'bg-primary-fixed/30 text-primary active:bg-primary-fixed/45'
                       : 'text-on-surface hover:bg-surface-container-low',
                   )}
                   key={option.id}

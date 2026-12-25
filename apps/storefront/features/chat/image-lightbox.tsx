@@ -60,7 +60,7 @@ export function ImageLightbox({
         </span>
         <button
           aria-label="Close image preview"
-          className="grid size-12 place-items-center rounded-full bg-white/10 text-white transition-colors duration-150 hover:bg-white/20 active:scale-98"
+          className="grid size-12 select-none place-items-center rounded-full bg-white/10 text-white press-icon hover:bg-white/20"
           onClick={onClose}
           type="button"
         >
@@ -87,7 +87,7 @@ export function ImageLightbox({
         {downloadPath ? (
           <a
             aria-label="Download original image"
-            className="flex min-h-11 items-center gap-2 rounded-full bg-white/15 px-4 text-label-md font-semibold text-white transition-colors duration-150 hover:bg-white/25 active:scale-98"
+            className="flex min-h-11 select-none items-center gap-2 rounded-full bg-white/15 px-4 text-label-md font-semibold text-white press-cta hover:bg-white/25"
             download={fileName ?? 'chat-image'}
             href={downloadPath}
             rel="noreferrer"

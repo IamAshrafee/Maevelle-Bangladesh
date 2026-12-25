@@ -44,7 +44,7 @@ export function ContactForm({
   if (!open)
     return (
       <button
-        className="group flex w-full items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-surface-container-lowest px-4 py-3 text-left shadow-xs transition-[background-color,border-color,box-shadow] duration-150 ease-maevelle hover:border-border hover:bg-surface-container-low active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        className="group flex w-full items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-surface-container-lowest px-4 py-3 text-left shadow-xs press-cta hover:border-border hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         onClick={() => setOpen(true)}
         type="button"
       >

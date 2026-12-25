@@ -138,7 +138,7 @@ export function Notice({
       {dismissible && (
         <button
           aria-label="Dismiss notice"
-          className="shrink-0 rounded-lg p-1 text-on-surface-variant/70 hover:bg-black/5 hover:text-on-surface active:scale-95 transition-[background-color,color,transform] duration-150 cursor-pointer -mr-1 -mt-1"
+          className="shrink-0 rounded-lg p-1 text-on-surface-variant/70 hover:bg-black/5 hover:text-on-surface press-icon select-none cursor-pointer -mr-1 -mt-1"
           onClick={handleDismiss}
           type="button"
         >

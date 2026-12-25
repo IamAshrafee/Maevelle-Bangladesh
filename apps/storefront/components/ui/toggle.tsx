@@ -55,8 +55,8 @@ export function Toggle({
       <button
         aria-checked={checked}
         className={cx(
-          'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent',
-          'transition-colors duration-200 ease-in-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed',
+          'group relative inline-flex h-6 w-11 shrink-0 cursor-pointer select-none items-center rounded-full border-2 border-transparent press-chip',
+          'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed',
           checked ? 'bg-primary' : 'bg-surface-container-highest',
         )}
         disabled={disabled}
@@ -67,7 +67,7 @@ export function Toggle({
       >
         <span
           className={cx(
-            'pointer-events-none inline-block size-5 rounded-full bg-white shadow-sm ring-0 transition-transform duration-200 ease-in-out',
+            'pointer-events-none inline-block size-5 rounded-full bg-white shadow-sm ring-0 transition-transform duration-200 ease-in-out motion-safe:group-active:scale-95',
             checked ? 'translate-x-5' : 'translate-x-0',
           )}
         />

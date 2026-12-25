@@ -44,14 +44,14 @@ export function CheckoutEmptyState() {
         <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row sm:gap-3.5">
           <Link
             href="/categories"
-            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-6 text-label-md font-semibold text-white transition-[background-color,transform] duration-150 ease-maevelle hover:bg-primary-hover active:scale-98 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:w-auto"
+            className="inline-flex min-h-11 w-full select-none items-center justify-center gap-2 rounded-full bg-primary px-6 text-label-md font-semibold text-white press-cta hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:w-auto"
           >
             <span>Explore collections</span>
             <ArrowRightIcon size={16} />
           </Link>
           <Link
             href="/cart"
-            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-surface-container-lowest px-6 text-label-md font-semibold text-on-surface transition-[background-color,color,transform] duration-150 ease-maevelle hover:bg-surface-container hover:text-primary active:scale-98 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:w-auto"
+            className="inline-flex min-h-11 w-full select-none items-center justify-center gap-2 rounded-full bg-surface-container-lowest px-6 text-label-md font-semibold text-on-surface press-cta hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:w-auto"
           >
             <ShoppingBagIcon size={16} />
             <span>View shopping bag</span>

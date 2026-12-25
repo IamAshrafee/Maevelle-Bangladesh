@@ -62,12 +62,12 @@ export function PdpVariantSelector({
           <fieldset key={axis.id} className="border-0 p-0 m-0 flex flex-col gap-2.5">
             {/* Legend row */}
             <div className="flex items-center justify-between">
-              <legend className="text-[13px] font-semibold text-[#1e1b19] p-0 float-none">
+              <legend className="text-[13px] font-semibold text-on-surface p-0 float-none">
                 {axis.name}
                 {isColor && selectedValue ? (
                   <>
                     {': '}
-                    <span className="text-[#9e2a4b]">{selectedValue.label}</span>
+                    <span className="text-primary-container">{selectedValue.label}</span>
                   </>
                 ) : null}
               </legend>
@@ -76,7 +76,7 @@ export function PdpVariantSelector({
                   type="button"
                   id="pdp-size-guide-trigger"
                   onClick={onFittingGuide}
-                  className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#9e2a4b] hover:text-[#7e0e35] underline underline-offset-2 min-h-0 border-0 bg-transparent p-0 cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1 rounded-sm text-[12px] font-semibold text-primary-container hover:text-primary underline underline-offset-2 min-h-0 border-0 bg-transparent p-0 cursor-pointer press-chip select-none"
                 >
                   <svg
                     className="w-3.5 h-3.5 shrink-0"
@@ -114,10 +114,10 @@ export function PdpVariantSelector({
                       disabled={disabled || !possible}
                       onClick={() => onChoose(axis.id, value.id)}
                       className={[
-                        'relative w-10 h-10 rounded-full p-0.5 flex items-center justify-center transition-[transform,box-shadow] duration-150',
+                        'relative w-10 h-10 rounded-full p-0.5 flex items-center justify-center press-chip select-none',
                         active
-                          ? 'ring-2 ring-[#9e2a4b] ring-offset-2 ring-offset-[#fff8f5]'
-                          : 'ring-2 ring-[#ddbfc3] hover:scale-105',
+                          ? 'ring-2 ring-primary-container ring-offset-2 ring-offset-background'
+                          : 'ring-2 ring-border hover:scale-105 motion-reduce:hover:scale-100',
                         !possible ? 'opacity-35 cursor-not-allowed' : 'cursor-pointer',
                       ].join(' ')}
                     >
@@ -129,7 +129,7 @@ export function PdpVariantSelector({
                       </span>
                       {!possible && (
                         <span className="absolute inset-0 rounded-full overflow-hidden pointer-events-none">
-                          <span className="absolute inset-0 border-t border-[#8a7174] rotate-45 origin-center" />
+                          <span className="absolute inset-0 border-t border-border-strong rotate-45 origin-center" />
                         </span>
                       )}
                     </button>
@@ -150,11 +150,11 @@ export function PdpVariantSelector({
                       disabled={disabled || !possible}
                       onClick={() => onChoose(axis.id, value.id)}
                       className={[
-                        'p-2.5 sm:p-3 min-h-[44px] rounded-xl flex items-center justify-center text-center transition-colors duration-150',
+                        'p-2.5 sm:p-3 min-h-[44px] rounded-xl flex items-center justify-center text-center press-chip select-none',
                         'text-[12px] font-semibold',
                         active
-                          ? 'bg-[#faf2ee] text-[#9e2a4b] ring-2 ring-[#9e2a4b]'
-                          : 'bg-[#faf2ee] text-[#1e1b19] ring-1 ring-[#eee7e3] hover:bg-[#f4ece8]',
+                          ? 'bg-surface-container-low text-primary-container ring-2 ring-primary-container'
+                          : 'bg-surface-container-low text-on-surface ring-1 ring-border-subtle hover:bg-surface-container',
                         !possible ? 'line-through opacity-40 cursor-not-allowed' : 'cursor-pointer',
                       ].join(' ')}
                     >

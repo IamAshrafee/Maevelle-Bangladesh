@@ -130,7 +130,7 @@ export function FilterDrawer({
       footer={
         <div className="flex items-center gap-2">
           <button
-            className="flex h-12 items-center justify-center gap-1.5 rounded-xl bg-surface-container-low px-5 font-label-md text-label-md font-medium text-on-surface transition-colors hover:bg-surface-container active:scale-98 cursor-pointer"
+            className="flex h-12 items-center justify-center gap-1.5 rounded-xl bg-surface-container-low px-5 font-label-md text-label-md font-medium text-on-surface press-cta select-none hover:bg-surface-container cursor-pointer"
             onClick={handleReset}
             type="button"
           >
@@ -138,7 +138,7 @@ export function FilterDrawer({
             <span>Reset</span>
           </button>
           <button
-            className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 font-headline-sm text-headline-sm font-semibold text-white shadow-md transition-[background-color,transform] hover:bg-primary-hover active:scale-98 cursor-pointer"
+            className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 font-headline-sm text-headline-sm font-semibold text-white shadow-md press-cta select-none hover:bg-primary-hover cursor-pointer"
             onClick={handleApply}
             type="button"
           >
@@ -161,7 +161,7 @@ export function FilterDrawer({
           </div>
           <button
             aria-label="Close filters"
-            className="flex h-9 w-9 shrink-0 aspect-square items-center justify-center rounded-full bg-surface-container-low text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface active:scale-95 cursor-pointer"
+            className="flex h-9 w-9 shrink-0 aspect-square items-center justify-center rounded-full bg-surface-container-low text-on-surface-variant press-icon select-none hover:bg-surface-container hover:text-on-surface cursor-pointer"
             onClick={onClose}
             type="button"
           >
@@ -267,7 +267,7 @@ export function FilterDrawer({
                 <button
                   aria-pressed={isSelected}
                   className={cx(
-                    'h-9 rounded-lg px-3.5 font-label-md text-label-md transition-[background-color,color,transform] active:scale-95 cursor-pointer',
+                    'h-9 rounded-lg px-3.5 font-label-md text-label-md select-none press-chip cursor-pointer',
                     isSelected
                       ? 'bg-primary-fixed font-semibold text-on-primary-fixed'
                       : 'bg-surface-container text-on-surface hover:bg-surface-container-high',
@@ -362,7 +362,7 @@ export function FilterTriggerButton({
     <button
       aria-label={`Open filters${activeCount > 0 ? ` (${activeCount} active)` : ''}`}
       className={cx(
-        'flex h-11 items-center gap-2 rounded-xl bg-surface-container-low px-3.5 font-label-md text-label-md text-on-surface shadow-xs transition-[background-color,transform] hover:bg-surface-container active:scale-95 cursor-pointer',
+        'flex h-11 select-none items-center gap-2 rounded-xl bg-surface-container-low px-3.5 font-label-md text-label-md text-on-surface shadow-xs press-chip hover:bg-surface-container cursor-pointer',
         className,
       )}
       onClick={onClick}

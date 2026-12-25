@@ -10,13 +10,13 @@ import { ProductGridSkeleton } from './product-grid';
 
 export const catalogPillLinkStyle = cx(
   'inline-flex min-h-10 max-w-full shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-full bg-surface-container-low px-4 text-label-md font-semibold text-on-surface pointer-coarse:min-h-11',
-  'transition-[background-color,color,transform] duration-150 ease-maevelle hover:bg-surface-container hover:text-primary active:scale-95 motion-reduce:active:scale-100',
+  'press-chip hover:bg-surface-container hover:text-primary',
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus wrap-anywhere',
 );
 
 export const catalogPrimaryPillLinkStyle = cx(
   'inline-flex min-h-11 max-w-full shrink-0 touch-manipulation items-center justify-center gap-1.5 rounded-full bg-primary px-6 text-label-md font-semibold text-white shadow-xs',
-  'transition-[background-color,transform] duration-150 ease-maevelle hover:bg-primary-hover active:scale-98 motion-reduce:active:scale-100',
+  'press-cta hover:bg-primary-hover',
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus wrap-anywhere',
 );
 

@@ -1,6 +1,7 @@
 import type { ComponentProps } from 'react';
 
 import { cx } from '@/components/ui/classnames';
+import { CheckIcon } from '@/components/ui/icons';
 import { Spinner } from '@/components/ui/spinner';
 
 export type ButtonVariant =
@@ -18,23 +19,23 @@ export type ButtonSize = 'sm' | 'md' | 'lg';
 
 const variants: Record<ButtonVariant, string> = {
   primary:
-    'border-primary bg-primary text-white hover:border-primary-hover hover:bg-primary-hover active:border-primary-active active:bg-primary-active shadow-xs',
+    'border-primary bg-primary text-white hover:border-primary-hover hover:bg-primary-hover pressed:border-primary-active pressed:bg-primary-active shadow-xs',
   'primary-cta':
-    'border-primary-container bg-primary-container text-white hover:border-primary hover:bg-primary active:border-primary-active active:bg-primary-active shadow-sm',
+    'border-primary-container bg-primary-container text-white hover:border-primary hover:bg-primary pressed:border-primary-active pressed:bg-primary-active shadow-sm',
   secondary:
-    'border-transparent bg-secondary-fixed text-on-secondary-fixed hover:bg-secondary-fixed-dim active:bg-secondary-fixed-dim font-bold shadow-xs',
+    'border-transparent bg-secondary-fixed text-on-secondary-fixed hover:bg-secondary-fixed-dim pressed:bg-secondary-fixed-dim font-bold shadow-xs',
   tonal:
-    'border-transparent bg-surface-container-low text-primary hover:bg-surface-container active:bg-surface-container-high',
+    'border-transparent bg-surface-container-low text-primary hover:bg-surface-container pressed:bg-surface-container-high',
   express:
-    'border-transparent bg-secondary-fixed text-on-secondary-fixed hover:bg-secondary-fixed-dim active:bg-secondary-fixed-dim font-bold shadow-xs',
+    'border-transparent bg-secondary-fixed text-on-secondary-fixed hover:bg-secondary-fixed-dim pressed:bg-secondary-fixed-dim font-bold shadow-xs',
   outline:
-    'border-border-strong bg-surface-container-lowest text-on-surface hover:border-primary hover:bg-primary-subtle hover:text-primary active:bg-surface-container-low',
+    'border-border-strong bg-surface-container-lowest text-on-surface hover:border-primary hover:bg-primary-subtle hover:text-primary pressed:bg-surface-container-low',
   ghost:
-    'border-transparent bg-transparent text-on-surface hover:bg-surface-container-low hover:text-primary active:bg-surface-container',
+    'border-transparent bg-transparent text-on-surface hover:bg-surface-container-low hover:text-primary pressed:bg-surface-container',
   danger:
-    'border-transparent bg-error-container text-on-error-container hover:bg-error-container/80 active:bg-error-container/90 font-semibold',
+    'border-transparent bg-error-container text-on-error-container hover:bg-error-container/80 pressed:bg-error-container/90 font-semibold',
   destructive:
-    'border-transparent bg-error-container text-on-error-container hover:bg-error-container/80 active:bg-error-container/90 font-semibold',
+    'border-transparent bg-error-container text-on-error-container hover:bg-error-container/80 pressed:bg-error-container/90 font-semibold',
 };
 
 const sizes: Record<ButtonSize, string> = {
@@ -44,6 +45,9 @@ const sizes: Record<ButtonSize, string> = {
 };
 
 export type ButtonProps = ComponentProps<'button'> & {
+  /** Brief calm success state rendered inside the locked button bounds (zero CLS). */
+  confirmed?: boolean;
+  confirmedLabel?: string;
   fullWidth?: boolean;
   loading?: boolean;
   loadingLabel?: string;
@@ -54,6 +58,8 @@ export type ButtonProps = ComponentProps<'button'> & {
 export function Button({
   children,
   className,
+  confirmed = false,
+  confirmedLabel = 'Done',
   disabled,
   fullWidth = false,
   loading = false,
@@ -63,13 +69,13 @@ export function Button({
   variant = 'primary',
   ...props
 }: ButtonProps) {
+  const showOverlay = loading || confirmed;
   return (
     <button
       aria-busy={loading || undefined}
       className={cx(
-        'inline-flex shrink-0 touch-manipulation items-center justify-center gap-2 border font-semibold no-underline',
-        'transition-[background-color,border-color,color,transform,box-shadow] duration-150 ease-maevelle active:scale-98',
-        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-55 disabled:active:scale-100',
+        'relative inline-flex shrink-0 touch-manipulation select-none items-center justify-center gap-2 border font-semibold no-underline press-cta',
+        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-55',
         fullWidth && 'w-full',
         variants[variant],
         sizes[size],
@@ -79,8 +85,28 @@ export function Button({
       type={type}
       {...props}
     >
-      {loading ? <Spinner label={loadingLabel} size="sm" /> : null}
-      {children}
+      {showOverlay ? (
+        <>
+          <span aria-hidden="true" className="invisible inline-flex items-center justify-center gap-2">
+            {children}
+          </span>
+          {loading ? (
+            <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <Spinner label={loadingLabel} size="sm" />
+            </span>
+          ) : (
+            <span
+              className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1.5"
+              role="status"
+            >
+              <CheckIcon aria-hidden="true" size={16} strokeWidth="2.5" />
+              <span className="truncate">{confirmedLabel}</span>
+            </span>
+          )}
+        </>
+      ) : (
+        children
+      )}
     </button>
   );
 }

@@ -99,10 +99,13 @@ Glass is allowed only for sticky global chrome, a sticky mobile purchase bar, or
 
 - Fast: 120 ms; normal: 180 ms; surface: 260 ms; easing: `ease-maevelle` (`cubic-bezier(0.2, 0, 0, 1)`).
 - Animate opacity and transform when possible. Color/border transitions are acceptable for controls. Never use `transition-all`.
+- Native-app tap feedback uses a two-layer system:
+  - **Layer A (Immediate press):** `TouchPressObserver` (`components/ui/touch-press-observer.tsx`) drives quick-tap-reliable, scroll-safe `data-pressed="true"` states (`8px` touch-scroll cancel, `95ms` minimum visible hold), paired with asymmetric `@utility` classes in `styles/theme.css` (`45ms` press-in, `170–200ms` ease-out release): `press-cta`, `press-icon`, `press-chip`, `press-link`, `press-row`, and `press-card` (`data-press-media`). Reduced motion swaps scale for subtle opacity/tonal cues rather than leaving taps dead.
+  - **Layer B (Action & navigation):** `Button` locks width/height during `loading` and optional `confirmed` states (zero CLS); `NavigationProgress` wraps `ActivityBar` with a `135ms` debounce and `data-nav-pending="true"` link dimming; `StorefrontToastViewport` clears `--storefront-bottom-clearance`. See `.agents/rules/storefront-interactions.md`.
 - Base CSS reduces animations and transitions under `prefers-reduced-motion` without removing state communication.
 - Default important controls are 48 px high/effective size. `Button size="sm"` is 40 px and is limited to dense secondary desktop contexts; mobile conversion actions use `md` or `lg`.
 - Hover enhances but never carries meaning. Pressed, selected, disabled, loading, error, and focus states remain independently visible.
-- One focus-visible system uses the berry focus ring with a 3 px offset. Do not remove it without an equivalent visible replacement.
+- One focus-visible system uses the berry focus ring with a 3 px offset (or `-outline-offset-2` inside `overflow-hidden` containers). Do not remove it without an equivalent visible replacement.
 
 ## Foundational component contract
 

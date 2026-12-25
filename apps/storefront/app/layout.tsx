@@ -2,8 +2,10 @@ import type { Metadata, Viewport } from 'next';
 import { Noto_Sans_Bengali, Playfair_Display, Plus_Jakarta_Sans } from 'next/font/google';
 
 import './globals.css';
+import { NavigationProgress } from '@/components/navigation/navigation-progress';
 import { StorefrontToastViewport } from '@/components/ui/storefront-toast-viewport';
 import { SkipLink } from '@/components/ui/skip-link';
+import { TouchPressObserver } from '@/components/ui/touch-press-observer';
 import { GlobalCartFeedback } from '@/features/cart/components/cart-feedback';
 import { StorefrontQueryProvider } from '@/lib/query/provider';
 import { storefrontPublicBaseUrl } from '@/lib/env/storefront';
@@ -55,6 +57,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         suppressHydrationWarning
       >
         <SkipLink>Skip to content</SkipLink>
+        <TouchPressObserver />
+        <NavigationProgress />
         <StorefrontQueryProvider>
           <GlobalCartFeedback />
           {children}

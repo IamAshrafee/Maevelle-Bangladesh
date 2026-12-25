@@ -102,7 +102,7 @@ function MessageScrollerButton({
       {...props}
     >
       {children ?? (
-        <span className="flex min-h-9 items-center gap-1.5 rounded-full bg-inverse-surface px-3.5 text-label-sm font-semibold text-inverse-on-surface shadow-floating transition-transform duration-150 hover:scale-105 active:scale-98">
+        <span className="flex min-h-9 items-center gap-1.5 rounded-full bg-inverse-surface px-3.5 text-label-sm font-semibold text-inverse-on-surface shadow-floating press-cta hover:scale-105 motion-reduce:hover:scale-100">
           <ChevronDownIcon size={16} />
           <span>Scroll to latest</span>
         </span>

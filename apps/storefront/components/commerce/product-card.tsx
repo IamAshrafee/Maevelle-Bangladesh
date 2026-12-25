@@ -6,7 +6,8 @@ import { useRouter } from 'next/navigation';
 
 import { cx } from '@/components/ui/classnames';
 import { LinkPending } from '@/components/ui/link-pending';
-import { BellIcon, BoltIcon, ShoppingBagIcon, StarIcon } from '@/components/ui/icons';
+import { BellIcon, BoltIcon, CheckIcon, ShoppingBagIcon, StarIcon } from '@/components/ui/icons';
+import { Spinner } from '@/components/ui/spinner';
 import { Money } from '@/components/commerce/price';
 import { WishlistButton } from '@/components/commerce/wishlist-button';
 import { stripMediaVersion, stripMediaVersionFromSrcSet } from '@/lib/media/url';
@@ -184,12 +185,15 @@ export function ProductCard({
   const saved = onWishlistToggle ? callbackWishlist : wishlistState.saved;
   const wishlistPending = !onWishlistToggle && wishlistState.pending;
   const [selectedFinishIdx, setSelectedFinishIdx] = useState(0);
+  const [quickAddState, setQuickAddState] = useState<'idle' | 'pending' | 'added'>('idle');
   const [failedImage, setFailedImage] = useState<string>();
   const [fallbackImage, setFallbackImage] = useState<Record<string, string>>({});
   const [alternateRequested, setAlternateRequested] = useState(false);
   const [readyAlternate, setReadyAlternate] = useState<string>();
   const prefetchedHref = useRef<string | undefined>(undefined);
   const hoverPrefetchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const quickAddTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const mountedRef = useRef(true);
 
   const cancelHoverPrefetch = () => {
     if (hoverPrefetchTimer.current !== undefined) {
@@ -198,7 +202,27 @@ export function ProductCard({
     }
   };
 
-  useEffect(() => cancelHoverPrefetch, []);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      cancelHoverPrefetch();
+      if (quickAddTimer.current !== undefined) {
+        clearTimeout(quickAddTimer.current);
+        quickAddTimer.current = undefined;
+      }
+    };
+  }, []);
+
+  const flashQuickAdded = () => {
+    if (!mountedRef.current) return;
+    if (quickAddTimer.current !== undefined) clearTimeout(quickAddTimer.current);
+    setQuickAddState('added');
+    quickAddTimer.current = setTimeout(() => {
+      quickAddTimer.current = undefined;
+      if (mountedRef.current) setQuickAddState('idle');
+    }, 1400);
+  };
 
   const prefetchProduct = () => {
     cancelHoverPrefetch();
@@ -263,10 +287,11 @@ export function ProductCard({
     <article
       aria-label={title}
       className={cx(
-        'group relative flex min-w-0 flex-col cursor-pointer',
+        'group relative flex min-w-0 flex-col cursor-pointer press-card',
         isSoldOut && 'opacity-90',
         className,
       )}
+      data-pressable=""
       data-product-id={id}
       onClick={handleCardClick}
       onFocus={prefetchProduct}
@@ -280,12 +305,15 @@ export function ProductCard({
       onPointerLeave={cancelHoverPrefetch}
     >
       {/* 3:4 Aspect Ratio Hero Container */}
-      <div className="relative w-full aspect-[3/4] rounded-xl overflow-hidden bg-surface-container-low">
+      <div
+        className="relative w-full aspect-[3/4] rounded-xl overflow-hidden bg-surface-container-low"
+        data-press-media=""
+      >
         {href ? (
           <Link
             aria-label={`View ${title}`}
             aria-hidden="true"
-            className="absolute inset-0 z-[1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            className="absolute inset-0 z-[1] rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             href={href}
             prefetch={false}
             tabIndex={-1}
@@ -364,7 +392,7 @@ export function ProductCard({
           <div className="absolute top-2.5 right-2.5 z-10">
             <WishlistButton
               active={saved}
-              className="shadow-sm active:scale-90"
+              className="shadow-sm"
               disabled={saved === null || wishlistPending}
               pending={wishlistPending}
               onToggle={handleWishlistToggle}
@@ -410,7 +438,7 @@ export function ProductCard({
             </span>
             {onNotifyMe ? (
               <button
-                className="pointer-events-auto mt-2 text-[11px] font-label-sm font-semibold text-on-primary bg-primary/95 px-3 py-1.5 rounded-lg active:scale-95 hover:bg-primary transition-[background-color,transform] duration-150 flex items-center gap-1.5 shadow-sm"
+                className="pointer-events-auto mt-2 text-[11px] font-label-sm font-semibold text-on-primary bg-primary/95 px-3 py-1.5 rounded-lg press-chip select-none hover:bg-primary flex items-center gap-1.5 shadow-sm"
                 onClick={(e) => {
                   e.stopPropagation();
                   onNotifyMe?.();
@@ -438,24 +466,34 @@ export function ProductCard({
             )}
           >
             <button
-              className="flex size-full items-center justify-center gap-1.5"
+              aria-busy={quickAddState === 'pending' || undefined}
+              className="relative flex size-full select-none items-center justify-center gap-1.5 rounded-lg press-cta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-wait"
+              disabled={quickAddState === 'pending'}
               onClick={(e) => {
                 e.stopPropagation();
+                if (quickAddState === 'pending') return;
                 const btn = e.currentTarget;
                 const sourceRect = captureSourceRect(btn);
                 bounceControl(btn);
                 const result = onAddToCart();
                 const flyOptions = currentImage ? { imageUrl: currentImage } : undefined;
                 if (result && typeof (result as Promise<unknown>).then === 'function') {
+                  setQuickAddState('pending');
                   const endAnchoredScope = beginAnchoredErrorScope();
                   void (result as Promise<boolean | void>).then(
                     (outcome) => {
                       endAnchoredScope();
-                      if (outcome !== false && !flyDotToTarget('bag', sourceRect, flyOptions)) {
-                        notifyBagAdded();
+                      if (outcome !== false) {
+                        flashQuickAdded();
+                        if (!flyDotToTarget('bag', sourceRect, flyOptions)) {
+                          notifyBagAdded();
+                        }
+                      } else if (mountedRef.current) {
+                        setQuickAddState('idle');
                       }
                     },
                     (error: unknown) => {
+                      if (mountedRef.current) setQuickAddState('idle');
                       const issue = cartIssue(error, Date.now(), true);
                       if (isTransientCartIssue(issue)) {
                         showButtonBubble(btn, issue.message, { tone: 'danger' });
@@ -463,14 +501,38 @@ export function ProductCard({
                       endAnchoredScope();
                     },
                   );
-                } else if (result !== false && !flyDotToTarget('bag', sourceRect, flyOptions)) {
-                  notifyBagAdded();
+                } else if (result !== false) {
+                  flashQuickAdded();
+                  if (!flyDotToTarget('bag', sourceRect, flyOptions)) {
+                    notifyBagAdded();
+                  }
                 }
               }}
               type="button"
             >
-              <ShoppingBagIcon size={14} />
-              <span>Quick Add to Bag</span>
+              <span
+                aria-hidden={quickAddState !== 'idle' || undefined}
+                className={cx(
+                  'inline-flex items-center justify-center gap-1.5',
+                  quickAddState !== 'idle' && 'invisible',
+                )}
+              >
+                <ShoppingBagIcon size={14} />
+                <span>Quick Add to Bag</span>
+              </span>
+              {quickAddState === 'pending' ? (
+                <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                  <Spinner label={`Adding ${title} to bag…`} size="xs" />
+                </span>
+              ) : quickAddState === 'added' ? (
+                <span
+                  className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1"
+                  role="status"
+                >
+                  <CheckIcon aria-hidden="true" size={14} strokeWidth="2.5" />
+                  <span>Added</span>
+                </span>
+              ) : null}
             </button>
           </div>
         ) : null}
@@ -489,7 +551,7 @@ export function ProductCard({
                   <button
                     aria-label={finish.name}
                     className={cx(
-                      'size-2.5 rounded-full transition-[transform,box-shadow] duration-150',
+                      'size-2.5 rounded-full press-chip select-none',
                       'shadow-[0_0_0_1px_rgba(0,0,0,0.12)]',
                       selectedFinishIdx === idx
                         ? 'ring-1 ring-primary/60 ring-offset-1 scale-110'
@@ -628,7 +690,7 @@ export function ProductCard({
         {/* Optional Mobile Persistent Button (Legacy / Specimen Support) */}
         {showAddButton && !isSoldOut && onAddToCart ? (
           <button
-            className="mt-3 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-primary text-label-md font-semibold text-white shadow-xs transition-[background-color,transform] duration-150 ease-maevelle active:scale-98 hover:bg-primary-hover"
+            className="mt-3 flex h-10 w-full select-none items-center justify-center gap-1.5 rounded-xl bg-primary text-label-md font-semibold text-white shadow-xs press-cta hover:bg-primary-hover"
             onClick={(e) => {
               e.stopPropagation();
               onAddToCart();

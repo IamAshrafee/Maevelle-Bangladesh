@@ -213,7 +213,7 @@ export function ChatPanel({
           </div>
           <button
             aria-label="Close chat"
-            className="grid size-10 shrink-0 place-items-center rounded-full text-on-primary/90 transition-[background-color,color,transform] duration-150 hover:bg-white/15 hover:text-on-primary active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            className="grid size-10 shrink-0 select-none place-items-center rounded-full text-on-primary/90 press-icon hover:bg-white/15 hover:text-on-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             onClick={onClose}
             type="button"
           >
@@ -326,7 +326,7 @@ export function ChatPanel({
                       <div className="flex flex-wrap gap-2">
                         {starters.map((starter) => (
                           <button
-                            className="min-h-9 rounded-full border border-border/80 bg-surface-container-lowest px-3.5 py-2 font-sans text-body-sm font-medium leading-none text-on-surface shadow-xs transition-[background-color,border-color,color,transform] duration-150 ease-maevelle hover:border-primary/45 hover:bg-primary-subtle/60 hover:text-primary active:scale-98 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                            className="min-h-9 select-none rounded-full border border-border/80 bg-surface-container-lowest px-3.5 py-2 font-sans text-body-sm font-medium leading-none text-on-surface shadow-xs press-cta hover:border-primary/45 hover:bg-primary-subtle/60 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                             key={starter.label}
                             onClick={() => {
                               seedIdRef.current += 1;

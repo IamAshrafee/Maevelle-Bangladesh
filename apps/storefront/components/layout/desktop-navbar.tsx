@@ -572,7 +572,7 @@ export function DesktopNavbar({
                   {searchQuery && (
                     <button
                       aria-label="Clear search query"
-                      className="flex h-6 w-6 items-center justify-center rounded-full text-on-surface-variant hover:text-primary hover:bg-surface-container active:scale-90 transition-all duration-150 cursor-pointer mr-0.5 animate-in zoom-in-75 fade-in-0"
+                      className="flex h-6 w-6 items-center justify-center rounded-full text-on-surface-variant hover:text-primary hover:bg-surface-container press-icon select-none cursor-pointer mr-0.5 animate-in zoom-in-75 fade-in-0"
                       onClick={() => {
                         setSearchQuery('');
                         searchInputRef.current?.focus();
@@ -588,7 +588,7 @@ export function DesktopNavbar({
                   </kbd>
                   <button
                     aria-label="Submit search"
-                    className="flex h-7 items-center justify-center rounded-full bg-primary px-3 text-[11px] font-semibold text-white transition-[background-color,transform] hover:bg-primary-hover active:scale-95 cursor-pointer shadow-xs"
+                    className="flex h-7 items-center justify-center rounded-full bg-primary px-3 text-[11px] font-semibold text-white press-chip select-none hover:bg-primary-hover cursor-pointer shadow-xs"
                     type="submit"
                   >
                     Search
@@ -619,7 +619,7 @@ export function DesktopNavbar({
               <Link
                 aria-label={wishlistLabel}
                 data-wishlist-target=""
-                className="group relative flex items-center gap-2 rounded-xl px-3 py-2 text-on-surface transition-[background-color,color] hover:bg-surface-container-low hover:text-primary cursor-pointer select-none"
+                className="group relative flex items-center gap-2 rounded-xl px-3 py-2 text-on-surface press-chip hover:bg-surface-container-low hover:text-primary cursor-pointer select-none"
                 href="/wishlist"
               >
                 <div className="relative">
@@ -641,7 +641,7 @@ export function DesktopNavbar({
                   aria-label={cartLabel}
                   data-shopping-bag-trigger
                   aria-haspopup="dialog"
-                  className="group relative flex items-center gap-2 rounded-xl bg-surface-container-low px-3.5 py-2 text-on-surface transition-[background-color,color] hover:bg-surface-container hover:text-primary active:scale-98 cursor-pointer select-none"
+                  className="group relative flex items-center gap-2 rounded-xl bg-surface-container-low px-3.5 py-2 text-on-surface press-cta hover:bg-surface-container hover:text-primary cursor-pointer select-none"
                   onClick={onOpenCart}
                   onFocus={onPrepareCart}
                   onPointerEnter={onPrepareCart}
@@ -666,7 +666,7 @@ export function DesktopNavbar({
                 <Link
                   aria-label={cartLabel}
                   data-shopping-bag-trigger
-                  className="group relative flex items-center gap-2 rounded-xl bg-surface-container-low px-3.5 py-2 text-on-surface transition-[background-color,color] hover:bg-surface-container hover:text-primary active:scale-98 cursor-pointer select-none"
+                  className="group relative flex items-center gap-2 rounded-xl bg-surface-container-low px-3.5 py-2 text-on-surface press-cta hover:bg-surface-container hover:text-primary cursor-pointer select-none"
                   href="/cart"
                 >
                   <div className="relative">
@@ -727,7 +727,7 @@ export function DesktopNavbar({
                     <Link
                       aria-expanded={hasDropdown ? isOpen : undefined}
                       aria-current={pathname === item.path ? 'page' : undefined}
-                      className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-label-md text-[13px] font-medium transition-[background-color,color] ${
+                      className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-label-md text-[13px] font-medium press-chip select-none ${
                         isOpen
                           ? 'bg-primary-fixed/25 text-primary font-semibold'
                           : isCurrent
@@ -787,7 +787,7 @@ export function DesktopNavbar({
                 <Link
                   aria-label={wishlistLabel}
                   data-wishlist-target=""
-                  className="group relative flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-on-surface transition-[background-color,color] hover:bg-surface-container-low hover:text-primary cursor-pointer select-none"
+                  className="group relative flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-on-surface press-chip hover:bg-surface-container-low hover:text-primary cursor-pointer select-none"
                   href="/wishlist"
                 >
                   <div className="relative">
@@ -809,7 +809,7 @@ export function DesktopNavbar({
                     aria-label={cartLabel}
                     data-shopping-bag-trigger
                     aria-haspopup="dialog"
-                    className="group relative flex items-center gap-1.5 rounded-lg bg-surface-container-low px-3 py-1.5 text-on-surface transition-[background-color,color] hover:bg-surface-container hover:text-primary active:scale-98 cursor-pointer select-none"
+                    className="group relative flex items-center gap-1.5 rounded-lg bg-surface-container-low px-3 py-1.5 text-on-surface press-cta hover:bg-surface-container hover:text-primary cursor-pointer select-none"
                     onClick={onOpenCart}
                     onFocus={onPrepareCart}
                     onPointerEnter={onPrepareCart}
@@ -834,7 +834,7 @@ export function DesktopNavbar({
                   <Link
                     aria-label={cartLabel}
                     data-shopping-bag-trigger
-                    className="group relative flex items-center gap-1.5 rounded-lg bg-surface-container-low px-3 py-1.5 text-on-surface transition-[background-color,color] hover:bg-surface-container hover:text-primary active:scale-98 cursor-pointer select-none"
+                    className="group relative flex items-center gap-1.5 rounded-lg bg-surface-container-low px-3 py-1.5 text-on-surface press-cta hover:bg-surface-container hover:text-primary cursor-pointer select-none"
                     href="/cart"
                   >
                     <div className="relative">
@@ -953,7 +953,7 @@ export function DesktopNavbar({
                     {MEGA_MENUS[activeMenu].featured.tag}
                   </span>
                   <Link
-                    className="group block overflow-hidden rounded-2xl bg-surface-container-low p-3 transition-[box-shadow,transform] hover:shadow-md active:scale-98"
+                    className="group block overflow-hidden rounded-2xl bg-surface-container-low p-3 press-cta hover:shadow-md"
                     href={MEGA_MENUS[activeMenu].featured.path}
                     onClick={() => setActiveMenu(null)}
                   >

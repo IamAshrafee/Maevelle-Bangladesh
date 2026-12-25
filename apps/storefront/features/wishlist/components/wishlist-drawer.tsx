@@ -34,7 +34,7 @@ export function WishlistDrawer({ isOpen, onClose }: { isOpen: boolean; onClose: 
     isUnavailable ? undefined : displayCount && displayCount > 0 ? (
       <div className="flex items-center gap-2.5">
         <Link
-          className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full bg-primary px-5 text-label-md font-semibold text-white transition-[background-color,transform] duration-150 ease-maevelle hover:bg-primary-hover active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          className="inline-flex min-h-11 flex-1 select-none items-center justify-center rounded-full bg-primary px-5 text-label-md font-semibold text-white press-cta hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
           href="/wishlist"
           onClick={onClose}
           prefetch={false}
@@ -42,7 +42,7 @@ export function WishlistDrawer({ isOpen, onClose }: { isOpen: boolean; onClose: 
           Open full Wishlist
         </Link>
         <Link
-          className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-full bg-surface-container-low px-4 text-label-md font-semibold text-on-surface transition-[background-color,color,transform] duration-150 ease-maevelle hover:bg-surface-container hover:text-primary active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          className="inline-flex min-h-11 shrink-0 select-none items-center justify-center gap-1.5 rounded-full bg-surface-container-low px-4 text-label-md font-semibold text-on-surface press-cta hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
           href="/wishlist?share=1"
           onClick={onClose}
           prefetch={false}
@@ -53,7 +53,7 @@ export function WishlistDrawer({ isOpen, onClose }: { isOpen: boolean; onClose: 
       </div>
     ) : (
       <Link
-        className="inline-flex min-h-11 w-full items-center justify-center rounded-full bg-primary px-5 text-label-md font-semibold text-white transition-[background-color,transform] duration-150 ease-maevelle hover:bg-primary-hover active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        className="inline-flex min-h-11 w-full select-none items-center justify-center rounded-full bg-primary px-5 text-label-md font-semibold text-white press-cta hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         href="/shop"
         onClick={onClose}
         prefetch={false}

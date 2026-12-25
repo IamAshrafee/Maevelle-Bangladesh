@@ -190,7 +190,7 @@ export function OrderTrackActiveConsignment({
 
                     <a
                       aria-label={`Call Rider ${step.riderInfo.name}`}
-                      className="size-8 rounded-full bg-primary text-on-primary flex items-center justify-center hover:bg-primary-hover active:scale-95 transition-all shadow-xs shrink-0"
+                      className="size-8 rounded-full bg-primary text-on-primary flex items-center justify-center hover:bg-primary-hover press-icon select-none shadow-xs shrink-0"
                       href={`tel:${step.riderInfo.phone.replace(/[^0-9]/g, '')}`}
                     >
                       <PhoneIcon size={15} />

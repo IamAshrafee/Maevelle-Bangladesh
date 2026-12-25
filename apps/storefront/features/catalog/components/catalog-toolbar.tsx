@@ -157,7 +157,7 @@ export function CatalogToolbar({
             aria-label={`Open filters${filterCount > 0 ? ` (${filterCount} active)` : ''}`}
             className={cx(
               'inline-flex min-h-10 shrink-0 cursor-pointer touch-manipulation items-center gap-1.5 rounded-full bg-surface-container-low px-3.5 text-label-md font-semibold text-on-surface sm:gap-2 sm:px-4 pointer-coarse:min-h-11',
-              'transition-[background-color,color,transform] duration-150 ease-maevelle hover:bg-surface-container active:scale-95 motion-reduce:active:scale-100',
+              'press-chip hover:bg-surface-container',
               'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
               pending && 'cursor-wait opacity-60',
             )}

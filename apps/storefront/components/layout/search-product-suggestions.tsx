@@ -90,7 +90,7 @@ function ProductSuggestionList({ organizationId, term, onNavigate }: ProductSugg
               onFocus={() => router.prefetch(href)}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => onNavigate?.()}
-              className="group flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-body-md font-medium text-on-surface transition-colors duration-150 hover:bg-surface-container-low hover:text-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+              className="group flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-body-md font-medium text-on-surface press-row hover:bg-surface-container-low hover:text-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
             >
               <SearchIcon
                 aria-hidden="true"

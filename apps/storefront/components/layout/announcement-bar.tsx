@@ -15,7 +15,7 @@ type AnnouncementBarProps = {
 };
 
 const buttonClass =
-  'inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded hover:bg-white/15';
+  'inline-flex min-h-11 min-w-11 cursor-pointer select-none items-center justify-center rounded-full press-icon hover:bg-white/15 active:bg-white/20';
 const rotationIntervalMs = 6500;
 
 export function AnnouncementBar({
@@ -105,7 +105,7 @@ export function AnnouncementBar({
                       {' '}
                       <Link
                         href={link.href}
-                        className="inline-flex min-h-6 items-center underline underline-offset-2"
+                        className="inline-flex min-h-6 items-center rounded-sm underline underline-offset-2 press-link focus-visible:outline-offset-2"
                       >
                         {link.label}
                       </Link>

@@ -24,6 +24,7 @@ import { SizeGuideDialog } from '@/components/size-guide-dialog';
 import { StarIcon } from '@/components/ui/icons';
 import { Breadcrumb, type BreadcrumbItemDef } from '@/components/ui/breadcrumb';
 import { cx } from '@/components/ui/classnames';
+import { Spinner } from '@/components/ui/spinner';
 import { ChatProductContext } from '@/features/chat/page-context';
 import { publicMediaPath } from '@/lib/media/url';
 import { PdpGallery } from './pdp-gallery';
@@ -388,6 +389,7 @@ export function PdpView({
             <button
               type="button"
               id="pdp-mobile-inline-add-to-cart"
+              aria-busy={busy || undefined}
               disabled={
                 busy ||
                 unselectedAxes.length > 0 ||
@@ -396,28 +398,31 @@ export function PdpView({
               }
               onClick={(e) => void handleAddToCartClick(e.currentTarget)}
               className={cx(
-                'flex-1 h-12 rounded-full flex items-center justify-center px-4 font-semibold text-[13.5px] transition-[background-color,transform] duration-150 active:scale-[0.98] border-0 shadow-xs cursor-pointer',
+                'relative flex-1 h-12 rounded-full flex select-none items-center justify-center px-4 font-semibold text-[13.5px] press-cta border-0 shadow-xs cursor-pointer',
                 unselectedAxes.length === 0 &&
                   selectedVariant?.available &&
                   selectedVariant.price &&
                   !busy
-                  ? 'bg-[#9e2a4b] hover:bg-[#8b2340] text-white'
-                  : 'bg-[#9e2a4b]/60 text-white/80 cursor-not-allowed',
+                  ? 'bg-primary-container hover:bg-primary text-white'
+                  : 'bg-primary-container/60 text-white/85 cursor-not-allowed',
               )}
             >
-              <span>
-                {busy
-                  ? 'Please wait…'
-                  : justAdded || cartMessage?.includes('Added') || actionFeedback?.includes('Added')
-                    ? 'Added ✓'
-                    : unselectedAxes.length > 0
-                      ? `Select ${unselectedAxes[0]?.name ?? 'Option'}`
-                      : !selectedVariant?.available
-                        ? 'Selection unavailable'
-                        : !selectedVariant.price
-                          ? 'Price unavailable'
-                          : 'Add to Bag'}
+              <span className={cx(busy && 'invisible')}>
+                {justAdded || cartMessage?.includes('Added') || actionFeedback?.includes('Added')
+                  ? 'Added ✓'
+                  : unselectedAxes.length > 0
+                    ? `Select ${unselectedAxes[0]?.name ?? 'Option'}`
+                    : !selectedVariant?.available
+                      ? 'Selection unavailable'
+                      : !selectedVariant.price
+                        ? 'Price unavailable'
+                        : 'Add to Bag'}
               </span>
+              {busy ? (
+                <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                  <Spinner label="Adding to bag…" size="sm" variant="white" />
+                </span>
+              ) : null}
             </button>
           </div>
 
@@ -605,6 +610,7 @@ export function PdpView({
                     <button
                       type="button"
                       id="pdp-desktop-add-to-cart"
+                      aria-busy={busy || undefined}
                       disabled={
                         busy ||
                         unselectedAxes.length > 0 ||
@@ -613,30 +619,33 @@ export function PdpView({
                       }
                       onClick={(e) => void handleAddToCartClick(e.currentTarget)}
                       className={cx(
-                        'flex-1 h-12 rounded-full flex items-center justify-center px-4 font-semibold text-[14px] transition-[background-color,transform] duration-150 active:scale-[0.98] border-0 shadow-xs cursor-pointer',
+                        'relative flex-1 h-12 rounded-full flex select-none items-center justify-center px-4 font-semibold text-[14px] press-cta border-0 shadow-xs cursor-pointer',
                         unselectedAxes.length === 0 &&
                           selectedVariant?.available &&
                           selectedVariant.price &&
                           !busy
-                          ? 'bg-[#9e2a4b] hover:bg-[#8b2340] text-white'
-                          : 'bg-[#9e2a4b]/60 text-white/80 cursor-not-allowed',
+                          ? 'bg-primary-container hover:bg-primary text-white'
+                          : 'bg-primary-container/60 text-white/85 cursor-not-allowed',
                       )}
                     >
-                      <span>
-                        {busy
-                          ? 'Please wait…'
-                          : justAdded ||
-                              cartMessage?.includes('Added') ||
-                              actionFeedback?.includes('Added')
-                            ? 'Added ✓'
-                            : unselectedAxes.length > 0
-                              ? `Select ${unselectedAxes[0]?.name ?? 'Option'}`
-                              : !selectedVariant?.available
-                                ? 'Selection unavailable'
-                                : !selectedVariant.price
-                                  ? 'Price unavailable'
-                                  : 'Add to Bag'}
+                      <span className={cx(busy && 'invisible')}>
+                        {justAdded ||
+                        cartMessage?.includes('Added') ||
+                        actionFeedback?.includes('Added')
+                          ? 'Added ✓'
+                          : unselectedAxes.length > 0
+                            ? `Select ${unselectedAxes[0]?.name ?? 'Option'}`
+                            : !selectedVariant?.available
+                              ? 'Selection unavailable'
+                              : !selectedVariant.price
+                                ? 'Price unavailable'
+                                : 'Add to Bag'}
                       </span>
+                      {busy ? (
+                        <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                          <Spinner label="Adding to bag…" size="sm" variant="white" />
+                        </span>
+                      ) : null}
                     </button>
                   </div>
 

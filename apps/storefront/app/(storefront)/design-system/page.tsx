@@ -139,7 +139,7 @@ export default function StorefrontDesignSystemPage() {
       {toastMessage && (
         <div
           aria-live="polite"
-          className="fixed top-20 left-4 right-4 z-50 mx-auto flex max-w-sm items-center justify-between gap-3 rounded-xl bg-inverse-surface p-3.5 text-inverse-on-surface shadow-2xl transition-all"
+          className="fixed top-20 left-4 right-4 z-50 mx-auto flex max-w-sm items-center justify-between gap-3 rounded-xl bg-inverse-surface p-3.5 text-inverse-on-surface shadow-2xl transition-[opacity,transform] duration-150"
         >
           <div className="flex items-center gap-2.5">
             <span className="text-primary-fixed">
@@ -292,7 +292,7 @@ export default function StorefrontDesignSystemPage() {
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             {/* Primary CTA */}
             <button
-              className="flex w-full items-center justify-between rounded-xl bg-surface-container-lowest p-3 text-left shadow-xs transition-all active:scale-98 hover:shadow-sm"
+              className="flex w-full items-center justify-between rounded-xl bg-surface-container-lowest p-3 text-left shadow-xs press-cta hover:shadow-sm"
               onClick={() => copyToken('Primary CTA', '#9E2A4B')}
               type="button"
             >
@@ -319,7 +319,7 @@ export default function StorefrontDesignSystemPage() {
 
             {/* Primary Pressed */}
             <button
-              className="flex w-full items-center justify-between rounded-xl bg-surface-container-lowest p-3 text-left shadow-xs transition-all active:scale-98 hover:shadow-sm"
+              className="flex w-full items-center justify-between rounded-xl bg-surface-container-lowest p-3 text-left shadow-xs press-cta hover:shadow-sm"
               onClick={() => copyToken('Primary Pressed', '#7E0E35')}
               type="button"
             >
@@ -346,7 +346,7 @@ export default function StorefrontDesignSystemPage() {
 
             {/* Secondary Accent */}
             <button
-              className="flex w-full items-center justify-between rounded-xl bg-surface-container-lowest p-3 text-left shadow-xs transition-all active:scale-98 hover:shadow-sm"
+              className="flex w-full items-center justify-between rounded-xl bg-surface-container-lowest p-3 text-left shadow-xs press-cta hover:shadow-sm"
               onClick={() => copyToken('Secondary Accent', '#A63359')}
               type="button"
             >
@@ -371,7 +371,7 @@ export default function StorefrontDesignSystemPage() {
 
             {/* Surface Alabaster */}
             <button
-              className="flex w-full items-center justify-between rounded-xl bg-surface-container-lowest p-3 text-left shadow-xs transition-all active:scale-98 hover:shadow-sm"
+              className="flex w-full items-center justify-between rounded-xl bg-surface-container-lowest p-3 text-left shadow-xs press-cta hover:shadow-sm"
               onClick={() => copyToken('Surface Alabaster', '#FFF8F5')}
               type="button"
             >
@@ -404,7 +404,7 @@ export default function StorefrontDesignSystemPage() {
             </span>
             <div className="grid grid-cols-3 gap-2">
               <button
-                className="flex flex-col items-center rounded-lg bg-surface-container-low p-2 text-center transition-all active:scale-95"
+                className="flex flex-col items-center rounded-lg bg-surface-container-low p-2 text-center press-chip"
                 onClick={() => copyToken('Dhaka Deliv', '#FFD9E0')}
                 type="button"
               >
@@ -416,7 +416,7 @@ export default function StorefrontDesignSystemPage() {
               </button>
 
               <button
-                className="flex flex-col items-center rounded-lg bg-surface-container-low p-2 text-center transition-all active:scale-95"
+                className="flex flex-col items-center rounded-lg bg-surface-container-low p-2 text-center press-chip"
                 onClick={() => copyToken('Flash Deal', '#FFB2BF')}
                 type="button"
               >
@@ -428,7 +428,7 @@ export default function StorefrontDesignSystemPage() {
               </button>
 
               <button
-                className="flex flex-col items-center rounded-lg bg-surface-container-low p-2 text-center transition-all active:scale-95"
+                className="flex flex-col items-center rounded-lg bg-surface-container-low p-2 text-center press-chip"
                 onClick={() => copyToken('Critical Error', '#BA1A1A')}
                 type="button"
               >
@@ -575,7 +575,7 @@ export default function StorefrontDesignSystemPage() {
             </h2>
           </div>
           <p className="text-body-sm text-on-surface-variant">
-            Live states with micro-feedback, tactile tap scaling (active:scale-98), and minimum 48px
+            Live states with micro-feedback, tactile tap scaling (press-cta), and minimum 48px
             hitboxes.
           </p>
 
@@ -1884,6 +1884,44 @@ export default function StorefrontDesignSystemPage() {
                   <span>Launch Motion Spec Bottom Sheet</span>
                 </Button>
               </div>
+              <div className="border-t border-primary/15 pt-3">
+                <p className="mb-2 font-label-sm text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                  Tactile Interaction Tiers (Asymmetric Timing · Quick-Tap &amp; Reduced-Motion Safe)
+                </p>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    className="inline-flex min-h-10 cursor-pointer select-none items-center rounded-xl bg-primary px-4 text-label-md font-semibold text-on-primary press-cta hover:bg-primary-hover"
+                    type="button"
+                  >
+                    press-cta (0.975)
+                  </button>
+                  <button
+                    className="inline-flex min-h-10 cursor-pointer select-none items-center rounded-full bg-surface-container-low px-4 text-label-md font-semibold text-on-surface press-chip hover:bg-surface-container"
+                    type="button"
+                  >
+                    press-chip (0.96)
+                  </button>
+                  <button
+                    aria-label="Test icon press feedback"
+                    className="inline-flex size-10 cursor-pointer select-none items-center justify-center rounded-full bg-surface-container-low text-on-surface press-icon hover:text-primary pressed:bg-surface-container-high"
+                    type="button"
+                  >
+                    <HeartIcon size={18} />
+                  </button>
+                  <button
+                    className="inline-flex min-h-10 cursor-pointer select-none items-center rounded-xl border border-border-subtle bg-surface-container-lowest px-4 text-label-md font-medium text-on-surface press-row hover:bg-surface-container-low"
+                    type="button"
+                  >
+                    press-row (surface wash)
+                  </button>
+                  <a
+                    className="inline-flex min-h-10 cursor-pointer items-center px-2 text-label-md font-semibold text-primary underline underline-offset-4 press-link"
+                    href="#main-content"
+                  >
+                    press-link (opacity)
+                  </a>
+                </div>
+              </div>
             </div>
           </div>
         </section>
@@ -2050,7 +2088,7 @@ export default function StorefrontDesignSystemPage() {
 
           <div className="flex items-center gap-3">
             <Link
-              className="inline-flex items-center gap-2 h-10 px-5 rounded-xl bg-primary text-on-primary font-label-md text-xs font-semibold shadow-xs hover:bg-primary-hover active:scale-98 transition-transform"
+              className="inline-flex items-center gap-2 h-10 px-5 rounded-xl bg-primary text-on-primary font-label-md text-xs font-semibold shadow-xs hover:bg-primary-hover press-cta select-none"
               href="/wishlist"
             >
               <span>Visit Live /wishlist Page</span>
@@ -2197,7 +2235,7 @@ export default function StorefrontDesignSystemPage() {
               keyboard jumps.
             </p>
             <input
-              className="mt-1.5 h-10 w-full rounded-lg border border-border bg-surface px-3 font-body-sm text-sm text-on-surface outline-none focus:border-primary"
+              className="mt-1.5 h-10 w-full rounded-lg border border-border bg-surface px-3 font-body-sm text-sm text-on-surface outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
               placeholder="Type notes here (optional)…"
               type="text"
             />

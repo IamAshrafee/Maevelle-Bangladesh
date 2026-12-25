@@ -11,6 +11,7 @@
     scroll-padding-top: 5rem;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
   }
 
   body {
@@ -73,7 +74,12 @@
   textarea,
   summary {
     touch-action: manipulation;
-    -webkit-tap-highlight-color: rgb(126 14 53 / 12%);
+  }
+
+  button,
+  [role='button'],
+  summary {
+    -webkit-touch-callout: none;
   }
 
   :focus-visible {

@@ -31,9 +31,9 @@ export function StickyCtaBar({
       <div className="mx-auto max-w-lg">
         <button
           className={cx(
-            'flex h-13 w-full items-center justify-between rounded-xl bg-primary px-4 font-headline-sm font-semibold text-white shadow-md',
-            'transition-[background-color,transform] duration-150 ease-maevelle active:scale-98 hover:bg-primary-hover',
-            'disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100',
+            'flex h-13 w-full select-none items-center justify-between rounded-xl bg-primary px-4 font-headline-sm font-semibold text-white shadow-md',
+            'press-cta hover:bg-primary-hover',
+            'disabled:cursor-not-allowed disabled:opacity-60',
           )}
           disabled={disabled || loading}
           onClick={onAction}

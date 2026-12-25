@@ -147,7 +147,7 @@ export function SortDrawer<T extends string = SortOption>({
       footer={
         showReset && effectiveReset !== undefined ? (
           <button
-            className="flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-surface-container-low font-label-md text-label-md font-semibold text-on-surface transition-[background-color,transform] duration-150 ease-maevelle hover:bg-surface-container active:scale-98 motion-reduce:active:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            className="flex min-h-12 w-full cursor-pointer select-none items-center justify-center gap-2 rounded-full bg-surface-container-low font-label-md text-label-md font-semibold text-on-surface press-cta hover:bg-surface-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             onClick={handleReset}
             type="button"
           >
@@ -175,9 +175,9 @@ export function SortDrawer<T extends string = SortOption>({
             <button
               aria-checked={isSelected}
               className={cx(
-                'group flex w-full cursor-pointer items-center justify-between px-4 py-3.5 text-left transition-colors duration-150 ease-maevelle select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus sm:px-6',
+                'group flex w-full cursor-pointer items-center justify-between px-4 py-3.5 text-left select-none press-row focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus sm:px-6',
                 isSelected
-                  ? 'bg-primary-fixed/25 hover:bg-primary-fixed/35'
+                  ? 'bg-primary-fixed/25 hover:bg-primary-fixed/35 active:bg-primary-fixed/45'
                   : 'hover:bg-surface-container-low',
               )}
               key={opt.id}

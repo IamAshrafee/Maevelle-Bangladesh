@@ -64,7 +64,7 @@ export function OrderTrackLookupCard({
               <TagIcon size={18} />
             </div>
             <input
-              className="w-full h-12 pl-10 pr-3 rounded-xl bg-surface-container-low text-on-surface font-sans text-sm placeholder:text-outline border border-border-subtle/80 focus:outline-none focus:border-primary focus:bg-surface-container-lowest transition-colors"
+              className="w-full h-12 pl-10 pr-3 rounded-xl bg-surface-container-low text-on-surface font-sans text-sm placeholder:text-outline border border-border-subtle/80 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 focus:bg-surface-container-lowest transition-[background-color,border-color,box-shadow] duration-150"
               id="order-track-id"
               name="orderId"
               onChange={(e) => onOrderIdChange(e.target.value)}
@@ -95,7 +95,7 @@ export function OrderTrackLookupCard({
             </div>
             <div className="relative flex-1 flex items-center min-w-0">
               <input
-                className="w-full h-12 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-sans text-sm placeholder:text-outline border border-border-subtle/80 focus:outline-none focus:border-primary focus:bg-surface-container-lowest transition-colors"
+                className="w-full h-12 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-sans text-sm placeholder:text-outline border border-border-subtle/80 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 focus:bg-surface-container-lowest transition-[background-color,border-color,box-shadow] duration-150"
                 id="order-track-phone"
                 name="phone"
                 onChange={(e) => onPhoneChange(e.target.value)}
@@ -113,7 +113,7 @@ export function OrderTrackLookupCard({
 
         {/* Submit CTA Button */}
         <button
-          className="w-full h-12 sm:h-[50px] rounded-xl bg-primary text-on-primary font-sans text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 shadow-sm hover:bg-primary-hover active:scale-[0.98] transition-all duration-150 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+          className="w-full h-12 sm:h-[50px] rounded-xl bg-primary text-on-primary font-sans text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 shadow-sm hover:bg-primary-hover press-cta select-none cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
           disabled={isLoading}
           type="submit"
         >

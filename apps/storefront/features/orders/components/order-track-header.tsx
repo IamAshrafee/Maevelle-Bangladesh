@@ -26,7 +26,7 @@ export function OrderTrackHeader({ onOpenSupport }: OrderTrackHeaderProps) {
         <div className="flex items-center gap-1.5">
           <button
             aria-label="Go back"
-            className="min-w-[42px] min-h-[42px] flex items-center justify-center -ml-2 rounded-full text-on-surface hover:text-primary active:scale-95 transition-transform cursor-pointer"
+            className="min-w-[42px] min-h-[42px] flex select-none items-center justify-center -ml-2 rounded-full text-on-surface hover:text-primary press-icon cursor-pointer"
             onClick={handleBack}
             type="button"
           >
@@ -55,7 +55,7 @@ export function OrderTrackHeader({ onOpenSupport }: OrderTrackHeaderProps) {
         <div className="flex items-center justify-end gap-1.5">
           <a
             aria-label="Concierge and Support"
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full text-on-surface-variant hover:text-primary active:scale-95 transition-transform"
+            className="min-w-[40px] min-h-[40px] flex select-none items-center justify-center rounded-full text-on-surface-variant hover:text-primary press-icon"
             href="https://wa.me/8801894623835"
             onClick={onOpenSupport}
             rel="noopener noreferrer"
@@ -65,7 +65,7 @@ export function OrderTrackHeader({ onOpenSupport }: OrderTrackHeaderProps) {
           </a>
           <Link
             aria-label="Return to Store"
-            className="size-8 rounded-full bg-primary flex items-center justify-center shrink-0 text-on-primary hover:bg-primary-hover active:scale-95 transition-transform"
+            className="size-8 rounded-full bg-primary flex select-none items-center justify-center shrink-0 text-on-primary hover:bg-primary-hover press-icon"
             href="/"
           >
             <PersonIcon size={16} />

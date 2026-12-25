@@ -43,7 +43,7 @@ export function OrderTrackReassurance() {
         </div>
 
         <a
-          className="h-12 w-full rounded-xl bg-surface-container-high text-on-surface font-sans text-xs sm:text-sm font-semibold flex items-center justify-center gap-2.5 hover:bg-surface-container-highest active:scale-[0.98] transition-all duration-150 shadow-xs border border-border-subtle"
+          className="h-12 w-full rounded-xl bg-surface-container-high text-on-surface font-sans text-xs sm:text-sm font-semibold flex items-center justify-center gap-2.5 hover:bg-surface-container-highest press-cta select-none shadow-xs border border-border-subtle"
           href="https://wa.me/8801894623835"
           rel="noopener noreferrer"
           target="_blank"

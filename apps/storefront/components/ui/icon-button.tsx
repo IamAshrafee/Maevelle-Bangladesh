@@ -16,13 +16,13 @@ type IconButtonProps = Omit<ComponentProps<'button'>, 'aria-label' | 'children'>
 
 const variants: Record<IconButtonVariant, string> = {
   surface:
-    'border-transparent bg-surface-container-low text-on-surface hover:text-primary active:bg-surface-container',
+    'border-transparent bg-surface-container-low text-on-surface hover:text-primary pressed:bg-surface-container-high',
   ghost:
-    'border-transparent bg-transparent text-on-surface hover:text-primary active:bg-surface-container-low',
+    'border-transparent bg-transparent text-on-surface hover:text-primary pressed:bg-surface-container-low',
   primary:
-    'border-primary bg-primary text-primary-foreground hover:bg-primary-hover active:bg-primary-active',
+    'border-primary bg-primary text-primary-foreground hover:bg-primary-hover pressed:bg-primary-active',
   outline:
-    'border-border-strong bg-surface-container-lowest text-on-surface hover:border-primary hover:text-primary',
+    'border-border-strong bg-surface-container-lowest text-on-surface hover:border-primary hover:text-primary pressed:bg-surface-container-low',
 };
 
 const sizes = {
@@ -46,7 +46,7 @@ export function IconButton({
     <button
       aria-label={ariaLabel}
       className={cx(
-        'relative inline-grid shrink-0 aspect-square touch-manipulation place-items-center rounded-full border transition-[color,background-color,border-color,transform] duration-150 ease-maevelle active:scale-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-55',
+        'relative inline-grid shrink-0 aspect-square touch-manipulation select-none place-items-center rounded-full border press-icon focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-55',
         sizes[size],
         variants[variant],
         className,

@@ -91,7 +91,7 @@ export function DesktopFooter({
               {shopLinks.map((item) => (
                 <li key={item.href}>
                   <Link
-                    className="inline-block py-0.5 transition-colors duration-150 hover:text-primary"
+                    className="inline-block py-0.5 press-link hover:text-primary"
                     href={item.href}
                   >
                     {item.label}
@@ -109,7 +109,7 @@ export function DesktopFooter({
               {orderLinks.map((item) => (
                 <li key={item.href}>
                   <Link
-                    className="inline-block py-0.5 transition-colors duration-150 hover:text-primary"
+                    className="inline-block py-0.5 press-link hover:text-primary"
                     href={item.href}
                   >
                     {item.label}
@@ -127,7 +127,7 @@ export function DesktopFooter({
               {policyLinks.map((item) => (
                 <li key={item.href}>
                   <Link
-                    className="inline-block py-0.5 transition-colors duration-150 hover:text-primary"
+                    className="inline-block py-0.5 press-link hover:text-primary"
                     href={item.href}
                   >
                     {item.label}

@@ -73,7 +73,7 @@ export function MobileFooter({
 
             <button
               aria-label="Scroll back to top of page"
-              className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border-subtle bg-surface-container-low/80 px-3.5 text-caption font-medium text-on-surface-variant transition-colors duration-150 hover:border-primary/40 hover:text-primary active:scale-95"
+              className="inline-flex min-h-9 shrink-0 cursor-pointer select-none items-center gap-1 rounded-full border border-border-subtle bg-surface-container-low/80 px-3.5 text-caption font-medium text-on-surface-variant press-chip hover:border-primary/40 hover:text-primary"
               onClick={scrollToTop}
               type="button"
             >
@@ -96,7 +96,7 @@ export function MobileFooter({
                 {mobileShopLinks.map((item) => (
                   <li key={item.href}>
                     <Link
-                      className="flex min-h-9 items-center transition-colors duration-150 hover:text-primary"
+                      className="flex min-h-9 items-center press-link hover:text-primary"
                       href={item.href}
                     >
                       {item.label}
@@ -114,7 +114,7 @@ export function MobileFooter({
                 {mobileCareLinks.map((item) => (
                   <li key={item.href}>
                     <Link
-                      className="flex min-h-9 items-center transition-colors duration-150 hover:text-primary"
+                      className="flex min-h-9 items-center press-link hover:text-primary"
                       href={item.href}
                     >
                       {item.label}
@@ -145,7 +145,7 @@ export function MobileFooter({
             <button
               type="button"
               onClick={() => openStorefrontChat()}
-              className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-border-subtle bg-surface-container-low/70 px-3 text-caption font-medium text-on-surface transition-colors duration-150 hover:border-primary/40 hover:text-primary active:scale-95"
+              className="inline-flex min-h-9 cursor-pointer select-none items-center gap-1.5 rounded-full border border-border-subtle bg-surface-container-low/70 px-3 text-caption font-medium text-on-surface press-chip hover:border-primary/40 hover:text-primary"
             >
               <ChatCheckIcon aria-hidden="true" size={13} className="text-primary" />
               <span>Live chat</span>

@@ -66,8 +66,7 @@ export function WishlistButton({
       aria-pressed={active === null ? undefined : active}
       aria-busy={pending}
       className={cx(
-        'inline-flex shrink-0 aspect-square touch-manipulation items-center justify-center rounded-full',
-        'transition-colors duration-150 ease-maevelle',
+        'inline-flex shrink-0 aspect-square touch-manipulation select-none items-center justify-center rounded-full press-icon',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
         'disabled:cursor-not-allowed disabled:opacity-50',
         sizeClasses,

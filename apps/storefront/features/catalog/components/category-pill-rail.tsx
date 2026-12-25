@@ -148,7 +148,7 @@ export function CategoryPillRail({
       {overflow.left && (
         <button
           aria-label="Scroll categories left"
-          className="absolute left-0 top-1/2 z-20 hidden size-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-surface-container-lowest/95 text-on-surface shadow-floating transition-[background-color,color,transform] duration-150 hover:bg-surface-container hover:text-primary active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:flex"
+          className="absolute left-0 top-1/2 z-20 hidden size-8 -translate-y-1/2 cursor-pointer select-none items-center justify-center rounded-full bg-surface-container-lowest/95 text-on-surface shadow-floating press-icon hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:flex"
           onClick={() => scrollByDirection(-1)}
           type="button"
         >
@@ -158,7 +158,7 @@ export function CategoryPillRail({
       {overflow.right && (
         <button
           aria-label="Scroll categories right"
-          className="absolute right-0 top-1/2 z-20 hidden size-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-surface-container-lowest/95 text-on-surface shadow-floating transition-[background-color,color,transform] duration-150 hover:bg-surface-container hover:text-primary active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:flex"
+          className="absolute right-0 top-1/2 z-20 hidden size-8 -translate-y-1/2 cursor-pointer select-none items-center justify-center rounded-full bg-surface-container-lowest/95 text-on-surface shadow-floating press-icon hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:flex"
           onClick={() => scrollByDirection(1)}
           type="button"
         >

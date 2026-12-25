@@ -64,7 +64,7 @@ export function WishlistItemCard({
   return (
     <article
       aria-label={title}
-      className={`group flex min-w-0 rounded-2xl border border-border-subtle bg-surface-container-lowest transition-colors duration-150 hover:border-border ${
+      className={`group flex min-w-0 rounded-2xl border border-border-subtle bg-surface-container-lowest press-card hover:border-border ${
         isSheet
           ? 'gap-3 p-2.5'
           : variant === 'desktop'
@@ -76,6 +76,7 @@ export function WishlistItemCard({
         className={`relative aspect-[3/4] shrink-0 overflow-hidden rounded-xl bg-surface-container-low ${
           isSheet ? 'w-20' : variant === 'desktop' ? 'w-28 sm:w-32' : 'w-24 sm:w-28'
         }`}
+        data-press-media=""
       >
         {productHref ? (
           <Link

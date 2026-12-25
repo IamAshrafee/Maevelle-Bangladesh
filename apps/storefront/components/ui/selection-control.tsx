@@ -59,7 +59,7 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(function Che
             // Focus ring
             'peer-focus-visible:ring-2 peer-focus-visible:ring-primary/25 peer-focus-visible:ring-offset-1',
             // Active tactile scale
-            'group-active:scale-95',
+            'group-active:scale-95 motion-reduce:group-active:scale-100',
             // Error state
             hasError && 'border-error peer-checked:bg-error peer-checked:border-error',
           )}
@@ -143,12 +143,12 @@ export const Radio = forwardRef<HTMLInputElement, RadioProps>(function Radio(
             // Focus ring
             'peer-focus-visible:ring-2 peer-focus-visible:ring-primary/25 peer-focus-visible:ring-offset-1',
             // Active tactile scale
-            'group-active:scale-95',
+            'group-active:scale-95 motion-reduce:group-active:scale-100',
             // Error state
             hasError && 'border-error peer-checked:border-error',
           )}
         >
-          <span className="size-2.5 rounded-full bg-primary opacity-0 scale-50 transition-[transform,opacity] duration-150 peer-checked:opacity-100 peer-checked:scale-100" />
+          <span className="size-2.5 rounded-full bg-primary opacity-0 scale-50 transition-[transform,opacity] duration-150 group-has-checked:opacity-100 group-has-checked:scale-100" />
         </div>
       </div>
 
@@ -200,9 +200,10 @@ export const RadioCard = forwardRef<HTMLInputElement, RadioCardProps>(function R
   return (
     <label
       className={cx(
-        'group relative flex w-full cursor-pointer select-none items-start justify-between rounded-xl border p-4 transition-[background-color,border-color,box-shadow,transform] duration-150 active:scale-[0.99]',
+        'group relative flex w-full cursor-pointer select-none items-start justify-between rounded-xl border p-4 press-cta',
         'bg-surface-container-lowest border-border/60 hover:border-border-strong/70 hover:bg-surface-container-low/40',
         'has-checked:border-primary has-checked:bg-primary-fixed/15 has-checked:shadow-xs',
+        'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus',
         disabled && 'cursor-not-allowed opacity-50',
         className,
       )}
@@ -227,7 +228,7 @@ export const RadioCard = forwardRef<HTMLInputElement, RadioCardProps>(function R
               'peer-checked:border-primary',
             )}
           >
-            <span className="size-2.5 rounded-full bg-primary opacity-0 scale-50 transition-[transform,opacity] duration-150 peer-checked:opacity-100 peer-checked:scale-100" />
+            <span className="size-2.5 rounded-full bg-primary opacity-0 scale-50 transition-[transform,opacity] duration-150 group-has-checked:opacity-100 group-has-checked:scale-100" />
           </div>
         </div>
 

@@ -169,7 +169,7 @@ export function PdpGallery({
               setZoomOpen(true);
               lightboxRef.current?.showModal();
             }}
-            className="w-10 h-10 rounded-full bg-surface-bright/90 backdrop-blur-md shadow-sm flex items-center justify-center text-on-surface hover:text-primary active:scale-90 transition-transform duration-150 border-0 cursor-pointer"
+            className="w-10 h-10 rounded-full bg-surface-bright/90 backdrop-blur-md shadow-sm flex items-center justify-center text-on-surface hover:text-primary press-icon select-none border-0 cursor-pointer"
           >
             <ZoomInIcon size={19} />
           </button>
@@ -209,7 +209,7 @@ export function PdpGallery({
               aria-pressed={activeIndex === index}
               onClick={() => switchTo(index)}
               className={[
-                'relative shrink-0 w-14 h-14 rounded-lg overflow-hidden transition-[opacity,ring-color] duration-150 border-0 p-0 cursor-pointer bg-surface-container-high',
+                'relative shrink-0 w-14 h-14 rounded-lg overflow-hidden press-chip select-none transition-[opacity,box-shadow] duration-150 border-0 p-0 cursor-pointer bg-surface-container-high focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
                 activeIndex === index
                   ? 'ring-2 ring-primary opacity-100'
                   : 'opacity-70 hover:opacity-100 ring-0',
@@ -254,7 +254,7 @@ export function PdpGallery({
             type="button"
             aria-label="Close expanded image"
             onClick={() => lightboxRef.current?.close()}
-            className="absolute top-3 right-3 z-10 w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-white hover:bg-white/20 transition-colors duration-150 border-0 cursor-pointer"
+            className="absolute top-3 right-3 z-10 w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-white hover:bg-white/20 press-icon select-none border-0 cursor-pointer"
           >
             <CloseIcon size={20} />
           </button>

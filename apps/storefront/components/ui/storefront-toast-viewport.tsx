@@ -56,7 +56,7 @@ export function StorefrontToastViewport() {
   return (
     <div
       aria-live={rendered.tone === 'danger' ? 'assertive' : 'polite'}
-      className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom,0px)+5.75rem)] z-[60] flex justify-center px-4 lg:bottom-6"
+      className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--storefront-bottom-clearance,calc(env(safe-area-inset-bottom,0px)+5.25rem))+0.5rem)] z-[60] flex justify-center px-4 lg:bottom-6"
       role="status"
     >
       <div
@@ -78,7 +78,7 @@ export function StorefrontToastViewport() {
         {rendered.action ? (
           rendered.action.href ? (
             <Link
-              className="ml-1 inline-flex shrink-0 items-center rounded-full bg-white/12 px-2.5 py-1 text-[11px] font-bold text-inverse-on-surface transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-inverse-primary"
+              className="ml-1 inline-flex shrink-0 select-none items-center rounded-full bg-white/12 px-2.5 py-1 text-[11px] font-bold text-inverse-on-surface press-chip hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-inverse-primary"
               href={rendered.action.href}
               onClick={dismissStorefrontToast}
             >
@@ -86,7 +86,7 @@ export function StorefrontToastViewport() {
             </Link>
           ) : (
             <button
-              className="ml-1 inline-flex shrink-0 cursor-pointer items-center rounded-full bg-white/12 px-2.5 py-1 text-[11px] font-bold text-inverse-on-surface transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-inverse-primary"
+              className="ml-1 inline-flex shrink-0 cursor-pointer select-none items-center rounded-full bg-white/12 px-2.5 py-1 text-[11px] font-bold text-inverse-on-surface press-chip hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-inverse-primary"
               onClick={() => {
                 rendered.action?.onClick?.();
                 dismissStorefrontToast();
@@ -100,7 +100,7 @@ export function StorefrontToastViewport() {
         {rendered.tone === 'danger' && !rendered.action ? (
           <button
             aria-label="Dismiss message"
-            className="ml-0.5 inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-current/70 transition-colors hover:bg-black/10 hover:text-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            className="ml-0.5 inline-flex size-6 shrink-0 cursor-pointer select-none items-center justify-center rounded-full text-current/70 press-icon hover:bg-black/10 hover:text-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             onClick={dismissStorefrontToast}
             type="button"
           >

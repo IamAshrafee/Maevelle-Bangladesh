@@ -207,14 +207,14 @@ export function MessageBubble({
       {pending && pending.state !== 'sending' ? (
         <div className="flex items-center gap-1.5 pt-0.5">
           <button
-            className="flex min-h-9 items-center rounded-lg px-2.5 text-label-md font-semibold text-primary transition-colors duration-150 hover:bg-primary-subtle active:scale-98"
+            className="flex min-h-9 select-none items-center rounded-lg px-2.5 text-label-md font-semibold text-primary press-cta hover:bg-primary-subtle"
             onClick={() => onRetry(pending)}
             type="button"
           >
             Retry
           </button>
           <button
-            className="flex min-h-9 items-center rounded-lg px-2.5 text-label-md text-on-surface-variant transition-colors duration-150 hover:bg-surface-container active:scale-98"
+            className="flex min-h-9 select-none items-center rounded-lg px-2.5 text-label-md text-on-surface-variant press-cta hover:bg-surface-container"
             onClick={() => onRemove(pending.clientMessageId)}
             type="button"
           >
@@ -501,7 +501,7 @@ function MessageListInner({
             className="bottom-3 z-10"
             onClick={handleScrollToEnd}
           >
-            <span className="flex min-h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 font-sans text-caption font-semibold leading-none text-on-primary shadow-floating transition-transform duration-150 hover:bg-primary-hover active:scale-98">
+            <span className="flex min-h-9 select-none items-center gap-1.5 rounded-full bg-primary px-3.5 font-sans text-caption font-semibold leading-none text-on-primary shadow-floating press-cta hover:bg-primary-hover">
               <ChevronDownIcon size={15} />
               <span>
                 {offscreenUnreadCount} new message

@@ -98,10 +98,10 @@ export function QuantityStepper({
       <button
         aria-label="Decrease quantity"
         className={cx(
-          'flex h-full items-center justify-center font-semibold text-on-surface-variant select-none',
-          'transition-[background-color,transform] duration-150 ease-maevelle active:scale-95',
-          'hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-focus',
-          'disabled:cursor-not-allowed disabled:opacity-30 disabled:active:scale-100',
+          'flex h-full items-center justify-center font-semibold text-on-surface-variant select-none press-chip',
+          variant === 'pill' ? 'rounded-l-full' : size === 'lg' ? 'rounded-l-xl' : 'rounded-l-lg',
+          'hover:bg-surface-container-low focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
+          'disabled:cursor-not-allowed disabled:opacity-30',
           currentSize.btn,
         )}
         disabled={disabled || safeValue <= safeMin}
@@ -124,10 +124,10 @@ export function QuantityStepper({
       <button
         aria-label="Increase quantity"
         className={cx(
-          'flex h-full items-center justify-center font-semibold text-on-surface-variant select-none',
-          'transition-[background-color,transform] duration-150 ease-maevelle active:scale-95',
-          'hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-focus',
-          'disabled:cursor-not-allowed disabled:opacity-30 disabled:active:scale-100',
+          'flex h-full items-center justify-center font-semibold text-on-surface-variant select-none press-chip',
+          variant === 'pill' ? 'rounded-r-full' : size === 'lg' ? 'rounded-r-xl' : 'rounded-r-lg',
+          'hover:bg-surface-container-low focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
+          'disabled:cursor-not-allowed disabled:opacity-30',
           currentSize.btn,
         )}
         disabled={disabled || safeValue >= safeMax}

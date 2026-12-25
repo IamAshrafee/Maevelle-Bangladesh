@@ -27,8 +27,7 @@ export function categoryPillClass({
   variant?: CategoryPillVariant | undefined;
 } = {}) {
   return cx(
-    'inline-flex min-h-9 shrink-0 touch-manipulation items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 py-1.5 text-label-md font-semibold pointer-coarse:min-h-10',
-    'transition-[background-color,color,box-shadow,transform] duration-150 ease-maevelle active:scale-95 motion-reduce:active:scale-100',
+    'inline-flex min-h-9 shrink-0 touch-manipulation items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 py-1.5 text-label-md font-semibold pointer-coarse:min-h-10 press-chip',
     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus select-none',
     active
       ? 'bg-primary text-white shadow-xs'
@@ -80,8 +79,8 @@ export function CategoryPill({
 
 export function filterChipClass(className?: string) {
   return cx(
-    'group inline-flex min-h-8 shrink-0 touch-manipulation items-center gap-1.5 rounded-full bg-secondary-fixed pl-3 pr-2 py-1 text-label-sm font-semibold text-on-secondary-fixed pointer-coarse:min-h-9',
-    'transition-[background-color,color,transform] duration-150 ease-maevelle hover:bg-secondary-fixed-dim active:scale-95 motion-reduce:active:scale-100',
+    'group inline-flex min-h-8 shrink-0 touch-manipulation items-center gap-1.5 rounded-full bg-secondary-fixed pl-3 pr-2 py-1 text-label-sm font-semibold text-on-secondary-fixed pointer-coarse:min-h-9 press-chip',
+    'hover:bg-secondary-fixed-dim',
     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus select-none',
     className,
   );
@@ -128,8 +127,7 @@ export function ChoiceChip({
     <button
       aria-pressed={selected}
       className={cx(
-        'inline-flex min-h-12 touch-manipulation items-center justify-center rounded-full border px-4 text-label font-semibold',
-        'transition-[background-color,border-color,color,transform] duration-150 ease-maevelle active:scale-95',
+        'inline-flex min-h-12 touch-manipulation select-none items-center justify-center rounded-full border px-4 text-label font-semibold press-chip',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:border-border disabled:bg-surface-muted disabled:text-foreground-subtle disabled:line-through',
         selected
           ? 'border-primary bg-primary text-white'
@@ -164,7 +162,7 @@ export function ColorSwatch({
       aria-label={`${ariaLabel}${unavailable ? ', unavailable' : ''}`}
       aria-pressed={selected}
       className={cx(
-        'relative grid size-12 touch-manipulation place-items-center rounded-full border bg-surface transition-[border-color,box-shadow] duration-150 ease-maevelle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-60',
+        'relative grid size-12 touch-manipulation select-none place-items-center rounded-full border bg-surface press-chip focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-60',
         selected
           ? 'border-primary ring-2 ring-primary ring-offset-2 ring-offset-background'
           : 'border-border-strong',

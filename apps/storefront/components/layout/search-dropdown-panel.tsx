@@ -57,7 +57,7 @@ export function SearchDropdownPanel({
       {hasQuery ? (
         <div className="space-y-2.5">
           <button
-            className="group flex min-h-11 w-full cursor-pointer items-center justify-between rounded-full bg-surface-container-low px-4 py-2 text-left text-on-surface transition-colors duration-150 hover:bg-primary-fixed/35 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            className="group flex min-h-11 w-full cursor-pointer items-center justify-between rounded-full bg-surface-container-low px-4 py-2 text-left text-on-surface press-cta hover:bg-primary-fixed/35 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             onClick={() => onSelectTerm(trimmedQuery)}
             onMouseDown={(event) => event.preventDefault()}
             type="button"
@@ -113,7 +113,7 @@ export function SearchDropdownPanel({
                     key={term}
                   >
                     <button
-                      className="cursor-pointer font-medium transition-colors hover:text-primary"
+                      className="cursor-pointer rounded-full font-medium press-chip hover:text-primary"
                       onClick={() => onSelectTerm(term)}
                       onMouseDown={(event) => event.preventDefault()}
                       type="button"
@@ -122,7 +122,7 @@ export function SearchDropdownPanel({
                     </button>
                     <button
                       aria-label={`Remove ${term} from recent searches`}
-                      className="flex size-5 cursor-pointer items-center justify-center rounded-full text-on-surface-variant/70 transition-colors hover:bg-surface-container-highest hover:text-primary"
+                      className="flex size-5 cursor-pointer items-center justify-center rounded-full text-on-surface-variant/70 press-icon hover:bg-surface-container-highest hover:text-primary"
                       onClick={() => removeRecentSearch(term)}
                       onMouseDown={(event) => event.preventDefault()}
                       type="button"

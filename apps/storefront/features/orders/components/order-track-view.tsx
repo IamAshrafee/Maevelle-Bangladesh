@@ -186,7 +186,7 @@ export function OrderTrackView() {
             {/* Return to Store Link */}
             <div className="pt-2 text-center">
               <Link
-                className="inline-flex items-center justify-center gap-2 w-full h-12 rounded-xl bg-surface-container-low text-primary font-sans text-xs sm:text-sm font-semibold hover:bg-surface-container active:scale-[0.98] transition-colors border border-border-subtle"
+                className="inline-flex items-center justify-center gap-2 w-full h-12 select-none rounded-xl bg-surface-container-low text-primary font-sans text-xs sm:text-sm font-semibold hover:bg-surface-container press-cta border border-border-subtle"
                 href="/"
               >
                 <StorefrontIcon size={16} />
@@ -219,7 +219,7 @@ export function OrderTrackView() {
               <OrderTrackReassurance />
 
               <Link
-                className="inline-flex items-center justify-center gap-2 w-full h-12 rounded-xl bg-surface-container-low text-primary font-sans text-sm font-semibold hover:bg-surface-container active:scale-[0.98] transition-colors border border-border-subtle"
+                className="inline-flex items-center justify-center gap-2 w-full h-12 select-none rounded-xl bg-surface-container-low text-primary font-sans text-sm font-semibold hover:bg-surface-container press-cta border border-border-subtle"
                 href="/"
               >
                 <StorefrontIcon size={18} />

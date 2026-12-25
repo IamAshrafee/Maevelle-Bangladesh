@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 
 export const catalogChoicePillClass = cx(
   'inline-flex min-h-9 max-w-full cursor-pointer touch-manipulation items-center gap-1.5 rounded-full bg-surface-container-low px-3.5 py-1.5 text-label-md font-medium text-on-surface select-none pointer-coarse:min-h-10',
-  'transition-[background-color,color,box-shadow,transform] duration-150 ease-maevelle hover:bg-surface-container active:scale-95 motion-reduce:active:scale-100',
+  'press-chip hover:bg-surface-container',
   'peer-checked:bg-primary peer-checked:font-semibold peer-checked:text-white peer-checked:shadow-xs',
   'peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus',
 );

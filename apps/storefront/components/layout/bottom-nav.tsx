@@ -108,7 +108,7 @@ export function BottomNav({
             {tabs.map((tab) => {
               const selected = tab.id === selectedTab;
               const tabClass = cx(
-                'relative flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-full py-1.5 text-label-sm tracking-tight [-webkit-tap-highlight-color:transparent] active:bg-primary/10 focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus motion-safe:transition-[color,scale] motion-safe:duration-150 motion-safe:active:scale-95',
+                'relative flex min-h-12 min-w-0 select-none flex-col items-center justify-center gap-0.5 rounded-full py-1.5 text-label-sm tracking-tight press-chip active:bg-primary/10 focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
                 selected
                   ? 'font-bold text-primary'
                   : 'font-semibold text-on-surface hover:text-primary',

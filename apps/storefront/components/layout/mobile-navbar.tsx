@@ -255,7 +255,7 @@ export function MobileNavbar({
                 {searchQuery && (
                   <button
                     aria-label="Clear search input"
-                    className="flex h-5 w-5 items-center justify-center rounded-full text-on-surface-variant hover:text-primary active:scale-90 transition-[color,background-color,transform] cursor-pointer mr-0.5 animate-in zoom-in-75 fade-in-0"
+                    className="flex h-5 w-5 items-center justify-center rounded-full text-on-surface-variant hover:text-primary press-icon select-none cursor-pointer mr-0.5 animate-in zoom-in-75 fade-in-0"
                     onClick={() => {
                       setSearchQuery('');
                       tabletSearchInputRef.current?.focus();
@@ -271,7 +271,7 @@ export function MobileNavbar({
                 </kbd>
                 <button
                   aria-label="Submit search"
-                  className="flex h-6 items-center justify-center rounded-full bg-primary px-2.5 text-[10px] font-semibold text-white transition-[background-color,transform] hover:bg-primary-hover active:scale-95 cursor-pointer shadow-xs"
+                  className="flex h-6 items-center justify-center rounded-full bg-primary px-2.5 text-[10px] font-semibold text-white press-chip select-none hover:bg-primary-hover cursor-pointer shadow-xs"
                   type="submit"
                 >
                   Search
@@ -299,7 +299,7 @@ export function MobileNavbar({
             <button
               aria-expanded={isMobileSearchOpen}
               aria-label="Search catalog"
-              className={`flex sm:hidden h-11 w-11 items-center justify-center rounded-full transition-colors cursor-pointer active:scale-95 ${
+              className={`flex sm:hidden h-11 w-11 items-center justify-center rounded-full press-icon select-none cursor-pointer ${
                 isMobileSearchOpen
                   ? 'bg-primary-fixed/30 text-primary'
                   : 'text-on-surface hover:bg-surface-container-low hover:text-primary'
@@ -317,7 +317,7 @@ export function MobileNavbar({
                 data-shopping-bag-trigger
                 aria-haspopup="dialog"
                 aria-expanded={cartOpen}
-                className="relative flex h-12 w-12 items-center justify-center rounded-full text-on-surface transition-colors hover:bg-surface-container-low hover:text-primary active:scale-95 motion-reduce:active:scale-100 cursor-pointer"
+                className="relative flex h-12 w-12 items-center justify-center rounded-full text-on-surface press-icon select-none hover:bg-surface-container-low hover:text-primary cursor-pointer"
                 onClick={onOpenCart}
                 onFocus={onPrepareCart}
                 onPointerDown={onPrepareCart}
@@ -336,7 +336,7 @@ export function MobileNavbar({
               <Link
                 aria-label={cartLabel}
                 data-shopping-bag-trigger
-                className="relative flex h-11 w-11 items-center justify-center rounded-full text-on-surface transition-colors hover:bg-surface-container-low hover:text-primary active:scale-95 motion-reduce:active:scale-100 cursor-pointer"
+                className="relative flex h-11 w-11 items-center justify-center rounded-full text-on-surface press-icon select-none hover:bg-surface-container-low hover:text-primary cursor-pointer"
                 href="/cart"
               >
                 <ShoppingBagIcon size={22} />
@@ -372,7 +372,7 @@ export function MobileNavbar({
                 {searchQuery && (
                   <button
                     aria-label="Clear search input"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 flex h-6 w-6 items-center justify-center rounded-full text-on-surface-variant hover:text-primary active:scale-90 transition-[color,background-color,transform] duration-150 cursor-pointer animate-in zoom-in-75 fade-in-0"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 flex h-6 w-6 items-center justify-center rounded-full text-on-surface-variant hover:text-primary press-icon select-none cursor-pointer animate-in zoom-in-75 fade-in-0"
                     onClick={() => {
                       setSearchQuery('');
                       searchInputRef.current?.focus();
@@ -385,7 +385,7 @@ export function MobileNavbar({
               </div>
 
               <button
-                className="flex h-11 items-center justify-center rounded-xl bg-primary px-4 font-label-md text-xs font-semibold text-white shadow-xs transition-[background-color,transform] hover:bg-primary-hover active:scale-95 cursor-pointer"
+                className="flex h-11 items-center justify-center rounded-xl bg-primary px-4 font-label-md text-xs font-semibold text-white shadow-xs press-cta select-none hover:bg-primary-hover cursor-pointer"
                 type="submit"
               >
                 Search
@@ -393,7 +393,7 @@ export function MobileNavbar({
 
               <button
                 aria-label="Close search panel"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-on-surface-variant hover:bg-surface-container hover:text-on-surface active:scale-90 transition-[color,background-color,transform] duration-150 cursor-pointer"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-on-surface-variant hover:bg-surface-container hover:text-on-surface press-icon select-none cursor-pointer"
                 onClick={() => setIsMobileSearchOpen(false)}
                 type="button"
               >
