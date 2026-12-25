@@ -16,9 +16,8 @@ export function containLegacyCheckoutRoutes(
 ) {
   app.addHook('onRoute', (route) => {
     const draft = route.url.startsWith('/storefront/v1/checkouts/current');
-    const tracking = route.url === '/storefront/v1/orders/track';
     const confirmation = route.url.startsWith('/storefront/v1/orders/confirmation');
-    if (!draft && !tracking && !confirmation) return;
+    if (!draft && !confirmation) return;
     const protect = async (request: FastifyRequest, reply: FastifyReply) => {
       reply
         .header('cache-control', 'private, no-store')
@@ -26,7 +25,7 @@ export function containLegacyCheckoutRoutes(
         .header('vary', 'Cookie');
       const deny = (status: number, code: string, message: string) =>
         reply.code(status).send({ error: { code, message } });
-      if (draft || tracking)
+      if (draft)
         return deny(
           503,
           'CHECKOUT_DISABLED',

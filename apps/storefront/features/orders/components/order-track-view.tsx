@@ -2,173 +2,222 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useEffect, useState, useCallback, useRef } from 'react';
-import type { ApiEnvelope, PublicOrderTrackingDto } from '@maevelle/contracts';
-import { TruckIcon, StorefrontIcon } from '@/components/ui/icons';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { PublicOrderTrackingDto } from '@maevelle/contracts';
+import { Container } from '@/components/layout/container';
+import { TruckIcon } from '@/components/ui/icons';
+import { requestWithDeadline } from '@/lib/api/client/deadline';
+import { StorefrontClientApiError } from '@/lib/api/client/http';
+import {
+  normalizeDigitsToAscii,
+  prefersReducedMotion,
+  scrollToFirstInvalidField,
+} from '@/lib/forms/mobile-form-utils';
 import { type ConsignmentData, transformPublicTrackingToConsignment } from '../types';
-import { normalizeDigitsToAscii } from '@/lib/forms/mobile-form-utils';
-import { OrderTrackHeader } from './order-track-header';
-import { OrderTrackLookupCard } from './order-track-lookup-card';
 import { OrderTrackActiveConsignment } from './order-track-active-consignment';
+import { OrderTrackLookupCard } from './order-track-lookup-card';
 import { OrderTrackParcelContents } from './order-track-parcel-contents';
 import { OrderTrackReassurance } from './order-track-reassurance';
 
+function cleanOrderNumber(value: string): string {
+  return value.trim().replace(/^#/, '');
+}
+
+function cleanPhoneNumber(value: string): string {
+  return normalizeDigitsToAscii(value).trim().replace(/[^0-9+]/g, '');
+}
+
 export function OrderTrackView() {
   const searchParams = useSearchParams();
-  const initialOrder = searchParams.get('orderId') || searchParams.get('orderNumber') || '';
-  const initialPhone = searchParams.get('phone') || '';
+  const initialOrder =
+    searchParams.get('orderNumber') ||
+    searchParams.get('order') ||
+    searchParams.get('orderId') ||
+    '';
 
   const [orderId, setOrderId] = useState(initialOrder);
-  const [phone, setPhone] = useState(initialPhone);
+  const [phone, setPhone] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [consignment, setConsignment] = useState<ConsignmentData | null>(null);
+  const [lastLookup, setLastLookup] = useState<{ orderNumber: string; phone: string } | null>(null);
 
   const generation = useRef(0);
-  useEffect(
-    () => () => {
-      generation.current++;
+  const activeAbort = useRef<AbortController | null>(null);
+  const handledQuery = useRef<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      generation.current += 1;
+      activeAbort.current?.abort();
+    };
+  }, []);
+
+  const performLookup = useCallback(
+    async (rawNum: string, rawPhone: string, mode: 'lookup' | 'refresh' = 'lookup') => {
+      const cleanNum = cleanOrderNumber(rawNum);
+      const cleanPh = cleanPhoneNumber(rawPhone);
+
+      if (!cleanNum) {
+        setErrorMessage('Please enter your order number.');
+        scrollToFirstInvalidField(['order-track-id']);
+        return;
+      }
+      if (!cleanPh || cleanPh.replace(/\+/g, '').length < 6) {
+        setErrorMessage('Please enter a valid phone number.');
+        scrollToFirstInvalidField(['order-track-phone']);
+        return;
+      }
+
+      const currentGeneration = ++generation.current;
+      activeAbort.current?.abort();
+      const controller = new AbortController();
+      activeAbort.current = controller;
+
+      setErrorMessage('');
+      if (mode === 'refresh') {
+        setIsRefreshing(true);
+      } else {
+        setIsLoading(true);
+      }
+
+      try {
+        const data = await requestWithDeadline<PublicOrderTrackingDto>(
+          '/api/storefront/v1/orders/track',
+          {
+            method: 'POST',
+            cache: 'no-store',
+            signal: controller.signal,
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              orderNumber: cleanNum,
+              phone: cleanPh,
+            }),
+          },
+        );
+        if (currentGeneration !== generation.current) return;
+        setConsignment(transformPublicTrackingToConsignment(data));
+        setLastLookup({ orderNumber: cleanNum, phone: cleanPh });
+        if (mode === 'lookup') {
+          window.requestAnimationFrame(() => {
+            const card = document.getElementById('status-card');
+            if (!card) return;
+            card.scrollIntoView({
+              behavior: prefersReducedMotion() ? 'instant' : 'smooth',
+              block: 'start',
+            });
+            card.focus({ preventScroll: true });
+          });
+        }
+      } catch (err) {
+        if (currentGeneration !== generation.current) return;
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (mode === 'lookup') {
+          setConsignment(null);
+          setLastLookup(null);
+        }
+        if (err instanceof StorefrontClientApiError) {
+          if (err.status === 429) {
+            setErrorMessage(
+              err.retryAfterSeconds
+                ? `Too many tracking attempts. Please try again in ${err.retryAfterSeconds} seconds.`
+                : 'Too many tracking attempts. Please wait a minute and try again.',
+            );
+          } else {
+            setErrorMessage(err.message);
+          }
+        } else {
+          setErrorMessage(
+            'Unable to check this order right now. Please verify your details and try again.',
+          );
+        }
+      } finally {
+        if (currentGeneration === generation.current) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
+      }
     },
     [],
   );
-  const cleanOrderNumber = (val: string) => val.trim().replace(/^#/, '');
-  const cleanPhoneNumber = (val: string) =>
-    normalizeDigitsToAscii(val).trim().replace(/[^0-9]/g, '');
 
-  const performLookup = useCallback(async (num: string, ph: string) => {
-    const currentGeneration = ++generation.current;
-    setConsignment(null);
-    const rawNum = num.trim();
-    const cleanNum = cleanOrderNumber(rawNum);
-    const cleanPh = cleanPhoneNumber(ph);
-
-    if (!cleanNum || !cleanPh) {
-      setErrorMessage('Please enter both your Order Identifier and Phone Number.');
-      return;
-    }
-
-    setIsLoading(true);
-    setErrorMessage('');
-
-    try {
-      const response = await fetch('/api/storefront/v1/orders/track', {
-        method: 'POST',
-        cache: 'no-store',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          orderNumber: cleanNum,
-          phone: cleanPh,
-        }),
-      });
-
-      if (currentGeneration !== generation.current) return;
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => null);
-        throw new Error(
-          errorData?.error?.message ??
-            `Order #${cleanNum} was not found for +880 ${cleanPh}. Please verify your details.`,
-        );
-      }
-
-      const result = (await response.json()) as ApiEnvelope<PublicOrderTrackingDto>;
-      if (result.data) {
-        const transformed = transformPublicTrackingToConsignment(result.data);
-        setConsignment(transformed);
-      } else {
-        throw new Error('Order data could not be parsed.');
-      }
-    } catch (err) {
-      if (currentGeneration !== generation.current) return;
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : 'Unable to track this Order. Check your details or try again.',
-      );
-    } finally {
-      if (currentGeneration === generation.current) {
-        setIsLoading(false);
-        document
-          .getElementById('status-card')
-          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-    }
-  }, []);
-
-  // Handle Mount: Run search if query params were passed from checkout or external link
+  // Prefill from URL query params; immediately strip any phone query param so it does not linger in history.
   useEffect(() => {
-    const qOrder = searchParams.get('orderId') || searchParams.get('orderNumber');
-    const qPhone = searchParams.get('phone');
+    const qOrder =
+      searchParams.get('orderNumber') ||
+      searchParams.get('order') ||
+      searchParams.get('orderId') ||
+      '';
+    const qPhone = searchParams.get('phone') || '';
+    const signature = `${qOrder}|${qPhone}`;
+    if (handledQuery.current === signature) return;
+    handledQuery.current = signature;
 
-    if (qOrder && qPhone) {
-      setOrderId(qOrder);
+    if (qOrder) setOrderId(qOrder);
+    if (qPhone) {
       setPhone(qPhone);
-      void performLookup(qOrder, qPhone);
-      return;
-    }
-
-    // Try reading confirmation cookie for recent checkout
-    void (async () => {
-      try {
-        const response = await fetch('/api/storefront/v1/orders/confirmation', {
-          credentials: 'include',
-        });
-        if (response.ok) {
-          const confirmation = (await response.json()) as ApiEnvelope<{
-            orderNumber: string;
-            customer: { phone: string };
-          }>;
-          if (confirmation?.data?.orderNumber && confirmation?.data?.customer?.phone) {
-            setOrderId(confirmation.data.orderNumber);
-            setPhone(confirmation.data.customer.phone);
-            void performLookup(confirmation.data.orderNumber, confirmation.data.customer.phone);
-          }
-        }
-      } catch {
-        // No authorized response: keep the tracking result unavailable.
+      if (typeof window !== 'undefined') {
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('phone');
+        window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
       }
-    })();
+    }
+    if (qOrder && qPhone) {
+      void performLookup(qOrder, qPhone, 'lookup');
+    }
   }, [searchParams, performLookup]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    void performLookup(orderId, phone);
+    void performLookup(orderId, phone, 'lookup');
+  };
+
+  const handleRefresh = () => {
+    if (!lastLookup) return;
+    void performLookup(lastLookup.orderNumber, lastLookup.phone, 'refresh');
+  };
+
+  const handleTrackAnother = () => {
+    generation.current += 1;
+    activeAbort.current?.abort();
+    setConsignment(null);
+    setLastLookup(null);
+    setErrorMessage('');
+    setOrderId('');
+    setPhone('');
+    window.requestAnimationFrame(() => {
+      document.getElementById('order-track-id')?.focus();
+    });
   };
 
   return (
-    <div className="relative min-h-svh w-full bg-surface">
-      {/* Mobile Top Header */}
-      <OrderTrackHeader />
+    <main className="min-h-[68vh] w-full bg-surface pb-24 pt-6 sm:pt-10 lg:pb-16">
+      <Container>
+        {/* Editorial Intro */}
+        <section
+          className={
+            consignment
+              ? 'mb-6 flex flex-col gap-2 sm:mb-8'
+              : 'mx-auto mb-6 flex max-w-xl flex-col gap-2 sm:mb-8 sm:items-center sm:text-center'
+          }
+        >
+          <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-primary/20 bg-primary-subtle px-3 py-1 text-[11px] font-semibold tracking-wider text-primary uppercase">
+            <TruckIcon aria-hidden="true" size={14} />
+            Order tracking
+          </span>
+          <h1 className="font-serif text-[1.875rem] leading-[1.15] font-semibold tracking-[-0.02em] text-on-surface sm:text-[2.375rem]">
+            Track your order
+          </h1>
+          <p className="max-w-2xl text-body-sm leading-relaxed text-on-surface-variant sm:text-body-md">
+            Enter your order number and phone number to check live fulfillment, courier tracking,
+            and order details.
+          </p>
+        </section>
 
-      {/* Main Content Area */}
-      <main className="w-full pb-20 pt-4 px-4 sm:px-6">
-        <div className="max-w-6xl mx-auto">
-          {/* ==============================================================
-              1. EDITORIAL HEADER & INTRO (Full Width)
-          ============================================================== */}
-          <section className="flex flex-col pt-2 pb-5 sm:pb-8">
-            <div className="inline-flex items-center gap-1.5 self-start px-3 py-1 rounded-full bg-primary-fixed text-on-primary-fixed-variant mb-2.5 border border-primary-fixed-dim/40 shadow-2xs">
-              <TruckIcon size={14} />
-              <span className="font-sans text-[11px] font-bold uppercase tracking-wider">
-                Concierge Dispatch
-              </span>
-            </div>
-
-            <h2 className="font-serif text-2xl sm:text-4xl text-on-surface font-semibold tracking-tight">
-              Track Your Order
-            </h2>
-
-            <p className="font-sans text-sm sm:text-base text-on-surface-variant mt-2 leading-relaxed max-w-2xl">
-              Follow your handcrafted heirlooms delivered directly to your doorstep across
-              Bangladesh.
-            </p>
-          </section>
-
-          {/* ==============================================================
-              2. DUAL RESPONSIVE LAYOUT
-          ============================================================== */}
-
-          {/* ---------------- MOBILE & TABLET LAYOUT (< lg) ---------------- */}
-          <div className="flex flex-col gap-5 lg:hidden max-w-lg mx-auto">
+        {!consignment ? (
+          /* Centered, focused lookup flow before an order is loaded */
+          <div className="mx-auto flex max-w-xl flex-col gap-4">
             <OrderTrackLookupCard
               errorMessage={errorMessage}
               isLoading={isLoading}
@@ -178,59 +227,46 @@ export function OrderTrackView() {
               orderId={orderId}
               phone={phone}
             />
-
-            {consignment && <OrderTrackActiveConsignment consignment={consignment} />}
-
-            {consignment && <OrderTrackParcelContents consignment={consignment} />}
-
             <OrderTrackReassurance />
-
-            {/* Return to Store Link */}
-            <div className="pt-2 text-center">
+            <div className="pt-1 text-center">
               <Link
-                className="inline-flex items-center justify-center gap-2 w-full h-12 select-none rounded-xl bg-surface-container-low text-primary font-sans text-xs sm:text-sm font-semibold hover:bg-surface-container press-cta border border-border-subtle"
-                href="/"
+                className="inline-flex min-h-10 items-center text-body-sm font-medium text-on-surface-variant underline underline-offset-4 transition-colors hover:text-primary"
+                href="/shop"
               >
-                <StorefrontIcon size={16} />
-                <span>Return to Maevelle Store</span>
+                Continue shopping
               </Link>
             </div>
           </div>
+        ) : (
+          /* Rich responsive result view after lookup succeeds */
+          <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12 lg:gap-8">
+            <div className="flex flex-col gap-5 lg:col-span-7">
+              <OrderTrackActiveConsignment
+                consignment={consignment}
+                isRefreshing={isRefreshing}
+                onRefresh={handleRefresh}
+                onTrackAnother={handleTrackAnother}
+              />
+            </div>
 
-          {/* ---------------- DESKTOP & LARGER SCREENS (lg+) ---------------- */}
-          <div className="hidden lg:grid lg:grid-cols-12 lg:gap-8 items-start">
-            {/* Left Column (7 cols): Lookup Card & Active Consignment Stepper */}
-            <div className="col-span-7 flex flex-col gap-6">
+            <div className="flex flex-col gap-5 lg:sticky lg:top-24 lg:col-span-5">
+              <OrderTrackParcelContents consignment={consignment} />
               <OrderTrackLookupCard
+                compact
                 errorMessage={errorMessage}
                 isLoading={isLoading}
+                onClear={handleTrackAnother}
                 onOrderIdChange={setOrderId}
                 onPhoneChange={setPhone}
                 onSubmit={handleSubmit}
                 orderId={orderId}
                 phone={phone}
               />
-
-              {consignment && <OrderTrackActiveConsignment consignment={consignment} />}
-            </div>
-
-            {/* Right Column (5 cols, sticky top-24): Parcel Contents, Reassurance & Help */}
-            <div className="col-span-5 flex flex-col gap-6 sticky top-24">
-              {consignment && <OrderTrackParcelContents consignment={consignment} />}
-
               <OrderTrackReassurance />
-
-              <Link
-                className="inline-flex items-center justify-center gap-2 w-full h-12 select-none rounded-xl bg-surface-container-low text-primary font-sans text-sm font-semibold hover:bg-surface-container press-cta border border-border-subtle"
-                href="/"
-              >
-                <StorefrontIcon size={18} />
-                <span>Return to Maevelle Store</span>
-              </Link>
             </div>
           </div>
-        </div>
-      </main>
-    </div>
+        )}
+      </Container>
+    </main>
   );
 }

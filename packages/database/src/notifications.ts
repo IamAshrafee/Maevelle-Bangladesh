@@ -28,6 +28,7 @@ import {
 } from './shopper-auth-email.js';
 import { normalizeBangladeshPhone } from './sms.js';
 import { isTransactionalSmsTemplateKey, renderTransactionalSms } from './sms-templates.js';
+import { buildOrderTrackingUrl } from './order-tracking-url.js';
 import {
   customerDefinitionFor,
   notificationDefinitionsFor,
@@ -882,7 +883,10 @@ export async function createNotificationFromOutbox(
           currencyCode: context.currency_code,
           totalAmount: context.total_amount,
           ...(context.delivery_address ? { deliveryAddress: context.delivery_address } : {}),
-          trackingUrl: `${options.storefrontBaseUrl ?? 'http://localhost:3000'}/orders/track`,
+          trackingUrl: buildOrderTrackingUrl(
+            options.storefrontBaseUrl ?? 'http://localhost:3000',
+            context.order_number,
+          ),
           supportEmail: options.supportEmail ?? 'maevelleBangladesh@gmail.com',
           ...(options.environmentLabel ? { environmentLabel: options.environmentLabel } : {}),
           items: items.rows.map((item) => ({
@@ -906,7 +910,12 @@ export async function createNotificationFromOutbox(
             orderNumber: context.order_number,
             currencyCode: context.currency_code,
             totalAmount: context.total_amount,
-            trackingUrl: reviewProductUrl ?? `${options.storefrontBaseUrl ?? 'http://localhost:3000'}/orders/track`,
+            trackingUrl:
+              reviewProductUrl ??
+              buildOrderTrackingUrl(
+                options.storefrontBaseUrl ?? 'http://localhost:3000',
+                context.order_number,
+              ),
           },
         );
         smsMetrics = rendered;

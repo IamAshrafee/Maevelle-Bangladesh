@@ -376,19 +376,65 @@ export interface CompleteOrderInput {
   readonly manualReason?: string | null | undefined;
 }
 
+export interface PublicOrderTrackingShipmentView {
+  readonly deliveryNumber: string;
+  readonly operationalStatus: string;
+  readonly outcomeStatus: string;
+  readonly carrierName: string | null;
+  readonly trackingReference: string | null;
+  readonly trackingUrl: string | null;
+  readonly handedOverAt: string | null;
+  readonly estimatedDeliveryAt: string | null;
+  readonly deliveredAt: string | null;
+  readonly failedAt: string | null;
+  readonly lastTrackingEventAt: string | null;
+  readonly items: readonly {
+    readonly productTitle: string;
+    readonly variantTitle: string | null;
+    readonly sku: string;
+    readonly quantity: string;
+    readonly deliveredQuantity: string;
+  }[];
+  readonly events: readonly {
+    readonly eventType: string;
+    readonly normalizedStatus: string | null;
+    readonly source: 'MANUAL' | 'SYSTEM' | 'PROVIDER';
+    readonly occurredAt: string;
+  }[];
+  readonly attempts: readonly {
+    readonly attemptNumber: number;
+    readonly attemptedAt: string;
+    readonly outcome: string;
+    readonly nextAttemptAt: string | null;
+  }[];
+}
+
+export interface PublicOrderTrackingTimelineStepView {
+  readonly key: string;
+  readonly category: 'ORDER' | 'FULFILLMENT' | 'DELIVERY';
+  readonly status: string;
+  readonly title: string;
+  readonly description: string | null;
+  readonly occurredAt: string;
+}
+
 export interface PublicOrderTrackingView {
   readonly orderNumber: string;
   readonly status: OrderView['status'];
   readonly paymentStatus: string;
   readonly paymentMethod: PaymentMethodCode;
+  readonly settlementStatus: string;
   readonly fulfillmentStatus: OrderFulfillmentStatus;
   readonly deliveryStatus: OrderDeliveryStatus;
   readonly delivery?: {
     readonly carrierName: string | null;
     readonly trackingReference: string | null;
+    readonly trackingUrl: string | null;
     readonly estimatedDeliveryAt: string | null;
     readonly deliveredAt: string | null;
   } | null;
+  readonly shipments: readonly PublicOrderTrackingShipmentView[];
+  readonly timeline: readonly PublicOrderTrackingTimelineStepView[];
   readonly destination: {
     readonly city: string | null;
     readonly area: string | null;
@@ -403,14 +449,24 @@ export interface PublicOrderTrackingView {
     readonly imageUrl: string | null;
     readonly unitPrice: string;
     readonly net: string;
+    readonly lineStatus: 'ACTIVE' | 'CANCELLED';
+    readonly cancelledAt: string | null;
     readonly options: readonly { readonly name: string; readonly value: string }[];
   }[];
   readonly merchandiseGross: string;
   readonly discountTotal: string;
   readonly deliveryAmount: string;
+  readonly taxAmount: string;
+  readonly paymentFeeAmount: string;
+  readonly roundingAdjustment: string;
   readonly total: string;
+  readonly amountPaid: string;
+  readonly outstandingAmount: string;
   readonly currency: string;
   readonly createdAt: string;
+  readonly confirmedAt: string | null;
+  readonly completedAt: string | null;
+  readonly cancelledAt: string | null;
 }
 
 export function decimal6Minor(value: string): bigint {

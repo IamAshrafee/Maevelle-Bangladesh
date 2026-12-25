@@ -397,7 +397,7 @@ export function PlacementConfirmation({
           </Link>
         ) : (
           <Link
-            href="/orders/track"
+            href={`/orders/track?orderNumber=${encodeURIComponent(receipt.orderNumber)}`}
             className="inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-5 text-label-md font-semibold text-white transition-colors duration-150 hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
           >
             Track order

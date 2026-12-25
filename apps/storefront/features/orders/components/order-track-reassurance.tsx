@@ -1,56 +1,60 @@
 'use client';
 
-import { VerifiedIcon, SupportAgentIcon, WhatsAppIcon } from '@/components/ui/icons';
+import Link from 'next/link';
+import { Button } from '@/components/ui/button';
+import { ShieldCheckIcon, SupportAgentIcon } from '@/components/ui/icons';
+import { openStorefrontChat } from '@/features/chat/page-context';
 
 export function OrderTrackReassurance() {
   return (
-    <section className="w-full flex flex-col gap-3.5">
-      {/* Doorstep Inspection Policy */}
-      <div className="p-4 rounded-2xl bg-surface-container-low border border-border-subtle/80 flex items-start gap-3.5 shadow-xs">
-        <div className="size-8 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0 mt-0.5">
-          <VerifiedIcon size={18} />
+    <section aria-label="Order help and support" className="flex w-full flex-col gap-3">
+      <div className="flex flex-col gap-3 rounded-2xl border border-border-subtle bg-surface-container-lowest p-4 shadow-xs sm:p-5">
+        <div className="flex items-start gap-3">
+          <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-primary-subtle text-primary">
+            <SupportAgentIcon aria-hidden="true" size={17} />
+          </span>
+          <div className="min-w-0">
+            <h3 className="font-serif text-base font-semibold text-on-surface">
+              Need help with your order?
+            </h3>
+            <p className="mt-1 text-caption leading-relaxed text-on-surface-variant">
+              Our team can help with delivery updates, address questions, or payment verification.
+            </p>
+          </div>
         </div>
-        <div>
-          <h4 className="font-sans text-xs sm:text-sm font-semibold text-on-surface">
-            Doorstep Inspection Policy
-          </h4>
-          <p className="font-sans text-xs text-on-surface-variant mt-1 leading-relaxed">
-            You are welcome to inspect your velvet jewelry box upon rider arrival before sharing your delivery OTP. Maevelle ensures 100% peace of mind across all 64 districts.
-          </p>
+
+        <Button
+          fullWidth
+          onClick={() => openStorefrontChat()}
+          size="md"
+          type="button"
+          variant="outline"
+        >
+          Chat with support
+        </Button>
+
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-border-subtle pt-3 text-caption">
+          <Link
+            className="inline-flex min-h-9 items-center font-semibold text-primary underline underline-offset-4 transition-colors hover:text-primary-hover"
+            href="/account/orders"
+          >
+            My Orders
+          </Link>
+          <Link
+            className="inline-flex min-h-9 items-center text-on-surface-variant underline underline-offset-4 transition-colors hover:text-primary"
+            href="/policies/shipping"
+          >
+            Shipping &amp; delivery
+          </Link>
         </div>
       </div>
 
-      {/* Urgent Assistance / WhatsApp Concierge */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-surface-container-lowest shadow-sm border border-border-subtle flex flex-col gap-3.5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="size-8 rounded-full bg-primary-fixed text-primary flex items-center justify-center shrink-0">
-              <SupportAgentIcon size={18} />
-            </div>
-            <div>
-              <h4 className="font-sans text-xs sm:text-sm font-semibold text-on-surface">
-                Need Urgent Assistance?
-              </h4>
-              <p className="font-sans text-[11px] text-on-surface-variant">
-                Maevelle Client Experience Desk
-              </p>
-            </div>
-          </div>
-          <span className="inline-flex items-center gap-1 font-sans text-xs text-primary font-bold px-2 py-0.5 rounded-full bg-primary-fixed/60">
-            <span className="size-1.5 rounded-full bg-primary animate-pulse" />
-            Online
-          </span>
-        </div>
-
-        <a
-          className="h-12 w-full rounded-xl bg-surface-container-high text-on-surface font-sans text-xs sm:text-sm font-semibold flex items-center justify-center gap-2.5 hover:bg-surface-container-highest press-cta select-none shadow-xs border border-border-subtle"
-          href="https://wa.me/8801894623835"
-          rel="noopener noreferrer"
-          target="_blank"
-        >
-          <WhatsAppIcon className="text-primary" size={18} />
-          <span>WhatsApp Concierge (+880 1894-MAEVELLE)</span>
-        </a>
+      <div className="flex items-start gap-2.5 rounded-xl border border-border-subtle/80 bg-surface-container-low px-3.5 py-3 text-caption text-on-surface-variant">
+        <ShieldCheckIcon aria-hidden="true" className="mt-0.5 shrink-0 text-primary" size={15} />
+        <p className="leading-relaxed">
+          For your privacy, this lookup hides your full street address, email, and payment
+          credentials. Sign in to My Orders for full account order details.
+        </p>
       </div>
     </section>
   );

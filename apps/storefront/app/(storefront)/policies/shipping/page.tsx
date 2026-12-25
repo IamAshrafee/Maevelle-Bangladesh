@@ -40,8 +40,14 @@ export default function ShippingPolicyPage() {
     >
       <ContentSection id="after-you-order" title="After you order">
         <p>
-          Your secure order link shows meaningful progress such as preparation, dispatch, transit,
-          and delivery when those events apply.
+          Track your order anytime with your order number and phone number on our{' '}
+          <Link
+            className="font-semibold text-primary underline underline-offset-4 hover:text-primary-hover"
+            href="/orders/track"
+          >
+            Track Order
+          </Link>{' '}
+          page to see preparation, dispatch, transit, and delivery updates as they are recorded.
         </p>
       </ContentSection>
 

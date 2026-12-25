@@ -45,7 +45,7 @@ const fixtures = {
     totalAmount: '2,890.00',
     phone: '01912345678',
     customerName: 'Kamal',
-    trackingUrl: 'https://shop.maevelle.test/orders/track?order=MV-TRK-88291&sig=c927f8a109b7c84',
+    trackingUrl: 'https://shop.maevelle.test/orders/track?orderNumber=MV-TRK-88291',
   },
   BANGLA_NAME: {
     label: 'Bangla Customer Name',

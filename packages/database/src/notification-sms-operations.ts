@@ -13,6 +13,7 @@ import {
   type SmsSenderType,
 } from './sms.js';
 import { isTransactionalSmsTemplateKey, renderTransactionalSms, type TransactionalSmsTemplateKey } from './sms-templates.js';
+import { buildOrderTrackingUrl } from './order-tracking-url.js';
 
 export { listTransactionalSmsTemplates, renderTransactionalSms } from './sms-templates.js';
 export * from './sms.js';
@@ -177,7 +178,7 @@ function smsModel(order: Awaited<ReturnType<typeof orderSmsModel>>, storefrontBa
     orderNumber: order.order_number,
     currencyCode: order.currency_code,
     totalAmount: order.total_amount,
-    trackingUrl: `${storefrontBaseUrl}/orders/track`,
+    trackingUrl: buildOrderTrackingUrl(storefrontBaseUrl, order.order_number),
   };
 }
 

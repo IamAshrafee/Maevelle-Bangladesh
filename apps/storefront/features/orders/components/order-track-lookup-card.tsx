@@ -1,6 +1,9 @@
 'use client';
 
-import { TagIcon, ArrowRightIcon, SearchIcon } from '@/components/ui/icons';
+import Link from 'next/link';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { AlertCircleIcon, ArrowRightIcon, TagIcon } from '@/components/ui/icons';
 import { advanceFocusOnEnter } from '@/lib/forms/mobile-form-utils';
 
 export interface OrderTrackLookupCardProps {
@@ -11,6 +14,8 @@ export interface OrderTrackLookupCardProps {
   readonly onSubmit: (e: React.FormEvent) => void;
   readonly isLoading: boolean;
   readonly errorMessage?: string;
+  readonly compact?: boolean;
+  readonly onClear?: () => void;
 }
 
 export function OrderTrackLookupCard({
@@ -21,116 +26,131 @@ export function OrderTrackLookupCard({
   onSubmit,
   isLoading,
   errorMessage,
+  compact = false,
+  onClear,
 }: OrderTrackLookupCardProps) {
   return (
-    <section className="w-full bg-surface-container-lowest rounded-2xl p-4 sm:p-5 shadow-sm border border-border-subtle flex flex-col gap-4">
-      {/* Card Header */}
-      <div className="flex items-center justify-between pb-1">
-        <div className="flex items-center gap-2">
-          <div className="size-8 rounded-full bg-primary/10 flex items-center justify-center text-primary shrink-0">
-            <SearchIcon size={18} />
-          </div>
-          <h3 className="font-serif text-base sm:text-lg font-semibold text-on-surface">
-            Order Lookup
-          </h3>
+    <section
+      aria-label="Order lookup form"
+      className="flex w-full flex-col gap-4 rounded-2xl border border-border-subtle bg-surface-container-lowest p-4 shadow-xs sm:p-6"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="font-serif text-lg font-semibold text-on-surface sm:text-xl">
+            {compact ? 'Track another order' : 'Find your order'}
+          </h2>
+          <p className="mt-1 text-caption leading-relaxed text-on-surface-variant sm:text-body-sm">
+            Enter your order number and the phone number associated with your order.
+          </p>
         </div>
-        <span className="font-sans text-xs text-on-surface-variant flex items-center gap-1.5">
-          <span className="size-1.5 rounded-full bg-success animate-pulse" />
-          Latest recorded status
-        </span>
+        {compact && onClear ? (
+          <Button onClick={onClear} size="sm" variant="ghost">
+            Reset
+          </Button>
+        ) : null}
       </div>
 
-      {/* Error Message */}
       {errorMessage ? (
         <div
-          className="p-3 rounded-xl bg-error/10 border border-error/20 text-error text-xs font-sans leading-relaxed animate-in fade-in"
+          className="flex items-start gap-2.5 rounded-xl border border-error/25 bg-error-container/60 p-3 text-body-sm leading-relaxed text-on-error-container"
           role="alert"
         >
-          {errorMessage}
+          <AlertCircleIcon aria-hidden="true" className="mt-0.5 shrink-0 text-error" size={16} />
+          <span>{errorMessage}</span>
         </div>
       ) : null}
 
-      {/* Lookup Form */}
-      <form className="flex flex-col gap-3.5" onSubmit={onSubmit}>
-        {/* Order ID Field */}
+      <form className="flex flex-col gap-4" noValidate onSubmit={onSubmit}>
         <div>
           <label
-            className="block font-sans text-xs sm:text-sm font-semibold text-on-surface mb-1.5"
+            className="mb-1.5 block text-body-sm font-semibold text-on-surface"
             htmlFor="order-track-id"
           >
-            Order Identifier / ID
+            Order number
           </label>
-          <div className="relative flex items-center">
-            <div className="absolute left-3.5 text-on-surface-variant/70 flex items-center justify-center pointer-events-none">
-              <TagIcon size={18} />
-            </div>
-            <input
-              autoCapitalize="characters"
-              autoComplete="off"
-              autoCorrect="off"
-              className="w-full h-12 pl-10 pr-3 rounded-xl bg-surface-container-low text-on-surface font-sans text-base lg:text-sm pointer-coarse:text-base placeholder:text-outline border border-border-subtle/80 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 focus:bg-surface-container-lowest transition-[background-color,border-color,box-shadow] duration-150"
-              enterKeyHint="next"
-              id="order-track-id"
-              name="orderId"
-              onChange={(e) => onOrderIdChange(e.target.value)}
-              onKeyDown={(e) => advanceFocusOnEnter(e, 'order-track-phone')}
-              placeholder="Order number from your confirmation"
-              required
-              spellCheck={false}
-              type="text"
-              value={orderId}
-            />
-          </div>
-          <p className="font-sans text-[11px] text-on-surface-variant mt-1">
-            Found on your SMS receipt or confirmation email
+          <Input
+            autoCapitalize="characters"
+            autoComplete="off"
+            autoCorrect="off"
+            clearable
+            enterKeyHint="next"
+            id="order-track-id"
+            leftIcon={<TagIcon size={17} />}
+            name="orderNumber"
+            onChange={(e) => onOrderIdChange(e.target.value)}
+            onClear={() => onOrderIdChange('')}
+            onKeyDown={(e) => advanceFocusOnEnter(e, 'order-track-phone')}
+            placeholder="Enter your order number"
+            required
+            sizeVariant="lg"
+            spellCheck={false}
+            type="text"
+            value={orderId}
+          />
+          <p className="mt-1.5 text-caption text-on-surface-variant">
+            Shown on your order confirmation page, email, or SMS.
           </p>
         </div>
 
-        {/* Phone Number Field with Country Code */}
         <div>
           <label
-            className="block font-sans text-xs sm:text-sm font-semibold text-on-surface mb-1.5"
+            className="mb-1.5 block text-body-sm font-semibold text-on-surface"
             htmlFor="order-track-phone"
           >
-            Phone Number
+            Phone number
           </label>
           <div className="flex items-center gap-2">
-            <div className="h-12 px-3 rounded-xl bg-surface-container-low border border-border-subtle/80 flex items-center justify-center shrink-0">
-              <span className="font-mono text-xs sm:text-sm font-bold text-on-surface">
-                🇧🇩 +880
-              </span>
-            </div>
-            <div className="relative flex-1 flex items-center min-w-0">
-              <input
+            <span
+              aria-hidden="true"
+              className="flex h-12 shrink-0 items-center justify-center rounded-xl border border-border-subtle bg-surface-container-low px-3 font-mono text-body-sm font-semibold text-on-surface"
+            >
+              +880
+            </span>
+            <div className="min-w-0 flex-1">
+              <Input
                 autoComplete="tel-national"
-                className="w-full h-12 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-sans text-base lg:text-sm pointer-coarse:text-base placeholder:text-outline border border-border-subtle/80 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 focus:bg-surface-container-lowest transition-[background-color,border-color,box-shadow] duration-150"
+                clearable
                 enterKeyHint="go"
                 id="order-track-phone"
                 inputMode="tel"
                 name="phone"
                 onChange={(e) => onPhoneChange(e.target.value)}
-                placeholder="01712-345678"
+                onClear={() => onPhoneChange('')}
+                placeholder="017XX-XXXXXX"
                 required
+                sizeVariant="lg"
                 type="tel"
                 value={phone}
               />
             </div>
           </div>
-          <p className="font-sans text-[11px] text-on-surface-variant mt-1">
-            Used for courier OTP &amp; delivery rider contact
+          <p className="mt-1.5 text-caption text-on-surface-variant">
+            Use the mobile number entered when placing the order.
           </p>
         </div>
 
-        {/* Submit CTA Button */}
-        <button
-          className="w-full h-12 sm:h-[50px] rounded-xl bg-primary text-on-primary font-sans text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 shadow-sm hover:bg-primary-hover press-cta select-none cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-          disabled={isLoading}
+        <Button
+          fullWidth
+          loading={isLoading}
+          loadingLabel="Looking up order…"
+          size="lg"
           type="submit"
+          variant="primary"
         >
-          <span>{isLoading ? 'Verifying Consignment…' : 'Track Parcel'}</span>
-          <ArrowRightIcon size={18} />
-        </button>
+          <span>Track order</span>
+          <ArrowRightIcon aria-hidden="true" size={18} />
+        </Button>
       </form>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3 text-caption text-on-surface-variant">
+        <span>Have a Maevelle account?</span>
+        <Link
+          className="inline-flex min-h-9 items-center font-semibold text-primary underline underline-offset-4 transition-colors hover:text-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          href="/account/orders"
+        >
+          View My Orders
+        </Link>
+      </div>
     </section>
   );
 }

@@ -5,6 +5,7 @@ import type { DatabaseSchema } from './index.js';
 import { appendAuditEvent } from './platform.js';
 import { isTransactionalEmailTemplateKey, listTransactionalEmailTemplates, type TransactionalEmailTemplateKey } from './email-templates.js';
 import { renderPublishedOrderEmail } from './email-template-versions.js';
+import { buildOrderTrackingUrl } from './order-tracking-url.js';
 
 export class EmailNotificationError extends Error {
   public constructor(
@@ -423,7 +424,7 @@ export async function previewOrderEmail(
     currencyCode: orderData.currency_code,
     totalAmount: orderData.total_amount,
     ...(orderData.delivery_address ? { deliveryAddress: orderData.delivery_address } : {}),
-    trackingUrl: `${input.options.storefrontBaseUrl}/orders/track`,
+    trackingUrl: buildOrderTrackingUrl(input.options.storefrontBaseUrl, orderData.order_number),
     supportEmail: input.options.supportEmail,
     ...(input.options.environmentLabel ? { environmentLabel: input.options.environmentLabel } : {}),
     items: orderData.items.map((item) => ({
@@ -506,7 +507,7 @@ export async function createManualOrderEmail(
       currencyCode: order.currency_code,
       totalAmount: order.total_amount,
       ...(order.delivery_address ? { deliveryAddress: order.delivery_address } : {}),
-      trackingUrl: `${input.options.storefrontBaseUrl}/orders/track`,
+      trackingUrl: buildOrderTrackingUrl(input.options.storefrontBaseUrl, order.order_number),
       supportEmail: input.options.supportEmail,
       ...(input.options.environmentLabel
         ? { environmentLabel: input.options.environmentLabel }
@@ -638,7 +639,7 @@ export async function sendTestEmail(
     currencyCode: orderData.currency_code,
     totalAmount: orderData.total_amount,
     ...(orderData.delivery_address ? { deliveryAddress: orderData.delivery_address } : {}),
-    trackingUrl: `${input.options.storefrontBaseUrl}/orders/track`,
+    trackingUrl: buildOrderTrackingUrl(input.options.storefrontBaseUrl, orderData.order_number),
     supportEmail: input.options.supportEmail,
     ...(input.options.environmentLabel
       ? { environmentLabel: input.options.environmentLabel }

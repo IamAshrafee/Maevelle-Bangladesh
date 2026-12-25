@@ -662,7 +662,7 @@ describe('Checkout Phase 01A on isolated PostgreSQL', () => {
     );
     expect((await draft(g)).statusCode).toBe(401);
   });
-  it('never enables production drafts or legacy purchase/weak tracking routes', async () => {
+  it('never enables production drafts or legacy purchase routes while allowing hardened order tracking', async () => {
     const disabled = await application({ ...config, checkoutDraftsEnabled: false });
     expect((await post(base, { source: source() }, {}, disabled.server)).statusCode).toBe(503);
     const production = await application({
@@ -671,14 +671,16 @@ describe('Checkout Phase 01A on isolated PostgreSQL', () => {
       checkoutDraftsEnabled: true,
     });
     expect((await post(base, { source: source() }, {}, production.server)).statusCode).toBe(503);
-    for (const url of [
-      '/storefront/v1/checkouts/current/place-order',
-      '/storefront/v1/orders/track',
-    ]) {
-      const result = await post(url, {});
-      expect(result.statusCode, result.body).toBe(503);
-      expect(result.json().error.code).toBe('CHECKOUT_DISABLED');
-    }
+    const legacyPlaceOrder = await post('/storefront/v1/checkouts/current/place-order', {});
+    expect(legacyPlaceOrder.statusCode, legacyPlaceOrder.body).toBe(503);
+    expect(legacyPlaceOrder.json().error.code).toBe('CHECKOUT_DISABLED');
+    const missingTrack = await post('/storefront/v1/orders/track', {
+      orderNumber: 'MISSING-0001',
+      phone: '01712345678',
+    });
+    expect(missingTrack.statusCode, missingTrack.body).toBe(404);
+    expect(missingTrack.headers['cache-control']).toBe('private, no-store');
+    expect(missingTrack.headers['referrer-policy']).toBe('no-referrer');
     expect(
       (
         await app.inject({

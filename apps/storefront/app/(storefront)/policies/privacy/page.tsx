@@ -78,10 +78,11 @@ export default function PrivacyPolicyPage() {
         </p>
       </ContentSection>
 
-      <ContentSection id="secure-order-access" title="Secure order access">
+      <ContentSection id="secure-order-access" title="Order tracking and privacy">
         <p>
-          Order confirmation, tracking, reviews, and returns use secure credentials. Only share a
-          secure link with someone who should have access to the order.
+          You can view order progress and courier updates with your order number and phone number.
+          Public order tracking omits your full street address, email, and payment credentials.
+          Signed-in shoppers can view complete order records inside My Orders.
         </p>
       </ContentSection>
     </ContentPageShell>

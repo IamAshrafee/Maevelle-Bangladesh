@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { Type } from 'typebox';
 
@@ -47,9 +48,15 @@ import {
 } from '@maevelle/database/payments';
 import { getPublicOrderFulfillmentStatus } from '@maevelle/database/delivery';
 import { getOrderLinesReviewState } from '@maevelle/database/reviews';
-import { findActiveAdminContext, isCheckoutEnabledForToken } from '@maevelle/database/platform';
+import {
+  findActiveAdminContext,
+  incrementAuthStorageValue,
+  isCheckoutEnabledForToken,
+} from '@maevelle/database/platform';
+import { resolveStorefrontContext } from '@maevelle/database/storefront';
 
 import type { createAuth } from '../auth/auth.js';
+import { rateLimitClientIp } from '../rate-limit-client.js';
 
 import { checkoutCartContext } from './checkout-cart-context.js';
 import { containLegacyCheckoutRoutes } from './checkout-legacy.js';
@@ -552,15 +559,57 @@ export function registerOrderRoutes(
     {
       schema: {
         body: Type.Object({
-          orderNumber: Type.String({ minLength: 1 }),
-          phone: Type.String({ minLength: 6 }),
+          orderNumber: Type.String({ minLength: 1, maxLength: 64 }),
+          phone: Type.String({ minLength: 6, maxLength: 32 }),
         }),
       },
     },
     async (request, reply) => {
+      reply
+        .header('cache-control', 'private, no-store')
+        .header('referrer-policy', 'no-referrer')
+        .header('vary', 'Origin');
       try {
+        let organizationId: string | undefined;
+        if (config) {
+          const ip = rateLimitClientIp(request, config.apiTrustedGatewayIp);
+          if (!ip) {
+            return reply.code(503).send({
+              error: {
+                code: 'UNAVAILABLE',
+                message: 'Order tracking is temporarily unavailable. Please try again shortly.',
+              },
+            });
+          }
+          const bucket = createHmac('sha256', config.betterAuthSecret)
+            .update(`order-track:${config.storefrontOrganizationCode}:${ip}`)
+            .digest('hex');
+          if ((await incrementAuthStorageValue(database.db, bucket, 60)) > 20) {
+            reply.header('retry-after', '60');
+            return reply.code(429).send({
+              error: {
+                code: 'RATE_LIMITED',
+                message: 'Too many tracking attempts. Please wait a minute and try again.',
+              },
+            });
+          }
+          const context = await resolveStorefrontContext(
+            database.db,
+            config.storefrontOrganizationCode,
+          );
+          if (!context) {
+            return reply.code(503).send({
+              error: {
+                code: 'UNAVAILABLE',
+                message: 'Order tracking is temporarily unavailable. Please try again shortly.',
+              },
+            });
+          }
+          organizationId = context.organizationId;
+        }
         const body = request.body as { orderNumber: string; phone: string };
         const tracking = await getOrderPublicTracking(database.db, {
+          ...(organizationId ? { organizationId } : {}),
           orderNumber: body.orderNumber,
           phone: body.phone,
         });

@@ -3677,19 +3677,69 @@ export interface UpdateDeliveryPricingRuleInputDto {
   readonly status?: 'ACTIVE' | 'INACTIVE';
 }
 
+export interface PublicOrderTrackingEventDto {
+  readonly eventType: string;
+  readonly normalizedStatus: string | null;
+  readonly source: 'MANUAL' | 'SYSTEM' | 'PROVIDER';
+  readonly occurredAt: string;
+}
+
+export interface PublicOrderTrackingAttemptDto {
+  readonly attemptNumber: number;
+  readonly attemptedAt: string;
+  readonly outcome: string;
+  readonly nextAttemptAt: string | null;
+}
+
+export interface PublicOrderTrackingShipmentDto {
+  readonly deliveryNumber: string;
+  readonly operationalStatus: string;
+  readonly outcomeStatus: string;
+  readonly carrierName: string | null;
+  readonly trackingReference: string | null;
+  readonly trackingUrl: string | null;
+  readonly handedOverAt: string | null;
+  readonly estimatedDeliveryAt: string | null;
+  readonly deliveredAt: string | null;
+  readonly failedAt: string | null;
+  readonly lastTrackingEventAt: string | null;
+  readonly items: readonly {
+    readonly productTitle: string;
+    readonly variantTitle: string | null;
+    readonly sku: string;
+    readonly quantity: string;
+    readonly deliveredQuantity: string;
+  }[];
+  readonly events: readonly PublicOrderTrackingEventDto[];
+  readonly attempts: readonly PublicOrderTrackingAttemptDto[];
+}
+
+export interface PublicOrderTrackingTimelineStepDto {
+  readonly key: string;
+  readonly category: 'ORDER' | 'FULFILLMENT' | 'DELIVERY';
+  readonly status: string;
+  readonly title: string;
+  readonly description: string | null;
+  readonly occurredAt: string;
+}
+
 export interface PublicOrderTrackingDto {
   readonly orderNumber: string;
   readonly status: OrderStatusDto;
   readonly paymentStatus: string;
   readonly paymentMethod: PaymentMethodCodeDto;
+  readonly settlementStatus?: string;
   readonly fulfillmentStatus: OrderFulfillmentStatusDto;
   readonly deliveryStatus: OrderDeliveryStatusDto;
   readonly delivery?: {
     readonly carrierName: string | null;
     readonly trackingReference: string | null;
+    readonly trackingUrl?: string | null;
     readonly estimatedDeliveryAt: string | null;
     readonly deliveredAt: string | null;
   } | null;
+  readonly shipments?: readonly PublicOrderTrackingShipmentDto[];
+  readonly timeline?: readonly PublicOrderTrackingTimelineStepDto[];
   readonly destination: {
     readonly city: string | null;
     readonly area: string | null;
@@ -3704,14 +3754,24 @@ export interface PublicOrderTrackingDto {
     readonly imageUrl: string | null;
     readonly unitPrice: string;
     readonly net: string;
+    readonly lineStatus?: 'ACTIVE' | 'CANCELLED';
+    readonly cancelledAt?: string | null;
     readonly options: readonly { readonly name: string; readonly value: string }[];
   }[];
   readonly merchandiseGross: string;
   readonly discountTotal: string;
   readonly deliveryAmount: string;
+  readonly taxAmount?: string;
+  readonly paymentFeeAmount?: string;
+  readonly roundingAdjustment?: string;
   readonly total: string;
+  readonly amountPaid?: string;
+  readonly outstandingAmount?: string;
   readonly currency: string;
   readonly createdAt: string;
+  readonly confirmedAt?: string | null;
+  readonly completedAt?: string | null;
+  readonly cancelledAt?: string | null;
 }
 
 export interface AddCustomerNoteInputDto {
