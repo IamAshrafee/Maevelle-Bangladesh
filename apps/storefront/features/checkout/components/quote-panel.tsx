@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import type { StorefrontProductDto } from '@maevelle/contracts';
 import { MotionChevron, MotionCollapse } from '@/components/motion/storefront-motion';
-import { ActivityBar } from '@/components/ui/activity-bar';
+import { TopProgressActivity } from '@/components/navigation/navigation-progress-store';
 import { Button } from '@/components/ui/button';
 import { ChevronDownIcon } from '@/components/ui/icons';
 import { Notice } from '@/components/ui/notice';
@@ -157,9 +157,8 @@ export function QuotePanel({
       aria-labelledby={headingId}
       className="relative min-w-0 space-y-4 overflow-hidden rounded-2xl border border-border-subtle bg-surface-container-low/80 p-5 sm:p-6"
     >
-      <ActivityBar
+      <TopProgressActivity
         active={isSyncing}
-        placement="top"
         activeLabel={
           s.phase === 'saving' && s.pending?.kind === 'acknowledge'
             ? 'Preparing payment…'

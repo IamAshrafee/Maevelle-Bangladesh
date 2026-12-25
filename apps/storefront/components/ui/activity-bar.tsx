@@ -17,9 +17,10 @@ export type ActivityBarProps = {
 };
 
 /**
- * Reusable zero-layout-shift trickle progress bar pinned to a hairline divider.
- * Starts immediately at ~12%, eases smoothly toward ~92% while waiting (never faking 100%),
- * then glides to 100% and softly fades away once the real check completes (CLS = 0).
+ * Zero-layout-shift hairline trickle progress bar used internally by the single global
+ * `<NavigationProgress />` top loading bar. Feature surfaces (pages, cards, sheets) should
+ * use `<TopProgressActivity />` from `@/components/navigation/navigation-progress-store`
+ * instead of rendering duplicate local progress bars.
  */
 export function ActivityBar({
   active,

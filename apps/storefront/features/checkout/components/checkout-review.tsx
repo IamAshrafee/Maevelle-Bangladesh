@@ -7,7 +7,7 @@ import { checkoutDeliveryAreas, type CheckoutDeliveryInput } from '@maevelle/con
 import { Container } from '@/components/layout/container';
 import { setCheckoutBackTarget } from '@/components/layout/checkout-back-link';
 import { MotionChevron, MotionCollapse } from '@/components/motion/storefront-motion';
-import { ActivityBar } from '@/components/ui/activity-bar';
+import { TopProgressActivity } from '@/components/navigation/navigation-progress-store';
 import { Button } from '@/components/ui/button';
 import {
   ChatCheckIcon,
@@ -776,7 +776,7 @@ export function CheckoutReview() {
             </div>
           )}
 
-          <ActivityBar
+          <TopProgressActivity
             active={busy}
             activeLabel={
               state.phase === 'checking'

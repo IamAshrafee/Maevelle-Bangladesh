@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { MfsGuideLanguage } from '@maevelle/contracts';
-import { ActivityBar } from '@/components/ui/activity-bar';
+import { TopProgressActivity } from '@/components/navigation/navigation-progress-store';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -84,14 +84,11 @@ export function OrderPaymentPanel({
           : 'relative space-y-4 overflow-hidden rounded-2xl bg-surface-container-low/70 p-4 sm:p-5'
       }
     >
-      {!isWorkspace && (
-        <ActivityBar
-          active={busy}
-          placement="top"
-          activeLabel="Checking payment details…"
-          doneLabel="Payment details updated."
-        />
-      )}
+      <TopProgressActivity
+        active={busy}
+        activeLabel="Checking payment details…"
+        doneLabel="Payment details updated."
+      />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3
           id="checkout-payment-details-heading"

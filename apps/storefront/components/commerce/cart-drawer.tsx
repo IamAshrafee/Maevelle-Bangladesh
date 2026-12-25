@@ -7,7 +7,7 @@ import {
   AnimatedListRow,
 } from '@/components/motion/storefront-motion';
 import { usePendingFlightCount } from '@/components/commerce/fly-to-target';
-import { ActivityBar } from '@/components/ui/activity-bar';
+import { TopProgressActivity } from '@/components/navigation/navigation-progress-store';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import {
   SHEET_EXIT_DURATION_MS,
@@ -160,20 +160,17 @@ function BagDrawerView({
       subtitle={subtitle}
       title="Shopping bag"
     >
-      <div className="sticky top-0 z-10 h-0">
-        <ActivityBar
-          active={Boolean(
-            snapshot.confirmed &&
-              !hasCriticalIssue &&
-              (snapshot.sync === 'refreshing' ||
-                snapshot.sync === 'pending' ||
-                snapshot.sync === 'resetting'),
-          )}
-          activeLabel="Checking latest prices and stock…"
-          doneLabel="Bag prices and stock are up to date."
-          placement="top"
-        />
-      </div>
+      <TopProgressActivity
+        active={Boolean(
+          snapshot.confirmed &&
+            !hasCriticalIssue &&
+            (snapshot.sync === 'refreshing' ||
+              snapshot.sync === 'pending' ||
+              snapshot.sync === 'resetting'),
+        )}
+        activeLabel="Checking latest prices and stock…"
+        doneLabel="Bag prices and stock are up to date."
+      />
 
       {hasCriticalIssue && (
         <div className="sticky top-0 z-10 flex items-center justify-between gap-3 bg-warning-subtle px-4 py-2.5 text-caption font-medium text-warning-foreground sm:px-6">

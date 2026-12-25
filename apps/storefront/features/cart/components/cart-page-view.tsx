@@ -7,7 +7,7 @@ import {
   AnimatedListRow,
 } from '@/components/motion/storefront-motion';
 import { Container } from '@/components/layout/container';
-import { ActivityBar } from '@/components/ui/activity-bar';
+import { TopProgressActivity } from '@/components/navigation/navigation-progress-store';
 import { ArrowLeftIcon, HeartIcon, ShoppingBagIcon } from '@/components/ui/icons';
 import { useWishlistSummary } from '@/features/wishlist/use-wishlist';
 import {
@@ -120,7 +120,7 @@ export function CartPageView() {
               Your selections are saved to this account.
             </p>
           )}
-          <ActivityBar
+          <TopProgressActivity
             active={Boolean(cart && isChecking)}
             activeLabel="Checking latest prices and stock…"
             doneLabel="Bag prices and stock are up to date."

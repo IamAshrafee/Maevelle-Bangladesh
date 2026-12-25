@@ -1,8 +1,13 @@
 'use client';
 
 import { usePathname, useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityBar } from '@/components/ui/activity-bar';
+import {
+  getServerTopProgressSnapshot,
+  hasTopProgressActivity,
+  subscribeTopProgressActivity,
+} from './navigation-progress-store';
 
 /** Debounce before showing navigation chrome so instant/cached navigations never flash. */
 const NAV_FEEDBACK_DELAY_MS = 135;
@@ -37,9 +42,16 @@ function NavigationProgressInner() {
   const searchParams = useSearchParams();
   const routeKey = `${pathname}?${searchParams.toString()}`;
 
-  const [active, setActive] = useState(false);
+  const [navActive, setNavActive] = useState(false);
+  const [activityActive, setActivityActive] = useState(false);
+  const hasBackgroundActivity = useSyncExternalStore(
+    subscribeTopProgressActivity,
+    hasTopProgressActivity,
+    getServerTopProgressSnapshot,
+  );
   const debounceTimer = useRef<number | null>(null);
   const safetyTimer = useRef<number | null>(null);
+  const activityTimer = useRef<number | null>(null);
   const pendingAnchor = useRef<HTMLAnchorElement | null>(null);
 
   const clearPendingState = () => {
@@ -55,13 +67,34 @@ function NavigationProgressInner() {
       delete pendingAnchor.current.dataset.navPending;
       pendingAnchor.current = null;
     }
-    setActive(false);
+    setNavActive(false);
   };
 
-  // Clear immediately whenever the active route/query finishes updating.
+  const clearActivityTimer = () => {
+    if (activityTimer.current !== null) {
+      window.clearTimeout(activityTimer.current);
+      activityTimer.current = null;
+    }
+  };
+
+  // Clear pending route state immediately whenever the active route/query finishes updating.
   useEffect(() => {
     clearPendingState();
   }, [routeKey]);
+
+  // Debounce background cart/checkout/sheet activities so fast refreshes never flash the bar.
+  useEffect(() => {
+    clearActivityTimer();
+    if (!hasBackgroundActivity) {
+      setActivityActive(false);
+      return;
+    }
+    activityTimer.current = window.setTimeout(() => {
+      activityTimer.current = null;
+      setActivityActive(true);
+    }, NAV_FEEDBACK_DELAY_MS);
+    return clearActivityTimer;
+  }, [hasBackgroundActivity]);
 
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
@@ -80,7 +113,7 @@ function NavigationProgressInner() {
         if (pendingAnchor.current?.isConnected) {
           pendingAnchor.current.dataset.navPending = 'true';
         }
-        setActive(true);
+        setNavActive(true);
       }, NAV_FEEDBACK_DELAY_MS);
 
       safetyTimer.current = window.setTimeout(() => {
@@ -89,20 +122,32 @@ function NavigationProgressInner() {
       }, NAV_SAFETY_TIMEOUT_MS);
     };
 
-    const onPageHide = () => clearPendingState();
+    const onPageHide = () => {
+      clearPendingState();
+      clearActivityTimer();
+      setActivityActive(false);
+    };
 
     document.addEventListener('click', onClick, { passive: true, capture: true });
     window.addEventListener('pagehide', onPageHide, { passive: true });
     return () => {
       clearPendingState();
+      clearActivityTimer();
       document.removeEventListener('click', onClick, { capture: true });
       window.removeEventListener('pagehide', onPageHide);
     };
   }, []);
 
+  const active = navActive || activityActive;
+
   return (
     <div className="pointer-events-none fixed inset-x-0 top-0 z-[70]">
-      <ActivityBar active={active} activeLabel="Loading page…" doneLabel="" placement="top" />
+      <ActivityBar
+        active={active}
+        activeLabel={navActive ? 'Loading page…' : ''}
+        doneLabel=""
+        placement="top"
+      />
     </div>
   );
 }

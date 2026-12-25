@@ -9,7 +9,7 @@ import {
   readCheckoutDeliveryDraft,
 } from '../delivery-draft';
 import { getCheckoutDeliveryRates } from '../delivery-api';
-import { ActivityBar } from '@/components/ui/activity-bar';
+import { TopProgressActivity } from '@/components/navigation/navigation-progress-store';
 import { Button } from '@/components/ui/button';
 import { CheckIcon } from '@/components/ui/icons';
 import { Notice } from '@/components/ui/notice';
@@ -314,9 +314,8 @@ export function DeliveryPanel({
         stepMode ? transitionClass : ''
       }`}
     >
-      <ActivityBar
+      <TopProgressActivity
         active={projection.phase === 'loading' || projection.phase === 'saving'}
-        placement="top"
         activeLabel={
           projection.phase === 'saving'
             ? 'Saving your delivery details…'
