@@ -35,6 +35,7 @@ import { MediaLightbox, type MediaLightboxItem } from '@/components/ui/media-lig
 import { StorefrontImage } from '@/components/ui/storefront-image';
 import { getAdjacentIndices, preloadImageUrls } from '@/lib/media/preload';
 import { publicMediaPath } from '@/lib/media/url';
+import { readRestoredRailOffset, wasRailRecentlyRestored } from '@/lib/navigation/scroll-memory';
 import type { MediaRenditionKeyDto } from '@maevelle/contracts';
 
 interface MediaAsset {
@@ -165,6 +166,16 @@ export function PdpGallery({
     const rail = thumbRailRef.current;
     const thumb = thumbRefs.current.get(current.id);
     if (!rail || !thumb) return;
+
+    // Respect back-navigation rail restoration instead of overriding scrollLeft.
+    const restoredOffset = readRestoredRailOffset('pdp-thumbnails');
+    if (restoredOffset !== undefined) {
+      rail.scrollLeft = restoredOffset;
+      return;
+    }
+    if (wasRailRecentlyRestored('pdp-thumbnails')) {
+      return;
+    }
 
     const railLeft = rail.scrollLeft;
     const railWidth = rail.clientWidth;

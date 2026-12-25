@@ -1,11 +1,12 @@
 'use client';
 
-import { useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { SortControl, type SortControlOption } from '@/components/commerce/sort-control';
 import { LayoutGroup, MotionIndicator, m } from '@/components/motion/storefront-motion';
 import { cx } from '@/components/ui/classnames';
 import { Button } from '@/components/ui/button';
 import { ArrowDownIcon, ArrowUpIcon, ClockIcon, HistoryIcon } from '@/components/ui/icons';
+import { readRestoredRailOffset } from '@/lib/navigation/scroll-memory';
 import type { WishlistSort } from './wishlist-view-model';
 
 const wishlistSortOptions: readonly SortControlOption<WishlistSort>[] = [
@@ -49,6 +50,17 @@ export function WishlistCategoryFilters({
   onChange: (category: string) => void;
 }) {
   const railGroupId = useId();
+  const railRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = railRef.current;
+    if (!el) return;
+    const restored = readRestoredRailOffset('wishlist-categories');
+    if (restored !== undefined) {
+      el.scrollLeft = restored;
+    }
+  }, [categories]);
+
   if (categories.length < 2) return null;
   const items = [{ value: 'all', label: 'All pieces' }, ...categories.map((c) => ({ value: c, label: c }))];
 
@@ -57,7 +69,9 @@ export function WishlistCategoryFilters({
       <nav aria-label="Wishlist category filters" className="min-w-0">
         <m.div
           className="flex min-w-0 items-center gap-2 overflow-x-auto py-1 no-scrollbar"
+          data-scroll-rail="wishlist-categories"
           layoutScroll
+          ref={railRef}
         >
           {items.map((item) => {
             const isActive = active === item.value;

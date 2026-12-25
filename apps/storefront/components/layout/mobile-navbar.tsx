@@ -130,6 +130,10 @@ export function MobileNavbar({
     };
 
     const handleScrollRestored = () => {
+      if (frame) {
+        window.cancelAnimationFrame(frame);
+        frame = 0;
+      }
       lastScrollYRef.current = Math.max(0, window.scrollY);
       scrollDeltaRef.current = 0;
       setIsScrolled(lastScrollYRef.current > 8);

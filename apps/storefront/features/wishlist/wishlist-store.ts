@@ -371,6 +371,50 @@ async function loadAccount(epoch: number) {
       knownMembership.add(item.productId);
       savedMembership.add(item.productId);
     }
+  } else if (
+    snapshot.mode === 'account' &&
+    confirmed.size > loaded.items.length &&
+    loaded.nextCursor
+  ) {
+    // Version changed while returning (e.g. saved/unsaved on PDP): reload the same
+    // cursor depth (capped safely) so DOM height stays continuous with zero stale items.
+    const targetCount = Math.min(confirmed.size, 500);
+    const reloaded = new Map(loaded.items.map((item) => [item.productId, fromAccount(item)]));
+    let cursor: string | null = loaded.nextCursor;
+    let latestCount = loaded.count;
+    let latestVersion = loaded.version;
+    let pageBudget = 4;
+    while (cursor && reloaded.size < targetCount && pageBudget > 0) {
+      pageBudget -= 1;
+      try {
+        const extra = await accountWishlistApi.page(cursor);
+        if (epoch !== generation) return;
+        for (const item of extra.items) {
+          reloaded.set(item.productId, fromAccount(item));
+        }
+        cursor = extra.nextCursor;
+        latestCount = extra.count;
+        latestVersion = extra.version;
+      } catch {
+        // Fall back safely to authoritative page 1 if a tail fetch fails.
+        cursor = loaded.nextCursor;
+        reloaded.clear();
+        for (const item of loaded.items) {
+          reloaded.set(item.productId, fromAccount(item));
+        }
+        latestCount = loaded.count;
+        latestVersion = loaded.version;
+        break;
+      }
+    }
+    confirmed = reloaded;
+    knownMembership = new Set(reloaded.keys());
+    savedMembership = new Set(knownMembership);
+    nextCursor = cursor;
+    accountCount = latestCount;
+    version = latestVersion;
+    publish({ mode: 'account', sync: 'synced', message: null });
+    return;
   } else {
     confirmed = new Map(loaded.items.map((item) => [item.productId, fromAccount(item)]));
     knownMembership = new Set(loaded.items.map((item) => item.productId));

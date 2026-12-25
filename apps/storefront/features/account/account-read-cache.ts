@@ -1,6 +1,6 @@
 import { subscribeShopperTransitions } from '@/lib/auth/shopper-transitions';
 
-const lifetimeMs = 60_000;
+const lifetimeMs = 5 * 60_000;
 
 /** Memory only; entries may be read only after the current owner is confirmed. */
 export function createAccountReadCache(now: () => number = Date.now) {

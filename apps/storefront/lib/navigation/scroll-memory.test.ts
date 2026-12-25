@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   SCROLL_MEMORY_HISTORY_KEY,
+  SCROLL_MEMORY_MAX_ENTRIES,
   SCROLL_MEMORY_STORAGE_KEY,
   SCROLL_RESTORED_EVENT,
   computeAnchorTargetY,
   createScrollMemoryStore,
   ensureHistoryNavKey,
   isDocumentTallEnough,
+  isExactGeometryMatch,
   isUserScrollKey,
   resolveNavigationIntent,
   startScrollRestoration,
@@ -84,13 +86,38 @@ describe('createScrollMemoryStore', () => {
     });
   });
 
-  it('persists and rehydrates viewState and horizontal rail offsets safely', () => {
+  it('caps storage strictly at SCROLL_MEMORY_MAX_ENTRIES across 65+ rapid navigations', () => {
+    const storage = createMemoryStorage();
+    const store = createScrollMemoryStore({ storage: () => storage });
+
+    for (let i = 1; i <= 65; i += 1) {
+      store.set(`k${i}`, {
+        url: `/collections/hop-${i}`,
+        scrollY: i * 100,
+        scrollX: 0,
+        viewportWidth: 390,
+        docHeight: 4000,
+      });
+    }
+
+    expect(store.size()).toBe(SCROLL_MEMORY_MAX_ENTRIES);
+    expect(store.get('k1')).toBeUndefined();
+    expect(store.get('k25')).toBeUndefined();
+    expect(store.get('k26')?.scrollY).toBe(2600);
+    expect(store.get('k65')?.scrollY).toBe(6500);
+  });
+
+  it('persists and rehydrates scrollX, viewportWidth, docHeight, keyboardTriggered, viewState, and horizontal rail offsets safely', () => {
     const storage = createMemoryStorage();
     const writer = createScrollMemoryStore({ storage: () => storage });
 
     writer.set('k1', {
       url: '/wishlist',
       scrollY: 640,
+      scrollX: 12,
+      viewportWidth: 390,
+      docHeight: 3200,
+      keyboardTriggered: true,
       rails: { 'category-rail:Explore categories': 240 },
     });
     writer.patchViewState('k1', '/wishlist', {
@@ -99,7 +126,15 @@ describe('createScrollMemoryStore', () => {
     });
 
     const reader = createScrollMemoryStore({ storage: () => storage });
-    expect(reader.get('k1')?.rails).toEqual({ 'category-rail:Explore categories': 240 });
+    expect(reader.get('k1')).toMatchObject({
+      url: '/wishlist',
+      scrollY: 640,
+      scrollX: 12,
+      viewportWidth: 390,
+      docHeight: 3200,
+      keyboardTriggered: true,
+      rails: { 'category-rail:Explore categories': 240 },
+    });
     expect(
       reader.readViewState<{ wishlistSort: string; wishlistCategory: string }>('k1', '/wishlist'),
     ).toEqual({
@@ -293,6 +328,14 @@ describe('scroll math and user interruption helpers', () => {
     expect(isDocumentTallEnough(1400, 800, 2000)).toBe(false);
   });
 
+  it('detects exact geometry matches for pixel-identical fast path', () => {
+    expect(isExactGeometryMatch({ viewportWidth: 390, docHeight: 3600 }, 390, 3600)).toBe(true);
+    expect(isExactGeometryMatch({ viewportWidth: 390, docHeight: 3600 }, 392, 3598)).toBe(true);
+    expect(isExactGeometryMatch({ viewportWidth: 390, docHeight: 3600 }, 844, 3600)).toBe(false);
+    expect(isExactGeometryMatch({ viewportWidth: 390, docHeight: 3600 }, 390, 3400)).toBe(false);
+    expect(isExactGeometryMatch({}, 390, 3600)).toBe(false);
+  });
+
   it('treats navigation scroll keys as user interrupts only outside text inputs', () => {
     expect(isUserScrollKey('ArrowDown', null)).toBe(true);
     expect(isUserScrollKey('PageDown', null)).toBe(true);
@@ -441,5 +484,266 @@ describe('startScrollRestoration', () => {
 
     expect(windowTarget.scrollTo).toHaveBeenCalledWith({ top: 1295, behavior: 'instant' });
     expect(settledSpy).toHaveBeenCalledWith(1295);
+  });
+
+  it('restores exact pixel coordinates when viewportWidth and docHeight match even if anchor shifted', () => {
+    const windowTarget = new EventTarget() as EventTarget & {
+      innerWidth: number;
+      innerHeight: number;
+      scrollX: number;
+      scrollY: number;
+      scrollTo: ReturnType<typeof vi.fn>;
+      requestAnimationFrame: (cb: FrameRequestCallback) => number;
+      cancelAnimationFrame: (id: number) => void;
+    };
+    windowTarget.innerWidth = 390;
+    windowTarget.innerHeight = 844;
+    windowTarget.scrollX = 0;
+    windowTarget.scrollY = 0;
+    windowTarget.scrollTo = vi.fn(({ top, left }: ScrollToOptions) => {
+      windowTarget.scrollY = Number(top ?? windowTarget.scrollY);
+      windowTarget.scrollX = Number(left ?? windowTarget.scrollX);
+    });
+    windowTarget.requestAnimationFrame = () => 1;
+    windowTarget.cancelAnimationFrame = () => undefined;
+
+    const fakeAnchor = {
+      getBoundingClientRect: () => ({ top: 999 }),
+    };
+
+    const documentTarget = Object.assign(new EventTarget(), {
+      documentElement: { scrollHeight: 4000, scrollWidth: 420 },
+      body: {},
+      querySelector: (selector: string) =>
+        selector.includes('product:p42') ? fakeAnchor : null,
+      querySelectorAll: () => [],
+    });
+
+    vi.stubGlobal('window', windowTarget);
+    vi.stubGlobal('document', documentTarget);
+
+    const settledSpy = vi.fn();
+    startScrollRestoration(
+      {
+        url: '/shop',
+        scrollY: 1840,
+        scrollX: 10,
+        viewportWidth: 390,
+        docHeight: 4000,
+        anchor: { id: 'product:p42', offsetTop: 180 },
+        updatedAt: Date.now(),
+      },
+      { onSettled: settledSpy },
+    );
+
+    expect(windowTarget.scrollTo).toHaveBeenCalledWith({
+      top: 1840,
+      left: 10,
+      behavior: 'instant',
+    });
+    expect(settledSpy).toHaveBeenCalledWith(1840);
+  });
+
+  it('restores keyboard focus with preventScroll only when keyboardTriggered is true', () => {
+    const focusLink = vi.fn();
+    const fakeLink = { focus: focusLink };
+    const fakeAnchor = {
+      getBoundingClientRect: () => ({ top: 180 }),
+      querySelector: () => fakeLink,
+      matches: () => false,
+    };
+
+    const windowTarget = new EventTarget() as EventTarget & {
+      innerWidth: number;
+      innerHeight: number;
+      scrollX: number;
+      scrollY: number;
+      scrollTo: ReturnType<typeof vi.fn>;
+      requestAnimationFrame: (cb: FrameRequestCallback) => number;
+      cancelAnimationFrame: (id: number) => void;
+    };
+    windowTarget.innerWidth = 1280;
+    windowTarget.innerHeight = 800;
+    windowTarget.scrollX = 0;
+    windowTarget.scrollY = 1200;
+    windowTarget.scrollTo = vi.fn(({ top }: ScrollToOptions) => {
+      windowTarget.scrollY = Number(top ?? 0);
+    });
+    windowTarget.requestAnimationFrame = () => 1;
+    windowTarget.cancelAnimationFrame = () => undefined;
+
+    const fakeBody = {};
+    const documentTarget = Object.assign(new EventTarget(), {
+      activeElement: fakeBody,
+      documentElement: { scrollHeight: 4000, scrollWidth: 1280 },
+      body: fakeBody,
+      querySelector: (selector: string) =>
+        selector.includes('product:p42') ? fakeAnchor : null,
+      querySelectorAll: () => [],
+    });
+
+    vi.stubGlobal('window', windowTarget);
+    vi.stubGlobal('document', documentTarget);
+
+    startScrollRestoration({
+      url: '/shop',
+      scrollY: 1200,
+      viewportWidth: 1280,
+      docHeight: 4000,
+      anchor: { id: 'product:p42', offsetTop: 180 },
+      keyboardTriggered: false,
+      updatedAt: Date.now(),
+    });
+    expect(focusLink).not.toHaveBeenCalled();
+
+    startScrollRestoration({
+      url: '/shop',
+      scrollY: 1200,
+      viewportWidth: 1280,
+      docHeight: 4000,
+      anchor: { id: 'product:p42', offsetTop: 180 },
+      keyboardTriggered: true,
+      updatedAt: Date.now(),
+    });
+    expect(focusLink).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
+  it('cancels pending async restoration on touchmove, pointerdown, and scroll keydown', () => {
+    for (const event of [
+      () => new Event('touchmove'),
+      () => new Event('pointerdown'),
+      () => Object.assign(new Event('keydown'), { key: 'PageDown' }),
+    ]) {
+      vi.useFakeTimers();
+      const windowTarget = new EventTarget() as EventTarget & {
+        innerHeight: number;
+        scrollY: number;
+        scrollTo: ReturnType<typeof vi.fn>;
+        requestAnimationFrame: (cb: FrameRequestCallback) => number;
+        cancelAnimationFrame: (id: number) => void;
+      };
+      windowTarget.innerHeight = 800;
+      windowTarget.scrollY = 0;
+      windowTarget.scrollTo = vi.fn(({ top }: ScrollToOptions) => {
+        windowTarget.scrollY = Number(top ?? 0);
+      });
+      windowTarget.requestAnimationFrame = () => 1;
+      windowTarget.cancelAnimationFrame = () => undefined;
+
+      const documentTarget = Object.assign(new EventTarget(), {
+        documentElement: { scrollHeight: 1000 },
+        body: {},
+        querySelector: () => null,
+        querySelectorAll: () => [],
+      });
+
+      vi.stubGlobal('window', windowTarget);
+      vi.stubGlobal('document', documentTarget);
+
+      const settledSpy = vi.fn();
+      startScrollRestoration(
+        {
+          url: '/shop',
+          scrollY: 2200,
+          anchor: { id: 'product:p42', offsetTop: 180 },
+          updatedAt: Date.now(),
+        },
+        { timeoutMs: 2000, onSettled: settledSpy },
+      );
+
+      windowTarget.dispatchEvent(event());
+      const callsAfterCancel = windowTarget.scrollTo.mock.calls.length;
+      documentTarget.documentElement.scrollHeight = 4000;
+      vi.advanceTimersByTime(2500);
+
+      expect(windowTarget.scrollTo.mock.calls.length).toBe(callsAfterCancel);
+      expect(settledSpy).not.toHaveBeenCalled();
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps watching instead of settling prematurely when anchor target is clamped by a temporarily short document', () => {
+    let rafCallback: FrameRequestCallback | undefined;
+    let resizeCallback: ResizeObserverCallback | undefined;
+    const triggerResize = (entries: ResizeObserverEntry[], observer: ResizeObserver) => {
+      resizeCallback?.(entries, observer);
+    };
+    const triggerRaf = (time: number) => {
+      rafCallback?.(time);
+    };
+
+    class FakeResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        resizeCallback = cb;
+      }
+      observe() {}
+      disconnect() {}
+    }
+
+    const windowTarget = new EventTarget() as EventTarget & {
+      innerWidth: number;
+      innerHeight: number;
+      scrollX: number;
+      scrollY: number;
+      scrollTo: ReturnType<typeof vi.fn>;
+      requestAnimationFrame: (cb: FrameRequestCallback) => number;
+      cancelAnimationFrame: (id: number) => void;
+    };
+    windowTarget.innerWidth = 390;
+    windowTarget.innerHeight = 844;
+    windowTarget.scrollX = 0;
+    windowTarget.scrollY = 0;
+    windowTarget.scrollTo = vi.fn(({ top }: ScrollToOptions) => {
+      windowTarget.scrollY = Number(top ?? 0);
+    });
+    windowTarget.requestAnimationFrame = (cb) => {
+      rafCallback = cb;
+      return 1;
+    };
+    windowTarget.cancelAnimationFrame = () => {
+      rafCallback = undefined;
+    };
+
+    const fakeAnchor = {
+      getBoundingClientRect: () => ({ top: 240 - windowTarget.scrollY }),
+    };
+
+    const documentTarget = Object.assign(new EventTarget(), {
+      documentElement: { scrollHeight: 1136, scrollWidth: 390 },
+      body: {},
+      querySelector: (selector: string) =>
+        selector.includes('product:p1') ? fakeAnchor : null,
+      querySelectorAll: () => [],
+    });
+
+    vi.stubGlobal('window', windowTarget);
+    vi.stubGlobal('document', documentTarget);
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+
+    const settledSpy = vi.fn();
+    startScrollRestoration(
+      {
+        url: '/shop',
+        scrollY: 340,
+        scrollX: 0,
+        viewportWidth: 390,
+        docHeight: 1216,
+        anchor: { id: 'product:p1', offsetTop: -100 },
+        updatedAt: Date.now(),
+      },
+      { onSettled: settledSpy },
+    );
+
+    // Clamped immediately to 292px (1136 - 844) for zero y=0 flash, NOT settled yet.
+    expect(windowTarget.scrollY).toBe(292);
+    expect(settledSpy).not.toHaveBeenCalled();
+
+    // Document finishes hydrating to 1216px -> ResizeObserver triggers exact 340px settle!
+    documentTarget.documentElement.scrollHeight = 1216;
+    triggerResize([], {} as ResizeObserver);
+    triggerRaf(16);
+
+    expect(windowTarget.scrollY).toBe(340);
+    expect(settledSpy).toHaveBeenCalledWith(340);
   });
 });

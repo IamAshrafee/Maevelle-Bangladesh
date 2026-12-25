@@ -35,6 +35,8 @@ describe('account read cache', () => {
     cache.authorize('owner-a');
     cache.write('owner-a', 'orders', ['private'], cache.ticket());
     now = 60_000;
+    expect(cache.read('owner-a', 'orders')).toEqual(['private']);
+    now = 5 * 60_000;
     expect(cache.read('owner-a', 'orders')).toBeUndefined();
     cache.write('owner-a', 'orders', ['private'], cache.ticket());
     cache.authorize(null);

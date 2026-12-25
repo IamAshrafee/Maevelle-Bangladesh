@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   bounceControl,
   captureSourceRect,
@@ -38,6 +38,9 @@ import type {
   WishlistSort,
   WishlistViewProps,
 } from './wishlist-view-model';
+
+const useIsomorphicLayoutEffect =
+  typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 export interface WishlistPageShellProps {
   className?: string;
@@ -97,8 +100,8 @@ function WishlistPageContent({
   const [sharingOpen, setSharingOpen] = useState(initialSharingOpen);
   const restoredViewStateRef = useRef(false);
 
-  // Restore guest wishlist filter & sort when returning via Back/Forward.
-  useEffect(() => {
+  // Restore guest wishlist filter & sort before paint when returning via Back/Forward.
+  useIsomorphicLayoutEffect(() => {
     if (inDrawer || restoredViewStateRef.current) return;
     restoredViewStateRef.current = true;
     const saved = readCurrentViewState<{

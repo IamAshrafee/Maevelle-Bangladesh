@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type MouseEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -12,6 +12,7 @@ import {
 } from '@/components/motion/storefront-motion';
 import { filterChipClass } from '@/components/ui/chip';
 import { CloseIcon } from '@/components/ui/icons';
+import { readRestoredRailOffset } from '@/lib/navigation/scroll-memory';
 import { useCatalogTransition } from './catalog-transition';
 
 export type AppliedFilterChipItem = {
@@ -34,8 +35,18 @@ export function CatalogFilterChips({
   readonly trailing?: ReactNode;
 }) {
   const groupId = useId();
+  const railRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const { startTransition } = useCatalogTransition();
+
+  useEffect(() => {
+    const el = railRef.current;
+    if (!el) return;
+    const restored = readRestoredRailOffset('catalog-applied-filters');
+    if (restored !== undefined) {
+      el.scrollLeft = restored;
+    }
+  }, []);
 
   const handleChipClick = (event: MouseEvent<HTMLAnchorElement>, href: string) => {
     if (event.defaultPrevented || event.button !== 0) return;
@@ -51,7 +62,9 @@ export function CatalogFilterChips({
       <nav aria-label="Applied filters" className="min-w-0">
         <m.div
           className="-mx-gutter flex items-center gap-2 overflow-x-auto px-gutter py-0.5 no-scrollbar md:mx-0 md:flex-wrap md:px-0"
+          data-scroll-rail="catalog-applied-filters"
           layoutScroll
+          ref={railRef}
         >
           <AnimatePresence initial={false} mode="popLayout">
             {chips.map(({ key, label, name, href }) => (

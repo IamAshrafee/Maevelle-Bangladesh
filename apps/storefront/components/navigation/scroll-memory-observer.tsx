@@ -17,7 +17,8 @@ import {
   type RestoreController,
 } from '@/lib/navigation/scroll-memory';
 
-const SCROLL_SAVE_DEBOUNCE_MS = 180;
+const SCROLL_SAVE_DEBOUNCE_MS = 150;
+const NAVIGATING_AWAY_GUARD_MS = 1500;
 
 function isInternalNavigationAnchor(anchor: HTMLAnchorElement): boolean {
   const href = anchor.getAttribute('href');
@@ -56,13 +57,17 @@ function ScrollMemoryObserverInner() {
   const currentKeyRef = useRef<string | null>(null);
   const currentRouteKeyRef = useRef(routeKey);
   const navigatingAwayRef = useRef(false);
+  const navigatingGuardTimerRef = useRef<number | null>(null);
   const pendingPopStateRef = useRef<{ active: boolean; stateKey: string | null }>({
     active: false,
     stateKey: null,
   });
   const restoreControllerRef = useRef<RestoreController | null>(null);
+  const activeRestoreKeyRef = useRef<string | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const bfcacheRestoredRef = useRef(false);
+  const keyboardModalityRef = useRef(false);
 
   // Take over scroll restoration cleanly so browser auto-restore never clamps
   // early on Suspense/loading skeletons during Next.js soft navigations.
@@ -77,6 +82,14 @@ function ScrollMemoryObserverInner() {
     const cancelActiveRestore = () => {
       restoreControllerRef.current?.cancel();
       restoreControllerRef.current = null;
+      activeRestoreKeyRef.current = null;
+    };
+
+    const clearScrollRaf = () => {
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
     };
 
     const clearSaveTimer = () => {
@@ -86,8 +99,26 @@ function ScrollMemoryObserverInner() {
       }
     };
 
+    const clearNavigatingGuard = () => {
+      if (navigatingGuardTimerRef.current !== null) {
+        window.clearTimeout(navigatingGuardTimerRef.current);
+        navigatingGuardTimerRef.current = null;
+      }
+    };
+
+    const markNavigatingAway = () => {
+      navigatingAwayRef.current = true;
+      clearNavigatingGuard();
+      // Self-clear if a capture-phase click is aborted or never commits a route change.
+      navigatingGuardTimerRef.current = window.setTimeout(() => {
+        navigatingGuardTimerRef.current = null;
+        navigatingAwayRef.current = false;
+      }, NAVIGATING_AWAY_GUARD_MS);
+    };
+
     const saveSnapshot = (options?: {
       anchorTarget?: EventTarget | null;
+      keyboardTriggered?: boolean;
       persist?: boolean;
       overrideKey?: string;
     }) => {
@@ -105,15 +136,41 @@ function ScrollMemoryObserverInner() {
         {
           url: currentRouteKeyRef.current,
           scrollY: window.scrollY,
+          scrollX: window.scrollX,
+          viewportWidth: window.innerWidth,
+          docHeight: document.documentElement.scrollHeight,
           ...(anchor ? { anchor } : {}),
+          ...(options?.keyboardTriggered !== undefined
+            ? { keyboardTriggered: options.keyboardTriggered }
+            : {}),
           ...(rails ? { rails } : {}),
         },
         { persist: options?.persist !== false },
       );
     };
 
+    const onKeyDownModality = (event: KeyboardEvent) => {
+      if (event.key === 'Tab' || event.key === 'Enter' || event.key === ' ') {
+        keyboardModalityRef.current = true;
+      }
+    };
+
+    const onPointerDownModality = () => {
+      keyboardModalityRef.current = false;
+    };
+
     const onScroll = () => {
-      if (navigatingAwayRef.current) return;
+      if (navigatingAwayRef.current || restoreControllerRef.current) return;
+      // rAF-throttled in-memory capture guarantees programmatic button navigations
+      // always see frame-accurate scrollY/scrollX even before the storage flush fires.
+      if (scrollRafRef.current === null) {
+        scrollRafRef.current = window.requestAnimationFrame(() => {
+          scrollRafRef.current = null;
+          if (!restoreControllerRef.current && !navigatingAwayRef.current) {
+            saveSnapshot({ persist: false });
+          }
+        });
+      }
       clearSaveTimer();
       saveTimerRef.current = window.setTimeout(() => {
         saveTimerRef.current = null;
@@ -136,13 +193,33 @@ function ScrollMemoryObserverInner() {
       if (!shouldCapture) return;
 
       cancelActiveRestore();
+      clearScrollRaf();
       clearSaveTimer();
-      saveSnapshot({ anchorTarget: target, persist: true });
-      navigatingAwayRef.current = true;
+      const keyboardTriggered = event.detail === 0 || keyboardModalityRef.current;
+      saveSnapshot({ anchorTarget: target, keyboardTriggered, persist: true });
+      markNavigatingAway();
     };
 
     const onPopState = (event: PopStateEvent) => {
+      clearScrollRaf();
       clearSaveTimer();
+      clearNavigatingGuard();
+
+      const targetKey = readHistoryNavKey(event.state);
+      const nextRouteKey = buildRouteKey(window.location.pathname, window.location.search);
+
+      // If this popstate is the trailing browser event for the exact traversal whose
+      // React commit already started restoring in useLayoutEffect, do not cancel it.
+      if (
+        nextRouteKey === currentRouteKeyRef.current &&
+        restoreControllerRef.current !== null &&
+        targetKey !== null &&
+        targetKey === activeRestoreKeyRef.current
+      ) {
+        pendingPopStateRef.current = { active: false, stateKey: null };
+        return;
+      }
+
       const wasRestoring = restoreControllerRef.current !== null;
       cancelActiveRestore();
       // Preserve the departing entry's scroll position so Forward navigation restores it too.
@@ -150,11 +227,24 @@ function ScrollMemoryObserverInner() {
         saveSnapshot({ overrideKey: currentKeyRef.current, persist: true });
       }
       navigatingAwayRef.current = false;
-      const targetKey = readHistoryNavKey(event.state);
+
+      // Same pathname+search popstate (e.g., Back from a #hash anchor) never triggers
+      // useLayoutEffect([pathname, routeKey]). Clear pendingPopState immediately so the
+      // next forward navigation is never misclassified as a traverse.
+      if (nextRouteKey === currentRouteKeyRef.current) {
+        pendingPopStateRef.current = { active: false, stateKey: null };
+        if (targetKey) {
+          currentKeyRef.current = targetKey;
+          setActiveHistoryKey(targetKey);
+        }
+        return;
+      }
+
       pendingPopStateRef.current = { active: true, stateKey: targetKey };
     };
 
     const onPageShow = (event: PageTransitionEvent) => {
+      clearNavigatingGuard();
       navigatingAwayRef.current = false;
       if (event.persisted) {
         // Native browser bfcache restored the exact DOM and scroll position;
@@ -173,34 +263,50 @@ function ScrollMemoryObserverInner() {
     };
 
     const onPageHide = () => {
+      clearScrollRaf();
       clearSaveTimer();
+      clearNavigatingGuard();
       if (!restoreControllerRef.current && !navigatingAwayRef.current) {
         saveSnapshot({ persist: true });
+      } else {
+        scrollMemoryStore.flush();
       }
     };
 
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
+        clearScrollRaf();
         clearSaveTimer();
         if (!restoreControllerRef.current && !navigatingAwayRef.current) {
           saveSnapshot({ persist: true });
+        } else {
+          scrollMemoryStore.flush();
         }
       }
     };
 
+    window.addEventListener('keydown', onKeyDownModality, { passive: true, capture: true });
+    window.addEventListener('pointerdown', onPointerDownModality, { passive: true, capture: true });
     document.addEventListener('click', onClickCapture, { passive: true, capture: true });
     window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('popstate', onPopState, { passive: true });
+    // Capture phase ensures our popstate runs strictly before Next.js AppRouter's
+    // bubble-phase popstate handler, which can commit a traverse render synchronously
+    // before bubble listeners run (which previously caused forward/new-key misclassification).
+    window.addEventListener('popstate', onPopState, { passive: true, capture: true });
     window.addEventListener('pageshow', onPageShow, { passive: true });
     window.addEventListener('pagehide', onPageHide, { passive: true });
     document.addEventListener('visibilitychange', onVisibilityChange, { passive: true });
 
     return () => {
       cancelActiveRestore();
+      clearScrollRaf();
       clearSaveTimer();
+      clearNavigatingGuard();
+      window.removeEventListener('keydown', onKeyDownModality, { capture: true });
+      window.removeEventListener('pointerdown', onPointerDownModality, { capture: true });
       document.removeEventListener('click', onClickCapture, { capture: true });
       window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('popstate', onPopState, { capture: true });
       window.removeEventListener('pageshow', onPageShow);
       window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -219,10 +325,16 @@ function ScrollMemoryObserverInner() {
 
     const prevPathname = prevPathnameRef.current;
     const prevRouteKey = prevRouteKeyRef.current;
+    const departingKey = currentKeyRef.current;
+    const wasNavigatingAway = navigatingAwayRef.current;
     prevPathnameRef.current = pathname;
     prevRouteKeyRef.current = routeKey;
     currentRouteKeyRef.current = routeKey;
     navigatingAwayRef.current = false;
+    if (navigatingGuardTimerRef.current !== null) {
+      window.clearTimeout(navigatingGuardTimerRef.current);
+      navigatingGuardTimerRef.current = null;
+    }
 
     if (bfcacheRestoredRef.current) {
       bfcacheRestoredRef.current = false;
@@ -233,8 +345,25 @@ function ScrollMemoryObserverInner() {
     const pop = pendingPopStateRef.current;
     pendingPopStateRef.current = { active: false, stateKey: null };
 
+    // Defense-in-depth for Next.js 16 App Router: fresh forward pushState navigations
+    // clear custom history state (`preserveCustomHistoryState: false`), while history
+    // traversals restore the saved `__maevelleNavKey`. If a traversal commits before our
+    // popstate flag is set, recognize the restored entry key instead of overwriting it.
+    const stateNavKey = readHistoryNavKey(window.history.state);
+    const matchedTraverseEntry =
+      !isInitialLoad &&
+      !pop.active &&
+      stateNavKey !== null &&
+      stateNavKey !== departingKey &&
+      prevRouteKey !== routeKey
+        ? (() => {
+            const candidate = scrollMemoryStore.get(stateNavKey);
+            return candidate && candidate.url === routeKey ? candidate : undefined;
+          })()
+        : undefined;
+
     const intent = resolveNavigationIntent({
-      isPopState: pop.active,
+      isPopState: pop.active || matchedTraverseEntry !== undefined,
       isInitialLoad,
       initialNavType: isInitialLoad ? getInitialNavigationType() : 'navigate',
       prevPathname,
@@ -244,20 +373,32 @@ function ScrollMemoryObserverInner() {
 
     restoreControllerRef.current?.cancel();
     restoreControllerRef.current = null;
+    activeRestoreKeyRef.current = null;
 
     if (intent === 'traverse') {
-      const targetKey = pop.stateKey ?? ensureHistoryNavKey();
+      const targetKey = pop.stateKey ?? stateNavKey ?? ensureHistoryNavKey();
       currentKeyRef.current = targetKey;
       setActiveHistoryKey(targetKey);
-      const saved = scrollMemoryStore.get(targetKey);
+      const saved = matchedTraverseEntry ?? scrollMemoryStore.get(targetKey);
       if (saved && saved.url === routeKey) {
+        activeRestoreKeyRef.current = targetKey;
         restoreControllerRef.current = startScrollRestoration(saved, {
           onSettled: () => {
             restoreControllerRef.current = null;
+            activeRestoreKeyRef.current = null;
           },
         });
       }
       return;
+    }
+
+    // Flush the departing entry if a programmatic router.push() bypassed onClickCapture
+    // (e.g. search form submit button, checkout CTA, or header shortcut).
+    if (!isInitialLoad && !wasNavigatingAway && departingKey && prevRouteKey !== routeKey) {
+      const lastKnown = scrollMemoryStore.get(departingKey);
+      if (lastKnown && lastKnown.url === prevRouteKey) {
+        scrollMemoryStore.flush();
+      }
     }
 
     // Next.js copies the previous entry's custom `history.state` on pushState.

@@ -66,7 +66,14 @@ function Orders({
   const [busy, setBusy] = useState(true);
   const controller = useRef<AbortController | null>(null);
   const recheckRef = useRef(recheck);
-  const loadedPagesRef = useRef(1);
+  const loadedPagesRef = useRef<number | null>(null);
+  if (loadedPagesRef.current === null) {
+    const saved = readCurrentViewState<{ orderPages?: number; orderQuery?: string }>();
+    loadedPagesRef.current =
+      saved?.orderQuery === query && typeof saved.orderPages === 'number' && saved.orderPages > 1
+        ? Math.min(saved.orderPages, 5)
+        : 1;
+  }
 
   useEffect(() => {
     recheckRef.current = recheck;
@@ -105,7 +112,7 @@ function Orders({
             orders: [...firstPage.orders, ...tail],
             nextCursor: cached.nextCursor,
           };
-          loadedPagesRef.current = Math.max(loadedPagesRef.current, targetPages);
+          loadedPagesRef.current = Math.max(loadedPagesRef.current ?? 1, targetPages);
         } else if (targetPages > 1 && firstPage.nextCursor) {
           let cursor: string | null = firstPage.nextCursor;
           let count = 1;
@@ -177,7 +184,7 @@ function Orders({
             cursor && current ? { ...data, orders: [...current.orders, ...data.orders] } : data;
           accountReadCache().write(partition, cacheKey, next, ticket);
           if (cursor && current) {
-            loadedPagesRef.current = Math.min(loadedPagesRef.current + 1, 5);
+            loadedPagesRef.current = Math.min((loadedPagesRef.current ?? 1) + 1, 5);
             saveCurrentViewState({ orderQuery: query, orderPages: loadedPagesRef.current });
           } else {
             loadedPagesRef.current = 1;

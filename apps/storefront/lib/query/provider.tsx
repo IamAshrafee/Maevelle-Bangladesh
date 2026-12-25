@@ -7,7 +7,13 @@ import { subscribeShopperTransitions } from '@/lib/auth/shopper-transitions';
 function createStorefrontQueryClient() {
   return new QueryClient({
     defaultOptions: {
-      queries: { retry: false, refetchOnWindowFocus: false, staleTime: 30_000 },
+      queries: {
+        retry: false,
+        refetchOnWindowFocus: false,
+        staleTime: 30_000,
+        // Keep public catalog/review/wishlist caches warm across normal PDP comparison sessions.
+        gcTime: 10 * 60_000,
+      },
       mutations: { retry: false },
     },
   });

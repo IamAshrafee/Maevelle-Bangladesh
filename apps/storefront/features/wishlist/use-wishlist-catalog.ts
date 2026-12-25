@@ -39,7 +39,7 @@ export function useWishlistCatalog(productIds: readonly string[], ownerGeneratio
     enabled: ids.length > 0,
     queryFn: ({ signal }) => readCards(ids, signal),
     staleTime: 30_000,
-    gcTime: 5 * 60_000,
+    gcTime: 10 * 60_000,
     refetchOnReconnect: false,
   });
   const catalog = useMemo(

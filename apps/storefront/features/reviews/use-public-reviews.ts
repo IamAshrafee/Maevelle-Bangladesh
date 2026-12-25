@@ -46,7 +46,7 @@ export function usePublicReviews(
     getNextPageParam: ({ pagination }) =>
       pagination.page < pagination.totalPages ? pagination.page + 1 : undefined,
     staleTime: 60_000,
-    gcTime: 5 * 60_000,
+    gcTime: 10 * 60_000,
     retry: (attempt, error) =>
       attempt === 0 &&
       (error instanceof TypeError ||

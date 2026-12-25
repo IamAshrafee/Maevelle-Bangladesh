@@ -20,7 +20,7 @@ export const SCROLL_MEMORY_MAX_ENTRIES = 40;
 export const SCROLL_RESTORED_EVENT = 'maevelle:scroll-restored';
 
 /** Maximum time an async layout/anchor restoration may wait after Back/Forward. */
-export const SCROLL_RESTORE_TIMEOUT_MS = 2500;
+export const SCROLL_RESTORE_TIMEOUT_MS = 2000;
 
 /** Maximum pixel difference treated as already settled. */
 export const SCROLL_SETTLE_TOLERANCE_PX = 2;
@@ -35,7 +35,12 @@ export type ScrollAnchorSnapshot = {
 export type ScrollMemoryEntry = {
   readonly url: string;
   readonly scrollY: number;
+  readonly scrollX?: number | undefined;
+  readonly viewportWidth?: number | undefined;
+  readonly docHeight?: number | undefined;
   readonly anchor?: ScrollAnchorSnapshot | undefined;
+  /** True only when the departing navigation was triggered via keyboard modality. */
+  readonly keyboardTriggered?: boolean | undefined;
   readonly rails?: Record<string, number> | undefined;
   readonly viewState?: Record<string, unknown> | undefined;
   readonly updatedAt: number;
@@ -117,7 +122,23 @@ export function createScrollMemoryStore(options?: {
         cache.set(key, {
           url: candidate.url,
           scrollY: Math.round(candidate.scrollY),
+          ...(typeof candidate.scrollX === 'number' &&
+          Number.isFinite(candidate.scrollX) &&
+          candidate.scrollX >= 0
+            ? { scrollX: Math.round(candidate.scrollX) }
+            : {}),
+          ...(typeof candidate.viewportWidth === 'number' &&
+          Number.isFinite(candidate.viewportWidth) &&
+          candidate.viewportWidth > 0
+            ? { viewportWidth: Math.round(candidate.viewportWidth) }
+            : {}),
+          ...(typeof candidate.docHeight === 'number' &&
+          Number.isFinite(candidate.docHeight) &&
+          candidate.docHeight >= 0
+            ? { docHeight: Math.round(candidate.docHeight) }
+            : {}),
           ...(isValidAnchor(candidate.anchor) ? { anchor: candidate.anchor } : {}),
+          ...(candidate.keyboardTriggered === true ? { keyboardTriggered: true } : {}),
           ...(isValidRails(candidate.rails) ? { rails: candidate.rails } : {}),
           ...(candidate.viewState && typeof candidate.viewState === 'object'
             ? { viewState: candidate.viewState }
@@ -190,7 +211,27 @@ export function createScrollMemoryStore(options?: {
           patch.scrollY !== undefined && Number.isFinite(patch.scrollY)
             ? Math.max(0, Math.round(patch.scrollY))
             : (existing?.scrollY ?? 0),
+        scrollX:
+          patch.scrollX !== undefined && Number.isFinite(patch.scrollX)
+            ? Math.max(0, Math.round(patch.scrollX))
+            : existing?.scrollX,
+        viewportWidth:
+          patch.viewportWidth !== undefined &&
+          Number.isFinite(patch.viewportWidth) &&
+          patch.viewportWidth > 0
+            ? Math.round(patch.viewportWidth)
+            : existing?.viewportWidth,
+        docHeight:
+          patch.docHeight !== undefined &&
+          Number.isFinite(patch.docHeight) &&
+          patch.docHeight >= 0
+            ? Math.round(patch.docHeight)
+            : existing?.docHeight,
         anchor: patch.anchor !== undefined ? patch.anchor : existing?.anchor,
+        keyboardTriggered:
+          patch.keyboardTriggered !== undefined
+            ? patch.keyboardTriggered || undefined
+            : existing?.keyboardTriggered,
         rails: mergedRails && Object.keys(mergedRails).length > 0 ? mergedRails : undefined,
         viewState:
           mergedViewState && Object.keys(mergedViewState).length > 0
@@ -518,14 +559,49 @@ export function isDocumentTallEnough(scrollHeight: number, viewportHeight: numbe
   return Math.max(0, scrollHeight - viewportHeight) >= Math.max(0, targetY - SCROLL_SETTLE_TOLERANCE_PX);
 }
 
+/**
+ * Determines whether the layout geometry matches closely enough to restore the exact
+ * recorded pixel coordinates directly instead of reconciling via the clicked anchor.
+ */
+export function isExactGeometryMatch(
+  entry: Pick<ScrollMemoryEntry, 'viewportWidth' | 'docHeight'>,
+  currentViewportWidth: number,
+  currentDocHeight: number,
+): boolean {
+  if (entry.viewportWidth === undefined || entry.docHeight === undefined) return false;
+  return (
+    Math.abs(currentViewportWidth - entry.viewportWidth) <= SCROLL_SETTLE_TOLERANCE_PX &&
+    Math.abs(currentDocHeight - entry.docHeight) <= SCROLL_SETTLE_TOLERANCE_PX
+  );
+}
+
+/**
+ * Restores keyboard focus cleanly inside a previously activated card anchor without
+ * shifting scroll position or flashing focus rings during mouse/touch navigation.
+ */
+function restoreAnchorFocus(anchorId: string): void {
+  if (typeof document === 'undefined') return;
+  const active = document.activeElement;
+  if (active && active !== document.body && active !== document.documentElement) return;
+  const anchorEl = findScrollAnchorElement(anchorId);
+  if (!anchorEl) return;
+  const focusTarget =
+    anchorEl.querySelector<HTMLElement>(
+      'a[href]:not([tabindex="-1"]), button:not([disabled]):not([tabindex="-1"])',
+    ) ??
+    anchorEl.querySelector<HTMLElement>('a[href]') ??
+    (anchorEl.matches('a[href], button:not([disabled])') ? anchorEl : null);
+  focusTarget?.focus({ preventScroll: true });
+}
+
 export type RestoreController = {
   readonly cancel: () => void;
 };
 
 /**
- * Coordinates instant scroll + anchor + rail restoration across async streaming,
- * client hydration, and lazy layout growth. Cancels immediately on any user input
- * or once settled / timed out.
+ * Coordinates instant scroll + dual-anchor + rail + keyboard-focus restoration across
+ * async streaming, client hydration, and lazy layout growth. Cancels immediately on
+ * any user input or once settled / timed out.
  */
 export function startScrollRestoration(
   entry: ScrollMemoryEntry,
@@ -547,13 +623,25 @@ export function startScrollRestoration(
   let resizeObserver: ResizeObserver | null = null;
   const restoredRails = new Map<string, number>();
 
-  const applyInstantScroll = (targetY: number) => {
-    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-    const clamped = Math.max(0, Math.min(Math.round(targetY), maxScroll));
-    if (Math.abs(window.scrollY - clamped) > SCROLL_SETTLE_TOLERANCE_PX) {
-      window.scrollTo({ top: clamped, behavior: 'instant' });
+  const applyInstantScroll = (targetY: number, targetX?: number) => {
+    const doc = document.documentElement;
+    const maxScrollY = Math.max(0, doc.scrollHeight - window.innerHeight);
+    const clampedY = Math.max(0, Math.min(Math.round(targetY), maxScrollY));
+    const desiredX = targetX !== undefined && Number.isFinite(targetX) ? Math.max(0, Math.round(targetX)) : undefined;
+    const maxScrollX =
+      desiredX !== undefined ? Math.max(0, doc.scrollWidth - window.innerWidth) : 0;
+    const clampedX = desiredX !== undefined ? Math.min(desiredX, maxScrollX) : undefined;
+    const currentX = typeof window.scrollX === 'number' ? window.scrollX : 0;
+    const needsY = Math.abs(window.scrollY - clampedY) > SCROLL_SETTLE_TOLERANCE_PX;
+    const needsX = clampedX !== undefined && Math.abs(currentX - clampedX) > SCROLL_SETTLE_TOLERANCE_PX;
+    if (needsY || needsX) {
+      window.scrollTo({
+        top: clampedY,
+        ...(clampedX !== undefined ? { left: clampedX } : {}),
+        behavior: 'instant',
+      });
     }
-    return clamped;
+    return clampedY;
   };
 
   const cleanup = () => {
@@ -582,6 +670,9 @@ export function startScrollRestoration(
     if (restoredRails.size > 0) {
       markRailsRestored(restoredRails);
     }
+    if (entry.keyboardTriggered && entry.anchor) {
+      restoreAnchorFocus(entry.anchor.id);
+    }
     window.dispatchEvent(new CustomEvent(SCROLL_RESTORED_EVENT, { detail: { scrollY: finalY } }));
     deps?.onSettled?.(finalY);
   };
@@ -602,23 +693,45 @@ export function startScrollRestoration(
 
     const doc = document.documentElement;
     const viewportHeight = window.innerHeight;
+    const viewportWidth = typeof window.innerWidth === 'number' ? window.innerWidth : 0;
     const maxScroll = Math.max(0, doc.scrollHeight - viewportHeight);
+    const railsDone =
+      !entry.rails || Object.keys(entry.rails).every((id) => restoredRails.has(id));
 
-    // 1. Prefer exact anchor alignment if the clicked item is in the DOM.
+    // 1. Exact pixel fast path when viewport width and document height are unchanged.
+    if (isExactGeometryMatch(entry, viewportWidth, doc.scrollHeight)) {
+      const appliedY = applyInstantScroll(entry.scrollY, entry.scrollX);
+      if (railsDone && Math.abs(appliedY - entry.scrollY) <= SCROLL_SETTLE_TOLERANCE_PX) {
+        notifyRestored(appliedY);
+        cleanup();
+        return true;
+      }
+    }
+
+    // 2. Dual-anchor reconciliation when viewport resized (e.g. rotation) or height shifted.
     if (entry.anchor) {
       const anchorEl = findScrollAnchorElement(entry.anchor.id);
       if (anchorEl) {
         const rect = anchorEl.getBoundingClientRect();
+        const rawTargetY = window.scrollY + (rect.top - entry.anchor.offsetTop);
         const targetY = computeAnchorTargetY({
           anchorRectTop: rect.top,
           savedOffsetTop: entry.anchor.offsetTop,
           currentScrollY: window.scrollY,
           maxScroll,
         });
-        const appliedY = applyInstantScroll(targetY);
-        const railsDone =
-          !entry.rails || Object.keys(entry.rails).every((id) => restoredRails.has(id));
-        if (railsDone && Math.abs(appliedY - targetY) <= SCROLL_SETTLE_TOLERANCE_PX) {
+        const appliedY = applyInstantScroll(targetY, entry.scrollX);
+        // Do not settle prematurely if the anchor target is clamped against a temporarily
+        // short document (e.g. client footer/banner/padding still hydrating on Back).
+        const temporarilyClamped =
+          rawTargetY > maxScroll + SCROLL_SETTLE_TOLERANCE_PX &&
+          entry.docHeight !== undefined &&
+          doc.scrollHeight < entry.docHeight - SCROLL_SETTLE_TOLERANCE_PX;
+        if (
+          !temporarilyClamped &&
+          railsDone &&
+          Math.abs(appliedY - targetY) <= SCROLL_SETTLE_TOLERANCE_PX
+        ) {
           notifyRestored(appliedY);
           cleanup();
           return true;
@@ -627,14 +740,12 @@ export function startScrollRestoration(
       }
     }
 
-    // 2. While waiting for an anchor (or full page height), apply saved scrollY
+    // 3. While waiting for an anchor (or full page height), apply saved scrollY
     // immediately to eliminate any flash of the top of the page.
-    const appliedY = applyInstantScroll(entry.scrollY);
+    const appliedY = applyInstantScroll(entry.scrollY, entry.scrollX);
 
     // If there is no anchor to wait for and the document is already tall enough, settle!
     if (!entry.anchor && isDocumentTallEnough(doc.scrollHeight, viewportHeight, entry.scrollY)) {
-      const railsDone =
-        !entry.rails || Object.keys(entry.rails).every((id) => restoredRails.has(id));
       if (railsDone) {
         notifyRestored(appliedY);
         cleanup();
@@ -648,7 +759,7 @@ export function startScrollRestoration(
   const scheduleAttempt = () => {
     if (cancelled || rafId) return;
     if (Date.now() - startedAt >= timeoutMs) {
-      const finalY = applyInstantScroll(entry.scrollY);
+      const finalY = applyInstantScroll(entry.scrollY, entry.scrollX);
       notifyRestored(finalY);
       cleanup();
       return;
@@ -683,18 +794,34 @@ export function startScrollRestoration(
 
   if (typeof MutationObserver !== 'undefined') {
     mutationObserver = new MutationObserver(scheduleAttempt);
-    mutationObserver.observe(document.body, { childList: true, subtree: true });
+    mutationObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['style', 'class'],
+    });
+    // Also watch `<html>` style/class changes (e.g. `--storefront-bottom-clearance` updates
+    // that change `body` padding-bottom and `scrollHeight` without changing child nodes).
+    mutationObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['style', 'class'],
+    });
   }
 
   if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(scheduleAttempt);
-    resizeObserver.observe(document.documentElement);
-    resizeObserver.observe(document.body);
+    try {
+      resizeObserver.observe(document.documentElement, { box: 'border-box' });
+      resizeObserver.observe(document.body, { box: 'border-box' });
+    } catch {
+      resizeObserver.observe(document.documentElement);
+      resizeObserver.observe(document.body);
+    }
   }
 
   timeoutId = setTimeout(() => {
     if (cancelled) return;
-    const finalY = applyInstantScroll(entry.scrollY);
+    const finalY = applyInstantScroll(entry.scrollY, entry.scrollX);
     notifyRestored(finalY);
     cleanup();
   }, timeoutMs);

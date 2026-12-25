@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { normalizeStorefrontSearchTerm } from '@maevelle/contracts';
 import { useRecentSearches } from '@/components/layout/use-recent-searches';
@@ -27,6 +27,7 @@ export function CatalogSearchForm({
   readonly organizationId?: string | undefined;
   readonly variant?: 'hero' | 'compact';
 }) {
+  const pathname = usePathname();
   const router = useRouter();
   const { addRecentSearch } = useRecentSearches();
   const [value, setValue] = useState(initialQuery);
@@ -38,6 +39,16 @@ export function CatalogSearchForm({
   const suggestionTerm = normalizeStorefrontSearchTerm(value);
   const showDropdown =
     focused && Boolean(organizationId) && [...suggestionTerm].length >= 2 && trimmed !== initialQuery.trim();
+
+  // Close suggestion dropdown on route changes or Back/Forward traversal.
+  useEffect(() => {
+    setFocused(false);
+  }, [pathname, initialQuery]);
+  useEffect(() => {
+    const closeOnPopState = () => setFocused(false);
+    window.addEventListener('popstate', closeOnPopState, { passive: true });
+    return () => window.removeEventListener('popstate', closeOnPopState);
+  }, []);
 
   useEffect(() => {
     if (!focused) return;

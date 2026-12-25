@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { SortDrawer, type SortDrawerOption } from '@/components/commerce/sort-drawer';
 import { cx } from '@/components/ui/classnames';
 import { CheckIcon, ChevronDownIcon } from '@/components/ui/icons';
@@ -44,11 +45,26 @@ export function SortControl<T extends string>({
   showReset = true,
   value,
 }: SortControlProps<T>) {
+  const pathname = usePathname();
   const menuId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+
+  // Close sort popover/sheet cleanly on route transitions or Back/Forward traversal.
+  useEffect(() => {
+    setMenuOpen(false);
+    setSheetOpen(false);
+  }, [pathname]);
+  useEffect(() => {
+    const closeOnPopState = () => {
+      setMenuOpen(false);
+      setSheetOpen(false);
+    };
+    window.addEventListener('popstate', closeOnPopState, { passive: true });
+    return () => window.removeEventListener('popstate', closeOnPopState);
+  }, []);
 
   const current = options.find((option) => option.id === value) ?? options[0];
   const pillText = current?.shortLabel ?? current?.title ?? label;
