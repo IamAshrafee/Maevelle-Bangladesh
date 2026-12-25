@@ -197,29 +197,57 @@
 }
 
 /* Next/font variables live on <body>; inline mapping resolves them at use-site.
- * Keep --font-noto-bengali in every fallback stack so the Taka sign (৳, U+09F3)
- * and Bangla text never fall back to mismatched OS system fonts. */
+ * Place --font-taka (4 KB U+09F3 subset, metric-matched to Plus Jakarta Sans) before
+ * --font-noto-bengali (preload: false) so English price routes avoid downloading the
+ * full ~105 KB Bengali font while Bangla text continues to render with Noto Sans Bengali. */
 @theme inline {
   --font-sans:
-    var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, system-ui, sans-serif;
+    var(--font-plus-jakarta), var(--font-taka), var(--font-noto-bengali), ui-sans-serif,
+    system-ui, sans-serif;
   --font-serif:
-    var(--font-playfair), Georgia, var(--font-noto-bengali), 'Times New Roman', serif;
-  --font-bangla: var(--font-noto-bengali), var(--font-plus-jakarta), ui-sans-serif, sans-serif;
-  --font-display-hero: var(--font-playfair), Georgia, var(--font-noto-bengali), serif;
-  --font-display-hero-mobile: var(--font-playfair), Georgia, var(--font-noto-bengali), serif;
-  --font-headline-lg: var(--font-playfair), Georgia, var(--font-noto-bengali), serif;
-  --font-headline-lg-mobile: var(--font-playfair), Georgia, var(--font-noto-bengali), serif;
+    var(--font-playfair), var(--font-taka), var(--font-noto-bengali), Georgia, 'Times New Roman',
+    serif;
+  --font-bangla:
+    var(--font-noto-bengali), var(--font-taka), var(--font-plus-jakarta), ui-sans-serif, sans-serif;
+  --font-display-hero:
+    var(--font-playfair), var(--font-taka), var(--font-noto-bengali), Georgia, 'Times New Roman',
+    serif;
+  --font-display-hero-mobile:
+    var(--font-playfair), var(--font-taka), var(--font-noto-bengali), Georgia, 'Times New Roman',
+    serif;
+  --font-headline-lg:
+    var(--font-playfair), var(--font-taka), var(--font-noto-bengali), Georgia, 'Times New Roman',
+    serif;
+  --font-headline-lg-mobile:
+    var(--font-playfair), var(--font-taka), var(--font-noto-bengali), Georgia, 'Times New Roman',
+    serif;
   --font-headline-md:
-    var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, sans-serif;
+    var(--font-plus-jakarta), var(--font-taka), var(--font-noto-bengali), ui-sans-serif,
+    sans-serif;
   --font-headline-sm:
-    var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, sans-serif;
-  --font-body-lg: var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, sans-serif;
-  --font-body-md: var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, sans-serif;
-  --font-body-sm: var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, sans-serif;
-  --font-price-lg: var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, sans-serif;
-  --font-price-md: var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, sans-serif;
-  --font-label-md: var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, sans-serif;
-  --font-label-sm: var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, sans-serif;
+    var(--font-plus-jakarta), var(--font-taka), var(--font-noto-bengali), ui-sans-serif,
+    sans-serif;
+  --font-body-lg:
+    var(--font-plus-jakarta), var(--font-taka), var(--font-noto-bengali), ui-sans-serif,
+    sans-serif;
+  --font-body-md:
+    var(--font-plus-jakarta), var(--font-taka), var(--font-noto-bengali), ui-sans-serif,
+    sans-serif;
+  --font-body-sm:
+    var(--font-plus-jakarta), var(--font-taka), var(--font-noto-bengali), ui-sans-serif,
+    sans-serif;
+  --font-price-lg:
+    var(--font-plus-jakarta), var(--font-taka), var(--font-noto-bengali), ui-sans-serif,
+    sans-serif;
+  --font-price-md:
+    var(--font-plus-jakarta), var(--font-taka), var(--font-noto-bengali), ui-sans-serif,
+    sans-serif;
+  --font-label-md:
+    var(--font-plus-jakarta), var(--font-taka), var(--font-noto-bengali), ui-sans-serif,
+    sans-serif;
+  --font-label-sm:
+    var(--font-plus-jakarta), var(--font-taka), var(--font-noto-bengali), ui-sans-serif,
+    sans-serif;
 }
 
 :root {

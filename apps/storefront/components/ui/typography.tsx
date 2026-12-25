@@ -98,7 +98,10 @@ export function Money({
   ...props
 }: MoneyProps) {
   return (
-    <span className={cx('inline-flex items-baseline gap-1.5 tabular-nums', className)} {...props}>
+    <span
+      className={cx('inline-flex items-baseline gap-1.5 tabular-nums lining-nums', className)}
+      {...props}
+    >
       <span className="font-semibold text-primary">
         {currency}
         {amount}

@@ -1,0 +1,144 @@
+/*
+ * Weight-banded, metric-matched fallback @font-face declarations.
+ *
+ * `next/font/google`'s built-in `adjustFontFallback` emits a single `size-adjust`
+ * per family derived from OS/2.xAvgCharWidth (Regular 400 weight). That misses:
+ *   1. Plus Jakarta Sans Medium (500), where Arial snaps down to Regular (400)
+ *      and needs a larger `size-adjust`, vs SemiBold/Bold (600–700), where
+ *      Arial snaps up to Bold (700) and needs ~100.2%.
+ *   2. Playfair Display SemiBold/Bold (600–700), where Next's auto 111.26%
+ *      overshoots real heading widths by ~6%.
+ *
+ * Formulas (CSS Fonts Level 4):
+ *   ascent-override  = (targetAscent  / targetUPM) / sizeAdjust
+ *   descent-override = (targetDescent / targetUPM) / sizeAdjust
+ *
+ * Plus Jakarta Sans: UPM=1000, asc=1038, desc=-222, gap=0
+ * Playfair Display:  UPM=1000, asc=1082, desc=-251, gap=0
+ */
+
+/* --- Plus Jakarta Sans fallbacks (Windows / macOS / iOS: Arial) --- */
+@font-face {
+  font-family: 'Plus Jakarta Sans Metric';
+  src: local('Arial'), local('Helvetica Neue'), local('Helvetica');
+  font-style: normal;
+  font-weight: 100 499;
+  size-adjust: 105.0%;
+  ascent-override: 98.86%;
+  descent-override: 21.14%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Plus Jakarta Sans Metric';
+  src: local('Arial'), local('Helvetica Neue'), local('Helvetica');
+  font-style: normal;
+  font-weight: 500;
+  size-adjust: 106.8%;
+  ascent-override: 97.19%;
+  descent-override: 20.79%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Plus Jakarta Sans Metric';
+  src: local('Arial Bold'), local('Arial-BoldMT'), local('Helvetica Neue Bold'), local('Arial');
+  font-style: normal;
+  font-weight: 600 900;
+  size-adjust: 99.0%;
+  ascent-override: 104.85%;
+  descent-override: 22.42%;
+  line-gap-override: 0%;
+}
+
+/* --- Plus Jakarta Sans fallback (Android / Linux: Roboto) --- */
+@font-face {
+  font-family: 'Plus Jakarta Sans Metric Android';
+  src: local('Roboto');
+  font-style: normal;
+  font-weight: 100 499;
+  size-adjust: 104.8%;
+  ascent-override: 99.05%;
+  descent-override: 21.18%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Plus Jakarta Sans Metric Android';
+  src: local('Roboto Medium'), local('Roboto');
+  font-style: normal;
+  font-weight: 500;
+  size-adjust: 103.5%;
+  ascent-override: 100.29%;
+  descent-override: 21.45%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Plus Jakarta Sans Metric Android';
+  src: local('Roboto Bold'), local('Roboto');
+  font-style: normal;
+  font-weight: 600 900;
+  size-adjust: 102.5%;
+  ascent-override: 101.27%;
+  descent-override: 21.66%;
+  line-gap-override: 0%;
+}
+
+/* --- Playfair Display fallbacks (Windows / macOS / iOS: Times New Roman) --- */
+@font-face {
+  font-family: 'Playfair Display Metric';
+  src: local('Times New Roman'), local('TimesNewRomanPSMT');
+  font-style: normal;
+  font-weight: 400 599;
+  size-adjust: 107.0%;
+  ascent-override: 101.12%;
+  descent-override: 23.46%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Playfair Display Metric';
+  src: local('Times New Roman Bold'), local('TimesNewRomanPS-BoldMT'), local('Times New Roman');
+  font-style: normal;
+  font-weight: 600 900;
+  size-adjust: 104.2%;
+  ascent-override: 103.84%;
+  descent-override: 24.09%;
+  line-gap-override: 0%;
+}
+
+/* --- Playfair Display fallback (platforms without Times New Roman: Georgia) --- */
+@font-face {
+  font-family: 'Playfair Display Metric Georgia';
+  src: local('Georgia');
+  font-style: normal;
+  font-weight: 400 599;
+  size-adjust: 100.5%;
+  ascent-override: 107.66%;
+  descent-override: 24.98%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: 'Playfair Display Metric Georgia';
+  src: local('Georgia Bold'), local('Georgia');
+  font-style: normal;
+  font-weight: 600 900;
+  size-adjust: 88.3%;
+  ascent-override: 122.54%;
+  descent-override: 28.43%;
+  line-gap-override: 0%;
+}
+
+/* --- Taka sign (U+09F3, ৳) Frame-1 fallback before the 4 KB subset finishes --- */
+@font-face {
+  font-family: 'Maevelle Taka Metric';
+  src: local('Nirmala UI'), local('Kohinoor Bangla'), local('Noto Sans Bengali');
+  unicode-range: U+09F3;
+  font-style: normal;
+  font-weight: 100 900;
+  ascent-override: 103.8%;
+  descent-override: 22.2%;
+  line-gap-override: 0%;
+}

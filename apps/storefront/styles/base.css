@@ -17,24 +17,41 @@
 
   body {
     --sans:
-      var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, system-ui, sans-serif;
-    --serif: var(--font-playfair), Georgia, 'Times New Roman', serif;
+      var(--font-plus-jakarta), var(--font-taka), var(--font-noto-bengali), ui-sans-serif,
+      system-ui, sans-serif;
+    --serif:
+      var(--font-playfair), var(--font-taka), var(--font-noto-bengali), Georgia, 'Times New Roman',
+      serif;
     min-height: 100vh;
     min-height: 100svh;
     margin: 0;
     background: var(--color-background);
     color: var(--color-foreground);
     font-family:
-      var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, system-ui, sans-serif;
+      var(--font-plus-jakarta), var(--font-taka), var(--font-noto-bengali), ui-sans-serif,
+      system-ui, sans-serif;
     font-size: 1rem;
     line-height: 1.6;
+    font-kerning: normal;
+    font-synthesis: none;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
   }
 
+  /* Playfair Display defaults to oldstyle numerals (`onum`); enforce crisp lining figures
+   * and optical sizing across editorial headings. */
+  h1,
+  h2,
+  .font-serif {
+    font-variant-numeric: lining-nums;
+    font-optical-sizing: auto;
+  }
+
   [lang='bn'],
   :lang(bn) {
-    font-family: var(--font-noto-bengali), var(--font-plus-jakarta), ui-sans-serif, sans-serif;
+    font-family:
+      var(--font-noto-bengali), var(--font-taka), var(--font-plus-jakarta), ui-sans-serif,
+      sans-serif;
     line-height: 1.72;
   }
 

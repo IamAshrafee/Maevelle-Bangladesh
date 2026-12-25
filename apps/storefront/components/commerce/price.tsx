@@ -26,7 +26,7 @@ export function Money({
   });
   return (
     <span
-      className={cx('tabular-nums', className)}
+      className={cx('tabular-nums lining-nums', className)}
       translate="no"
       aria-label={display.label}
       data-money-kind={display.kind}

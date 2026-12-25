@@ -88,7 +88,7 @@ export function NumericValueSlot({
   return (
     <span
       className={cx(
-        'inline-flex items-baseline justify-end text-right tabular-nums',
+        'inline-flex items-baseline justify-end text-right tabular-nums lining-nums',
         minWidthClassName,
         className,
       )}

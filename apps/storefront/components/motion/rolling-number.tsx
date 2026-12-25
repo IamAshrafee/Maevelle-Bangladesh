@@ -213,7 +213,7 @@ export function RollingNumber({
   return (
     <span
       className={cx(
-        'relative inline-grid items-center overflow-hidden py-[0.06em] -my-[0.06em] align-baseline tabular-nums leading-[inherit]',
+        'relative inline-grid items-center overflow-hidden py-[0.06em] -my-[0.06em] align-baseline tabular-nums lining-nums leading-[inherit]',
         alignClass,
         minWidthClassName,
         className,

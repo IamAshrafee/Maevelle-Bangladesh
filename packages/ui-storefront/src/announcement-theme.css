@@ -9,5 +9,6 @@
 
 @theme inline {
   --font-announcement-strip:
-    var(--font-plus-jakarta), var(--font-noto-bengali), ui-sans-serif, system-ui, sans-serif;
+    var(--font-plus-jakarta), var(--font-taka), var(--font-noto-bengali), ui-sans-serif,
+    system-ui, sans-serif;
 }
