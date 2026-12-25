@@ -1,11 +1,19 @@
+'use client';
+
+import {
+  AnimatePresence,
+  MAEVELLE_EASE,
+  MAEVELLE_EXIT_EASE,
+  m,
+} from '@/components/motion/storefront-motion';
 import type { ProductRatingSummaryDto } from '@maevelle/contracts';
-import { StarIcon, TruckIcon } from '@/components/ui/icons';
-import { formatTaka } from './pdp-money';
+import { Money } from '@/components/commerce/price';
+import { StarIcon } from '@/components/ui/icons';
 
 function savingsPercent(price: string, compareAt: string): number {
   const p = Number(price);
   const c = Number(compareAt);
-  if (!c || c <= p) return 0;
+  if (!Number.isFinite(p) || !Number.isFinite(c) || c <= p) return 0;
   return Math.round(((c - p) / c) * 100);
 }
 
@@ -14,22 +22,28 @@ export interface PriceDisplay {
   readonly amount: string;
   readonly compareAtAmount: string | null;
   readonly currency: string;
+  /** True when showing a minimum starting price across multiple unselected variants. */
+  readonly isStartingFrom?: boolean;
 }
+
+export type AvailabilityTone = 'in-stock' | 'out-of-stock' | 'sold-out' | 'pending';
 
 export interface PdpCommercialHeaderProps {
   readonly title: string;
   readonly price: PriceDisplay | null;
   readonly ratingSummary?: ProductRatingSummaryDto | null;
-  readonly isAvailable: boolean;
-  readonly unselectedAxesCount: number;
+  readonly availabilityState: AvailabilityTone;
+  readonly selectedSku?: string | null;
+  readonly className?: string;
 }
 
 export function PdpCommercialHeader({
   title,
   price,
   ratingSummary,
-  isAvailable,
-  unselectedAxesCount,
+  availabilityState,
+  selectedSku,
+  className = '',
 }: PdpCommercialHeaderProps) {
   const avg = Number(
     ratingSummary?.formattedAverage ?? ratingSummary?.averageRating ?? 0,
@@ -37,75 +51,131 @@ export function PdpCommercialHeader({
   const count = ratingSummary?.ratingCount ?? 0;
   const hasSavings =
     price?.type === 'exact' &&
-    price.compareAtAmount &&
+    Boolean(price.compareAtAmount) &&
     Number(price.compareAtAmount) > Number(price.amount);
-  const savings = hasSavings
-    ? savingsPercent(price!.amount, price!.compareAtAmount!)
-    : 0;
+  const savings = hasSavings ? savingsPercent(price!.amount, price!.compareAtAmount!) : 0;
 
   return (
-    <div className="px-4 pt-4 flex flex-col gap-1.5">
-      {/* 1. Reviews indicator badge at the top */}
-      <div className="flex items-center gap-2">
+    <header className={`flex flex-col gap-2.5 lg:gap-3 ${className}`}>
+      {/* Rating pill + calm availability cue */}
+      <div className="flex flex-wrap items-center gap-2">
         {count > 0 ? (
           <a
             href="#reviews"
-            className="inline-flex items-center gap-1.5 bg-[#faf2ee] hover:bg-[#eee7e3] px-2.5 py-1 rounded-full no-underline transition-colors"
-            aria-label={`Rated ${avg} out of 5, ${count} reviews`}
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-surface-container-low px-3 py-1 text-caption text-on-surface no-underline press-chip hover:bg-surface-container-high focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            aria-label={`Rated ${avg} out of 5, ${count} ${count === 1 ? 'review' : 'reviews'}`}
           >
-            <StarIcon size={13} className="text-[#9e2a4b] fill-current" />
-            <span className="text-[12px] font-bold text-[#1e1b19]">{avg}</span>
-            <span className="text-[11px] text-[#574144]">({count} reviews)</span>
+            <StarIcon aria-hidden="true" size={13} className="fill-current text-primary-container" />
+            <span className="font-bold tabular-nums text-on-surface">{avg}</span>
+            <span className="tabular-nums text-on-surface-variant">
+              ({count} {count === 1 ? 'review' : 'reviews'})
+            </span>
           </a>
         ) : (
           <a
             href="#reviews"
-            className="inline-flex items-center gap-1.5 bg-[#faf2ee] hover:bg-[#eee7e3] px-2.5 py-1 rounded-full no-underline text-primary text-[11px] font-semibold transition-colors"
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-full bg-surface-container-low px-3 py-1 text-caption font-medium text-primary no-underline press-chip hover:bg-surface-container-high focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
           >
-            <StarIcon size={13} className="text-[#9e2a4b]" />
-            <span>Be the first reviewer</span>
+            <StarIcon aria-hidden="true" size={13} className="text-primary-container" />
+            <span>Be the first to review</span>
           </a>
         )}
+
+        <AnimatePresence initial={false} mode="popLayout">
+          {availabilityState === 'in-stock' ? (
+            <m.span
+              key="in-stock"
+              initial={{ opacity: 0, y: 3 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -3, transition: { duration: 0.12, ease: MAEVELLE_EXIT_EASE } }}
+              transition={{ duration: 0.18, ease: MAEVELLE_EASE }}
+              className="inline-flex items-center gap-1.5 rounded-full bg-success-subtle px-2.5 py-1 text-label-sm font-semibold text-success-foreground"
+            >
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
+              In stock
+            </m.span>
+          ) : availabilityState === 'out-of-stock' || availabilityState === 'sold-out' ? (
+            <m.span
+              key={availabilityState}
+              initial={{ opacity: 0, y: 3 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -3, transition: { duration: 0.12, ease: MAEVELLE_EXIT_EASE } }}
+              transition={{ duration: 0.18, ease: MAEVELLE_EASE }}
+              className="inline-flex items-center gap-1.5 rounded-full bg-surface-container-high px-2.5 py-1 text-label-sm font-semibold text-on-surface-variant"
+            >
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-outline" />
+              {availabilityState === 'sold-out' ? 'Sold out' : 'Unavailable'}
+            </m.span>
+          ) : null}
+        </AnimatePresence>
       </div>
 
-      {/* 2. Title positioned closely underneath the review badge */}
-      <h1 className="text-[22px] sm:text-[24px] leading-snug font-semibold font-serif text-[#1e1b19] tracking-tight">
+      {/* Product title — single semantic H1 shared across mobile and desktop */}
+      <h1 className="m-0 font-serif text-[23px] leading-snug font-semibold tracking-tight text-on-surface sm:text-[26px] lg:text-[28px] lg:leading-tight xl:text-[32px]">
         {title}
       </h1>
 
-      {/* Price hierarchy */}
-      {price?.type === 'exact' ? (
-        <div className="flex items-baseline gap-2.5 pt-1 flex-wrap">
-          <span className="text-[22px] font-bold leading-tight text-primary-container tabular-nums">
-            {formatTaka(price.amount, price.currency)}
-          </span>
-          {price.compareAtAmount && Number(price.compareAtAmount) > Number(price.amount) && (
-            <span className="text-[16px] font-semibold text-outline line-through tabular-nums">
-              {formatTaka(price.compareAtAmount, price.currency)}
-            </span>
-          )}
-          {savings > 0 && (
-            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed">
-              {savings}% OFF
-            </span>
-          )}
-        </div>
-      ) : null}
+      {/* Price hierarchy — calm crossfade on variant switch (SSR instant via initial={false}) */}
+      <AnimatePresence initial={false} mode="popLayout">
+        {price?.type === 'exact' ? (
+          <m.div
+            key={`${price.amount}-${price.compareAtAmount ?? ''}-${price.isStartingFrom ? 'from' : 'exact'}`}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4, transition: { duration: 0.12, ease: MAEVELLE_EXIT_EASE } }}
+            transition={{ duration: 0.18, ease: MAEVELLE_EASE }}
+            className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 pt-0.5"
+          >
+            {price.isStartingFrom ? (
+              <span className="text-body-sm font-medium text-on-surface-variant">From</span>
+            ) : null}
+            <Money
+              amount={price.amount}
+              currency={price.currency}
+              className="text-[22px] leading-tight font-bold tracking-tight text-primary lg:text-[26px]"
+            />
+            {hasSavings && price.compareAtAmount ? (
+              <Money
+                amount={price.compareAtAmount}
+                currency={price.currency}
+                className="text-[16px] font-medium text-foreground-subtle line-through lg:text-[17px]"
+              />
+            ) : null}
+            {savings > 0 ? (
+              <span className="rounded-full bg-secondary-fixed px-2.5 py-0.5 text-label-sm font-bold tabular-nums text-on-secondary-fixed">
+                Save {savings}%
+              </span>
+            ) : null}
+          </m.div>
+        ) : (
+          <m.p
+            key="price-unavailable"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15, ease: MAEVELLE_EASE }}
+            className="m-0 text-body-sm font-medium text-on-surface-variant"
+          >
+            Price unavailable for this selection.
+          </m.p>
+        )}
+      </AnimatePresence>
 
-      {/* Dispatch status banner */}
-      {unselectedAxesCount === 0 && (
-        <div className="flex items-center gap-2.5 mt-1 p-3 rounded-2xl bg-[#faf2ee] border border-border/40 text-on-surface">
-          <div className="w-7 h-7 rounded-full bg-[#eee7e3] flex items-center justify-center text-primary shrink-0">
-            <TruckIcon size={16} />
-          </div>
-          <div className="flex flex-col">
-            <span className="text-[13px] font-semibold text-[#1e1b19]">{isAvailable ? 'In Stock & Ready to Ship' : 'Currently out of stock'}</span>
-            <span className="text-[12px] text-[#574144] leading-snug">
-              {isAvailable ? 'Online Exclusive · Dispatches within 24 hours across Bangladesh' : 'Save this piece to revisit it later.'}
-            </span>
-          </div>
-        </div>
-      )}
-    </div>
+      {/* Quiet SKU reference when exact variant is resolved */}
+      <AnimatePresence initial={false} mode="popLayout">
+        {selectedSku ? (
+          <m.p
+            key={selectedSku}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0, transition: { duration: 0.1 } }}
+            transition={{ duration: 0.16, ease: MAEVELLE_EASE }}
+            className="m-0 font-label-sm text-caption tracking-wide text-foreground-subtle tabular-nums"
+          >
+            SKU: <span className="select-text text-on-surface-variant">{selectedSku}</span>
+          </m.p>
+        ) : null}
+      </AnimatePresence>
+    </header>
   );
 }

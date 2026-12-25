@@ -25,5 +25,6 @@ describe('product gallery loading', () => {
     );
     expect(html).toContain('rendition=pdp');
     expect(html).not.toContain('rendition=zoom');
+    expect(html).toContain('draggable="false"');
   });
 });

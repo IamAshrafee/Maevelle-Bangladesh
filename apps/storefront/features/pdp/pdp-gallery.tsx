@@ -69,8 +69,8 @@ function galleryFallback(productTitle: string) {
       <p className="line-clamp-2 max-w-xs px-4 font-serif text-[15px] leading-snug font-semibold text-on-surface">
         {productTitle}
       </p>
-      <span className="mt-1.5 text-[11px] font-semibold tracking-widest text-outline uppercase">
-        Maevelle Bangladesh Edition
+      <span className="mt-1.5 text-label-sm font-semibold tracking-widest text-foreground-subtle uppercase">
+        Maevelle Bangladesh
       </span>
     </div>
   );
@@ -79,11 +79,12 @@ function galleryFallback(productTitle: string) {
 /**
  * Dual-experience product gallery:
  * - **Mobile / Touch (`< lg`):** Native horizontal scroll-snap momentum carousel
- *   with passive scroll sync, porcelain/Berry indicators, and tap-to-inspect lightbox.
+ *   with passive scroll sync, porcelain/Berry indicators, `draggable={false}`,
+ *   and tap-to-inspect fullscreen lightbox.
  * - **Desktop (`lg+`):** Crisp in-place click-to-zoom (`2.25x`) with smooth
- *   zero-rerender pointer pan so shoppers inspect silk weave, stitching, or stones
- *   right alongside variant swatches and price—plus Prev/Next medallions, keyboard
- *   navigation, thumbnail rail (`layoutId`), and dedicated fullscreen `MediaLightbox`.
+ *   zero-rerender pointer pan so shoppers inspect texture right beside price and
+ *   options—plus Prev/Next medallions, keyboard navigation, horizontal thumbnail
+ *   rail (`layoutId`), and dedicated fullscreen `MediaLightbox`.
  */
 export function PdpGallery({
   media,
@@ -99,6 +100,7 @@ export function PdpGallery({
   const [inlineZoomed, setInlineZoomed] = useState(false);
 
   const mobileRailRef = useRef<HTMLDivElement>(null);
+  const thumbRailRef = useRef<HTMLDivElement>(null);
   const desktopImgRef = useRef<HTMLImageElement | null>(null);
   const desktopStageRef = useRef<HTMLDivElement>(null);
   const thumbRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -157,11 +159,32 @@ export function PdpGallery({
     }, 360);
   }, [safeIndex, total]);
 
-  // Keep active thumbnail visible inside the horizontal thumbnail rail.
+  // Scroll only the horizontal thumbnail rail so switching variants never jumps page scroll vertically.
   useEffect(() => {
     if (!current || total <= 1) return;
+    const rail = thumbRailRef.current;
     const thumb = thumbRefs.current.get(current.id);
-    thumb?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+    if (!rail || !thumb) return;
+
+    const railLeft = rail.scrollLeft;
+    const railWidth = rail.clientWidth;
+    const thumbLeft = thumb.offsetLeft;
+    const thumbWidth = thumb.offsetWidth;
+    const padding = 16;
+
+    let nextLeft: number | null = null;
+    if (thumbLeft - padding < railLeft) {
+      nextLeft = Math.max(0, thumbLeft - padding);
+    } else if (thumbLeft + thumbWidth + padding > railLeft + railWidth) {
+      nextLeft = thumbLeft + thumbWidth + padding - railWidth;
+    }
+
+    if (nextLeft !== null && Math.abs(railLeft - nextLeft) > 2) {
+      const reduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      rail.scrollTo({ left: nextLeft, behavior: reduced ? 'auto' : 'smooth' });
+    }
   }, [current, total]);
 
   // Quietly preload adjacent PDP frames (`index - 1`, `index + 1`), honoring saveData / 2G.
@@ -310,6 +333,7 @@ export function PdpGallery({
                     width={960}
                     height={960}
                     sizes="100vw"
+                    draggable={false}
                     priority={idx === safeIndex && idx === 0}
                     loading={Math.abs(idx - safeIndex) <= 1 ? 'eager' : 'lazy'}
                     fallback={galleryFallback(productTitle)}
@@ -323,16 +347,8 @@ export function PdpGallery({
           galleryFallback(productTitle)
         )}
 
-        {/* Curated Edition badge */}
-        <div className="pointer-events-none absolute top-4 left-4 z-10 flex items-center gap-1.5 rounded-full bg-surface-bright/95 px-3 py-1.5 shadow-sm backdrop-blur-md">
-          <span className="size-1.5 rounded-full bg-primary animate-pulse motion-reduce:animate-none" />
-          <span className="text-[11px] font-semibold tracking-widest text-primary uppercase">
-            Curated Edition
-          </span>
-        </div>
-
         {/* Floating actions – wishlist + fullscreen inspect */}
-        <div className="absolute top-4 right-4 z-10 flex flex-col gap-2">
+        <div className="absolute top-3.5 right-3.5 z-10 flex flex-col gap-2">
           {onWishlistToggle ? (
             <WishlistButton
               active={wishlisted}
@@ -349,7 +365,7 @@ export function PdpGallery({
               type="button"
               aria-label="Inspect close-up"
               onClick={() => setLightboxOpen(true)}
-              className="flex size-10 cursor-pointer select-none items-center justify-center rounded-full border-0 bg-surface-bright/90 text-on-surface shadow-sm backdrop-blur-md press-icon hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              className="flex size-11 cursor-pointer select-none items-center justify-center rounded-full border-0 bg-surface-container-lowest/85 text-on-surface shadow-sm backdrop-blur-md press-icon hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             >
               <ZoomInIcon size={19} />
             </button>
@@ -360,7 +376,7 @@ export function PdpGallery({
         {total > 1 && total <= 8 ? (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-inverse-surface/55 px-2.5 py-1.5 backdrop-blur-md"
+            className="pointer-events-none absolute bottom-3.5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-inverse-surface/55 px-2.5 py-1.5 backdrop-blur-md"
           >
             {media.map((asset, idx) => (
               <span
@@ -378,7 +394,7 @@ export function PdpGallery({
         {total > 1 ? (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute right-4 bottom-4 z-10 inline-flex items-center gap-0.5 rounded-full bg-inverse-surface/75 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-inverse-on-surface tabular-nums backdrop-blur-sm"
+            className="pointer-events-none absolute right-3.5 bottom-3.5 z-10 inline-flex items-center gap-0.5 rounded-full bg-inverse-surface/75 px-2.5 py-1 text-label-sm font-semibold tracking-wide text-inverse-on-surface tabular-nums backdrop-blur-sm"
           >
             <MotionCount value={safeIndex + 1} />
             <span> / {total}</span>
@@ -437,10 +453,16 @@ export function PdpGallery({
                   alt={current.altText || `${productTitle} — view ${safeIndex + 1}`}
                   width={960}
                   height={960}
-                  sizes="(min-width: 1280px) 680px, 58vw"
+                  sizes="(min-width: 1280px) 700px, 58vw"
+                  draggable={false}
                   priority={safeIndex === 0}
                   fallback={galleryFallback(productTitle)}
-                  className="size-full object-cover transition-transform duration-200 ease-out motion-reduce:transition-none will-change-transform"
+                  className={cx(
+                    'size-full object-cover will-change-transform motion-reduce:transition-none',
+                    inlineZoomed
+                      ? 'transition-none'
+                      : 'transition-transform duration-200 ease-out',
+                  )}
                 />
               </m.div>
             </AnimatePresence>
@@ -448,19 +470,6 @@ export function PdpGallery({
         ) : (
           galleryFallback(productTitle)
         )}
-
-        {/* Curated Edition badge */}
-        <div
-          className={cx(
-            'pointer-events-none absolute top-4 left-4 z-10 flex items-center gap-1.5 rounded-full bg-surface-bright/95 px-3 py-1.5 shadow-sm backdrop-blur-md transition-opacity duration-200',
-            inlineZoomed && 'opacity-0',
-          )}
-        >
-          <span className="size-1.5 rounded-full bg-primary animate-pulse motion-reduce:animate-none" />
-          <span className="text-[11px] font-semibold tracking-widest text-primary uppercase">
-            Curated Edition
-          </span>
-        </div>
 
         {/* Floating actions – wishlist + zoom toggle + fullscreen lightbox */}
         <div className="absolute top-4 right-4 z-10 flex flex-col gap-2">
@@ -491,7 +500,7 @@ export function PdpGallery({
                       : '';
                   }
                 }}
-                className="flex size-10 cursor-pointer select-none items-center justify-center rounded-full border-0 bg-surface-bright/90 text-on-surface shadow-sm backdrop-blur-md press-icon hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                className="flex size-11 cursor-pointer select-none items-center justify-center rounded-full border-0 bg-surface-container-lowest/85 text-on-surface shadow-sm backdrop-blur-md press-icon hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
               >
                 {inlineZoomed ? <ZoomOutIcon size={19} /> : <ZoomInIcon size={19} />}
               </button>
@@ -503,7 +512,7 @@ export function PdpGallery({
                   setInlineZoomed(false);
                   setLightboxOpen(true);
                 }}
-                className="flex size-10 cursor-pointer select-none items-center justify-center rounded-full border-0 bg-surface-bright/90 text-on-surface shadow-sm backdrop-blur-md press-icon hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                className="flex size-11 cursor-pointer select-none items-center justify-center rounded-full border-0 bg-surface-container-lowest/85 text-on-surface shadow-sm backdrop-blur-md press-icon hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
               >
                 <MaximizeIcon size={17} />
               </button>
@@ -522,7 +531,7 @@ export function PdpGallery({
                 e.stopPropagation();
                 switchTo(safeIndex - 1);
               }}
-              className="absolute top-1/2 left-4 z-10 flex size-11 -translate-y-1/2 cursor-pointer select-none items-center justify-center rounded-full border-0 bg-surface-bright/90 text-on-surface shadow-floating backdrop-blur-md opacity-0 transition-opacity duration-200 press-icon group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-surface-bright hover:text-primary disabled:pointer-events-none disabled:opacity-0 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              className="absolute top-1/2 left-4 z-10 flex size-11 -translate-y-1/2 cursor-pointer select-none items-center justify-center rounded-full border-0 bg-surface-container-lowest/90 text-on-surface shadow-floating backdrop-blur-md opacity-0 transition-opacity duration-200 press-icon group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-surface-container-lowest hover:text-primary disabled:pointer-events-none disabled:opacity-0 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             >
               <ChevronLeftIcon size={20} />
             </button>
@@ -534,7 +543,7 @@ export function PdpGallery({
                 e.stopPropagation();
                 switchTo(safeIndex + 1);
               }}
-              className="absolute top-1/2 right-4 z-10 flex size-11 -translate-y-1/2 cursor-pointer select-none items-center justify-center rounded-full border-0 bg-surface-bright/90 text-on-surface shadow-floating backdrop-blur-md opacity-0 transition-opacity duration-200 press-icon group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-surface-bright hover:text-primary disabled:pointer-events-none disabled:opacity-0 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              className="absolute top-1/2 right-4 z-10 flex size-11 -translate-y-1/2 cursor-pointer select-none items-center justify-center rounded-full border-0 bg-surface-container-lowest/90 text-on-surface shadow-floating backdrop-blur-md opacity-0 transition-opacity duration-200 press-icon group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-surface-container-lowest hover:text-primary disabled:pointer-events-none disabled:opacity-0 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             >
               <ChevronRightIcon size={20} />
             </button>
@@ -545,16 +554,14 @@ export function PdpGallery({
         <div className="pointer-events-none absolute right-4 bottom-4 left-4 z-10 flex items-center justify-between gap-2">
           <span
             className={cx(
-              'rounded-full bg-surface-bright/90 px-2.5 py-1 font-label-sm text-[11px] font-medium text-on-surface-variant backdrop-blur-md transition-opacity duration-200',
-              inlineZoomed
-                ? 'opacity-100'
-                : 'opacity-0 group-hover:opacity-100',
+              'rounded-full bg-surface-container-lowest/90 px-2.5 py-1 font-label-sm text-label-sm font-medium text-on-surface-variant backdrop-blur-md transition-opacity duration-200',
+              inlineZoomed ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
             )}
           >
             {inlineZoomed ? 'Move to pan · Click to exit' : 'Click to zoom'}
           </span>
           {total > 1 ? (
-            <span className="inline-flex items-center gap-0.5 rounded-full bg-inverse-surface/75 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-inverse-on-surface tabular-nums backdrop-blur-sm">
+            <span className="inline-flex items-center gap-0.5 rounded-full bg-inverse-surface/75 px-2.5 py-1 text-label-sm font-semibold tracking-wide text-inverse-on-surface tabular-nums backdrop-blur-sm">
               <MotionCount value={safeIndex + 1} />
               <span> / {total}</span>
             </span>
@@ -566,7 +573,9 @@ export function PdpGallery({
       {total > 1 ? (
         <LayoutGroup id={`${galleryGroupId}-thumbs`}>
           <m.div
+            ref={thumbRailRef}
             layoutScroll
+            data-scroll-rail="pdp-thumbnails"
             aria-label="Product thumbnails"
             className="flex items-center gap-2.5 overflow-x-auto px-4 py-3 no-scrollbar"
           >
@@ -607,6 +616,7 @@ export function PdpGallery({
                       alt=""
                       width={96}
                       height={96}
+                      draggable={false}
                       className="size-full object-cover"
                       fallback={
                         <span className="flex size-full items-center justify-center bg-surface-container-high font-serif text-sm font-bold text-primary">

@@ -1,11 +1,13 @@
 'use client';
-import { compareMoneyAmounts } from '@maevelle/contracts';
 
-import { CheckoutEntry } from '@/features/checkout/components/checkout-entry';
-
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { initialVariantOptions } from './variant-selection';
+import {
+  compareMoneyAmounts,
+  type PublicSizeGuideDto,
+  type StorefrontProductDto,
+} from '@maevelle/contracts';
 import Link from 'next/link';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
 import {
   beginAnchoredErrorScope,
   bounceControl,
@@ -14,33 +16,37 @@ import {
   notifyBagAdded,
   showButtonBubble,
 } from '@/components/commerce/fly-to-target';
-import { cartIssue, isTransientCartIssue } from '@/features/cart/errors';
 import { QuantityStepper } from '@/components/commerce/quantity-stepper';
-import type {
-  PublicSizeGuideDto,
-  StorefrontProductDto,
-} from '@maevelle/contracts';
 import { SizeGuideDialog } from '@/components/size-guide-dialog';
-import { StarIcon } from '@/components/ui/icons';
+import { MotionCollapse } from '@/components/motion/storefront-motion';
 import { Breadcrumb, type BreadcrumbItemDef } from '@/components/ui/breadcrumb';
+import { Button } from '@/components/ui/button';
 import { cx } from '@/components/ui/classnames';
-import { Spinner } from '@/components/ui/spinner';
+import { HeartIcon } from '@/components/ui/icons';
+import { useKeyboardOpen } from '@/components/ui/keyboard-viewport-observer';
+import { cartIssue, isTransientCartIssue } from '@/features/cart/errors';
 import { ChatProductContext } from '@/features/chat/page-context';
+import {
+  CheckoutEntry,
+  useCheckoutEntryController,
+} from '@/features/checkout/components/checkout-entry';
 import { publicMediaPath } from '@/lib/media/url';
+import {
+  PdpCommercialHeader,
+  type AvailabilityTone,
+  type PriceDisplay,
+} from './pdp-commercial-header';
 import { PdpGallery } from './pdp-gallery';
-import { PdpCommercialHeader } from './pdp-commercial-header';
-import { PdpVariantSelector } from './pdp-variant-selector';
-import { PdpTrustGrid } from './pdp-trust-grid';
 import { PdpProductDetails } from './pdp-product-details';
 import { PdpStickyBar } from './pdp-sticky-bar';
-import type { PriceDisplay } from './pdp-commercial-header';
-import { formatTaka } from './pdp-money';
+import { PdpTrustGrid } from './pdp-trust-grid';
+import { PdpVariantSelector, type OptionValueState } from './pdp-variant-selector';
+import { initialVariantOptions } from './variant-selection';
 
 export interface PdpViewProps {
   readonly initialVariantId?: string | undefined;
   readonly product: StorefrontProductDto;
   readonly guide: PublicSizeGuideDto | null;
-
   readonly currency: string;
   readonly breadcrumbs?: readonly BreadcrumbItemDef[] | undefined;
   readonly wishlisted?: boolean | null;
@@ -66,6 +72,9 @@ export function PdpView({
   cartMessage,
   cartEpoch = 0,
 }: PdpViewProps) {
+  const keyboardOpen = useKeyboardOpen();
+  const checkoutController = useCheckoutEntryController();
+
   const fallbackBreadcrumbs = useMemo((): readonly BreadcrumbItemDef[] => {
     const items: BreadcrumbItemDef[] = [
       product.primaryCategory
@@ -84,19 +93,45 @@ export function PdpView({
 
   const effectiveBreadcrumbs = breadcrumbs ?? fallbackBreadcrumbs;
 
+  const browseSimilarHref = product.primaryCategory
+    ? `/categories/${product.primaryCategory.path}`
+    : '/shop';
+
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
+
   const [selected, setSelected] = useState<Record<string, string>>(() =>
     initialVariantOptions(product, initialVariantId),
   );
-
   const [activeMedia, setActiveMedia] = useState(0);
   const [quantity, setQuantity] = useState(1);
+  const [submitting, setSubmitting] = useState(false);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
-  const busy = cartBusy || checkoutBusy;
-  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<{
+    message: string;
+    tone: 'danger' | 'info';
+  } | null>(null);
   const [justAdded, setJustAdded] = useState(false);
-  const justAddedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [highlightedAxisId, setHighlightedAxisId] = useState<string | null>(null);
+  const [highlightMessage, setHighlightMessage] = useState<string | null>(null);
   const [isSizeGuideOpen, setIsSizeGuideOpen] = useState(false);
+  const [showStickyBar, setShowStickyBar] = useState(false);
+
+  const submitLockRef = useRef(false);
+  const justAddedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const axisRefs = useRef<Map<string, HTMLFieldSetElement>>(new Map());
+  const buyActionsRef = useRef<HTMLDivElement>(null);
   const sizeDialogRef = useRef<HTMLDialogElement>(null);
+
+  const busy = submitting || checkoutBusy || (hydrated && cartBusy);
+
+  const isProductSoldOut = useMemo(
+    () => product.variants.length > 0 && !product.variants.some((v) => v.available),
+    [product.variants],
+  );
 
   const selectedVariant = useMemo(() => {
     const allSelected = product.options.every((axis) => Boolean(selected[axis.id]));
@@ -114,6 +149,18 @@ export function PdpView({
     );
   }, [product, selected]);
 
+  const maxQuantity = useMemo(() => {
+    const limit = selectedVariant?.cartQuantityLimit;
+    if (typeof limit === 'number' && Number.isFinite(limit) && limit >= 1) {
+      return Math.trunc(limit);
+    }
+    return 99;
+  }, [selectedVariant?.cartQuantityLimit]);
+
+  useEffect(() => {
+    setQuantity((current) => Math.min(current, maxQuantity));
+  }, [maxQuantity]);
+
   const priceDisplay = useMemo((): PriceDisplay | null => {
     if (selectedVariant?.price) {
       return {
@@ -126,11 +173,18 @@ export function PdpView({
     if (matchingVariants.length > 0) {
       const prices = matchingVariants
         .flatMap((v) => (v.price ? [v.price.amount] : []))
-        .sort(compareMoneyAmounts);
+        .toSorted(compareMoneyAmounts);
       if (prices.length > 0) {
         const min = prices[0]!;
+        const max = prices[prices.length - 1]!;
         const cur = matchingVariants.find((v) => v.price)?.price?.currency ?? currency;
-        return { type: 'exact', amount: String(min), compareAtAmount: null, currency: cur };
+        return {
+          type: 'exact',
+          amount: String(min),
+          compareAtAmount: null,
+          currency: cur,
+          isStartingFrom: min !== max,
+        };
       }
     }
     return null;
@@ -141,8 +195,38 @@ export function PdpView({
     [product, selected],
   );
 
-  const [hasInteractedWithVisual, setHasInteractedWithVisual] = useState(Boolean(initialVariantId));
+  const availabilityState = useMemo((): AvailabilityTone => {
+    if (isProductSoldOut) return 'sold-out';
+    if (selectedVariant) return selectedVariant.available ? 'in-stock' : 'out-of-stock';
+    if (unselectedAxes.length > 0) return 'pending';
+    return 'out-of-stock';
+  }, [isProductSoldOut, selectedVariant, unselectedAxes.length]);
 
+  const selectedSummary = useMemo(() => {
+    const labels = product.options
+      .map((axis) => axis.values.find((v) => v.id === selected[axis.id])?.label)
+      .filter((label): label is string => Boolean(label));
+    return labels.length > 0 ? labels.join(' · ') : null;
+  }, [product.options, selected]);
+
+  // Show the mobile sticky bar ONLY after the inline CTA zone scrolls above the viewport.
+  useEffect(() => {
+    const node = buyActionsRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        const scrolledPast = !entry.isIntersecting && entry.boundingClientRect.top < 0;
+        setShowStickyBar(scrolledPast);
+      },
+      { threshold: 0 },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  const [hasInteractedWithVisual, setHasInteractedWithVisual] = useState(Boolean(initialVariantId));
   const visualAxis = useMemo(() => product.options.find((opt) => opt.isVisual), [product.options]);
 
   const sharedCoverMedia = useMemo(
@@ -164,7 +248,7 @@ export function PdpView({
       .filter((a) => a.variantId === null && a.optionValueId === null && a.role !== 'SIZE_DIAGRAM')
       .toSorted((a, b) => Number(b.isPrimary) - Number(a.isPrimary));
 
-    // Case 1: Initial view with designated Product Cover before shopper clicks an option
+    // Initial view with designated Product Cover before shopper picks an option
     if (sharedCoverMedia && !hasInteractedWithVisual) {
       const remainingMedia = product.media.filter(
         (a) => a.id !== sharedCoverMedia.id && a.role !== 'SIZE_DIAGRAM',
@@ -172,9 +256,11 @@ export function PdpView({
       return [sharedCoverMedia, ...remainingMedia];
     }
 
-    // Case 2: Variant-exact override
+    // Variant-exact override
     if (selectedVariant) {
-      const exact = product.media.filter((a) => a.variantId === selectedVariant.id);
+      const exact = product.media.filter(
+        (a) => a.variantId === selectedVariant.id && a.role !== 'SIZE_DIAGRAM',
+      );
       if (exact.length > 0) {
         return [
           ...exact.toSorted((a, b) => Number(b.isPrimary) - Number(a.isPrimary)),
@@ -183,10 +269,13 @@ export function PdpView({
       }
     }
 
-    // Case 3: Visual option gallery (Pattern 1, Pattern 2, Color, etc.)
+    // Visual option gallery (Color, Pattern, Edition, etc.)
     if (selectedVisualValueId) {
       const optionMedia = product.media.filter(
-        (a) => a.optionValueId === selectedVisualValueId && a.variantId === null,
+        (a) =>
+          a.optionValueId === selectedVisualValueId &&
+          a.variantId === null &&
+          a.role !== 'SIZE_DIAGRAM',
       );
       if (optionMedia.length > 0) {
         return [
@@ -196,7 +285,6 @@ export function PdpView({
       }
     }
 
-    // Case 4: General media or fallback
     if (generalMedia.length > 0) return generalMedia;
     return product.media
       .filter((a) => a.role !== 'SIZE_DIAGRAM')
@@ -210,30 +298,63 @@ export function PdpView({
     hasInteractedWithVisual,
   ]);
 
-  const visualSelectionKey = useMemo(() => {
-    return visualAxis ? (selected[visualAxis.id] ?? '') : '';
-  }, [visualAxis, selected]);
+  const visualSelectionKey = useMemo(
+    () => (visualAxis ? (selected[visualAxis.id] ?? '') : ''),
+    [visualAxis, selected],
+  );
 
   useEffect(() => {
     setActiveMedia(0);
   }, [visualSelectionKey, selectedVariant?.id, hasInteractedWithVisual]);
 
-  function valuePossible(axisId: string, valueId: string) {
-    return product.variants.some(
-      (variant) =>
-        variant.optionValueIds.includes(valueId) &&
-        product.options.every(
-          (axis) =>
-            axis.id === axisId ||
-            !selected[axis.id] ||
-            variant.optionValueIds.includes(selected[axis.id]!),
-        ),
-    );
-  }
+  const valuePossible = useCallback(
+    (axisId: string, valueId: string) =>
+      product.variants.some(
+        (variant) =>
+          variant.optionValueIds.includes(valueId) &&
+          product.options.every(
+            (axis) =>
+              axis.id === axisId ||
+              !selected[axis.id] ||
+              variant.optionValueIds.includes(selected[axis.id]!),
+          ),
+      ),
+    [product, selected],
+  );
+
+  const valueState = useCallback(
+    (axisId: string, valueId: string): OptionValueState => {
+      const compatible = product.variants.filter(
+        (variant) =>
+          variant.optionValueIds.includes(valueId) &&
+          product.options.every(
+            (axis) =>
+              axis.id === axisId ||
+              !selected[axis.id] ||
+              variant.optionValueIds.includes(selected[axis.id]!),
+          ),
+      );
+      if (compatible.length === 0) return 'unavailable';
+      return compatible.some((variant) => variant.available) ? 'available' : 'out-of-stock';
+    },
+    [product, selected],
+  );
+
+  const registerAxisRef = useCallback((axisId: string, node: HTMLFieldSetElement | null) => {
+    if (node) {
+      axisRefs.current.set(axisId, node);
+    } else {
+      axisRefs.current.delete(axisId);
+    }
+  }, []);
 
   function choose(axisId: string, valueId: string) {
     if (visualAxis && axisId === visualAxis.id) {
       setHasInteractedWithVisual(true);
+    }
+    if (highlightedAxisId === axisId) {
+      setHighlightedAxisId(null);
+      setHighlightMessage(null);
     }
     const next = { ...selected, [axisId]: valueId };
     const compatible = product.variants.some((variant) =>
@@ -268,14 +389,27 @@ export function PdpView({
     }
   }
 
+  function guideToMissingOption(missingAxis: StorefrontProductDto['options'][number]) {
+    const prompt = `Select a ${missingAxis.name.toLowerCase()} to continue.`;
+    setHighlightedAxisId(missingAxis.id);
+    setHighlightMessage(prompt);
+
+    const fieldset = axisRefs.current.get(missingAxis.id);
+    if (fieldset) {
+      const reduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      fieldset.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
+      const firstFocusable = fieldset.querySelector<HTMLButtonElement>(
+        'button[data-option-axis]:not(:disabled)',
+      );
+      firstFocusable?.focus({ preventScroll: true });
+    }
+  }
+
   const sizeAxis = product.options.find(
     (a) => a.code.toLowerCase().includes('size') || a.name.toLowerCase().includes('size'),
   );
-
-  const avg = Number(
-    product.ratingSummary?.formattedAverage ?? product.ratingSummary?.averageRating ?? 0,
-  ).toFixed(1);
-  const ratingCount = product.ratingSummary?.ratingCount ?? 0;
 
   useEffect(() => {
     setActionFeedback(null);
@@ -284,20 +418,33 @@ export function PdpView({
   useEffect(() => {
     return () => {
       if (justAddedTimerRef.current) clearTimeout(justAddedTimerRef.current);
+      if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
     };
   }, []);
 
+  const showTransientFeedback = (message: string, tone: 'danger' | 'info') => {
+    setActionFeedback({ message, tone });
+    if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    feedbackTimerRef.current = setTimeout(() => {
+      setActionFeedback(null);
+      feedbackTimerRef.current = null;
+    }, 3600);
+  };
+
   const handleAddToCartClick = async (sourceEl?: HTMLElement | null) => {
     if (unselectedAxes.length > 0) {
-      const msg = `Please pick ${unselectedAxes[0]?.name?.toLowerCase() ?? 'an option'} first.`;
-      if (!showButtonBubble(sourceEl, msg, { tone: 'info', durationMs: 3200 })) {
-        setActionFeedback(msg);
-        setTimeout(() => setActionFeedback(null), 3000);
+      const firstMissing = unselectedAxes[0];
+      if (firstMissing) {
+        guideToMissingOption(firstMissing);
       }
       return;
     }
+    if (submitLockRef.current || busy) return;
     if (!selectedVariant || !selectedVariant.available || !selectedVariant.price) return;
 
+    submitLockRef.current = true;
+    setSubmitting(true);
+    setActionFeedback(null);
     const sourceRect = captureSourceRect(sourceEl);
     bounceControl(sourceEl);
     const endAnchoredScope = beginAnchoredErrorScope();
@@ -311,24 +458,47 @@ export function PdpView({
           ? publicMediaPath(activeAsset.id, 'thumbnail', activeAsset.renditionVersions?.thumbnail)
           : undefined,
       });
-      // Only show the floating toast when no visible Bag icon could receive the flight.
       if (!flew) notifyBagAdded(quantity);
       if (justAddedTimerRef.current) clearTimeout(justAddedTimerRef.current);
       setJustAdded(true);
       justAddedTimerRef.current = setTimeout(() => {
         setJustAdded(false);
         justAddedTimerRef.current = null;
-      }, 1300);
+      }, 1500);
     } catch (error) {
       const issue = cartIssue(error, Date.now(), true);
       if (isTransientCartIssue(issue)) {
-        showButtonBubble(sourceEl, issue.message, { tone: 'danger' });
+        if (!showButtonBubble(sourceEl, issue.message, { tone: 'danger' })) {
+          showTransientFeedback(issue.message, 'danger');
+        }
       }
-      // Critical recovery issues are handled by CartFeedback.
     } finally {
+      submitLockRef.current = false;
+      setSubmitting(false);
       endAnchoredScope();
     }
   };
+
+  const canPurchaseSelected = Boolean(selectedVariant?.available && selectedVariant?.price);
+  const needsOption = unselectedAxes.length > 0;
+  const primaryButtonLabel = isProductSoldOut
+    ? 'Sold out'
+    : needsOption
+      ? `Select ${unselectedAxes[0]?.name ?? 'Option'}`
+      : !selectedVariant?.available
+        ? 'Out of stock'
+        : !selectedVariant.price
+          ? 'Price unavailable'
+          : 'Add to Bag';
+
+  const statusBanner = actionFeedback ?? (cartMessage ? { message: cartMessage, tone: 'info' as const } : null);
+  const lastStatusBannerRef = useRef(statusBanner);
+  if (statusBanner) {
+    lastStatusBannerRef.current = statusBanner;
+  }
+  const displayStatusBanner = statusBanner ?? lastStatusBannerRef.current;
+  const stickyVisible = showStickyBar && !keyboardOpen && !isSizeGuideOpen;
+  const wishlistVariantId = product.options.length ? (selectedVariant?.id ?? null) : null;
 
   return (
     <>
@@ -337,358 +507,203 @@ export function PdpView({
         productTitle={product.title}
         variantId={selectedVariant?.id ?? null}
       />
-      {/* ═══════════════ MOBILE LAYOUT (< lg) ═══════════════ */}
-      <div className="lg:hidden flex flex-col w-full bg-[#fff8f5]">
-        {/* Mobile breadcrumb */}
-        <div className="px-4 pt-3 pb-2 bg-[#fff8f5]">
-          <Breadcrumb items={effectiveBreadcrumbs} />
-        </div>
 
-        {/* Gallery */}
-        <PdpGallery
-          media={shownMedia}
-          productTitle={product.title}
-          activeIndex={activeMedia}
-          onSelect={handleMediaSelect}
-          wishlisted={wishlisted}
-          wishlistPending={wishlistPending}
-          {...(onWishlistToggle
-            ? {
-                onWishlistToggle: () =>
-                  onWishlistToggle(product.options.length ? (selectedVariant?.id ?? null) : null),
-              }
-            : {})}
-        />
-
-        {/* Commercial header */}
-        <PdpCommercialHeader
-          title={product.title}
-          price={priceDisplay}
-          ratingSummary={product.ratingSummary ?? null}
-          isAvailable={selectedVariant?.available ?? true}
-          unselectedAxesCount={unselectedAxes.length}
-        />
-
-        {/* Variant selector */}
-        <PdpVariantSelector
-          disabled={busy}
-          options={product.options}
-          selected={selected}
-          onChoose={choose}
-          valuePossible={valuePossible}
-          {...(guide ? { onFittingGuide: () => setIsSizeGuideOpen(true) } : {})}
-          className="px-4 pt-4"
-        />
-
-        {/* Inline Mobile Action Buttons (Quantity and Add to Bag) */}
-        <div className="px-4 pt-4 flex flex-col gap-2.5">
-          <div className="flex flex-wrap items-center gap-2.5 w-full">
-            <QuantityStepper value={quantity} onChange={setQuantity} size="touch" disabled={busy} />
-
-            {/* Add to Bag button */}
-            <button
-              type="button"
-              id="pdp-mobile-inline-add-to-cart"
-              aria-busy={busy || undefined}
-              disabled={
-                busy ||
-                unselectedAxes.length > 0 ||
-                !selectedVariant?.available ||
-                !selectedVariant.price
-              }
-              onClick={(e) => void handleAddToCartClick(e.currentTarget)}
-              className={cx(
-                'relative flex-1 h-12 rounded-full flex select-none items-center justify-center px-4 font-semibold text-[13.5px] press-cta border-0 shadow-xs cursor-pointer',
-                unselectedAxes.length === 0 &&
-                  selectedVariant?.available &&
-                  selectedVariant.price &&
-                  !busy
-                  ? 'bg-primary-container hover:bg-primary text-white'
-                  : 'bg-primary-container/60 text-white/85 cursor-not-allowed',
-              )}
-            >
-              <span className={cx(busy && 'invisible')}>
-                {justAdded || cartMessage?.includes('Added') || actionFeedback?.includes('Added')
-                  ? 'Added ✓'
-                  : unselectedAxes.length > 0
-                    ? `Select ${unselectedAxes[0]?.name ?? 'Option'}`
-                    : !selectedVariant?.available
-                      ? 'Selection unavailable'
-                      : !selectedVariant.price
-                        ? 'Price unavailable'
-                        : 'Add to Bag'}
-              </span>
-              {busy ? (
-                <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                  <Spinner label="Adding to bag…" size="sm" variant="white" />
-                </span>
-              ) : null}
-            </button>
-          </div>
-
-          <CheckoutEntry
-            label="Buy now"
-            disabled={checkoutBusy}
-            onPendingChange={setCheckoutBusy}
-            source={
-              selectedVariant?.available && !unselectedAxes.length
-                ? { kind: 'BUY_NOW', variantId: selectedVariant.id, quantity: String(quantity) }
-                : null
-            }
-            handles={selectedVariant ? { [selectedVariant.id]: product.handle } : {}}
-          />
-
-          {(actionFeedback || cartMessage) && (
-            <p
-              role="status"
-              className={cx(
-                'text-[12px] font-medium py-1 px-2.5 rounded-lg transition-opacity animate-in fade-in',
-                actionFeedback?.includes('Added') || cartMessage?.includes('Added')
-                  ? 'bg-green-50 text-green-700'
-                  : 'bg-red-50 text-red-700',
-              )}
-            >
-              {actionFeedback ?? cartMessage}
-              {(actionFeedback?.includes('Added') || cartMessage?.includes('Added')) && (
-                <Link href="/cart" className="ml-2 underline font-semibold">
-                  View Bag
-                </Link>
-              )}
-            </p>
-          )}
-        </div>
-
-        {/* Trust grid */}
-        <PdpTrustGrid />
-
-        {/* Product Details, Specs & FAQs */}
-        <PdpProductDetails
-          description={product.description}
-          productDetails={product.details}
-          productFaqs={product.faqs}
-          {...(guide ? { onFittingGuide: () => setIsSizeGuideOpen(true) } : {})}
-          className="px-4 pt-6"
-        />
-
-        {/* Sticky bottom bar */}
-        <PdpStickyBar
-          quantity={quantity}
-          onQuantityChange={setQuantity}
-          onAddToCart={handleAddToCartClick}
-          busy={busy}
-          available={Boolean(selectedVariant?.available && selectedVariant.price)}
-          cartMessage={justAdded ? 'Added' : (actionFeedback ?? cartMessage)}
-          unselectedAxesCount={unselectedAxes.length}
-          unselectedAxisName={unselectedAxes[0]?.name ?? ''}
-        />
-      </div>
-
-      {/* ═══════════════ DESKTOP LAYOUT (lg+) ═══════════════ */}
-      <div className="hidden lg:block w-full bg-[#fff8f5]">
-        <div className="max-w-[1240px] mx-auto px-6 lg:px-8 pt-6">
-          {/* Top Breadcrumb */}
-          <div className="mb-6">
+      <div className="w-full bg-background pb-10 lg:pb-14">
+        <div className="mx-auto max-w-[1240px] lg:px-6 lg:pt-6 xl:px-8">
+          {/* Breadcrumb — single semantic landmark across breakpoints */}
+          <div className="px-4 pt-3 pb-2.5 lg:mb-6 lg:px-0 lg:pt-0 lg:pb-0">
             <Breadcrumb items={effectiveBreadcrumbs} />
           </div>
 
-          {/* TWO-COLUMN LAYOUT: Left (Gallery + Story/Specs/FAQ) & Right (Sticky Core Info + Actions) */}
-          <div className="grid grid-cols-12 gap-10 xl:gap-14 items-start">
-            {/* ─── LEFT COLUMN (col-span-7) ─── */}
-            <div className="col-span-7 flex flex-col gap-10">
-              {/* Product Gallery */}
-              <div className="rounded-2xl overflow-hidden bg-surface-container-low border border-border/40 shadow-xs">
-                <PdpGallery
-                  media={shownMedia}
-                  productTitle={product.title}
-                  activeIndex={activeMedia}
-                  onSelect={handleMediaSelect}
-                  wishlisted={wishlisted}
-                  wishlistPending={wishlistPending}
-                  {...(onWishlistToggle
-                    ? {
-                        onWishlistToggle: () =>
-                          onWishlistToggle(
-                            product.options.length ? (selectedVariant?.id ?? null) : null,
-                          ),
-                      }
-                    : {})}
-                />
-              </div>
-
-              {/* Product Details, Specs & FAQs */}
-              <PdpProductDetails
-                description={product.description}
-                productDetails={product.details}
-                productFaqs={product.faqs}
-                {...(guide ? { onFittingGuide: () => setIsSizeGuideOpen(true) } : {})}
+          {/*
+           * Single unified responsive layout:
+           * - Mobile (`< lg`): stacked Gallery -> Buying Column -> Details
+           * - Desktop (`lg+`): 12-col editorial grid with sticky right buying column
+           *   running beside both the gallery and open product details.
+           */}
+          <div className="flex flex-col lg:grid lg:grid-cols-12 lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-10 xl:gap-x-14">
+            {/* ─── Gallery (Mobile order 1 · Desktop col 1–7, row 1) ─── */}
+            <div className="order-1 lg:col-span-7 lg:col-start-1 lg:row-start-1 lg:overflow-hidden lg:rounded-2xl lg:border lg:border-border-subtle lg:bg-surface-container-low lg:shadow-xs">
+              <PdpGallery
+                media={shownMedia}
+                productTitle={product.title}
+                activeIndex={activeMedia}
+                onSelect={handleMediaSelect}
+                wishlisted={wishlisted}
+                wishlistPending={wishlistPending}
+                {...(onWishlistToggle
+                  ? { onWishlistToggle: () => onWishlistToggle(wishlistVariantId) }
+                  : {})}
               />
             </div>
 
-            {/* ─── RIGHT COLUMN (col-span-5) ─── */}
-            {/* Sticky all the way through the end of the left column's FAQ - Unboxed, independent elements */}
-            <div className="col-span-5">
-              <div className="sticky top-24 self-start flex flex-col gap-6">
-                {/* 1 & 2. Reviews indicator at the top & Product Title closely beneath it */}
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center gap-2">
-                    {ratingCount > 0 ? (
-                      <a
-                        href="#reviews"
-                        className="inline-flex items-center gap-1.5 py-1 px-3 rounded-full bg-[#faf2ee] hover:bg-[#eee7e3] text-on-surface transition-colors no-underline"
+            {/* ─── Buying Column (Mobile order 2 · Desktop col 8–12, sticky across rows 1–2) ─── */}
+            <div className="order-2 flex flex-col gap-5 px-4 pt-5 lg:sticky lg:top-24 lg:col-span-5 lg:col-start-8 lg:row-span-2 lg:row-start-1 lg:gap-6 lg:px-0 lg:pt-0">
+              <PdpCommercialHeader
+                title={product.title}
+                price={priceDisplay}
+                ratingSummary={product.ratingSummary ?? null}
+                availabilityState={availabilityState}
+                selectedSku={selectedVariant?.sku ?? null}
+              />
+
+              <PdpVariantSelector
+                disabled={busy}
+                options={product.options}
+                selected={selected}
+                onChoose={choose}
+                valuePossible={valuePossible}
+                valueState={valueState}
+                highlightedAxisId={highlightedAxisId}
+                highlightMessage={highlightMessage}
+                registerAxisRef={registerAxisRef}
+                {...(guide ? { onFittingGuide: () => setIsSizeGuideOpen(true) } : {})}
+              />
+
+              {/* Primary Buying Actions (observed for mobile sticky bar trigger) */}
+              <div ref={buyActionsRef} className="flex flex-col gap-2.5">
+                {isProductSoldOut ? (
+                  <div className="flex flex-col gap-2.5 rounded-2xl border border-border-subtle bg-surface-container-low p-4">
+                    <p className="m-0 text-body-sm text-on-surface-variant">
+                      This piece is currently out of stock. Save it to your wishlist to revisit it
+                      later, or explore similar pieces in the collection.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      {onWishlistToggle ? (
+                        <Button
+                          className="min-w-0 flex-1 rounded-full"
+                          disabled={wishlisted === null || wishlistPending}
+                          loading={wishlistPending}
+                          loadingLabel="Saving…"
+                          onClick={() => onWishlistToggle(wishlistVariantId)}
+                          variant={wishlisted ? 'tonal' : 'primary'}
+                        >
+                          <HeartIcon aria-hidden="true" filled={wishlisted === true} size={17} />
+                          <span>{wishlisted ? 'Saved to Wishlist' : 'Save to Wishlist'}</span>
+                        </Button>
+                      ) : null}
+                      <Link
+                        href={browseSimilarHref}
+                        className="inline-flex min-h-12 shrink-0 items-center justify-center rounded-full border border-border-strong bg-surface-container-lowest px-5 text-label-md font-semibold text-on-surface no-underline press-cta hover:border-primary hover:bg-primary-subtle hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                       >
-                        <StarIcon size={14} className="text-[#9e2a4b] fill-current" />
-                        <span className="text-[13px] font-bold text-[#1e1b19]">{avg}</span>
-                        <span className="text-[12px] text-[#574144]">({ratingCount} reviews)</span>
-                      </a>
-                    ) : (
-                      <a
-                        href="#reviews"
-                        className="inline-flex items-center gap-1.5 py-1 px-3 rounded-full bg-[#faf2ee] hover:bg-[#eee7e3] text-primary transition-colors no-underline"
+                        Browse similar
+                      </Link>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex w-full items-center gap-2.5 xl:gap-3">
+                      <QuantityStepper
+                        value={quantity}
+                        onChange={setQuantity}
+                        max={maxQuantity}
+                        size="touch"
+                        disabled={busy || (Boolean(selectedVariant) && !selectedVariant?.available)}
+                      />
+
+                      <Button
+                        type="button"
+                        id="pdp-primary-add-to-cart"
+                        variant="primary-cta"
+                        loading={busy}
+                        loadingLabel="Adding to bag…"
+                        confirmed={justAdded}
+                        confirmedLabel="Added"
+                        disabled={!needsOption && !canPurchaseSelected}
+                        onClick={(e) => void handleAddToCartClick(e.currentTarget)}
+                        className="min-h-13 min-w-0 flex-1 rounded-full px-5 text-label lg:text-headline-sm"
                       >
-                        <StarIcon size={14} className="text-[#9e2a4b]" />
-                        <span className="text-[12px] font-semibold">Be the first reviewer</span>
-                      </a>
-                    )}
-                  </div>
+                        {primaryButtonLabel}
+                      </Button>
+                    </div>
 
-                  <h1 className="text-[28px] xl:text-[32px] leading-tight font-serif font-semibold text-[#1e1b19] tracking-tight">
-                    {product.title}
-                  </h1>
-                </div>
-
-                {/* 3. Price (Price, Compare-at, Save %, strictly no tax/vat) */}
-                {priceDisplay?.amount && (
-                  <div className="flex items-baseline gap-3 flex-wrap">
-                    <span className="text-[26px] font-bold text-primary tabular-nums">
-                      {formatTaka(priceDisplay.amount, priceDisplay.currency)}
-                    </span>
-                    {priceDisplay.compareAtAmount &&
-                      Number(priceDisplay.compareAtAmount) > Number(priceDisplay.amount) && (
-                        <>
-                          <span className="text-[17px] font-semibold text-outline line-through tabular-nums">
-                            {formatTaka(priceDisplay.compareAtAmount, priceDisplay.currency)}
-                          </span>
-                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed">
-                            SAVE{' '}
-                            {Math.round(
-                              ((Number(priceDisplay.compareAtAmount) -
-                                Number(priceDisplay.amount)) /
-                                Number(priceDisplay.compareAtAmount)) *
-                                100,
-                            )}
-                            %
-                          </span>
-                        </>
-                      )}
-                  </div>
-                )}
-
-                {/* 4. Options (Color first, then Size, Material, etc.) */}
-                <PdpVariantSelector
-                  disabled={busy}
-                  options={product.options}
-                  selected={selected}
-                  onChoose={choose}
-                  valuePossible={valuePossible}
-                  {...(guide ? { onFittingGuide: () => setIsSizeGuideOpen(true) } : {})}
-                  className="px-0 pt-0"
-                />
-
-                <PdpTrustGrid />
-
-                {/* Quantity and Add to Bag */}
-                <div className="flex flex-col gap-2.5 pt-1">
-                  <div className="flex items-center gap-2.5 xl:gap-3 w-full">
-                    <QuantityStepper
-                      value={quantity}
-                      onChange={setQuantity}
-                      size="touch"
+                    <CheckoutEntry
+                      controller={checkoutController}
+                      label="Buy now"
                       disabled={busy}
+                      onPendingChange={setCheckoutBusy}
+                      source={
+                        canPurchaseSelected && selectedVariant
+                          ? {
+                              kind: 'BUY_NOW',
+                              variantId: selectedVariant.id,
+                              quantity: String(quantity),
+                            }
+                          : null
+                      }
+                      handles={selectedVariant ? { [selectedVariant.id]: product.handle } : {}}
                     />
 
-                    {/* Add to Bag button */}
-                    <button
-                      type="button"
-                      id="pdp-desktop-add-to-cart"
-                      aria-busy={busy || undefined}
-                      disabled={
-                        busy ||
-                        unselectedAxes.length > 0 ||
-                        !selectedVariant?.available ||
-                        !selectedVariant.price
-                      }
-                      onClick={(e) => void handleAddToCartClick(e.currentTarget)}
-                      className={cx(
-                        'relative flex-1 h-12 rounded-full flex select-none items-center justify-center px-4 font-semibold text-[14px] press-cta border-0 shadow-xs cursor-pointer',
-                        unselectedAxes.length === 0 &&
-                          selectedVariant?.available &&
-                          selectedVariant.price &&
-                          !busy
-                          ? 'bg-primary-container hover:bg-primary text-white'
-                          : 'bg-primary-container/60 text-white/85 cursor-not-allowed',
-                      )}
-                    >
-                      <span className={cx(busy && 'invisible')}>
-                        {justAdded ||
-                        cartMessage?.includes('Added') ||
-                        actionFeedback?.includes('Added')
-                          ? 'Added ✓'
-                          : unselectedAxes.length > 0
-                            ? `Select ${unselectedAxes[0]?.name ?? 'Option'}`
-                            : !selectedVariant?.available
-                              ? 'Selection unavailable'
-                              : !selectedVariant.price
-                                ? 'Price unavailable'
-                                : 'Add to Bag'}
-                      </span>
-                      {busy ? (
-                        <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                          <Spinner label="Adding to bag…" size="sm" variant="white" />
-                        </span>
-                      ) : null}
-                    </button>
-                  </div>
+                    {/* Single-combination out-of-stock recovery */}
+                    <MotionCollapse open={!needsOption && Boolean(selectedVariant && !selectedVariant.available)}>
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-container-low px-3.5 py-2.5 text-caption text-on-surface-variant">
+                        <span>This option is out of stock. Try another option or save it.</span>
+                        {onWishlistToggle ? (
+                          <button
+                            type="button"
+                            disabled={wishlisted === null || wishlistPending}
+                            onClick={() => onWishlistToggle(wishlistVariantId)}
+                            className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full bg-surface-container-lowest px-3 font-semibold text-primary ring-1 ring-border-subtle press-chip hover:ring-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                          >
+                            <HeartIcon aria-hidden="true" filled={wishlisted === true} size={13} />
+                            <span>{wishlisted ? 'Saved' : 'Save'}</span>
+                          </button>
+                        ) : null}
+                      </div>
+                    </MotionCollapse>
+                  </>
+                )}
 
-                  <CheckoutEntry
-                    label="Buy now"
-                    disabled={checkoutBusy}
-                    onPendingChange={setCheckoutBusy}
-                    source={
-                      selectedVariant?.available && !unselectedAxes.length
-                        ? {
-                            kind: 'BUY_NOW',
-                            variantId: selectedVariant.id,
-                            quantity: String(quantity),
-                          }
-                        : null
-                    }
-                    handles={selectedVariant ? { [selectedVariant.id]: product.handle } : {}}
-                  />
-
-                  {(actionFeedback || cartMessage) && (
+                <MotionCollapse open={Boolean(statusBanner)}>
+                  {displayStatusBanner ? (
                     <p
                       role="status"
+                      aria-live="polite"
                       className={cx(
-                        'text-[12px] font-medium py-1 px-2.5 rounded-lg transition-opacity animate-in fade-in',
-                        actionFeedback?.includes('Added') || cartMessage?.includes('Added')
-                          ? 'bg-green-50 text-green-700'
-                          : 'bg-red-50 text-red-700',
+                        'm-0 rounded-xl px-3 py-2 text-caption font-medium',
+                        displayStatusBanner.tone === 'danger'
+                          ? 'bg-danger-subtle text-danger-foreground'
+                          : 'bg-surface-container-low text-on-surface-variant',
                       )}
                     >
-                      {actionFeedback ?? cartMessage}
-                      {(actionFeedback?.includes('Added') || cartMessage?.includes('Added')) && (
-                        <Link href="/cart" className="ml-2 underline font-semibold">
-                          View Bag
-                        </Link>
-                      )}
+                      {displayStatusBanner.message}
                     </p>
-                  )}
-                </div>
+                  ) : null}
+                </MotionCollapse>
               </div>
+
+              <PdpTrustGrid />
             </div>
+
+            {/* ─── Product Details, Specs & FAQs (Mobile order 3 · Desktop col 1–7, row 2) ─── */}
+            <PdpProductDetails
+              description={product.description}
+              productDetails={product.details}
+              productFaqs={product.faqs}
+              {...(guide ? { onFittingGuide: () => setIsSizeGuideOpen(true) } : {})}
+              className="order-3 px-4 pt-8 lg:col-span-7 lg:col-start-1 lg:row-start-2 lg:px-0 lg:pt-10"
+            />
           </div>
         </div>
       </div>
+
+      {/* Smart mobile sticky buy bar — only appears after inline CTA scrolls out of view */}
+      <PdpStickyBar
+        visible={stickyVisible}
+        price={priceDisplay}
+        selectedSummary={selectedSummary}
+        onAddToCart={handleAddToCartClick}
+        busy={busy}
+        justAdded={justAdded}
+        isSoldOut={isProductSoldOut}
+        available={canPurchaseSelected}
+        unselectedAxisName={needsOption ? (unselectedAxes[0]?.name ?? 'option') : null}
+        wishlisted={wishlisted}
+        wishlistPending={wishlistPending}
+        {...(onWishlistToggle
+          ? { onWishlistToggle: () => onWishlistToggle(wishlistVariantId) }
+          : {})}
+      />
 
       {/* Size guide drawer / modal */}
       <SizeGuideDialog
@@ -703,7 +718,7 @@ export function PdpView({
         onSelectSize={(_label, productOptionValueId) => {
           if (!sizeAxis) return;
           const match = sizeAxis.values.find((value) => value.id === productOptionValueId);
-          if (match) setSelected((prev) => ({ ...prev, [sizeAxis.id]: match.id }));
+          if (match) choose(sizeAxis.id, match.id);
         }}
       />
     </>

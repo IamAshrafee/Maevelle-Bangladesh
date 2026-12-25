@@ -3,33 +3,41 @@ import { Skeleton } from '@/components/ui/skeleton';
 
 export default function ProductLoading() {
   return (
-    <main aria-busy="true">
+    <main aria-busy="true" className="w-full bg-background">
       <p role="status" className="sr-only">
         Loading product details…
       </p>
-      <Container className="py-5 md:py-8">
-        <div className="mb-4 flex gap-2" aria-hidden="true">
+      <Container className="pt-3 pb-10 lg:pt-6">
+        <div className="mb-3 flex gap-2 lg:mb-6" aria-hidden="true">
           <Skeleton variant="text" className="h-4 w-20 animate-none" />
-          <Skeleton variant="text" className="h-4 w-28 animate-none" />
+          <Skeleton variant="text" className="h-4 w-32 animate-none" />
         </div>
-        <div className="grid gap-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] lg:gap-12" aria-hidden="true">
-          <Skeleton className="aspect-[3/4] w-full animate-none rounded-2xl" />
-          <div className="space-y-5">
-            <Skeleton variant="text" className="h-4 w-24 animate-none" />
+        <div
+          className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start lg:gap-x-10 xl:gap-x-14"
+          aria-hidden="true"
+        >
+          <div className="lg:col-span-7">
+            <Skeleton className="aspect-square w-full animate-none rounded-none lg:rounded-2xl" />
+          </div>
+          <div className="space-y-5 lg:col-span-5">
+            <Skeleton variant="text" className="h-6 w-28 animate-none rounded-full" />
             <Skeleton variant="text" className="h-9 w-4/5 animate-none" />
             <Skeleton variant="text" className="h-7 w-32 animate-none" />
-            <div className="flex gap-2 pt-2">
+            <div className="flex flex-wrap gap-2 pt-2">
               {[0, 1, 2, 3].map((item) => (
-                <Skeleton key={item} variant="button" className="h-11 w-14 animate-none rounded-xl" />
+                <Skeleton
+                  key={item}
+                  variant="button"
+                  className="h-11 w-16 animate-none rounded-xl"
+                />
               ))}
             </div>
-            <Skeleton variant="button" className="h-12 w-full animate-none rounded-full" />
-            <Skeleton variant="button" className="h-12 w-full animate-none rounded-full" />
-            <div className="space-y-2 pt-4">
-              <Skeleton variant="text" className="h-4 w-full animate-none" />
-              <Skeleton variant="text" className="h-4 w-5/6 animate-none" />
-              <Skeleton variant="text" className="h-4 w-2/3 animate-none" />
+            <div className="flex items-center gap-3 pt-1">
+              <Skeleton variant="button" className="h-12 w-32 animate-none rounded-xl" />
+              <Skeleton variant="button" className="h-12 flex-1 animate-none rounded-full" />
             </div>
+            <Skeleton variant="button" className="h-12 w-full animate-none rounded-xl" />
+            <Skeleton className="h-20 w-full animate-none rounded-2xl" />
           </div>
         </div>
       </Container>

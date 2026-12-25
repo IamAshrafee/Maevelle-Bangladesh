@@ -51,14 +51,14 @@ export function PdpProductDetails({
       {hasDescription && (
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-1">
-            <p className="text-[11px] font-semibold uppercase tracking-widest text-primary">
+            <p className="m-0 text-label-sm font-semibold uppercase tracking-widest text-primary">
               About The Piece
             </p>
-            <h3 className="text-[20px] sm:text-[22px] font-serif font-semibold text-on-surface tracking-tight">
+            <h2 className="m-0 font-serif text-[20px] font-semibold tracking-tight text-on-surface sm:text-[22px]">
               Story &amp; Silhouette
-            </h3>
+            </h2>
           </div>
-          <div className="text-[14px] sm:text-[15px] leading-relaxed text-on-surface-variant whitespace-pre-line space-y-3 font-normal">
+          <div className="space-y-3 whitespace-pre-line font-normal text-body-md leading-relaxed text-on-surface-variant sm:text-[15px]">
             {description}
           </div>
         </div>
@@ -68,12 +68,12 @@ export function PdpProductDetails({
       {hasGroups && (
         <div className="flex flex-col gap-5">
           <div className="flex flex-col gap-1">
-            <p className="text-[11px] font-semibold uppercase tracking-widest text-primary">
+            <p className="m-0 text-label-sm font-semibold uppercase tracking-widest text-primary">
               Specifications
             </p>
-            <h3 className="text-[20px] sm:text-[22px] font-serif font-semibold text-on-surface tracking-tight">
+            <h2 className="m-0 font-serif text-[20px] font-semibold tracking-tight text-on-surface sm:text-[22px]">
               Product Details &amp; Craft
-            </h3>
+            </h2>
           </div>
 
           <div className="flex flex-col gap-6">
@@ -81,26 +81,29 @@ export function PdpProductDetails({
               <div key={group.title} className="flex flex-col gap-2">
                 {groups.length > 1 ||
                 group.title.trim().toLocaleLowerCase('en') !== 'key attributes' ? (
-                  <h4 className="text-[13px] sm:text-[14px] font-semibold text-on-surface flex items-center gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
+                  <h3 className="m-0 flex items-center gap-2 text-body-md font-semibold text-on-surface">
+                    <span
+                      aria-hidden="true"
+                      className="size-1.5 shrink-0 rounded-full bg-primary"
+                    />
                     {group.title}
-                  </h4>
+                  </h3>
                 ) : null}
                 <div className="w-full overflow-x-auto">
-                  <table className="w-full border-collapse text-left border-t border-border/40">
+                  <table className="w-full border-collapse border-t border-border-subtle text-left">
                     <tbody>
                       {group.items.map((item, itemIndex) => (
                         <tr
                           key={`${item.label}-${itemIndex}`}
-                          className="border-b border-border/40 transition-colors duration-150 hover:bg-black/[0.015]"
+                          className="border-b border-border-subtle transition-colors duration-150 hover:bg-surface-container-low/60"
                         >
                           <th
                             scope="row"
-                            className="py-2.5 sm:py-3 pr-4 text-[12px] sm:text-[13px] font-medium text-outline uppercase tracking-wider w-5/12 sm:w-1/3 align-top font-sans text-left"
+                            className="w-5/12 py-2.5 pr-4 text-left align-top font-sans text-caption font-medium uppercase tracking-wider text-foreground-subtle sm:w-1/3 sm:py-3"
                           >
                             {item.label}
                           </th>
-                          <td className="py-2.5 sm:py-3 text-[13px] sm:text-[14px] text-on-surface w-7/12 sm:w-2/3 align-top font-normal">
+                          <td className="w-7/12 py-2.5 align-top font-normal text-body-sm text-on-surface tabular-nums sm:w-2/3 sm:py-3 sm:text-body-md">
                             {item.value}
                           </td>
                         </tr>
@@ -116,19 +119,19 @@ export function PdpProductDetails({
 
       {/* ─── Sizing Guidance Callout (Unboxed, Border-Divided) ─── */}
       {onFittingGuide && (
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-3 pb-3 border-t border-b border-border/40">
+        <div className="flex flex-col items-start justify-between gap-3 border-t border-b border-border-subtle py-4 sm:flex-row sm:items-center">
           <div className="flex flex-col gap-0.5">
-            <span className="text-[13px] sm:text-[14px] font-semibold text-on-surface">
+            <span className="text-body-md font-semibold text-on-surface">
               Need help with sizing?
             </span>
-            <span className="text-[12px] text-on-surface-variant">
-              Check this Product&apos;s published measurements and measuring instructions.
+            <span className="text-caption text-on-surface-variant">
+              Check this piece&apos;s published measurements and measuring instructions.
             </span>
           </div>
           <button
             type="button"
             onClick={onFittingGuide}
-            className="shrink-0 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full border border-primary text-primary hover:bg-primary hover:text-white transition-colors duration-150 text-[12px] font-semibold cursor-pointer"
+            className="inline-flex min-h-10 shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-full border border-primary px-4 py-1.5 text-label-md font-semibold text-primary press-chip hover:bg-primary hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
           >
             Size &amp; Fit Guide &rarr;
           </button>
@@ -139,25 +142,27 @@ export function PdpProductDetails({
       {hasFaqs && (
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">
-            <p className="text-[11px] font-semibold uppercase tracking-widest text-primary">
+            <p className="m-0 text-label-sm font-semibold uppercase tracking-widest text-primary">
               Common Questions
             </p>
-            <h3 className="text-[20px] sm:text-[22px] font-serif font-semibold text-on-surface tracking-tight">
+            <h2 className="m-0 font-serif text-[20px] font-semibold tracking-tight text-on-surface sm:text-[22px]">
               Frequently Asked Questions
-            </h3>
+            </h2>
           </div>
 
-          <div className="flex flex-col divide-y divide-border/40 border-t border-b border-border/40">
+          <div className="flex flex-col divide-y divide-border-subtle border-t border-b border-border-subtle">
             {productFaqs.map((faq, index) => (
               <div
                 key={`${faq.question}-${index}`}
-                className="py-3.5 sm:py-4 flex flex-col gap-1.5"
+                className="flex flex-col gap-1.5 py-3.5 sm:py-4"
               >
-                <h4 className="text-[14px] sm:text-[15px] font-semibold text-on-surface flex items-start gap-2">
-                  <span className="text-primary font-bold text-[13px] shrink-0 mt-0.5">Q.</span>
+                <h3 className="m-0 flex items-start gap-2 text-body-md font-semibold text-on-surface sm:text-[15px]">
+                  <span aria-hidden="true" className="mt-0.5 shrink-0 text-body-sm font-bold text-primary">
+                    Q.
+                  </span>
                   <span>{faq.question}</span>
-                </h4>
-                <p className="text-[13px] sm:text-[14px] leading-relaxed text-on-surface-variant pl-5 m-0 font-normal">
+                </h3>
+                <p className="m-0 pl-5 font-normal text-body-sm leading-relaxed text-on-surface-variant sm:text-body-md">
                   {faq.answer}
                 </p>
               </div>
