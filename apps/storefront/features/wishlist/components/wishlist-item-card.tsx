@@ -64,6 +64,7 @@ export function WishlistItemCard({
   return (
     <article
       aria-label={title}
+      data-scroll-anchor={`wishlist:${entry.id}`}
       className={`group flex min-w-0 rounded-2xl border border-border-subtle bg-surface-container-lowest press-card hover:border-border ${
         isSheet
           ? 'gap-3 p-2.5'

@@ -350,11 +350,24 @@ function scheduleRetry(seconds: number, action: () => void) {
 async function loadAccount(epoch: number) {
   const loaded = await accountWishlistApi.page();
   if (epoch !== generation) return;
-  confirmed = new Map(loaded.items.map((item) => [item.productId, fromAccount(item)]));
-  knownMembership = new Set(loaded.items.map((item) => item.productId));
-  savedMembership = new Set(knownMembership);
+  const preservePagination =
+    snapshot.mode === 'account' &&
+    confirmed.size > loaded.items.length &&
+    loaded.version === version;
+  if (preservePagination) {
+    // Refresh page 1 items in place without collapsing cursor-loaded pages on return/bfcache.
+    for (const item of loaded.items) {
+      confirmed.set(item.productId, fromAccount(item));
+      knownMembership.add(item.productId);
+      savedMembership.add(item.productId);
+    }
+  } else {
+    confirmed = new Map(loaded.items.map((item) => [item.productId, fromAccount(item)]));
+    knownMembership = new Set(loaded.items.map((item) => item.productId));
+    savedMembership = new Set(knownMembership);
+    nextCursor = loaded.nextCursor;
+  }
   accountCount = loaded.count;
-  nextCursor = loaded.nextCursor;
   version = loaded.version;
   publish({ mode: 'account', sync: 'synced', message: null });
 }

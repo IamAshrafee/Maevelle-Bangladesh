@@ -293,6 +293,7 @@ export function ProductCard({
       )}
       data-pressable=""
       data-product-id={id}
+      data-scroll-anchor={`product:${id}`}
       onClick={handleCardClick}
       onFocus={prefetchProduct}
       onTouchStart={prefetchProduct}

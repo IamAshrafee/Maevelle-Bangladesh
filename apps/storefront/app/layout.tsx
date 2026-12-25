@@ -3,6 +3,7 @@ import { Noto_Sans_Bengali, Playfair_Display, Plus_Jakarta_Sans } from 'next/fon
 
 import './globals.css';
 import { NavigationProgress } from '@/components/navigation/navigation-progress';
+import { ScrollMemoryObserver } from '@/components/navigation/scroll-memory-observer';
 import { StorefrontToastViewport } from '@/components/ui/storefront-toast-viewport';
 import { SkipLink } from '@/components/ui/skip-link';
 import { TouchPressObserver } from '@/components/ui/touch-press-observer';
@@ -58,6 +59,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       >
         <SkipLink>Skip to content</SkipLink>
         <TouchPressObserver />
+        <ScrollMemoryObserver />
         <NavigationProgress />
         <StorefrontQueryProvider>
           <GlobalCartFeedback />

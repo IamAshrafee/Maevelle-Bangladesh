@@ -8,6 +8,7 @@
   html {
     min-width: min(20rem, 100%);
     background: var(--color-background);
+    scroll-behavior: auto;
     scroll-padding-top: 5rem;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;

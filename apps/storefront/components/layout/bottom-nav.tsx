@@ -67,6 +67,11 @@ export function BottomNav({
     setWishlistOpen(false);
   }, [pathname]);
   useEffect(() => {
+    const closeOnPopState = () => setWishlistOpen(false);
+    window.addEventListener('popstate', closeOnPopState, { passive: true });
+    return () => window.removeEventListener('popstate', closeOnPopState);
+  }, []);
+  useEffect(() => {
     if (!responsive) return;
     const desktop = window.matchMedia('(min-width: 1024px)');
     const closeOnDesktop = () => {

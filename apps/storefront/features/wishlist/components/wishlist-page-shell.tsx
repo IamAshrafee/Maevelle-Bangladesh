@@ -19,6 +19,7 @@ import { useWishlistCatalog } from '../use-wishlist-catalog';
 import { useWishlist } from '@/features/wishlist/use-wishlist';
 import { emitWishlistObservation } from '@/lib/analytics/wishlist-telemetry';
 import { publicMediaPath } from '@/lib/media/url';
+import { readCurrentViewState, saveCurrentViewState } from '@/lib/navigation/scroll-memory';
 import { WishlistDesktopView } from './wishlist-desktop-view';
 import { WishlistLoading } from './wishlist-loading';
 import { WishlistMobileView } from './wishlist-mobile-view';
@@ -90,6 +91,38 @@ function WishlistPageContent({
   const [sort, setSort] = useState<WishlistSort>('recent');
   const [activeCategory, setActiveCategory] = useState('all');
   const [sharingOpen, setSharingOpen] = useState(initialSharingOpen);
+  const restoredViewStateRef = useRef(false);
+
+  // Restore guest wishlist filter & sort when returning via Back/Forward.
+  useEffect(() => {
+    if (inDrawer || restoredViewStateRef.current) return;
+    restoredViewStateRef.current = true;
+    const saved = readCurrentViewState<{
+      wishlistSort?: WishlistSort;
+      wishlistCategory?: string;
+    }>();
+    if (
+      saved?.wishlistSort === 'recent' ||
+      saved?.wishlistSort === 'oldest' ||
+      saved?.wishlistSort === 'price-asc' ||
+      saved?.wishlistSort === 'price-desc'
+    ) {
+      setSort(saved.wishlistSort);
+    }
+    if (typeof saved?.wishlistCategory === 'string' && saved.wishlistCategory.length > 0) {
+      setActiveCategory(saved.wishlistCategory);
+    }
+  }, [inDrawer]);
+
+  const handleSortChange = (nextSort: WishlistSort) => {
+    setSort(nextSort);
+    if (!inDrawer) saveCurrentViewState({ wishlistSort: nextSort });
+  };
+
+  const handleCategoryChange = (nextCategory: string) => {
+    setActiveCategory(nextCategory);
+    if (!inDrawer) saveCurrentViewState({ wishlistCategory: nextCategory });
+  };
   const feedbackId = useId();
   const focusBagFeedback = useRef(false);
   const bagOriginRect = useRef<DOMRect | null>(null);
@@ -252,10 +285,10 @@ function WishlistPageContent({
     availableVisible: items.filter((item) => catalog?.get(item.id)?.available).length,
     mode: mode === 'account' ? 'account' : 'guest',
     sort,
-    onSortChange: setSort,
+    onSortChange: handleSortChange,
     categories,
     activeCategory,
-    onCategoryChange: setActiveCategory,
+    onCategoryChange: handleCategoryChange,
     onRemove: ({ entry, product }) =>
       removeItem(
         entry.id,

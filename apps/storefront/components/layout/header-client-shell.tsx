@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import type { PublicAnnouncementDto, StorefrontCategoryDto } from '@maevelle/contracts';
 import { AnnouncementBar } from '@/components/layout/announcement-bar';
 import { DesktopNavbar } from '@/components/layout/desktop-navbar';
@@ -29,6 +30,7 @@ export function HeaderClientShell({
   organizationId,
   storeName = 'Maevelle',
 }: HeaderClientShellProps) {
+  const pathname = usePathname();
   const [bagOpen, setBagOpen] = useState<boolean | null>(null);
   const openBag = useCallback(() => {
     dismissStorefrontToast();
@@ -41,6 +43,15 @@ export function HeaderClientShell({
     registerBagDrawerOpener(openBag);
     return () => registerBagDrawerOpener(null);
   }, [openBag]);
+  // Ensure Back/Forward or route transitions never trap shoppers inside an open bag drawer.
+  useEffect(() => {
+    setBagOpen((current) => (current ? false : current));
+  }, [pathname]);
+  useEffect(() => {
+    const closeOnPopState = () => setBagOpen((current) => (current ? false : current));
+    window.addEventListener('popstate', closeOnPopState, { passive: true });
+    return () => window.removeEventListener('popstate', closeOnPopState);
+  }, []);
   return (
     <>
       {announcements.length > 0 && <AnnouncementBar messages={announcements} recheckOnReturn />}

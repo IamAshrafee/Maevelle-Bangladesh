@@ -6,6 +6,7 @@ import { categoryPillClass } from '@/components/ui/chip';
 import { cx } from '@/components/ui/classnames';
 import { ArrowRightIcon, ChevronLeftIcon, ChevronRightIcon } from '@/components/ui/icons';
 import { LinkPending } from '@/components/ui/link-pending';
+import { readRestoredRailOffset, wasRailRecentlyRestored } from '@/lib/navigation/scroll-memory';
 
 export type PillRailItem = {
   readonly active?: boolean;
@@ -43,20 +44,25 @@ export function CategoryPillRail({
     });
   }, []);
 
+  const railId = `category-rail:${ariaLabel}`;
+
   useEffect(() => {
     const el = scrollerRef.current;
     if (!el) return;
 
-    // Keep the active pill visible horizontally without touching vertical scroll.
-    const activeEl = el.querySelector<HTMLElement>('[aria-current="page"]');
-    if (activeEl) {
-      const targetLeft = activeEl.offsetLeft - (el.clientWidth - activeEl.offsetWidth) / 2;
-      const clamped = Math.max(0, Math.min(targetLeft, el.scrollWidth - el.clientWidth));
-      if (Math.abs(clamped - el.scrollLeft) > 8) {
-        const reduced =
-          typeof window.matchMedia === 'function' &&
-          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        el.scrollTo({ left: clamped, behavior: reduced ? 'auto' : 'smooth' });
+    // Respect back-navigation rail restoration before attempting auto-centering.
+    const restoredOffset = readRestoredRailOffset(railId);
+    if (restoredOffset !== undefined) {
+      el.scrollLeft = restoredOffset;
+    } else if (!wasRailRecentlyRestored(railId)) {
+      // Keep the active pill visible horizontally without touching vertical scroll.
+      const activeEl = el.querySelector<HTMLElement>('[aria-current="page"]');
+      if (activeEl) {
+        const targetLeft = activeEl.offsetLeft - (el.clientWidth - activeEl.offsetWidth) / 2;
+        const clamped = Math.max(0, Math.min(targetLeft, el.scrollWidth - el.clientWidth));
+        if (Math.abs(clamped - el.scrollLeft) > 8) {
+          el.scrollTo({ left: clamped, behavior: 'auto' });
+        }
       }
     }
 
@@ -71,7 +77,7 @@ export function CategoryPillRail({
       el.removeEventListener('scroll', updateOverflow);
       window.removeEventListener('resize', updateOverflow);
     };
-  }, [items, updateOverflow]);
+  }, [items, railId, updateOverflow]);
 
   const scrollByDirection = (direction: -1 | 1) => {
     const el = scrollerRef.current;
@@ -184,6 +190,7 @@ export function CategoryPillRail({
         onPointerLeave={endDrag}
         onPointerMove={handlePointerMove}
         onPointerUp={endDrag}
+        data-scroll-rail={railId}
         ref={scrollerRef}
       >
         {items.map((item) => (

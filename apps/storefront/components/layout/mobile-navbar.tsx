@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 
 import type { StorefrontCategoryDto } from '@maevelle/contracts';
@@ -10,6 +10,7 @@ import { cx } from '@/components/ui/classnames';
 import { CloseIcon, SearchIcon, ShoppingBagIcon } from '@/components/ui/icons';
 import { useCartCount } from '@/features/cart/use-cart-count';
 import { usePendingFlightCount } from '@/components/commerce/fly-to-target';
+import { SCROLL_RESTORED_EVENT } from '@/lib/navigation/scroll-memory';
 import { SEARCH_PLACEHOLDER } from './search-constants';
 import { SearchDropdownPanel } from './search-dropdown-panel';
 import { useRecentSearches } from './use-recent-searches';
@@ -38,6 +39,7 @@ export function MobileNavbar({
   storeName = 'Maevelle',
 }: MobileNavbarProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const liveCount = useCartCount(initialCartCount);
   const cartCount = initialCartCount !== undefined ? initialCartCount : liveCount;
   const pendingBagArrivals = usePendingFlightCount('bag');
@@ -60,6 +62,20 @@ export function MobileNavbar({
   const lastScrollYRef = useRef(0);
   const scrollDeltaRef = useRef(0);
   const keepVisible = isMobileSearchOpen || isTabletSearchFocused || cartOpen;
+
+  // Close ephemeral search overlays on route transitions or Back/Forward traversal.
+  useEffect(() => {
+    setIsMobileSearchOpen(false);
+    setIsTabletSearchFocused(false);
+  }, [pathname]);
+  useEffect(() => {
+    const closeSearch = () => {
+      setIsMobileSearchOpen(false);
+      setIsTabletSearchFocused(false);
+    };
+    window.addEventListener('popstate', closeSearch, { passive: true });
+    return () => window.removeEventListener('popstate', closeSearch);
+  }, []);
 
   // Always show header when search or shopping bag overlay is open.
   useEffect(() => {
@@ -113,10 +129,19 @@ export function MobileNavbar({
       if (!frame) frame = window.requestAnimationFrame(update);
     };
 
+    const handleScrollRestored = () => {
+      lastScrollYRef.current = Math.max(0, window.scrollY);
+      scrollDeltaRef.current = 0;
+      setIsScrolled(lastScrollYRef.current > 8);
+      setIsHidden(false);
+    };
+
     update();
     window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener(SCROLL_RESTORED_EVENT, handleScrollRestored, { passive: true });
     return () => {
       window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener(SCROLL_RESTORED_EVENT, handleScrollRestored);
       if (frame) window.cancelAnimationFrame(frame);
     };
   }, [keepVisible]);

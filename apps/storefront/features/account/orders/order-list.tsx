@@ -23,6 +23,7 @@ import {
   readShopperOrders,
 } from './order-api';
 import { deliveryLabels } from './order-labels';
+import { readCurrentViewState, saveCurrentViewState } from '@/lib/navigation/scroll-memory';
 
 export function OrderList({ reference, status }: { reference: string; status: string }) {
   const params = new URLSearchParams();
@@ -65,6 +66,7 @@ function Orders({
   const [busy, setBusy] = useState(true);
   const controller = useRef<AbortController | null>(null);
   const recheckRef = useRef(recheck);
+  const loadedPagesRef = useRef(1);
 
   useEffect(() => {
     recheckRef.current = recheck;
@@ -73,24 +75,81 @@ function Orders({
     const abort = new AbortController();
     const ticket = accountReadCache().ticket();
     controller.current = abort;
-    void readShopperOrders<ShopperOrderPage>(`${ordersApi}?${query}`, partition, abort.signal)
-      .then((data) => {
-        if (!abort.signal.aborted) {
-          accountReadCache().write(partition, cacheKey, data, ticket);
-          setPage(data);
+    const savedView = readCurrentViewState<{ orderPages?: number; orderQuery?: string }>();
+    const targetPages =
+      savedView?.orderQuery === query &&
+      typeof savedView.orderPages === 'number' &&
+      savedView.orderPages > 1
+        ? Math.min(savedView.orderPages, 5)
+        : 1;
+
+    const hydrateOrders = async () => {
+      try {
+        const firstPage = await readShopperOrders<ShopperOrderPage>(
+          `${ordersApi}?${query}`,
+          partition,
+          abort.signal,
+        );
+        if (abort.signal.aborted) return;
+
+        // If the cache already holds additional loaded pages for this query,
+        // refresh page 1 metadata/statuses without collapsing the user's scroll height.
+        let merged: ShopperOrderPage = firstPage;
+        const cached = accountReadCache().read<ShopperOrderPage>(partition, cacheKey);
+        if (cached && cached.orders.length > firstPage.orders.length) {
+          const freshById = new Map(firstPage.orders.map((order) => [order.id, order]));
+          const freshIds = new Set(freshById.keys());
+          const tail = cached.orders.filter((order) => !freshIds.has(order.id));
+          merged = {
+            ...firstPage,
+            orders: [...firstPage.orders, ...tail],
+            nextCursor: cached.nextCursor,
+          };
+          loadedPagesRef.current = Math.max(loadedPagesRef.current, targetPages);
+        } else if (targetPages > 1 && firstPage.nextCursor) {
+          let cursor: string | null = firstPage.nextCursor;
+          let count = 1;
+          const seenIds = new Set(firstPage.orders.map((order) => order.id));
+          const orders = [...firstPage.orders];
+          while (cursor && count < targetPages && !abort.signal.aborted) {
+            const params = new URLSearchParams(query);
+            params.set('cursor', cursor);
+            const nextPage = await readShopperOrders<ShopperOrderPage>(
+              `${ordersApi}?${params}`,
+              partition,
+              abort.signal,
+            );
+            if (abort.signal.aborted) return;
+            for (const order of nextPage.orders) {
+              if (!seenIds.has(order.id)) {
+                seenIds.add(order.id);
+                orders.push(order);
+              }
+            }
+            cursor = nextPage.nextCursor;
+            count += 1;
+          }
+          merged = { ...firstPage, orders, nextCursor: cursor };
+          loadedPagesRef.current = count;
         }
-      })
-      .catch((failure: unknown) => {
+
+        if (!abort.signal.aborted) {
+          accountReadCache().write(partition, cacheKey, merged, ticket);
+          setPage(merged);
+        }
+      } catch (failure: unknown) {
         if (abort.signal.aborted) return;
         if (isOrderSessionError(failure)) recheckRef.current();
         else setError('Your orders could not be loaded.');
-      })
-      .finally(() => {
+      } finally {
         if (!abort.signal.aborted) {
           setBusy(false);
           controller.current = null;
         }
-      });
+      }
+    };
+
+    void hydrateOrders();
     return () => {
       abort.abort();
       controller.current?.abort();
@@ -100,6 +159,7 @@ function Orders({
   async function load(cursor?: string) {
     if (controller.current) return;
     const abort = new AbortController();
+    const ticket = accountReadCache().ticket();
     controller.current = abort;
     const params = new URLSearchParams(query);
     if (cursor) params.set('cursor', cursor);
@@ -111,10 +171,20 @@ function Orders({
         partition,
         abort.signal,
       );
-      if (!abort.signal.aborted)
-        setPage((current) =>
-          cursor && current ? { ...data, orders: [...current.orders, ...data.orders] } : data,
-        );
+      if (!abort.signal.aborted) {
+        setPage((current) => {
+          const next =
+            cursor && current ? { ...data, orders: [...current.orders, ...data.orders] } : data;
+          accountReadCache().write(partition, cacheKey, next, ticket);
+          if (cursor && current) {
+            loadedPagesRef.current = Math.min(loadedPagesRef.current + 1, 5);
+            saveCurrentViewState({ orderQuery: query, orderPages: loadedPagesRef.current });
+          } else {
+            loadedPagesRef.current = 1;
+          }
+          return next;
+        });
+      }
     } catch (failure) {
       if (abort.signal.aborted) return;
       if (isOrderSessionError(failure)) {
@@ -169,6 +239,7 @@ function Orders({
         {page?.orders.map((order) => (
           <article
             key={order.id}
+            data-scroll-anchor={`order:${order.id}`}
             className="grid min-w-0 gap-3 rounded-xl border border-border bg-surface-container-lowest p-4 sm:grid-cols-[1.2fr_1fr_auto] sm:items-center sm:gap-5"
           >
             <div className="min-w-0">

@@ -301,6 +301,20 @@ export function DesktopNavbar({
   const menuContainerRef = useRef<HTMLDivElement>(null);
   const closeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
+  // Close ephemeral search dropdown and mega-menu on route transitions or Back/Forward traversal.
+  useEffect(() => {
+    setActiveMenu(null);
+    setIsSearchFocused(false);
+  }, [pathname]);
+  useEffect(() => {
+    const closeOverlays = () => {
+      setActiveMenu(null);
+      setIsSearchFocused(false);
+    };
+    window.addEventListener('popstate', closeOverlays, { passive: true });
+    return () => window.removeEventListener('popstate', closeOverlays);
+  }, []);
+
   // Global keyboard shortcut: Cmd+K / Ctrl+K / '/' focuses search
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
