@@ -105,13 +105,17 @@ export function CatalogSearchForm({
           Product name, material, or SKU
         </label>
         <Input
+          autoCapitalize="none"
           autoComplete="off"
+          autoCorrect="off"
           className={cx(
-            'rounded-full max-md:text-base pointer-coarse:text-base [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none',
+            'rounded-full text-base lg:text-body-sm pointer-coarse:text-base [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none',
             isHero && 'shadow-raised',
           )}
           clearable
+          enterKeyHint="search"
           id="catalog-search"
+          inputMode="search"
           leftIcon={<SearchIcon className="text-on-surface-variant" size={isHero ? 19 : 18} />}
           maxLength={120}
           name="q"
@@ -128,6 +132,7 @@ export function CatalogSearchForm({
           placeholder="Search product name, material, or SKU…"
           ref={inputRef}
           sizeVariant="lg"
+          spellCheck={false}
           type="search"
           value={value}
         />

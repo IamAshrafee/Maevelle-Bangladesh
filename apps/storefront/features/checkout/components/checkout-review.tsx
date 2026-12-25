@@ -46,6 +46,8 @@ import { placementBusy } from '../placement-types';
 import { CheckoutStepper, type CheckoutStepId } from './checkout-stepper';
 import { CheckoutStepAccount } from './checkout-step-account';
 import { CheckoutStepSummaryChip } from './checkout-step-summary-chip';
+import { useKeyboardOpen } from '@/components/ui/keyboard-viewport-observer';
+import { isEditableTextElement } from '@/lib/forms/mobile-form-utils';
 import { useCheckoutAvailability } from '../use-checkout-availability';
 
 const stepOrder: Record<CheckoutStepId, number> = { account: 0, delivery: 1, payment: 2 };
@@ -126,6 +128,8 @@ export function CheckoutReview() {
     [mobileSummaryOpen, setMobileSummaryOpen] = useState(false),
     [selectedAreaId, setSelectedAreaId] = useState(''),
     [isTypingInForm, setIsTypingInForm] = useState(false),
+    keyboardOpen = useKeyboardOpen(),
+    wasKeyboardOpenRef = useRef(false),
     [activeStep, setActiveStep] = useState<CheckoutStepId>('account'),
     [stepDirection, setStepDirection] = useState<'forward' | 'back'>('forward'),
     [stepInitializedFor, setStepInitializedFor] = useState(''),
@@ -179,6 +183,17 @@ export function CheckoutReview() {
       clearInterval(timer);
     };
   }, []);
+  // If Android Back-button dismisses the soft keyboard without blurring the input,
+  // restore the sticky checkout bar immediately.
+  useEffect(() => {
+    if (wasKeyboardOpenRef.current && !keyboardOpen) {
+      setIsTypingInForm(false);
+    }
+    wasKeyboardOpenRef.current = keyboardOpen;
+  }, [keyboardOpen]);
+
+  const hideStickyForKeyboard = keyboardOpen || isTypingInForm;
+
   const pendingPlacement = Boolean(state.placement.pending);
   useEffect(() => {
     if (!pendingPlacement) return;
@@ -903,33 +918,13 @@ export function CheckoutReview() {
               ref={stepAnchorRef}
               className="min-w-0 scroll-mt-24 space-y-5 lg:col-span-7"
               onFocusCapture={(event) => {
-                const target = event.target as HTMLElement | null;
-                if (
-                  target &&
-                  (target.tagName === 'TEXTAREA' ||
-                    target.tagName === 'SELECT' ||
-                    (target.tagName === 'INPUT' &&
-                      !['radio', 'checkbox', 'submit', 'button'].includes(
-                        (target as HTMLInputElement).type,
-                      )))
-                ) {
+                if (isEditableTextElement(event.target)) {
                   setIsTypingInForm(true);
                 }
               }}
               onBlurCapture={() => {
                 requestAnimationFrame(() => {
-                  const active = document.activeElement as HTMLElement | null;
-                  if (
-                    !active ||
-                    (active.tagName !== 'TEXTAREA' &&
-                      active.tagName !== 'SELECT' &&
-                      !(
-                        active.tagName === 'INPUT' &&
-                        !['radio', 'checkbox', 'submit', 'button'].includes(
-                          (active as HTMLInputElement).type,
-                        )
-                      ))
-                  ) {
+                  if (!isEditableTextElement(document.activeElement)) {
                     setIsTypingInForm(false);
                   }
                 });
@@ -948,7 +943,7 @@ export function CheckoutReview() {
                   value={formValue}
                   email={formValue.email ?? ''}
                   disabled={busy || pending || expired}
-                  hidePrimaryOnMobile={!isTypingInForm && !expired && !state.suspended}
+                  hidePrimaryOnMobile={!hideStickyForKeyboard && !expired && !state.suspended}
                   transitionClass={stepTransitionClass}
                   onChange={(next) => {
                     setFormValue(next);
@@ -980,7 +975,7 @@ export function CheckoutReview() {
                   review={state}
                   clock={clock}
                   stepMode
-                  hidePrimaryOnMobile={!isTypingInForm && !expired && !state.suspended}
+                  hidePrimaryOnMobile={!hideStickyForKeyboard && !expired && !state.suspended}
                   transitionClass={stepTransitionClass}
                   controlledValue={formValue}
                   onValueChange={setFormValue}
@@ -1010,7 +1005,7 @@ export function CheckoutReview() {
                     clock={clock}
                     stepMode
                     hidePrimaryOnMobile={
-                      canPlaceFromBar && !isTypingInForm && !expired && !state.suspended
+                      canPlaceFromBar && !hideStickyForKeyboard && !expired && !state.suspended
                     }
                     deliverySaved={deliveryDone}
                     onUpdateQuote={() => {
@@ -1038,7 +1033,7 @@ export function CheckoutReview() {
           </div>
         )}
 
-        {draft && !orderStage && !state.suspended && !expired && !isTypingInForm && (
+        {draft && !orderStage && !state.suspended && !expired && !hideStickyForKeyboard && (
           <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border-subtle bg-surface/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden">
             <div className="mx-auto flex max-w-2xl items-center justify-between gap-3">
               <div className="min-w-0">

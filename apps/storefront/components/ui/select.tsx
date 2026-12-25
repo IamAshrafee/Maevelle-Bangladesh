@@ -19,7 +19,7 @@ export type SelectProps = ComponentPropsWithRef<'select'> & {
 };
 
 const sizeClasses: Record<SelectSizeVariant, string> = {
-  sm: 'h-9 text-xs pl-3 pr-8',
+  sm: 'h-10 lg:h-9 pl-3 pr-9 text-base lg:text-xs pointer-coarse:h-11 pointer-coarse:text-base',
   md: 'h-11 pl-3.5 pr-10',
   lg: 'h-12 pl-4 pr-10 min-h-12',
 };

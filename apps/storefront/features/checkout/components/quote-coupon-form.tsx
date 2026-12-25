@@ -2,6 +2,7 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { normalizePromoCodeInput, scrollToFirstInvalidField } from '@/lib/forms/mobile-form-utils';
 
 export function QuoteCouponForm({
   initialCodes,
@@ -23,16 +24,18 @@ export function QuoteCouponForm({
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (disabled) return;
-    const codes = value
-      .split(/[\n,]/)
+    const normalized = normalizePromoCodeInput(value, { allowMultiple: true });
+    const codes = normalized
+      .split(',')
       .map((c) => c.trim())
       .filter(Boolean);
     if (codes.length > 10 || codes.some((c) => !/^[A-Za-z0-9][A-Za-z0-9_-]{1,63}$/.test(c))) {
       setError('Enter up to ten codes, using letters, numbers, hyphens or underscores.');
-      field.current?.focus();
+      requestAnimationFrame(() => scrollToFirstInvalidField([field.current]));
       return;
     }
     setError('');
+    setValue(codes.join(', '));
     await onEvaluate(codes);
   }
   return (
@@ -45,7 +48,10 @@ export function QuoteCouponForm({
           ref={field}
           id={id}
           name="checkout-coupon-codes"
+          autoCapitalize="characters"
           autoComplete="off"
+          autoCorrect="off"
+          enterKeyHint="go"
           spellCheck={false}
           maxLength={700}
           placeholder="Enter promo code"
@@ -59,6 +65,10 @@ export function QuoteCouponForm({
             setValue(next);
             setError('');
             onEditing(next !== initialCodes.join(', '));
+          }}
+          onBlur={() => {
+            const normalized = normalizePromoCodeInput(value, { allowMultiple: true });
+            if (normalized !== value) setValue(normalized);
           }}
         />
         <Button

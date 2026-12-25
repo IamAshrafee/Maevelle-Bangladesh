@@ -284,11 +284,12 @@ export function Composer({
           aria-describedby={validation ? 'chat-composer-error' : undefined}
           aria-label="Message"
           className={cx(
-            // 16px on mobile prevents iOS Safari auto-zoom on focus; 14px on desktop matches message bubbles.
-            'min-h-10 max-h-[8.5rem] min-w-0 flex-1 resize-none border-0 bg-transparent px-2 py-[9px] text-base leading-[1.45] text-on-surface placeholder:text-on-surface-variant/65 focus:outline-none disabled:cursor-not-allowed md:text-body-md',
+            // 16px on mobile/touch prevents iOS Safari auto-zoom on focus; 14px on desktop matches message bubbles.
+            'min-h-10 max-h-[8.5rem] min-w-0 flex-1 resize-none border-0 bg-transparent px-2 py-[9px] text-base leading-[1.45] text-on-surface placeholder:text-on-surface-variant/65 focus:outline-none disabled:cursor-not-allowed lg:text-body-md pointer-coarse:text-base',
             hasBangla && 'font-bangla leading-[1.55]',
           )}
           disabled={disabled || sending}
+          enterKeyHint="enter"
           lang={hasBangla ? 'bn' : undefined}
           maxLength={maximumTextLength}
           onChange={(event) => {

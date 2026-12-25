@@ -31,6 +31,7 @@ import { CategoryPill, FilterChip } from '@/components/ui/chip';
 import { Field } from '@/components/ui/field';
 import { IconButton } from '@/components/ui/icon-button';
 import { Input } from '@/components/ui/input';
+import { MobileFormErgonomicsSpecimen } from '@/components/ui/mobile-form-ergonomics-specimen';
 import { Notice } from '@/components/ui/notice';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { Select } from '@/components/ui/select';
@@ -1102,6 +1103,9 @@ export default function StorefrontDesignSystemPage() {
                 </Field>
               </div>
             </div>
+
+            {/* CARD 2B: MOBILE FORM & VALIDATION ERGONOMICS QA */}
+            <MobileFormErgonomicsSpecimen />
 
             {/* CARD 3: SELECTION CONTROLS & CHECKOUT TILES */}
             <div className="space-y-4 rounded-2xl bg-surface-container-lowest p-4 sm:p-5 shadow-xs border border-border/40">

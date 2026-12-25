@@ -31,7 +31,7 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(function Che
   return (
     <label
       className={cx(
-        'group relative flex min-h-[40px] cursor-pointer select-none items-start gap-3 py-1.5',
+        'group relative flex min-h-11 cursor-pointer select-none items-start gap-3 py-2',
         disabled && 'cursor-not-allowed opacity-50',
         className,
       )}
@@ -115,7 +115,7 @@ export const Radio = forwardRef<HTMLInputElement, RadioProps>(function Radio(
   return (
     <label
       className={cx(
-        'group relative flex min-h-[40px] cursor-pointer select-none items-start gap-3 py-1.5',
+        'group relative flex min-h-11 cursor-pointer select-none items-start gap-3 py-2',
         disabled && 'cursor-not-allowed opacity-50',
         className,
       )}

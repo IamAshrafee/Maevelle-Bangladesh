@@ -1,6 +1,7 @@
 'use client';
 
 import { TagIcon, ArrowRightIcon, SearchIcon } from '@/components/ui/icons';
+import { advanceFocusOnEnter } from '@/lib/forms/mobile-form-utils';
 
 export interface OrderTrackLookupCardProps {
   readonly orderId: string;
@@ -64,12 +65,18 @@ export function OrderTrackLookupCard({
               <TagIcon size={18} />
             </div>
             <input
-              className="w-full h-12 pl-10 pr-3 rounded-xl bg-surface-container-low text-on-surface font-sans text-sm placeholder:text-outline border border-border-subtle/80 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 focus:bg-surface-container-lowest transition-[background-color,border-color,box-shadow] duration-150"
+              autoCapitalize="characters"
+              autoComplete="off"
+              autoCorrect="off"
+              className="w-full h-12 pl-10 pr-3 rounded-xl bg-surface-container-low text-on-surface font-sans text-base lg:text-sm pointer-coarse:text-base placeholder:text-outline border border-border-subtle/80 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 focus:bg-surface-container-lowest transition-[background-color,border-color,box-shadow] duration-150"
+              enterKeyHint="next"
               id="order-track-id"
               name="orderId"
               onChange={(e) => onOrderIdChange(e.target.value)}
+              onKeyDown={(e) => advanceFocusOnEnter(e, 'order-track-phone')}
               placeholder="Order number from your confirmation"
               required
+              spellCheck={false}
               type="text"
               value={orderId}
             />
@@ -95,8 +102,11 @@ export function OrderTrackLookupCard({
             </div>
             <div className="relative flex-1 flex items-center min-w-0">
               <input
-                className="w-full h-12 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-sans text-sm placeholder:text-outline border border-border-subtle/80 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 focus:bg-surface-container-lowest transition-[background-color,border-color,box-shadow] duration-150"
+                autoComplete="tel-national"
+                className="w-full h-12 px-3.5 rounded-xl bg-surface-container-low text-on-surface font-sans text-base lg:text-sm pointer-coarse:text-base placeholder:text-outline border border-border-subtle/80 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 focus:bg-surface-container-lowest transition-[background-color,border-color,box-shadow] duration-150"
+                enterKeyHint="go"
                 id="order-track-phone"
+                inputMode="tel"
                 name="phone"
                 onChange={(e) => onPhoneChange(e.target.value)}
                 placeholder="01712-345678"

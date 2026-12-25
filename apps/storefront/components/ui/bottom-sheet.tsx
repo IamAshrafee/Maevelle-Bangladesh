@@ -17,6 +17,7 @@ import { cx } from '@/components/ui/classnames';
 import { IconButton } from '@/components/ui/icon-button';
 import { CloseIcon } from '@/components/ui/icons';
 import { acquireScrollLock } from '@/components/ui/scroll-lock';
+import { computeKeyboardViewportState } from '@/lib/forms/mobile-form-utils';
 import {
   applySheetRubberBand,
   computeBackdropProgress,
@@ -519,8 +520,13 @@ export function BottomSheet({
       }
       container.style.height = `${viewport.height}px`;
       container.style.top = `${viewport.offsetTop}px`;
-      const keyboardLikelyOpen = window.innerHeight - viewport.height > 120;
-      if (keyboardLikelyOpen) {
+      const keyboard = computeKeyboardViewportState({
+        layoutHeight: window.innerHeight,
+        visualHeight: viewport.height,
+        offsetTop: viewport.offsetTop,
+        scale: viewport.scale,
+      });
+      if (keyboard.open) {
         container.dataset.keyboardOpen = 'true';
       } else {
         delete container.dataset.keyboardOpen;

@@ -78,16 +78,20 @@ export function Field({
         </p>
       ) : null}
 
-      {error ? (
-        <p
-          className="m-0 flex items-center gap-1.5 text-caption font-medium text-error animate-in fade-in duration-150"
-          id={errorId}
-          role="alert"
-        >
-          <AlertCircleIcon size={14} />
-          <span>{error}</span>
-        </p>
-      ) : null}
+      <div className="field-error-collapse" data-open={Boolean(error)}>
+        <div>
+          {error ? (
+            <p
+              className="m-0 flex items-start gap-1.5 pt-0.5 text-caption font-medium text-error"
+              id={errorId}
+              role="alert"
+            >
+              <AlertCircleIcon aria-hidden="true" className="mt-0.5 shrink-0" size={14} />
+              <span>{error}</span>
+            </p>
+          ) : null}
+        </div>
+      </div>
     </div>
   );
 }

@@ -119,8 +119,10 @@ export function ContactForm({
       <label className="block font-sans text-body-sm font-medium text-on-surface">
         Name
         <Input
+          autoCapitalize="words"
           autoComplete="name"
-          className="mt-1 text-base md:text-body-md"
+          className="mt-1 text-base lg:text-body-md pointer-coarse:text-base"
+          enterKeyHint="next"
           maxLength={160}
           onChange={(event) => setDetails({ ...details, name: event.target.value })}
           placeholder="Your name"
@@ -131,11 +133,16 @@ export function ContactForm({
       <label className="block font-sans text-body-sm font-medium text-on-surface">
         Email
         <Input
+          autoCapitalize="none"
           autoComplete="email"
-          className="mt-1 text-base md:text-body-md"
+          autoCorrect="off"
+          className="mt-1 text-base lg:text-body-md pointer-coarse:text-base"
+          enterKeyHint="next"
+          inputMode="email"
           maxLength={254}
           onChange={(event) => setDetails({ ...details, email: event.target.value })}
           placeholder="you@example.com"
+          spellCheck={false}
           type="email"
           value={details.email}
         />
@@ -145,7 +152,9 @@ export function ContactForm({
         Phone
         <Input
           autoComplete="tel"
-          className="mt-1 text-base md:text-body-md"
+          className="mt-1 text-base lg:text-body-md pointer-coarse:text-base"
+          enterKeyHint="done"
+          inputMode="tel"
           maxLength={16}
           onChange={(event) => setDetails({ ...details, phone: event.target.value })}
           placeholder="+880 1…"

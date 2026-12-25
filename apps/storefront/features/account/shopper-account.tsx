@@ -14,6 +14,7 @@ import { wishlistStore } from '@/features/wishlist/wishlist-store';
 import { shopperAuthRequest } from '@/lib/auth/shopper-auth-request';
 import { useShopperAuthority } from '@/lib/auth/use-shopper-authority';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
+import { advanceFocusOnEnter, normalizeEmailInput } from '@/lib/forms/mobile-form-utils';
 
 type Mode = 'sign-in' | 'register' | 'forgot' | 'verification';
 const copy = {
@@ -71,21 +72,27 @@ export function ShopperAccount({
     setBusy(true);
     setError('');
     setMessage('');
+    const trimmedEmail = normalizeEmailInput(email);
+    if (trimmedEmail !== email) setEmail(trimmedEmail);
     try {
       if (mode === 'register') {
-        await shopperAuthRequest('sign-up/email', { name: name.trim(), email, password });
+        await shopperAuthRequest('sign-up/email', {
+          name: name.trim(),
+          email: trimmedEmail,
+          password,
+        });
         changeMode('verification');
         setMessage('Check your inbox for a verification link. You can request a new link below.');
       } else if (mode === 'forgot') {
-        await shopperAuthRequest('request-password-reset', { email });
+        await shopperAuthRequest('request-password-reset', { email: trimmedEmail });
         setMessage('If this email is eligible, check your inbox for a reset link.');
       } else if (mode === 'verification') {
-        await shopperAuthRequest('send-verification-email', { email });
+        await shopperAuthRequest('send-verification-email', { email: trimmedEmail });
         setMessage('If verification is needed, check your inbox for a new link.');
       } else {
         cartStore.ownerTransition('begin');
         try {
-          await shopperAuthRequest('sign-in/email', { email, password });
+          await shopperAuthRequest('sign-in/email', { email: trimmedEmail, password });
         } finally {
           cartStore.ownerTransition('settled');
         }
@@ -166,23 +173,42 @@ export function ShopperAccount({
                 <label className="block space-y-2 text-sm font-medium">
                   Name
                   <Input
+                    autoCapitalize="words"
                     autoComplete="name"
+                    enterKeyHint="next"
+                    id="shopper-account-name"
                     required
                     maxLength={120}
                     value={name}
                     onChange={(event) => setName(event.target.value)}
+                    onKeyDown={(event) => advanceFocusOnEnter(event, 'shopper-account-email')}
                   />
                 </label>
               )}
               <label className="block space-y-2 text-sm font-medium">
                 Email
                 <Input
+                  autoCapitalize="none"
                   autoComplete="email"
+                  autoCorrect="off"
+                  enterKeyHint={mode === 'sign-in' || mode === 'register' ? 'next' : 'done'}
+                  id="shopper-account-email"
+                  inputMode="email"
+                  spellCheck={false}
                   type="email"
                   required
                   maxLength={254}
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
+                  onBlur={() => {
+                    const trimmed = normalizeEmailInput(email);
+                    if (trimmed !== email) setEmail(trimmed);
+                  }}
+                  onKeyDown={(event) => {
+                    if (mode === 'sign-in' || mode === 'register') {
+                      advanceFocusOnEnter(event, 'shopper-account-password');
+                    }
+                  }}
                 />
               </label>
               {(mode === 'sign-in' || mode === 'register') && (
@@ -190,6 +216,8 @@ export function ShopperAccount({
                   Password
                   <Input
                     autoComplete={mode === 'sign-in' ? 'current-password' : 'new-password'}
+                    enterKeyHint="done"
+                    id="shopper-account-password"
                     type="password"
                     showPasswordToggle
                     required

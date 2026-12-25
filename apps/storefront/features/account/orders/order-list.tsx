@@ -218,7 +218,18 @@ function Orders({
       >
         <label className="grid gap-1 text-sm font-medium">
           Order reference
-          <Input name="reference" type="search" defaultValue={reference} maxLength={64} />
+          <Input
+            autoCapitalize="characters"
+            autoComplete="off"
+            autoCorrect="off"
+            defaultValue={reference}
+            enterKeyHint="search"
+            inputMode="search"
+            maxLength={64}
+            name="reference"
+            spellCheck={false}
+            type="search"
+          />
         </label>
         <label className="grid gap-1 text-sm font-medium">
           Order status

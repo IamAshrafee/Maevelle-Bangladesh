@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { cartStore } from '@/features/cart/browser-runtime';
 import { shopperAuthRequest } from '@/lib/auth/shopper-auth-request';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
+import { advanceFocusOnEnter } from '@/lib/forms/mobile-form-utils';
 
 export function ShopperEmailLink({
   mode,
@@ -84,6 +85,7 @@ export function ShopperEmailLink({
                     id="new-shopper-password"
                     type="password"
                     autoComplete="new-password"
+                    enterKeyHint="next"
                     required
                     minLength={12}
                     maxLength={128}
@@ -91,6 +93,7 @@ export function ShopperEmailLink({
                     showPasswordToggle
                     aria-describedby="shopper-password-help"
                     onChange={(event) => setPassword(event.target.value)}
+                    onKeyDown={(event) => advanceFocusOnEnter(event, 'confirm-shopper-password')}
                   />
                   <p id="shopper-password-help" className="text-sm text-on-surface-variant">
                     Use at least 12 characters.
@@ -102,6 +105,7 @@ export function ShopperEmailLink({
                     id="confirm-shopper-password"
                     type="password"
                     autoComplete="new-password"
+                    enterKeyHint="done"
                     required
                     minLength={12}
                     maxLength={128}

@@ -9,6 +9,11 @@ import { StorefrontClientApiError } from '@/lib/api/client/http';
 import { cartStore } from '@/features/cart/browser-runtime';
 import { profilePath } from '../account-routes';
 import { profileDate, profileRequest } from './profile-api';
+import {
+  advanceFocusOnEnter,
+  canonicalizeBdMobileForDisplay,
+  normalizeEmailInput,
+} from '@/lib/forms/mobile-form-utils';
 
 const card = 'min-w-0 rounded-2xl border border-border bg-surface-container-lowest p-5 sm:p-6';
 const heading = 'mb-3 font-serif text-2xl font-semibold';
@@ -36,9 +41,10 @@ export function ProfileDetails({ partition, profile, onUpdated }: Props) {
     setIssue('');
     setMessage('');
     try {
+      const normalizedMobile = canonicalizeBdMobileForDisplay(mobile);
       const updated = await profileRequest<ShopperProfile>(partition, '', {
         method: 'PATCH',
-        data: { name, contactMobile: mobile.trim() || null, revision },
+        data: { name: name.trim(), contactMobile: normalizedMobile || null, revision },
       });
       setName(updated.name);
       setMobile(updated.contactMobile ?? '');
@@ -69,8 +75,11 @@ export function ProfileDetails({ partition, profile, onUpdated }: Props) {
             required
             value={name}
             maxLength={120}
+            autoCapitalize="words"
             autoComplete="name"
+            enterKeyHint="next"
             onChange={(event) => setName(event.target.value)}
+            onKeyDown={(event) => advanceFocusOnEnter(event, 'profile-mobile')}
           />
         </Field>
         <Field
@@ -81,10 +90,16 @@ export function ProfileDetails({ partition, profile, onUpdated }: Props) {
         >
           <Input
             type="tel"
+            inputMode="tel"
             value={mobile}
             maxLength={40}
             autoComplete="tel"
+            enterKeyHint="done"
             onChange={(event) => setMobile(event.target.value)}
+            onBlur={() => {
+              const formatted = canonicalizeBdMobileForDisplay(mobile);
+              if (formatted !== mobile) setMobile(formatted);
+            }}
           />
         </Field>
         {message && <p role="status">{message}</p>}
@@ -145,7 +160,10 @@ export function EmailSettings({ partition, profile, onUpdated }: Props) {
           '/email-change',
           {
             method: 'POST',
-            data: { email: form.get('email'), currentPassword: form.get('currentPassword') },
+            data: {
+              email: normalizeEmailInput(String(form.get('email') ?? '')),
+              currentPassword: form.get('currentPassword'),
+            },
           },
         );
         onUpdated({ ...profile, pendingEmailChange: result });
@@ -198,11 +216,17 @@ export function EmailSettings({ partition, profile, onUpdated }: Props) {
           <Field id="profile-new-email" label="New email address" required>
             <Input
               type="email"
+              inputMode="email"
               name="email"
+              autoCapitalize="none"
               autoComplete="email"
+              autoCorrect="off"
+              enterKeyHint="next"
+              spellCheck={false}
               maxLength={254}
               required
               defaultValue={pending?.email}
+              onKeyDown={(event) => advanceFocusOnEnter(event, 'email-current-password')}
             />
           </Field>
           <Field id="email-current-password" label="Current password" required>
@@ -210,8 +234,10 @@ export function EmailSettings({ partition, profile, onUpdated }: Props) {
               name="currentPassword"
               type="password"
               autoComplete="current-password"
+              enterKeyHint="done"
               maxLength={128}
               required
+              showPasswordToggle
             />
           </Field>
           <div className="flex flex-wrap gap-2">
@@ -300,8 +326,11 @@ export function PasswordSettings({ partition }: { partition: string }) {
               name="currentPassword"
               type="password"
               autoComplete="current-password"
+              enterKeyHint="next"
               maxLength={128}
               required
+              showPasswordToggle
+              onKeyDown={(event) => advanceFocusOnEnter(event, 'profile-new-password')}
             />
           </Field>
           <Field
@@ -314,13 +343,23 @@ export function PasswordSettings({ partition }: { partition: string }) {
               name="newPassword"
               type="password"
               autoComplete="new-password"
+              enterKeyHint="next"
               minLength={12}
               maxLength={128}
               required
+              showPasswordToggle
+              onKeyDown={(event) => advanceFocusOnEnter(event, 'profile-confirm-password')}
             />
           </Field>
           <Field id="profile-confirm-password" label="Confirm new password" required>
-            <Input name="confirmPassword" type="password" autoComplete="new-password" required />
+            <Input
+              name="confirmPassword"
+              type="password"
+              autoComplete="new-password"
+              enterKeyHint="done"
+              required
+              showPasswordToggle
+            />
           </Field>
           {issue && (
             <p role="alert" className="text-error">

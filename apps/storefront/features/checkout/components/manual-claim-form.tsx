@@ -11,6 +11,12 @@ import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Notice } from '@/components/ui/notice';
 import { Spinner } from '@/components/ui/spinner';
+import {
+  advanceFocusOnEnter,
+  canonicalizeBdMobileForDisplay,
+  normalizeDigitsToAscii,
+  scrollToFirstInvalidField,
+} from '@/lib/forms/mobile-form-utils';
 import { reviewActions } from '../foundation-runtime';
 import type { OrderPaymentProjection } from '../order-payment-types';
 
@@ -66,11 +72,13 @@ export function ManualClaimForm({
 
     setFieldErrors(nextErrors);
     if (nextErrors.form || nextErrors.transactionId || nextErrors.sendingMobile) {
-      const targetId =
-        nextErrors.transactionId || nextErrors.form
-          ? 'checkout-claim-txid'
-          : 'checkout-claim-mobile';
-      document.getElementById(targetId)?.focus();
+      requestAnimationFrame(() =>
+        scrollToFirstInvalidField([
+          nextErrors.transactionId || nextErrors.form
+            ? 'checkout-claim-txid'
+            : 'checkout-claim-mobile',
+        ]),
+      );
       return;
     }
 
@@ -164,7 +172,9 @@ export function ManualClaimForm({
             type="text"
             sizeVariant="lg"
             autoCapitalize="characters"
+            autoComplete="off"
             autoCorrect="off"
+            enterKeyHint="next"
             spellCheck={false}
             disabled={isSubmitting}
             placeholder="e.g. BL9A2K9Z81"
@@ -180,6 +190,7 @@ export function ManualClaimForm({
                 });
               }
             }}
+            onKeyDown={(e) => advanceFocusOnEnter(e, 'checkout-claim-mobile')}
             className="font-mono tracking-wide"
           />
         </Field>
@@ -195,12 +206,19 @@ export function ManualClaimForm({
             name="sendingMobile"
             type="tel"
             inputMode="numeric"
+            autoComplete="tel-national"
+            enterKeyHint="done"
             sizeVariant="lg"
             disabled={isSubmitting}
             placeholder="e.g. 01712345678"
             value={sendingMobile}
             onChange={(e) => {
-              setSendingMobile(e.target.value.replace(/[^\d]/g, '').slice(0, 11));
+              const cleaned = canonicalizeBdMobileForDisplay(
+                normalizeDigitsToAscii(e.target.value).replace(/[^\d+]/g, ''),
+              )
+                .replace(/[^\d]/g, '')
+                .slice(0, 11);
+              setSendingMobile(cleaned);
               if (fieldErrors.sendingMobile || fieldErrors.form) {
                 setFieldErrors((prev) => {
                   const next = { ...prev };

@@ -64,12 +64,16 @@ export function CatalogFacetOptions({
         <MotionCollapse innerClassName="pb-3" open={expanded}>
           <Input
             aria-label={`Find a ${facet.label} option`}
-            className="rounded-full max-md:text-base pointer-coarse:text-base"
+            autoComplete="off"
+            autoCorrect="off"
+            className="rounded-full text-base lg:text-body-sm pointer-coarse:text-base"
+            enterKeyHint="search"
+            inputMode="search"
             leftIcon={<SearchIcon className="text-on-surface-variant" size={16} />}
             placeholder={`Search ${facet.label.toLowerCase()}…`}
             sizeVariant="md"
+            spellCheck={false}
             type="search"
-            autoComplete="off"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {

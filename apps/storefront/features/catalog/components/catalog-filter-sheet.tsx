@@ -169,8 +169,9 @@ export function CatalogFilterSheet({
                 </span>
                 <Input
                   autoComplete="off"
-                  className="tabular-nums max-md:text-base pointer-coarse:text-base"
+                  className="tabular-nums text-base lg:text-body-sm pointer-coarse:text-base"
                   defaultValue={draft[name]}
+                  enterKeyHint={name === 'minimumPrice' ? 'next' : 'done'}
                   hasError={priceError?.field === name}
                   aria-describedby={priceError?.field === name ? `${id}-price-error` : undefined}
                   inputMode="decimal"

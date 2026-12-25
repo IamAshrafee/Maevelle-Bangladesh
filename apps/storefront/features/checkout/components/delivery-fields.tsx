@@ -14,6 +14,12 @@ import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { DeliveryAreaPicker } from './delivery-area-picker';
 import { formatMoney } from '@/lib/format/money';
+import {
+  advanceFocusOnEnter,
+  canonicalizeBdMobileForDisplay,
+  isValidBdMobile,
+  scrollToFirstInvalidField,
+} from '@/lib/forms/mobile-form-utils';
 
 export const blankDelivery: CheckoutDeliveryInput = {
   recipientName: '',
@@ -26,12 +32,6 @@ export const blankDelivery: CheckoutDeliveryInput = {
 };
 export type DeliveryErrors = Partial<Record<keyof CheckoutDeliveryInput, string>>;
 
-function normalizeBdMobile(raw: string): string {
-  const bengaliDigits = '০১২৩৪৫৬৭৮৯';
-  const ascii = raw.replace(/[০-৯]/g, (digit) => String(bengaliDigits.indexOf(digit)));
-  return ascii.replace(/[\s\-()]/g, '');
-}
-
 export function validateContactFields(
   value: Pick<CheckoutDeliveryInput, 'recipientName' | 'mobile'>,
 ): DeliveryErrors {
@@ -43,13 +43,35 @@ export function validateContactFields(
     if (!value[key].trim()) errors[key] = `Enter your ${label}.`;
     else if ([...value[key]].length > max) errors[key] = `Use ${max} characters or fewer.`;
   }
-  if (!errors.mobile) {
-    const normalized = normalizeBdMobile(value.mobile);
-    if (!/^(?:\+?880|0)1[3-9]\d{8}$/.test(normalized)) {
-      errors.mobile = 'Enter a valid Bangladesh mobile number (e.g. 01712345678).';
-    }
+  if (!errors.mobile && !isValidBdMobile(value.mobile)) {
+    errors.mobile = 'Enter a valid Bangladesh mobile number (e.g. 01712345678).';
   }
   return errors;
+}
+
+export function validateDeliveryField(
+  field: keyof CheckoutDeliveryInput,
+  value: CheckoutDeliveryInput,
+): string | undefined {
+  if (field === 'recipientName' || field === 'mobile') {
+    return validateContactFields(value)[field];
+  }
+  if (field === 'addressLine1') {
+    if (!value.addressLine1.trim()) return 'Enter your detailed address.';
+    if ([...value.addressLine1].length > 500) return 'Use 500 characters or fewer.';
+    if (value.addressLine1.trim().length < 3) return 'Enter a more complete street or area address.';
+    return undefined;
+  }
+  if (field === 'geographyNodeId') {
+    return value.geographyNodeId ? undefined : 'Choose a delivery area.';
+  }
+  if (field === 'addressLine2' && [...(value.addressLine2 ?? '')].length > 300) {
+    return 'Use 300 characters or fewer.';
+  }
+  if (field === 'instructions' && [...(value.instructions ?? '')].length > 500) {
+    return 'Use 500 characters or fewer.';
+  }
+  return undefined;
 }
 
 export function validateDelivery(value: CheckoutDeliveryInput): DeliveryErrors {
@@ -108,20 +130,16 @@ export function focusFirstDeliveryError(prefix: string, errors: DeliveryErrors):
     addressLine2: `${prefix}-address2`,
     instructions: `${prefix}-instructions`,
   };
-  const element =
-    document.getElementById(idMap[firstKey]) ??
-    (firstKey === 'geographyNodeId'
-      ? document.querySelector<HTMLElement>(`input[name="${prefix}-area-choice"]`)
-      : null);
-  if (element) {
-    element.focus();
-    element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }
+  scrollToFirstInvalidField([
+    idMap[firstKey],
+    firstKey === 'geographyNodeId' ? `input[name="${prefix}-area-choice"]` : null,
+  ]);
 }
 export function DeliveryFields({
   prefix,
   value,
   onChange,
+  onFieldBlur,
   errors = {},
   disabled = false,
   showDeliveryEstimate = false,
@@ -133,6 +151,7 @@ export function DeliveryFields({
   prefix: string;
   value: CheckoutDeliveryInput;
   onChange(value: CheckoutDeliveryInput): void;
+  onFieldBlur?(field: keyof CheckoutDeliveryInput, value: CheckoutDeliveryInput): void;
   errors?: DeliveryErrors;
   disabled?: boolean;
   showDeliveryEstimate?: boolean;
@@ -164,11 +183,18 @@ export function DeliveryFields({
               sizeVariant="lg"
               maxLength={120}
               enterKeyHint="next"
+              autoCapitalize="words"
               autoComplete="shipping name"
               placeholder="Your full name"
               value={value.recipientName}
-              className="scroll-mb-28"
               onChange={(e) => change('recipientName', e.target.value)}
+              onBlur={() => {
+                const trimmed = value.recipientName.trim();
+                const next = trimmed !== value.recipientName ? { ...value, recipientName: trimmed } : value;
+                if (next !== value) onChange(next);
+                onFieldBlur?.('recipientName', next);
+              }}
+              onKeyDown={(e) => advanceFocusOnEnter(e, `${prefix}-mobile`)}
               aria-required="true"
             />
           </Field>
@@ -177,7 +203,7 @@ export function DeliveryFields({
             label="Mobile number"
             required
             error={errors.mobile}
-            description="01XXXXXXXXX · বাংলা digits welcome"
+            description="01XXXXXXXXX · Used by the courier (বাংলা digits welcome)"
           >
             <Input
               name="mobile"
@@ -189,8 +215,14 @@ export function DeliveryFields({
               autoComplete="shipping tel"
               placeholder="01712345678"
               value={value.mobile}
-              className="scroll-mb-28"
               onChange={(e) => change('mobile', e.target.value)}
+              onBlur={() => {
+                const formatted = canonicalizeBdMobileForDisplay(value.mobile);
+                const next = formatted !== value.mobile ? { ...value, mobile: formatted } : value;
+                if (next !== value) onChange(next);
+                onFieldBlur?.('mobile', next);
+              }}
+              onKeyDown={(e) => advanceFocusOnEnter(e, `${prefix}-address`)}
               aria-required="true"
             />
           </Field>
@@ -326,11 +358,17 @@ export function DeliveryFields({
           sizeVariant="compact"
           maxLength={500}
           enterKeyHint="done"
+          autoCapitalize="sentences"
           autoComplete="shipping address-line1"
           placeholder="House, road, apartment or village, plus a landmark"
           value={value.addressLine1}
-          className="scroll-mb-28"
           onChange={(e) => change('addressLine1', e.target.value)}
+          onBlur={() => {
+            const trimmed = value.addressLine1.trim();
+            const next = trimmed !== value.addressLine1 ? { ...value, addressLine1: trimmed } : value;
+            if (next !== value) onChange(next);
+            onFieldBlur?.('addressLine1', next);
+          }}
           aria-required="true"
         />
       </Field>
@@ -366,11 +404,12 @@ export function DeliveryFields({
               sizeVariant="lg"
               maxLength={300}
               enterKeyHint="next"
+              autoCapitalize="sentences"
               autoComplete="shipping address-line2"
               placeholder="e.g. Flat 4B, Lift 4"
               value={value.addressLine2 ?? ''}
-              className="scroll-mb-28"
               onChange={(e) => change('addressLine2', e.target.value)}
+              onKeyDown={(e) => advanceFocusOnEnter(e, `${prefix}-instructions`)}
             />
           </Field>
           <Field
@@ -385,9 +424,9 @@ export function DeliveryFields({
               sizeVariant="compact"
               maxLength={500}
               enterKeyHint="done"
+              autoCapitalize="sentences"
               placeholder="e.g. Call before arriving"
               value={value.instructions ?? ''}
-              className="scroll-mb-28"
               onChange={(e) => change('instructions', e.target.value)}
             />
           </Field>

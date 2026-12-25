@@ -563,7 +563,11 @@ export function DesktopNavbar({
                 </span>
                 <input
                   aria-label="Search catalog products"
-                  className="h-11 w-full rounded-full border border-border/60 bg-surface-container-low/80 pl-11 pr-28 font-body-md text-sm text-on-surface placeholder:text-on-surface-variant/60 shadow-2xs transition-[background-color,border-color,box-shadow] focus:border-primary/40 focus:bg-surface-container-lowest focus:ring-3 focus:ring-primary/10 focus:outline-none [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  className="h-11 w-full rounded-full border border-border/60 bg-surface-container-low/80 pl-11 pr-28 font-body-md text-sm pointer-coarse:text-base text-on-surface placeholder:text-on-surface-variant/60 shadow-2xs transition-[background-color,border-color,box-shadow] focus:border-primary/40 focus:bg-surface-container-lowest focus:ring-3 focus:ring-primary/10 focus:outline-none [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
+                  enterKeyHint="search"
+                  inputMode="search"
                   onBlur={() => {
                     // Delay slightly to let click events inside dropdown register
                     setTimeout(() => setIsSearchFocused(false), 200);
@@ -579,6 +583,7 @@ export function DesktopNavbar({
                   }}
                   placeholder={SEARCH_PLACEHOLDER}
                   ref={searchInputRef}
+                  spellCheck={false}
                   type="search"
                   value={searchQuery}
                 />

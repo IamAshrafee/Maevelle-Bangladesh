@@ -265,7 +265,11 @@ export function MobileNavbar({
               </span>
               <input
                 aria-label="Search catalog"
-                className="h-10 w-full rounded-full border border-border/60 bg-surface-container-low/70 pl-9 pr-24 font-body-md text-xs text-on-surface placeholder:text-on-surface-variant/60 shadow-2xs transition-[background-color,border-color,box-shadow] focus:border-primary/40 focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary/10 focus:outline-none [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
+                autoComplete="off"
+                autoCorrect="off"
+                className="h-10 w-full rounded-full border border-border/60 bg-surface-container-low/70 pl-9 pr-24 font-body-md text-base lg:text-xs pointer-coarse:text-base text-on-surface placeholder:text-on-surface-variant/60 shadow-2xs transition-[background-color,border-color,box-shadow] focus:border-primary/40 focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary/10 focus:outline-none [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
+                enterKeyHint="search"
+                inputMode="search"
                 onBlur={() => {
                   setTimeout(() => setIsTabletSearchFocused(false), 200);
                 }}
@@ -273,6 +277,7 @@ export function MobileNavbar({
                 onFocus={() => setIsTabletSearchFocused(true)}
                 placeholder={SEARCH_PLACEHOLDER}
                 ref={tabletSearchInputRef}
+                spellCheck={false}
                 type="search"
                 value={searchQuery}
               />
@@ -387,17 +392,22 @@ export function MobileNavbar({
                 </span>
                 <input
                   aria-label="Search catalog products"
-                  className="h-11 w-full rounded-xl bg-surface-container-low pl-10 pr-9 font-body-md text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:bg-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-primary/20 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  className="h-11 w-full rounded-xl bg-surface-container-low pl-10 pr-10 font-body-md text-base text-on-surface placeholder:text-on-surface-variant/60 focus:bg-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-primary/20 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
+                  enterKeyHint="search"
+                  inputMode="search"
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={SEARCH_PLACEHOLDER}
                   ref={searchInputRef}
+                  spellCheck={false}
                   type="search"
                   value={searchQuery}
                 />
                 {searchQuery && (
                   <button
                     aria-label="Clear search input"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 flex h-6 w-6 items-center justify-center rounded-full text-on-surface-variant hover:text-primary press-icon select-none cursor-pointer animate-in zoom-in-75 fade-in-0"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 flex size-8 pointer-coarse:size-9 items-center justify-center rounded-full text-on-surface-variant hover:text-primary press-icon select-none cursor-pointer animate-in zoom-in-75 fade-in-0"
                     onClick={() => {
                       setSearchQuery('');
                       searchInputRef.current?.focus();

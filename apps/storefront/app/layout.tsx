@@ -5,6 +5,7 @@ import './globals.css';
 import { StorefrontMotionProvider } from '@/components/motion/storefront-motion';
 import { NavigationProgress } from '@/components/navigation/navigation-progress';
 import { ScrollMemoryObserver } from '@/components/navigation/scroll-memory-observer';
+import { KeyboardViewportObserver } from '@/components/ui/keyboard-viewport-observer';
 import { StorefrontToastViewport } from '@/components/ui/storefront-toast-viewport';
 import { SkipLink } from '@/components/ui/skip-link';
 import { TouchPressObserver } from '@/components/ui/touch-press-observer';
@@ -60,6 +61,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       >
         <SkipLink>Skip to content</SkipLink>
         <TouchPressObserver />
+        <KeyboardViewportObserver />
         <ScrollMemoryObserver />
         <NavigationProgress />
         <StorefrontMotionProvider>

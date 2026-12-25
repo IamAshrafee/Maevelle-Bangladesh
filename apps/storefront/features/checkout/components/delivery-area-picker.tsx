@@ -89,7 +89,11 @@ export function DeliveryAreaPicker({
         }
         aria-describedby={describedBy}
         autoComplete="off"
-        className="text-[length:var(--text-base)] sm:text-sm"
+        autoCorrect="off"
+        enterKeyHint="search"
+        inputMode="search"
+        spellCheck={false}
+        type="search"
         placeholder={value ? 'Search to change your area' : 'Search area in English or বাংলা'}
         maxLength={80}
         onChange={(event) => {

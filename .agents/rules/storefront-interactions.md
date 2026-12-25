@@ -107,3 +107,23 @@ Use the asymmetric `@utility` classes in `styles/theme.css` (press-in `45ms` eas
 - **No Clipped Focus Rings at Rest:** Use `<MotionCollapse>` (or `<AnimatedListRow>`) for height/opacity disclosures so `overflow: hidden` applies *only* during active transition and restores `overflow: visible` via `transitionEnd` at rest. Always pair disclosures with `<MotionChevron>` when using a chevron indicator.
 - **Calm, Critically Damped Feel:** Reuse `MAEVELLE_EASE`, `MAEVELLE_EXIT_EASE`, `MAEVELLE_SPRING`, and `MAEVELLE_INDICATOR_SPRING` (no bouncy overshoot). Under `prefers-reduced-motion: reduce`, `<MotionConfig reducedMotion="user">` collapses positional/rotational motion cleanly.
 - **Next.js App Router View Transitions Guardrail:** Do not layer brittle `document.startViewTransition()` hacks over `force-dynamic`, `loading.tsx`, or `ScrollMemoryObserver`. Re-evaluate React `<ViewTransition>` only after upgrading past `react@19.2.x` (`19.3+` required) and verifying zero regressions against iOS Safari swipe-back and manual Back/Forward scroll restoration.
+
+## 9. Mobile Forms, Virtual Keypads, Autofill & Keyboard-Aware Chrome
+- **Zero iOS Auto-Zoom (WCAG-Safe):** Every `<input>`, `<textarea>`, and `<select>` must render at `>= 16px` computed font size on phones, landscape phones, tablets, and coarse-pointer devices (`text-base lg:text-body-sm pointer-coarse:text-base` via `formControlClassName`). Never disable pinch-to-zoom (`maximum-scale=1` / `user-scalable=no`).
+- **Exact Keypads, Capitalization & `enterKeyHint`:**
+  - Phone fields: `type="tel"`, `inputMode="tel"`, `autoComplete="tel"` (or `"tel-national"` when a `+880` prefix chip is rendered outside the input).
+  - Email fields: `type="email"`, `inputMode="email"`, `autoCapitalize="none"`, `autoCorrect="off"`, `spellCheck={false}`, `autoComplete="email"`.
+  - Promo/coupon/order lookup codes: `autoCapitalize="characters"`, `autoCorrect="off"`, `spellCheck={false}`, `autoComplete="off"`, `enterKeyHint="go"` or `"next"`.
+  - Numeric/OTP/price fields: `inputMode="numeric"` or `"decimal"` (`autoComplete="one-time-code"` for SMS OTPs).
+  - Search fields: `type="search"`, `inputMode="search"`, `enterKeyHint="search"`, `autoCorrect="off"`, `spellCheck={false}`.
+  - Multi-field flows: `autoCapitalize="words"` on names, `"sentences"` on addresses/notes, `enterKeyHint="next"` on intermediate fields with `advanceFocusOnEnter(...)` from `lib/forms/mobile-form-utils.ts` to prevent premature submission.
+- **Forgiving Normalization & Autofill Styling:**
+  - Use `normalizeDigitsToAscii`, `isValidBdMobile`, `canonicalizeBdMobileForDisplay`, `normalizeEmailInput`, and `normalizePromoCodeInput` from `lib/forms/mobile-form-utils.ts` so Bangla digits (`০-৯`), `+880` prefixes, spaces, and stray whitespace work cleanly without fighting cursor position mid-typing.
+  - Rely on global `:-webkit-autofill` / `:autofill` rules in `styles/base.css` (porcelain `--color-surface-container-lowest` + espresso `--color-on-surface`) so browser autofill matches Maevelle instead of flashing yellow or blue.
+- **Keyboard-Aware Sticky Chrome:**
+  - `KeyboardViewportObserver` (`components/ui/keyboard-viewport-observer.tsx`, mounted once in `app/layout.tsx`) uses passive `window.visualViewport` listeners (ignoring pinch-zoom `scale !== 1`) to toggle `<html data-keyboard-open="true">` and `--storefront-keyboard-offset` without per-frame React churn or `ScrollMemoryObserver` interference.
+  - Non-essential fixed bottom navigation (`StorefrontBottomControls` / `BottomNav`) yields smoothly below `lg` while the soft keyboard is open (zero pointer events, `aria-hidden`/`inert` scoped to mobile), while `StorefrontToastViewport` clears `max(--storefront-bottom-clearance, --storefront-keyboard-offset)` and sticky checkout CTAs restore immediately when the keyboard dismisses (including Android Back-button dismissal).
+- **Calm Validation & Submit Recovery:**
+  - Validate late, clear early: never scold on the first keystroke. Validate on blur once touched or on submit; clear errors immediately when input becomes valid.
+  - On invalid submit, call `scrollToFirstInvalidField(...)` (respecting `scroll-margin-top`/`bottom` and `prefers-reduced-motion`, focusing with `preventScroll: true` to avoid double-scrolls).
+  - Animate inline errors smoothly via `Field`'s `.field-error-collapse` rule and preserve typed input on server rejection.

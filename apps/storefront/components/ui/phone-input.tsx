@@ -13,14 +13,17 @@ export type PhoneInputProps = Omit<ComponentProps<'input'>, 'type'> & {
 };
 
 export function PhoneInput({
+  autoComplete = 'tel-national',
   className,
-  defaultValue = '1755-890123',
+  defaultValue,
   disabled = false,
+  enterKeyHint = 'next',
   helperText = 'RedX & SteadFast riders will confirm via this number.',
   id = 'phone-input',
-  isVerified = true,
+  isVerified = false,
   label = 'Courier Contact Number',
   requiredBadge = 'OTP Delivery',
+  value,
   ...props
 }: PhoneInputProps) {
   return (
@@ -39,12 +42,12 @@ export function PhoneInput({
 
       <div
         className={cx(
-          'flex items-center rounded-xl bg-surface-container-low p-1 shadow-inner transition-[box-shadow,border-color]',
-          'focus-within:ring-2 focus-within:ring-primary/20',
-          disabled && 'opacity-60',
+          'flex min-h-12 items-center rounded-xl border border-border bg-surface-container-lowest p-1 transition-[box-shadow,border-color] duration-150',
+          'hover:border-border-strong focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15',
+          disabled && 'cursor-not-allowed bg-surface-container-low opacity-65',
         )}
       >
-        <div className="flex items-center gap-1 rounded-lg bg-surface-container-lowest px-2.5 py-1.5 font-headline-sm text-[13px] font-bold text-on-surface shadow-xs select-none">
+        <div className="flex min-h-10 shrink-0 items-center gap-1 rounded-lg bg-surface-container-low px-2.5 py-1.5 font-headline-sm text-caption font-bold text-on-surface select-none">
           <span aria-hidden="true" className="text-[14px]">
             🇧🇩
           </span>
@@ -52,17 +55,19 @@ export function PhoneInput({
         </div>
 
         <input
-          autoComplete="tel"
+          autoComplete={autoComplete}
           className={cx(
-            'w-full bg-transparent px-3 font-headline-sm text-headline-sm tracking-wider text-on-surface outline-hidden placeholder:text-outline',
+            'min-h-10 w-full min-w-0 bg-transparent px-3 text-base tracking-wide text-on-surface outline-hidden placeholder:text-on-surface-variant/55 tabular-nums',
             className,
           )}
-          defaultValue={defaultValue}
+          defaultValue={value === undefined ? defaultValue : undefined}
           disabled={disabled}
+          enterKeyHint={enterKeyHint}
           id={id}
           inputMode="tel"
           placeholder="1712-345678"
           type="tel"
+          value={value}
           {...props}
         />
 
@@ -78,7 +83,7 @@ export function PhoneInput({
       </div>
 
       {helperText && (
-        <span className="block text-body-sm text-[11px] text-on-surface-variant">
+        <span className="block text-caption text-on-surface-variant">
           {helperText}
         </span>
       )}

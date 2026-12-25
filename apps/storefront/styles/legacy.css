@@ -679,15 +679,22 @@ h3 {
   position: relative;
 }
 .review-sort-dropdown {
-  min-height: 2.25rem;
-  padding: 0.35rem 0.75rem;
-  font-size: 0.82rem;
+  min-height: 2.75rem;
+  padding: 0.45rem 0.75rem;
+  font-size: 1rem;
   font-weight: 600;
   background: #fff;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   color: var(--ink);
   cursor: pointer;
+}
+@media (min-width: 64rem) and (pointer: fine) {
+  .review-sort-dropdown {
+    min-height: 2.25rem;
+    padding: 0.35rem 0.75rem;
+    font-size: 0.82rem;
+  }
 }
 
 /* Reviews Cards Stream */
@@ -1398,11 +1405,12 @@ h3 {
   padding: 0.65rem 0.85rem;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  font-size: 0.92rem;
+  font-size: 1rem;
   background: #fff;
 }
 .form-input:focus {
-  border-color: var(--ink);
+  border-color: var(--color-primary, var(--ink));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary, var(--ink)) 14%, transparent);
   outline: none;
 }
 .form-textarea {
@@ -1411,13 +1419,20 @@ h3 {
   padding: 0.75rem 0.85rem;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  font-size: 0.92rem;
+  font-size: 1rem;
   background: #fff;
   resize: vertical;
 }
 .form-textarea:focus {
-  border-color: var(--ink);
+  border-color: var(--color-primary, var(--ink));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary, var(--ink)) 14%, transparent);
   outline: none;
+}
+@media (min-width: 64rem) and (pointer: fine) {
+  .form-input,
+  .form-textarea {
+    font-size: 0.92rem;
+  }
 }
 .field-help-text {
   margin: 0.35rem 0 0 0;

@@ -6,6 +6,7 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import type { ApiEnvelope, PublicOrderTrackingDto } from '@maevelle/contracts';
 import { TruckIcon, StorefrontIcon } from '@/components/ui/icons';
 import { type ConsignmentData, transformPublicTrackingToConsignment } from '../types';
+import { normalizeDigitsToAscii } from '@/lib/forms/mobile-form-utils';
 import { OrderTrackHeader } from './order-track-header';
 import { OrderTrackLookupCard } from './order-track-lookup-card';
 import { OrderTrackActiveConsignment } from './order-track-active-consignment';
@@ -31,7 +32,8 @@ export function OrderTrackView() {
     [],
   );
   const cleanOrderNumber = (val: string) => val.trim().replace(/^#/, '');
-  const cleanPhoneNumber = (val: string) => val.trim().replace(/[^0-9]/g, '');
+  const cleanPhoneNumber = (val: string) =>
+    normalizeDigitsToAscii(val).trim().replace(/[^0-9]/g, '');
 
   const performLookup = useCallback(async (num: string, ph: string) => {
     const currentGeneration = ++generation.current;

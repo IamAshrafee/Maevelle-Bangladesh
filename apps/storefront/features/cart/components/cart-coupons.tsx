@@ -15,6 +15,7 @@ import {
   showStorefrontToast,
 } from '@/components/ui/storefront-toast';
 import { formatMoney } from '@/lib/format/money';
+import { normalizePromoCodeInput } from '@/lib/forms/mobile-form-utils';
 import { cartStore } from '../browser-runtime';
 import { cartIssue, isTransientCartIssue } from '../errors';
 import type { CartView } from '../types';
@@ -88,8 +89,9 @@ export function CartCoupons({
   async function applyCoupon(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
-    const code = String(new FormData(form).get('couponCode') ?? '').trim();
+    const code = normalizePromoCodeInput(String(new FormData(form).get('couponCode') ?? ''));
     if (!code || busy) return;
+    if (inputRef.current) inputRef.current.value = code;
     rememberActionFocus();
     setFeedback(null);
     const endAnchoredScope = beginAnchoredErrorScope();
@@ -179,9 +181,11 @@ export function CartCoupons({
               name="couponCode"
               placeholder="Enter code"
               aria-describedby={feedback ? feedbackId : undefined}
-              className="min-h-11 min-w-0 flex-1 basis-32 rounded-full border border-border-subtle bg-surface-container-lowest px-4 text-base text-on-surface placeholder:text-on-surface-variant/70 transition-colors focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus sm:text-body-sm"
+              className="min-h-11 min-w-0 flex-1 basis-32 rounded-full border border-border-subtle bg-surface-container-lowest px-4 text-base text-on-surface placeholder:text-on-surface-variant/70 transition-colors focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus lg:text-body-sm pointer-coarse:text-base"
               autoComplete="off"
               autoCapitalize="characters"
+              autoCorrect="off"
+              enterKeyHint="go"
               spellCheck={false}
               minLength={2}
               maxLength={64}

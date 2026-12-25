@@ -10,8 +10,10 @@ import {
   DeliveryFields,
   focusFirstDeliveryError,
   validateDelivery,
+  validateDeliveryField,
   type DeliveryErrors,
 } from '@/features/checkout/components/delivery-fields';
+import { canonicalizeBdMobileForDisplay } from '@/lib/forms/mobile-form-utils';
 
 /** The same fields and validation serve explicit new-address and edit workflows. */
 export function AddressEditor({
@@ -45,7 +47,17 @@ export function AddressEditor({
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy || saveDisabled) return;
-    const next = validateDelivery(value);
+    const normalizedValue: ShopperAddressInput = {
+      ...value,
+      recipientName: value.recipientName.trim(),
+      mobile: canonicalizeBdMobileForDisplay(value.mobile),
+      addressLine1: value.addressLine1.trim(),
+      addressLine2: value.addressLine2?.trim() || null,
+      instructions: value.instructions?.trim() || null,
+      ...(typeof value.label === 'string' ? { label: value.label.trim() } : {}),
+    };
+    const next = validateDelivery(normalizedValue);
+    setValue(normalizedValue);
     setErrors(next);
     setMessage('');
     const count = Object.keys(next).length;
@@ -59,7 +71,7 @@ export function AddressEditor({
       return;
     }
     try {
-      const { isDefault, ...fields } = value;
+      const { isDefault, ...fields } = normalizedValue;
       await onSave(address || isDefault === undefined ? fields : { ...fields, isDefault });
       onClose();
     } catch (error) {
@@ -118,9 +130,23 @@ export function AddressEditor({
             setErrors(remaining);
             if (!Object.keys(remaining).length && message) setMessage('');
           }}
+          onFieldBlur={(field, nextValue) => {
+            const raw = nextValue[field];
+            if (typeof raw === 'string' && !raw.trim() && !errors[field]) return;
+            const error = validateDeliveryField(field, nextValue);
+            setErrors((prev) => {
+              if (!error && !prev[field]) return prev;
+              const updated = { ...prev };
+              if (error) updated[field] = error;
+              else delete updated[field];
+              return updated;
+            });
+          }}
         />
         <Field id={`${prefix}-label`} label="Address label" optional>
           <Input
+            autoCapitalize="words"
+            enterKeyHint="done"
             value={value.label ?? ''}
             maxLength={60}
             placeholder="Home, work…"

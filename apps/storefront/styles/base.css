@@ -65,6 +65,35 @@
   select,
   textarea {
     font-size: 1rem;
+    scroll-margin-top: 6.5rem;
+    scroll-margin-bottom: calc(
+      var(--storefront-bottom-clearance, 0px) + var(--storefront-keyboard-offset, 0px) + 2rem
+    );
+  }
+
+  /* Match OS browser autofill cleanly to Maevelle porcelain & espresso tokens. */
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  input:-webkit-autofill:active,
+  textarea:-webkit-autofill,
+  textarea:-webkit-autofill:hover,
+  textarea:-webkit-autofill:focus,
+  select:-webkit-autofill,
+  select:-webkit-autofill:hover,
+  select:-webkit-autofill:focus {
+    -webkit-box-shadow: 0 0 0 1000px var(--color-surface-container-lowest) inset;
+    -webkit-text-fill-color: var(--color-on-surface);
+    caret-color: var(--color-on-surface);
+    transition: background-color 5000s ease-in-out 0s;
+  }
+
+  input:autofill,
+  textarea:autofill,
+  select:autofill {
+    box-shadow: 0 0 0 1000px var(--color-surface-container-lowest) inset;
+    color: var(--color-on-surface);
+    caret-color: var(--color-on-surface);
   }
 
   button,
@@ -198,4 +227,37 @@
 
 .checkout-collapse > div {
   overflow: hidden;
+}
+
+.field-error-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 160ms ease-out;
+}
+
+.field-error-collapse[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.field-error-collapse > div {
+  overflow: hidden;
+}
+
+/* Yield fixed mobile bottom chrome while soft keyboard is active (CSS-first for zero frame lag). */
+@media (max-width: 63.999rem) {
+  html[data-keyboard-open='true'] [data-storefront-bottom-controls] {
+    opacity: 0;
+    transform: translateY(1rem);
+    pointer-events: none;
+  }
+}
+
+[data-storefront-bottom-controls] {
+  transition:
+    opacity 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }

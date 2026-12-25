@@ -20,6 +20,13 @@ import {
   type DeliveryErrors,
 } from './delivery-fields';
 import { CheckoutStepFooter } from './checkout-step-footer';
+import {
+  advanceFocusOnEnter,
+  canonicalizeBdMobileForDisplay,
+  isValidOptionalEmail,
+  normalizeEmailInput,
+  scrollToFirstInvalidField,
+} from '@/lib/forms/mobile-form-utils';
 
 export function CheckoutStepAccount({
   isSignedIn,
@@ -46,22 +53,70 @@ export function CheckoutStepAccount({
   const [mode, setMode] = useState<'guest' | 'signin'>('guest');
   const [errors, setErrors] = useState<DeliveryErrors & { email?: string }>({});
 
+  function handleFieldBlur(field: 'recipientName' | 'mobile' | 'email', nextValue?: CheckoutDeliveryInput) {
+    const current = nextValue ?? value;
+    if (field === 'email') {
+      const trimmed = normalizeEmailInput(email);
+      if (trimmed !== email) onEmailChange(trimmed);
+      if (!isValidOptionalEmail(trimmed)) {
+        setErrors((prev) => ({
+          ...prev,
+          email: 'Enter a valid email address or leave this field empty.',
+        }));
+      } else if (errors.email) {
+        setErrors((prev) => {
+          const next = { ...prev };
+          delete next.email;
+          return next;
+        });
+      }
+      return;
+    }
+
+    // Calm validate-on-blur: only show errors for fields the shopper interacted with.
+    const rawText = current[field];
+    if (!rawText.trim() && !errors[field]) return;
+    const contactError = validateContactFields(current)[field];
+    setErrors((prev) => {
+      if (!contactError && !prev[field]) return prev;
+      const next = { ...prev };
+      if (contactError) next[field] = contactError;
+      else delete next[field];
+      return next;
+    });
+  }
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (disabled) return;
-    const nextErrors: DeliveryErrors & { email?: string } = validateContactFields(value);
-    const trimmedEmail = email.trim();
-    if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+    const cleanedValue = {
+      ...value,
+      recipientName: value.recipientName.trim(),
+      mobile: canonicalizeBdMobileForDisplay(value.mobile),
+    };
+    const trimmedEmail = normalizeEmailInput(email);
+    if (
+      cleanedValue.recipientName !== value.recipientName ||
+      cleanedValue.mobile !== value.mobile
+    ) {
+      onChange(cleanedValue);
+    }
+    if (trimmedEmail !== email) {
+      onEmailChange(trimmedEmail);
+    }
+    const nextErrors: DeliveryErrors & { email?: string } = validateContactFields(cleanedValue);
+    if (!isValidOptionalEmail(trimmedEmail)) {
       nextErrors.email = 'Enter a valid email address or leave this field empty.';
     }
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) {
-      const targetId = nextErrors.recipientName
-        ? 'checkout-step-name'
-        : nextErrors.mobile
-          ? 'checkout-step-mobile'
-          : 'checkout-step-email';
-      document.getElementById(targetId)?.focus();
+      requestAnimationFrame(() =>
+        scrollToFirstInvalidField([
+          nextErrors.recipientName ? 'checkout-step-name' : null,
+          nextErrors.mobile ? 'checkout-step-mobile' : null,
+          nextErrors.email ? 'checkout-step-email' : null,
+        ]),
+      );
       return;
     }
     onContinue();
@@ -213,15 +268,23 @@ export function CheckoutStepAccount({
                 sizeVariant="lg"
                 maxLength={120}
                 enterKeyHint="next"
+                autoCapitalize="words"
                 autoComplete="shipping name"
                 placeholder="Your full name"
                 value={value.recipientName}
-                className="scroll-mb-28"
                 onChange={(event) => {
                   const next = { ...value, recipientName: event.target.value };
                   setErrors(clearChangedDeliveryErrors(value, next, errors));
                   onChange(next);
                 }}
+                onBlur={() => {
+                  const trimmed = value.recipientName.trim();
+                  const next =
+                    trimmed !== value.recipientName ? { ...value, recipientName: trimmed } : value;
+                  if (next !== value) onChange(next);
+                  handleFieldBlur('recipientName', next);
+                }}
+                onKeyDown={(event) => advanceFocusOnEnter(event, 'checkout-step-mobile')}
                 aria-required="true"
               />
             </Field>
@@ -239,15 +302,33 @@ export function CheckoutStepAccount({
                 inputMode="tel"
                 sizeVariant="lg"
                 maxLength={40}
-                enterKeyHint="next"
+                enterKeyHint={isSignedIn ? 'done' : 'next'}
                 autoComplete="shipping tel"
                 placeholder="01712345678"
                 value={value.mobile}
-                className="scroll-mb-28"
                 onChange={(event) => {
                   const next = { ...value, mobile: event.target.value };
-                  setErrors(clearChangedDeliveryErrors(value, next, errors));
+                  if (errors.mobile && !validateContactFields(next).mobile) {
+                    setErrors((prev) => {
+                      const updated = { ...prev };
+                      delete updated.mobile;
+                      return updated;
+                    });
+                  } else if (errors.mobile) {
+                    setErrors(clearChangedDeliveryErrors(value, next, errors));
+                  }
                   onChange(next);
+                }}
+                onBlur={() => {
+                  const formatted = canonicalizeBdMobileForDisplay(value.mobile);
+                  const next = formatted !== value.mobile ? { ...value, mobile: formatted } : value;
+                  if (next !== value) onChange(next);
+                  handleFieldBlur('mobile', next);
+                }}
+                onKeyDown={(event) => {
+                  if (!isSignedIn) {
+                    advanceFocusOnEnter(event, 'checkout-step-email');
+                  }
                 }}
                 aria-required="true"
               />
@@ -268,13 +349,16 @@ export function CheckoutStepAccount({
                   sizeVariant="lg"
                   maxLength={160}
                   enterKeyHint="done"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   autoComplete="email"
                   placeholder="you@example.com"
                   value={email}
-                  className="scroll-mb-28"
                   onChange={(event) => {
-                    onEmailChange(event.target.value);
-                    if (errors.email) {
+                    const nextEmail = event.target.value;
+                    onEmailChange(nextEmail);
+                    if (errors.email && isValidOptionalEmail(nextEmail)) {
                       setErrors((prev) => {
                         const next = { ...prev };
                         delete next.email;
@@ -282,6 +366,7 @@ export function CheckoutStepAccount({
                       });
                     }
                   }}
+                  onBlur={() => handleFieldBlur('email')}
                 />
               </Field>
             )}

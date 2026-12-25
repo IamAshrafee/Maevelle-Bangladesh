@@ -271,6 +271,8 @@ export function ReviewForm({
         <input
           id="review-title-input"
           type="text"
+          autoCapitalize="sentences"
+          enterKeyHint="next"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="e.g. Beautiful fabric and perfect fit"
@@ -292,6 +294,7 @@ export function ReviewForm({
         </div>
         <textarea
           id="review-body-input"
+          autoCapitalize="sentences"
           value={body}
           onChange={(e) => setBody(e.target.value)}
           placeholder="What did you like or dislike about this product? How did the size and material feel in real life?"
@@ -322,6 +325,9 @@ export function ReviewForm({
         <input
           id="review-author-input"
           type="text"
+          autoCapitalize="words"
+          autoComplete="nickname"
+          enterKeyHint="done"
           value={displayName}
           onChange={(e) => setDisplayName(e.target.value)}
           placeholder="e.g. Nusrat J."

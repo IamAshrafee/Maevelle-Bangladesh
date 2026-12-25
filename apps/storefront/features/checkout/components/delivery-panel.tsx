@@ -23,16 +23,11 @@ import {
   DeliveryFields,
   focusFirstDeliveryError,
   validateDelivery,
+  validateDeliveryField,
   type DeliveryErrors,
 } from './delivery-fields';
 import { CheckoutStepFooter } from './checkout-step-footer';
-
-function canonicalMobile(value: string): string {
-  const compact = value.replace(/[\s()-]/g, '');
-  if (/^01\d{9}$/.test(compact)) return `+880${compact.slice(1)}`;
-  if (/^8801\d{9}$/.test(compact)) return `+${compact}`;
-  return compact;
-}
+import { canonicalizeBdMobileE164, canonicalizeBdMobileForDisplay } from '@/lib/forms/mobile-form-utils';
 
 function sameDeliveryDetails(
   a: CheckoutDeliveryInput,
@@ -40,7 +35,7 @@ function sameDeliveryDetails(
 ): boolean {
   return (
     a.recipientName.trim() === b.recipientName.trim() &&
-    canonicalMobile(a.mobile) === canonicalMobile(b.mobile) &&
+    canonicalizeBdMobileE164(a.mobile) === canonicalizeBdMobileE164(b.mobile) &&
     (a.email ?? '').trim().toLowerCase() === (b.email ?? '').trim().toLowerCase() &&
     a.geographyNodeId === b.geographyNodeId &&
     a.addressLine1.trim() === b.addressLine1.trim() &&
@@ -205,7 +200,16 @@ export function DeliveryPanel({
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (locked) return;
-    const next = validateDelivery(value);
+    const normalizedValue: CheckoutDeliveryInput = {
+      ...value,
+      recipientName: value.recipientName.trim(),
+      mobile: canonicalizeBdMobileForDisplay(value.mobile),
+      addressLine1: value.addressLine1.trim(),
+      addressLine2: value.addressLine2?.trim() || null,
+      instructions: value.instructions?.trim() || null,
+    };
+    const next = validateDelivery(normalizedValue);
+    setValue(normalizedValue);
     setErrors(next);
     const count = Object.keys(next).length;
     if (count) {
@@ -225,7 +229,7 @@ export function DeliveryPanel({
       stepMode &&
       isSavedAndEligible &&
       confirmed?.delivery &&
-      sameDeliveryDetails(value, confirmed.delivery)
+      sameDeliveryDetails(normalizedValue, confirmed.delivery)
     ) {
       clearDraft();
       setDirty(false);
@@ -235,7 +239,7 @@ export function DeliveryPanel({
       return;
     }
     await action(async () => {
-      await actions.save(value);
+      await actions.save(normalizedValue);
       clearDraft();
       setDirty(false);
       setExpanded(false);
@@ -564,6 +568,18 @@ export function DeliveryPanel({
               reviewActions.deliveryEditing(true);
               setErrors(remaining);
               if (!Object.keys(remaining).length && localMessage) setLocalMessage('');
+            }}
+            onFieldBlur={(field, nextValue) => {
+              const raw = nextValue[field];
+              if (typeof raw === 'string' && !raw.trim() && !errors[field]) return;
+              const error = validateDeliveryField(field, nextValue);
+              setErrors((prev) => {
+                if (!error && !prev[field]) return prev;
+                const updated = { ...prev };
+                if (error) updated[field] = error;
+                else delete updated[field];
+                return updated;
+              });
             }}
           />
           {stepMode ? (

@@ -294,7 +294,7 @@ export function StorefrontToastViewport() {
     <div
       aria-atomic="true"
       aria-live={isDanger ? 'assertive' : 'polite'}
-      className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--storefront-bottom-clearance,calc(env(safe-area-inset-bottom,0px)+5.25rem))+0.625rem)] z-[60] flex justify-center px-4 lg:bottom-6"
+      className="pointer-events-none fixed inset-x-0 bottom-[calc(max(var(--storefront-bottom-clearance,calc(env(safe-area-inset-bottom,0px)+5.25rem)),var(--storefront-keyboard-offset,0px))+0.625rem)] z-[60] flex justify-center px-4 lg:bottom-6"
       role={isDanger ? 'alert' : 'status'}
     >
       <AnimatePresence initial={false} mode="popLayout">
