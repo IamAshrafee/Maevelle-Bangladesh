@@ -4,7 +4,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { EMPTY_CART_SNAPSHOT } from '../types';
 
 const snapshot = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
+const wishlistSummary = vi.hoisted(() => ({ count: 0, mode: 'guest' as string }));
 vi.mock('../use-cart', () => ({ useCartSnapshot: () => snapshot.current }));
+vi.mock('@/features/wishlist/use-wishlist', () => ({
+  useWishlistSummary: () => wishlistSummary,
+}));
 vi.mock('../use-cart-observation', () => ({ useCartObservation: () => undefined }));
 vi.mock('../browser-runtime', () => ({ cartStore: { refresh: vi.fn(), reconcile: vi.fn() } }));
 vi.mock('./cart-clear-action', () => ({ CartClearAction: () => <button>Clear bag</button> }));
@@ -28,10 +32,22 @@ describe('full bag mobile states', () => {
   });
 
   it('offers Shop All for a confirmed empty bag', () => {
+    wishlistSummary.count = 0;
     snapshot.current = { ...EMPTY_CART_SNAPSHOT, mode: 'empty' };
     const html = renderToStaticMarkup(<CartPageView />);
     expect(html).toContain('Your bag is empty.');
     expect(html).toContain('href="/shop"');
+    expect(html).not.toContain('saved in Wishlist');
+  });
+
+  it('bridges an empty bag to saved Wishlist items when available', () => {
+    wishlistSummary.count = 3;
+    wishlistSummary.mode = 'guest';
+    snapshot.current = { ...EMPTY_CART_SNAPSHOT, mode: 'empty' };
+    const html = renderToStaticMarkup(<CartPageView />);
+    expect(html).toContain('View 3 saved in Wishlist');
+    expect(html).toContain('href="/wishlist"');
+    wishlistSummary.count = 0;
   });
 
   it('offers recovery without claiming an unavailable bag is empty', () => {

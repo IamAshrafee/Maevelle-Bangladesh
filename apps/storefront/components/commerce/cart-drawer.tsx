@@ -2,6 +2,10 @@
 
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState } from 'react';
+import {
+  AnimatePresence,
+  AnimatedListRow,
+} from '@/components/motion/storefront-motion';
 import { usePendingFlightCount } from '@/components/commerce/fly-to-target';
 import { ActivityBar } from '@/components/ui/activity-bar';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
@@ -9,7 +13,8 @@ import {
   SHEET_EXIT_DURATION_MS,
   SHEET_REDUCED_MOTION_EXIT_MS,
 } from '@/components/ui/sheet-physics';
-import { ShoppingBagIcon } from '@/components/ui/icons';
+import { HeartIcon, ShoppingBagIcon } from '@/components/ui/icons';
+import { useWishlistSummary } from '@/features/wishlist/use-wishlist';
 import { cartStore } from '@/features/cart/browser-runtime';
 import { cartCheckoutBlocker, firstProblemLineIndex } from '@/features/cart/checkout-readiness';
 import {
@@ -97,6 +102,9 @@ function BagDrawerView({
   };
 
   const snapshot = useCartSnapshot();
+  const { count: wishlistCount, mode: wishlistMode } = useWishlistSummary();
+  const showWishlistBridge =
+    wishlistCount > 0 && wishlistMode !== 'resolving' && wishlistMode !== 'expired';
   const cart = snapshot.confirmed;
   const rawCount = confirmedCartCount(snapshot);
   const count = rawCount === null ? null : Math.max(0, rawCount - pendingBagArrivals);
@@ -186,20 +194,23 @@ function BagDrawerView({
         {cart?.lines.length ? (
           <div className="space-y-3 pb-4" key={cart.ownerContext}>
             <div className="divide-y divide-border-subtle">
-              {cart.lines.map((line, index) => (
-                <CartLine
-                  busy={busy}
-                  cart={cart}
-                  confirmationPlacement="bottom-sheet"
-                  eagerImage={index < 2}
-                  fallbackFocusId={feedbackId}
-                  focusId={`${linePrefix}-line-${index}`}
-                  key={line.id}
-                  layout="sheet"
-                  line={line}
-                  onNavigate={close}
-                />
-              ))}
+              <AnimatePresence initial={false}>
+                {cart.lines.map((line, index) => (
+                  <AnimatedListRow key={line.id}>
+                    <CartLine
+                      busy={busy}
+                      cart={cart}
+                      confirmationPlacement="bottom-sheet"
+                      eagerImage={index < 2}
+                      fallbackFocusId={feedbackId}
+                      focusId={`${linePrefix}-line-${index}`}
+                      layout="sheet"
+                      line={line}
+                      onNavigate={close}
+                    />
+                  </AnimatedListRow>
+                ))}
+              </AnimatePresence>
             </div>
 
             <CartDrawerSummary
@@ -243,6 +254,18 @@ function BagDrawerView({
                 >
                   Explore all pieces
                 </Link>
+                {showWishlistBridge ? (
+                  <Link
+                    className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full bg-surface-container-low px-4 text-label-md font-semibold text-on-surface press-chip hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                    href="/wishlist"
+                    onNavigate={close}
+                  >
+                    <HeartIcon aria-hidden="true" className="text-primary" size={14} />
+                    <span className="tabular-nums">
+                      View {wishlistCount} saved in Wishlist
+                    </span>
+                  </Link>
+                ) : null}
                 <Link className={catalogQuietLinkStyle} href="/categories" onNavigate={close}>
                   Browse categories
                 </Link>

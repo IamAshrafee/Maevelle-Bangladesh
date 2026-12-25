@@ -8,7 +8,10 @@ import {
   flyDotToTarget,
   notifyBagAdded,
 } from '@/components/commerce/fly-to-target';
-import { showStorefrontToast } from '@/components/ui/storefront-toast';
+import {
+  ACTION_TOAST_DURATION_MS,
+  showStorefrontToast,
+} from '@/components/ui/storefront-toast';
 import { Container } from '@/components/layout/container';
 import { StatePageCard } from '@/components/layout/state-page-card';
 import { Button } from '@/components/ui/button';
@@ -213,16 +216,55 @@ function WishlistPageContent({
 
   useEffect(() => {
     if (!toastMessage) return;
-    showStorefrontToast({
-      message: toastMessage,
-      icon: recentlyRemoved ? 'heart-outline' : 'heart',
-      ...(recentlyRemoved
-        ? {
-            action: { label: 'Undo', onClick: () => void undoRemove() },
-            durationMs: 4500,
+    const removedEntry = recentlyRemoved;
+    const isRemoval = Boolean(removedEntry && toastMessage.startsWith('Removed '));
+    const presentUndoToast = () => {
+      if (!removedEntry) return;
+      const runUndo = async () => {
+        try {
+          const restored = await undoRemove(removedEntry);
+          if (!restored && wishlistStore.getSnapshot().ownerGeneration === removedEntry.ownerGeneration) {
+            showStorefrontToast({
+              message: 'This piece is no longer available.',
+              icon: 'alert',
+              tone: 'danger',
+              durationMs: ACTION_TOAST_DURATION_MS,
+            });
           }
-        : {}),
-    });
+        } catch {
+          showStorefrontToast({
+            message: `Couldn't restore “${removedEntry.item.title}”.`,
+            icon: 'alert',
+            tone: 'danger',
+            durationMs: ACTION_TOAST_DURATION_MS,
+            action: {
+              label: 'Retry',
+              ariaLabel: `Retry restoring ${removedEntry.item.title}`,
+              onClick: runUndo,
+            },
+          });
+        }
+      };
+      showStorefrontToast({
+        message: toastMessage,
+        icon: 'heart-outline',
+        durationMs: ACTION_TOAST_DURATION_MS,
+        action: {
+          label: 'Undo',
+          ariaLabel: `Undo removing ${removedEntry.item.title}`,
+          onClick: runUndo,
+        },
+      });
+    };
+
+    if (isRemoval) {
+      presentUndoToast();
+    } else {
+      showStorefrontToast({
+        message: toastMessage,
+        icon: 'heart',
+      });
+    }
     clearToast();
   }, [clearToast, recentlyRemoved, toastMessage, undoRemove]);
 

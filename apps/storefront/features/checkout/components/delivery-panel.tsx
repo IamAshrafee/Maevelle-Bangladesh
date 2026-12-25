@@ -2,6 +2,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { checkoutDeliveryAreas, type CheckoutDeliveryInput } from '@maevelle/contracts';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  checkoutDeliveryDraftKey,
+  clearCheckoutDeliveryDraft,
+  createDebouncedDraftWriter,
+  readCheckoutDeliveryDraft,
+} from '../delivery-draft';
 import { getCheckoutDeliveryRates } from '../delivery-api';
 import { ActivityBar } from '@/components/ui/activity-bar';
 import { Button } from '@/components/ui/button';
@@ -49,50 +55,6 @@ function deliveryAreaLabel(geographyNodeId: string): string {
   return 'Delivery area saved';
 }
 
-function draftCacheKey(partition: string | null, draftId: string | undefined): string | null {
-  if (!draftId) return null;
-  return `maevelle:checkout-delivery-draft:${partition ?? 'guest'}:${draftId}`;
-}
-
-function readCachedDelivery(key: string | null): CheckoutDeliveryInput | null {
-  if (!key || typeof window === 'undefined') return null;
-  try {
-    const raw = window.sessionStorage.getItem(key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<CheckoutDeliveryInput>;
-    if (!parsed || typeof parsed !== 'object') return null;
-    return {
-      recipientName: typeof parsed.recipientName === 'string' ? parsed.recipientName : '',
-      mobile: typeof parsed.mobile === 'string' ? parsed.mobile : '',
-      email: typeof parsed.email === 'string' ? parsed.email : null,
-      geographyNodeId: typeof parsed.geographyNodeId === 'string' ? parsed.geographyNodeId : '',
-      addressLine1: typeof parsed.addressLine1 === 'string' ? parsed.addressLine1 : '',
-      addressLine2: typeof parsed.addressLine2 === 'string' ? parsed.addressLine2 : null,
-      instructions: typeof parsed.instructions === 'string' ? parsed.instructions : null,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function writeCachedDelivery(key: string | null, value: CheckoutDeliveryInput) {
-  if (!key || typeof window === 'undefined') return;
-  try {
-    window.sessionStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Ignore storage quota or private-mode restrictions.
-  }
-}
-
-function clearCachedDelivery(key: string | null) {
-  if (!key || typeof window === 'undefined') return;
-  try {
-    window.sessionStorage.removeItem(key);
-  } catch {
-    // Ignore storage restrictions.
-  }
-}
-
 export function DeliveryPanel({
   review,
   clock,
@@ -123,15 +85,38 @@ export function DeliveryPanel({
   const projection = review.delivery,
     confirmed = projection.confirmed,
     actions = reviewActions.delivery();
-  const cacheKey = draftCacheKey(review.partition, review.draft?.id);
+  const cacheKey = checkoutDeliveryDraftKey(review.partition, review.draft?.id);
+  const draftWriterRef = useRef<ReturnType<typeof createDebouncedDraftWriter> | null>(null);
+  if (!draftWriterRef.current) {
+    draftWriterRef.current = createDebouncedDraftWriter();
+  }
   const [internalValue, setInternalValue] = useState<CheckoutDeliveryInput>(() => {
-    const cached = readCachedDelivery(cacheKey);
+    const cached = readCheckoutDeliveryDraft(cacheKey);
     return cached ?? blankDelivery;
   }),
-    [dirty, setDirty] = useState(() => Boolean(readCachedDelivery(cacheKey))),
+    [dirty, setDirty] = useState(() => Boolean(readCheckoutDeliveryDraft(cacheKey))),
     [expanded, setExpanded] = useState(stepMode),
     [errors, setErrors] = useState<DeliveryErrors>({}),
     [localMessage, setLocalMessage] = useState('');
+
+  const clearDraft = () => {
+    draftWriterRef.current?.cancel();
+    clearCheckoutDeliveryDraft(cacheKey);
+  };
+
+  useEffect(() => {
+    const flush = () => draftWriterRef.current?.flush();
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+      flush();
+    };
+  }, []);
   const value = controlledValue ?? internalValue;
   const setValue = (next: CheckoutDeliveryInput) => {
     setInternalValue(next);
@@ -199,7 +184,7 @@ export function DeliveryPanel({
     if (!dirty && confirmed) setValue(confirmed.delivery ?? blankDelivery);
   }, [stepMode, confirmed, dirty]);
   function resetFromServer() {
-    clearCachedDelivery(cacheKey);
+    clearDraft();
     setDirty(false);
     setExpanded(false);
     reviewActions.deliveryEditing(false);
@@ -242,7 +227,7 @@ export function DeliveryPanel({
       confirmed?.delivery &&
       sameDeliveryDetails(value, confirmed.delivery)
     ) {
-      clearCachedDelivery(cacheKey);
+      clearDraft();
       setDirty(false);
       setExpanded(false);
       reviewActions.deliveryEditing(false);
@@ -251,7 +236,7 @@ export function DeliveryPanel({
     }
     await action(async () => {
       await actions.save(value);
-      clearCachedDelivery(cacheKey);
+      clearDraft();
       setDirty(false);
       setExpanded(false);
       reviewActions.deliveryEditing(false);
@@ -388,7 +373,7 @@ export function DeliveryPanel({
                 const kind = projection.pending?.kind;
                 await actions.retry();
                 if (kind === 'delivery') {
-                  clearCachedDelivery(cacheKey);
+                  clearDraft();
                   setDirty(false);
                   setExpanded(false);
                   reviewActions.deliveryEditing(false);
@@ -531,7 +516,7 @@ export function DeliveryPanel({
           busy={locked}
           actions={actions}
           onSelected={() => {
-            clearCachedDelivery(cacheKey);
+            clearDraft();
             setDirty(false);
             setExpanded(false);
             reviewActions.deliveryEditing(false);
@@ -573,7 +558,7 @@ export function DeliveryPanel({
             disabled={busy || pending || expired}
             onChange={(next) => {
               const remaining = clearChangedDeliveryErrors(value, next, errors);
-              writeCachedDelivery(cacheKey, next);
+              draftWriterRef.current?.schedule(cacheKey, next);
               setValue(next);
               setDirty(true);
               reviewActions.deliveryEditing(true);

@@ -1,6 +1,10 @@
 'use client';
 
 import Link from 'next/link';
+import {
+  AnimatePresence,
+  AnimatedListRow,
+} from '@/components/motion/storefront-motion';
 import { Container } from '@/components/layout/container';
 import { Button } from '@/components/ui/button';
 import { HeartIcon, ShareIcon } from '@/components/ui/icons';
@@ -100,21 +104,32 @@ export function WishlistMobileView(props: WishlistViewProps & { inDrawer?: boole
             ) : null}
 
             <div className="flex flex-col gap-2.5">
-              {items.map((item) => (
-                <WishlistItemCard
-                  item={item}
-                  key={item.entry.id}
-                  onNavigate={onNavigate}
-                  onRemove={onRemove}
-                  pending={pendingIds.includes(item.entry.id)}
-                  variant="sheet"
-                />
-              ))}
+              <AnimatePresence initial={false}>
+                {items.map((item) => (
+                  <AnimatedListRow key={item.entry.id}>
+                    <WishlistItemCard
+                      item={item}
+                      onNavigate={onNavigate}
+                      onRemove={onRemove}
+                      pending={pendingIds.includes(item.entry.id)}
+                      variant="sheet"
+                    />
+                  </AnimatedListRow>
+                ))}
+              </AnimatePresence>
               {items.length === 0 ? (
-                <div className="rounded-2xl bg-surface-container-low/75 p-5 text-center">
+                <div className="space-y-3 rounded-2xl bg-surface-container-low/75 p-5 text-center">
                   <p className="text-body-sm text-on-surface-variant">
-                    No pieces in this category. Choose All pieces to see your saved collection.
+                    No pieces in &ldquo;{activeCategory}&rdquo;.
                   </p>
+                  <Button
+                    className="rounded-full"
+                    onClick={() => onCategoryChange('all')}
+                    size="sm"
+                    variant="outline"
+                  >
+                    Show all saved pieces
+                  </Button>
                 </div>
               ) : null}
             </div>
@@ -222,21 +237,32 @@ export function WishlistMobileView(props: WishlistViewProps & { inDrawer?: boole
           )}
 
           <div className="flex flex-col gap-3">
-            {items.map((item) => (
-              <WishlistItemCard
-                bagActions={bagActions?.(item)}
-                item={item}
-                key={item.entry.id}
-                onNavigate={onNavigate}
-                onRemove={onRemove}
-                pending={pendingIds.includes(item.entry.id)}
-              />
-            ))}
+            <AnimatePresence initial={false}>
+              {items.map((item) => (
+                <AnimatedListRow key={item.entry.id}>
+                  <WishlistItemCard
+                    bagActions={bagActions?.(item)}
+                    item={item}
+                    onNavigate={onNavigate}
+                    onRemove={onRemove}
+                    pending={pendingIds.includes(item.entry.id)}
+                  />
+                </AnimatedListRow>
+              ))}
+            </AnimatePresence>
             {items.length === 0 ? (
-              <div className="rounded-2xl bg-surface-container-low/75 p-6 text-center">
+              <div className="space-y-3 rounded-2xl bg-surface-container-low/75 p-6 text-center">
                 <p className="text-body-sm text-on-surface-variant">
-                  No pieces in this category. Choose All pieces to see your saved collection.
+                  No pieces in &ldquo;{activeCategory}&rdquo;.
                 </p>
+                <Button
+                  className="rounded-full"
+                  onClick={() => onCategoryChange('all')}
+                  size="sm"
+                  variant="outline"
+                >
+                  Show all saved pieces
+                </Button>
               </div>
             ) : null}
           </div>

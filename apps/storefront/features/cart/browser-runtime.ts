@@ -1,5 +1,6 @@
 'use client';
 
+import { clearAllCheckoutDeliveryDrafts } from '@/features/checkout/delivery-draft';
 import { announceShopperTransition } from '@/lib/auth/shopper-transitions';
 import { shopperAuthRequest } from '@/lib/auth/shopper-auth-request';
 
@@ -473,6 +474,7 @@ export const cartStore = {
       await shopperAuthRequest('sign-out', {}).catch(() => undefined);
       signedOut = (await resolveCartShopper(AbortSignal.timeout(5000))) === null;
       if (!signedOut) throw new Error('Sign-out could not be confirmed. Try again.');
+      clearAllCheckoutDeliveryDrafts();
     } finally {
       cartStore.ownerTransition('settled', signedOut);
     }

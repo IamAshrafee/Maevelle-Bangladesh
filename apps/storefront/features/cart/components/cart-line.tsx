@@ -6,9 +6,11 @@ import { beginAnchoredErrorScope, showButtonBubble } from '@/components/commerce
 import { QuantityStepper } from '@/components/commerce/quantity-stepper';
 import { Button } from '@/components/ui/button';
 import { cx } from '@/components/ui/classnames';
-import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { HeartIcon, ShoppingBagIcon } from '@/components/ui/icons';
-import { showStorefrontToast } from '@/components/ui/storefront-toast';
+import {
+  ACTION_TOAST_DURATION_MS,
+  showStorefrontToast,
+} from '@/components/ui/storefront-toast';
 import { toggleWishlistItem, useWishlistItemState } from '@/features/wishlist/use-wishlist';
 import { formatMoney, wholeQuantity } from '@/lib/format/money';
 import { publicMediaPath } from '@/lib/media/url';
@@ -30,9 +32,7 @@ export function CartLine({
   line,
   busy,
   onNavigate,
-  fallbackFocusId,
   focusId,
-  confirmationPlacement = 'center',
   hasCartIssue = false,
   onReviewIssue,
   layout = 'default',
@@ -42,7 +42,7 @@ export function CartLine({
   line: CartView['lines'][number];
   busy: boolean;
   onNavigate?: () => void;
-  fallbackFocusId: string;
+  fallbackFocusId?: string;
   focusId?: string;
   confirmationPlacement?: 'center' | 'bottom-sheet';
   hasCartIssue?: boolean;
@@ -50,12 +50,86 @@ export function CartLine({
   layout?: 'default' | 'page' | 'sheet';
   eagerImage?: boolean;
 }) {
-  const [observedVersion, setObservedVersion] = useState<number | null>(null);
+  const [removing, setRemoving] = useState(false);
   const [actionFailed, setActionFailed] = useState(false);
   const [editorExpanded, setEditorExpanded] = useState(false);
   const stepperRef = useRef<HTMLDivElement>(null);
 
+  const issue = cart.commerceReview?.issues.find(
+    (item) => 'lineId' in item && item.lineId === line.id,
+  );
+  const suggestedQuantity =
+    issue && 'suggestedQuantity' in issue ? issue.suggestedQuantity : undefined;
+  const code = issue?.code ?? line.availability;
+  const quantity = wholeQuantity(line.quantity);
+  const options = line.options.map(({ name, value }) => `${name}: ${value}`).join(' · ');
+  const selection = options ? `${line.productTitle} (${options})` : line.productTitle;
+  const url = line.productHandle ? `/products/${encodeURIComponent(line.productHandle)}` : null;
+  const showVariantEditor = Boolean(url && (line.options.length > 0 || code !== 'AVAILABLE'));
+  const hasLineIssue = code !== 'AVAILABLE' && code !== 'EMPTY_CART';
+  const isPage = layout === 'page';
+  const isSheet = layout === 'sheet';
+
+  async function removeWithUndo() {
+    if (busy || removing) return;
+    setActionFailed(false);
+    setRemoving(true);
+    const snapshot = {
+      lineId: line.id,
+      variantId: line.variantId,
+      quantity: Math.max(1, quantity),
+      title: line.productTitle,
+      ownerContext: cart.ownerContext,
+      version: cart.version,
+    };
+    const endAnchoredScope = beginAnchoredErrorScope();
+    try {
+      await cartStore.removeItem(snapshot.lineId, {
+        ownerContext: snapshot.ownerContext,
+        version: snapshot.version,
+      });
+      showStorefrontToast({
+        message: `Removed “${snapshot.title}”`,
+        icon: 'bag',
+        durationMs: ACTION_TOAST_DURATION_MS,
+        action: {
+          label: 'Undo',
+          ariaLabel: `Undo removing ${snapshot.title}`,
+          onClick: async () => {
+            try {
+              await cartStore.addItem(snapshot.variantId, snapshot.quantity);
+            } catch (error) {
+              const parsed = cartIssue(error, Date.now(), true);
+              showStorefrontToast({
+                message: parsed.message,
+                icon: 'alert',
+                tone: 'danger',
+                durationMs: ACTION_TOAST_DURATION_MS,
+              });
+            }
+          },
+        },
+      });
+    } catch (error) {
+      setActionFailed(true);
+      const parsed = cartIssue(error, Date.now(), true);
+      showStorefrontToast({
+        message: parsed.message,
+        icon: 'alert',
+        tone: 'danger',
+        durationMs: ACTION_TOAST_DURATION_MS,
+      });
+    } finally {
+      setRemoving(false);
+      endAnchoredScope();
+    }
+  }
+
   async function updateQuantity(next: number) {
+    if (next <= 0) {
+      await removeWithUndo();
+      return;
+    }
     setActionFailed(false);
     const endAnchoredScope = beginAnchoredErrorScope();
     try {
@@ -73,21 +147,6 @@ export function CartLine({
       endAnchoredScope();
     }
   }
-
-  const changed = observedVersion !== null && observedVersion !== cart.version;
-  const issue = cart.commerceReview?.issues.find(
-    (item) => 'lineId' in item && item.lineId === line.id,
-  );
-  const suggestedQuantity =
-    issue && 'suggestedQuantity' in issue ? issue.suggestedQuantity : undefined;
-  const code = issue?.code ?? line.availability;
-  const quantity = wholeQuantity(line.quantity);
-  const options = line.options.map(({ name, value }) => `${name}: ${value}`).join(' · ');
-  const selection = options ? `${line.productTitle} (${options})` : line.productTitle;
-  const url = line.productHandle ? `/products/${encodeURIComponent(line.productHandle)}` : null;
-  const showVariantEditor = Boolean(url && (line.options.length > 0 || code !== 'AVAILABLE'));
-  const isPage = layout === 'page';
-  const isSheet = layout === 'sheet';
 
   const thumbnail = (
     <div
@@ -226,60 +285,34 @@ export function CartLine({
                 size={isSheet ? 'md' : 'lg'}
                 value={quantity}
                 variant="pill"
+                min={0}
                 max={code === 'AVAILABLE' ? 99 : quantity}
-                disabled={busy}
+                disabled={busy || removing}
                 onChange={(next) => void updateQuantity(next)}
               />
             </div>
           )}
         <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
-          {isPage && line.productId && line.productHandle && (
-            <CartLineWishlistAction line={line} productId={line.productId} />
+          {(isPage || hasLineIssue) && line.productId && line.productHandle && (
+            <CartLineWishlistAction
+              line={line}
+              productId={line.productId}
+              recoverLabel={hasLineIssue && !isPage ? 'Save for later' : undefined}
+            />
           )}
           <Button
             className="rounded-full text-on-surface-variant hover:text-danger"
             size="sm"
             variant="ghost"
             aria-label={`Remove ${selection} from bag`}
-            disabled={busy}
-            onClick={() => setObservedVersion(cart.version)}
+            disabled={busy || removing}
+            loading={removing}
+            loadingLabel="Removing"
+            onClick={() => void removeWithUndo()}
           >
             Remove
           </Button>
         </div>
-        <ConfirmDialog
-          open={observedVersion !== null}
-          onClose={() => setObservedVersion(null)}
-          title="Remove this item?"
-          confirmLabel="Remove item"
-          confirmDisabled={changed || busy}
-          fallbackFocusId={fallbackFocusId}
-          placement={confirmationPlacement}
-          onConfirm={async () => {
-            if (observedVersion !== null) {
-              setActionFailed(false);
-              try {
-                await cartStore.removeItem(line.id, {
-                  ownerContext: cart.ownerContext,
-                  version: observedVersion,
-                });
-              } catch (error) {
-                setActionFailed(true);
-                throw error;
-              }
-            }
-          }}
-        >
-          {changed ? (
-            <p role="status">
-              Your bag changed. Close this confirmation and review the item before removing it.
-            </p>
-          ) : (
-            <p>
-              Remove {selection} (quantity {quantity}) from your bag?
-            </p>
-          )}
-        </ConfirmDialog>
       </div>
 
       {isPage && (
@@ -338,9 +371,11 @@ export function CartLine({
 function CartLineWishlistAction({
   line,
   productId,
+  recoverLabel,
 }: {
   line: CartView['lines'][number];
   productId: string;
+  recoverLabel?: string | undefined;
 }) {
   const { saved, pending } = useWishlistItemState(productId);
   const isSaved = saved === true;
@@ -399,7 +434,7 @@ function CartLineWishlistAction({
       variant="ghost"
     >
       <HeartIcon aria-hidden="true" filled={isSaved} size={14} />
-      <span>{isSaved ? 'Saved' : 'Save'}</span>
+      <span>{isSaved ? 'Saved' : (recoverLabel ?? 'Save')}</span>
     </Button>
   );
 }

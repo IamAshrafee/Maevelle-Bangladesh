@@ -21,6 +21,7 @@ import {
   hasCatalogFilters,
   type CatalogQuery,
 } from '../search-params';
+import { CatalogClearFiltersButton } from './catalog-clear-filters-button';
 import { CatalogRetry } from './catalog-retry';
 import { CatalogToolbar } from './catalog-toolbar';
 import { CatalogPendingRegion, CatalogTransitionProvider } from './catalog-transition';
@@ -90,7 +91,12 @@ export function CatalogResults({
   const searchKey =
     search && applied.query ? createHash('sha256').update(applied.query).digest('base64url') : '';
   const filtered = hasCatalogFilters(query);
+  const currentHref = catalogHref(pathname, query);
   const clearHref = catalogHref(pathname, clearCatalogFilters(query));
+  const filterCount =
+    Number(Boolean(query.availability)) +
+    Number(Boolean(query.minimumPrice || query.maximumPrice)) +
+    (query.facet?.length ?? 0);
   const chipLabels = new Map<string, string>(
     result.facets.flatMap((facet) =>
       facet.options.map(
@@ -198,14 +204,13 @@ export function CatalogResults({
                 <CloseIcon aria-hidden="true" size={12} className="shrink-0" />
               </Link>
             ))}
-            <Link
-              href={clearHref}
-              className={catalogQuietLinkStyle}
-              prefetch={false}
-              scroll={false}
-            >
-              Clear all
-            </Link>
+            <CatalogClearFiltersButton
+              className={`${catalogQuietLinkStyle} cursor-pointer`}
+              clearHref={clearHref}
+              filterCount={filterCount}
+              label="Clear all"
+              previousHref={currentHref}
+            />
           </nav>
         )}
 
@@ -263,32 +268,44 @@ export function CatalogResults({
                   </Link>
                 ) : filtered ? (
                   <>
-                    <Link
-                      className={catalogPrimaryPillLinkStyle}
-                      href={clearHref}
-                      prefetch={false}
-                      scroll={false}
-                    >
-                      Clear filters
-                    </Link>
+                    <CatalogClearFiltersButton
+                      className={`${catalogPrimaryPillLinkStyle} cursor-pointer`}
+                      clearHref={clearHref}
+                      filterCount={filterCount}
+                      label="Clear filters"
+                      previousHref={currentHref}
+                    />
                     {applied.query && (
                       <Link
                         className={catalogQuietLinkStyle}
-                        href={`/search?q=${encodeURIComponent(applied.query)}`}
+                        href="/search"
                         prefetch={false}
                       >
-                        Reset all for “{applied.query}”
+                        Clear search
                       </Link>
                     )}
                   </>
                 ) : (
-                  <Link
-                    className={catalogPrimaryPillLinkStyle}
-                    href={pathname === '/shop' ? '/categories' : '/shop'}
-                    prefetch={false}
-                  >
-                    {pathname === '/shop' ? 'Browse categories' : 'All Pieces'}
-                  </Link>
+                  <>
+                    {applied.query && (
+                      <Link
+                        className={catalogPrimaryPillLinkStyle}
+                        href="/search"
+                        prefetch={false}
+                      >
+                        Clear search
+                      </Link>
+                    )}
+                    <Link
+                      className={
+                        applied.query ? catalogPillLinkStyle : catalogPrimaryPillLinkStyle
+                      }
+                      href={pathname === '/shop' ? '/categories' : '/shop'}
+                      prefetch={false}
+                    >
+                      {pathname === '/shop' ? 'Browse categories' : 'All Pieces'}
+                    </Link>
+                  </>
                 )}
               </div>
             </div>

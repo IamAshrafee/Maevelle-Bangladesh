@@ -22,6 +22,10 @@ import {
 } from '@/components/ui/icons';
 import { CommerceBadge } from '@/components/ui/badge';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import {
+  ACTION_TOAST_DURATION_MS,
+  showStorefrontToast,
+} from '@/components/ui/storefront-toast';
 import { Button } from '@/components/ui/button';
 import { CategoryPill, FilterChip } from '@/components/ui/chip';
 import { Field } from '@/components/ui/field';
@@ -124,9 +128,55 @@ export default function StorefrontDesignSystemPage() {
 
   return (
     <div className="relative min-h-screen bg-surface font-body-md text-on-surface antialiased pb-28">
-      <div className="p-4">
+      <div className="flex flex-wrap gap-2 p-4">
         <Button variant="outline" onClick={() => setConfirmOpen(true)}>
           Preview confirmation dialog
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() =>
+            showStorefrontToast({
+              message: 'Removed “Mulberry Silk Scarf”',
+              icon: 'bag',
+              durationMs: ACTION_TOAST_DURATION_MS,
+              action: {
+                label: 'Undo',
+                ariaLabel: 'Undo removing Mulberry Silk Scarf',
+                onClick: async () => {
+                  await new Promise((resolve) => setTimeout(resolve, 450));
+                  showStorefrontToast({
+                    message: 'Restored “Mulberry Silk Scarf”',
+                    icon: 'check',
+                  });
+                },
+              },
+            })
+          }
+        >
+          Preview Undo toast
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() =>
+            showStorefrontToast({
+              message: 'Couldn’t restore item. Please check your connection.',
+              icon: 'alert',
+              tone: 'danger',
+              durationMs: ACTION_TOAST_DURATION_MS,
+              action: {
+                label: 'Retry',
+                ariaLabel: 'Retry restoring item',
+                onClick: () => {
+                  showStorefrontToast({
+                    message: 'Restored successfully',
+                    icon: 'check',
+                  });
+                },
+              },
+            })
+          }
+        >
+          Preview Retry toast
         </Button>
       </div>
       <ConfirmDialog

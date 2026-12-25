@@ -22,6 +22,13 @@ import { openStorefrontChat } from '@/features/chat/page-context';
 import { cartStore } from '@/features/cart/browser-runtime';
 import { formatExactMoney } from '@/lib/format/exact-money';
 import { formatMoney } from '@/lib/format/money';
+import {
+  checkoutDeliveryDraftKey,
+  clearCheckoutDeliveryDraft,
+  clearPartitionCheckoutDeliveryDrafts,
+  createDebouncedDraftWriter,
+  readCheckoutDeliveryDraft,
+} from '../delivery-draft';
 import { getCheckoutDeliveryRates } from '../delivery-api';
 import { CheckoutEmptyState } from './checkout-empty-state';
 import { CheckoutRecoveryCard } from './checkout-recovery-card';
@@ -62,26 +69,7 @@ function readInitialContact(
   partition: string | null,
   draftId: string | undefined,
 ): CheckoutDeliveryInput {
-  if (!draftId || typeof window === 'undefined') return blankDelivery;
-  try {
-    const raw = window.sessionStorage.getItem(
-      `maevelle:checkout-delivery-draft:${partition ?? 'guest'}:${draftId}`,
-    );
-    if (!raw) return blankDelivery;
-    const parsed = JSON.parse(raw) as Partial<CheckoutDeliveryInput>;
-    if (!parsed || typeof parsed !== 'object') return blankDelivery;
-    return {
-      recipientName: typeof parsed.recipientName === 'string' ? parsed.recipientName : '',
-      mobile: typeof parsed.mobile === 'string' ? parsed.mobile : '',
-      email: typeof parsed.email === 'string' ? parsed.email : null,
-      geographyNodeId: typeof parsed.geographyNodeId === 'string' ? parsed.geographyNodeId : '',
-      addressLine1: typeof parsed.addressLine1 === 'string' ? parsed.addressLine1 : '',
-      addressLine2: typeof parsed.addressLine2 === 'string' ? parsed.addressLine2 : null,
-      instructions: typeof parsed.instructions === 'string' ? parsed.instructions : null,
-    };
-  } catch {
-    return blankDelivery;
-  }
+  return readCheckoutDeliveryDraft(checkoutDeliveryDraftKey(partition, draftId)) ?? blankDelivery;
 }
 
 function CheckoutTrustStrip({ methods }: { readonly methods: readonly string[] }) {
@@ -145,9 +133,28 @@ export function CheckoutReview() {
     stepDirection === 'back' ? 'checkout-step-back' : 'checkout-step-forward';
 
   const stepAnchorRef = useRef<HTMLDivElement>(null);
+  const draftWriterRef = useRef<ReturnType<typeof createDebouncedDraftWriter> | null>(null);
+  if (!draftWriterRef.current) {
+    draftWriterRef.current = createDebouncedDraftWriter();
+  }
   const autoQuoteToken = useRef('');
   const autoAckToken = useRef('');
   const autoAdvanceArmed = useRef(false);
+
+  // Flush debounced draft writes when the shopper switches apps or closes/reloads the tab.
+  useEffect(() => {
+    const flush = () => draftWriterRef.current?.flush();
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+      flush();
+    };
+  }, []);
 
   const deliveryRates = useQuery({
     queryKey: ['storefront', 'public', 'checkout-delivery-rates'],
@@ -306,13 +313,8 @@ export function CheckoutReview() {
 
   useEffect(() => {
     if (!orderStage || !draft?.id) return;
-    try {
-      window.sessionStorage.removeItem(
-        `maevelle:checkout-delivery-draft:${state.partition ?? 'guest'}:${draft.id}`,
-      );
-    } catch {
-      // Ignore storage restrictions.
-    }
+    draftWriterRef.current?.cancel();
+    clearCheckoutDeliveryDraft(checkoutDeliveryDraftKey(state.partition, draft.id));
     if (
       state.partition === 'guest' &&
       draft.source.kind === 'CART' &&
@@ -333,18 +335,9 @@ export function CheckoutReview() {
 
   async function handleStartFresh() {
     setActionError('');
-    try {
-      if (state.partition) {
-        const prefix = `maevelle:checkout-delivery-draft:${state.partition}:`;
-        for (let i = window.sessionStorage.length - 1; i >= 0; i -= 1) {
-          const key = window.sessionStorage.key(i);
-          if (key?.startsWith(prefix)) {
-            window.sessionStorage.removeItem(key);
-          }
-        }
-      }
-    } catch {
-      // Ignore storage restrictions.
+    draftWriterRef.current?.cancel();
+    if (state.partition) {
+      clearPartitionCheckoutDeliveryDrafts(state.partition);
     }
     if (
       state.partition === 'guest' &&
@@ -964,11 +957,27 @@ export function CheckoutReview() {
                   disabled={busy || pending || expired}
                   hidePrimaryOnMobile={!isTypingInForm && !expired && !state.suspended}
                   transitionClass={stepTransitionClass}
-                  onChange={setFormValue}
-                  onEmailChange={(email) =>
-                    setFormValue((prev) => ({ ...prev, email: email.trim() ? email : null }))
-                  }
-                  onContinue={() => goToStep('delivery')}
+                  onChange={(next) => {
+                    setFormValue(next);
+                    draftWriterRef.current?.schedule(
+                      checkoutDeliveryDraftKey(state.partition, draft.id),
+                      next,
+                    );
+                  }}
+                  onEmailChange={(email) => {
+                    setFormValue((prev) => {
+                      const next = { ...prev, email: email.trim() ? email : null };
+                      draftWriterRef.current?.schedule(
+                        checkoutDeliveryDraftKey(state.partition, draft.id),
+                        next,
+                      );
+                      return next;
+                    });
+                  }}
+                  onContinue={() => {
+                    draftWriterRef.current?.flush();
+                    goToStep('delivery');
+                  }}
                 />
               )}
 

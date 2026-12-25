@@ -42,4 +42,22 @@ describe('bag item presentation', () => {
       expect(html.match(/aria-label="Remove Silk scarf from bag"/g)).toHaveLength(1);
     });
   }
+
+  it('surfaces Save for later recovery action for unavailable items in sheet layout', () => {
+    const unavailableLine = {
+      ...line,
+      productId: 'prod-1',
+      availability: 'UNAVAILABLE',
+    } as CartView['lines'][number];
+    const html = renderToStaticMarkup(
+      <CartLine
+        cart={{ ...cart, lines: [unavailableLine] }}
+        line={unavailableLine}
+        busy={false}
+        layout="sheet"
+      />,
+    );
+    expect(html).toContain('Save for later');
+    expect(html).toContain('This selection is currently unavailable.');
+  });
 });

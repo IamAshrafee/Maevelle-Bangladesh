@@ -2,9 +2,14 @@
 
 import Link from 'next/link';
 import { useEffect, useId, useRef } from 'react';
+import {
+  AnimatePresence,
+  AnimatedListRow,
+} from '@/components/motion/storefront-motion';
 import { Container } from '@/components/layout/container';
 import { ActivityBar } from '@/components/ui/activity-bar';
-import { ArrowLeftIcon, ShoppingBagIcon } from '@/components/ui/icons';
+import { ArrowLeftIcon, HeartIcon, ShoppingBagIcon } from '@/components/ui/icons';
+import { useWishlistSummary } from '@/features/wishlist/use-wishlist';
 import {
   catalogPrimaryPillLinkStyle,
   catalogQuietLinkStyle,
@@ -27,6 +32,9 @@ import { CartSummary } from './cart-summary';
 
 export function CartPageView() {
   const snapshot = useCartSnapshot();
+  const { count: wishlistCount, mode: wishlistMode } = useWishlistSummary();
+  const showWishlistBridge =
+    wishlistCount > 0 && wishlistMode !== 'resolving' && wishlistMode !== 'expired';
   const itemPrefix = useId();
   const mainRef = useRef<HTMLElement>(null);
   const mobileBarRef = useRef<HTMLDivElement>(null);
@@ -159,6 +167,17 @@ export function CartPageView() {
                 <Link className={catalogPrimaryPillLinkStyle} href="/shop">
                   Explore all pieces
                 </Link>
+                {showWishlistBridge ? (
+                  <Link
+                    className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full bg-surface-container-lowest px-5 text-label-md font-semibold text-on-surface press-chip hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                    href="/wishlist"
+                  >
+                    <HeartIcon aria-hidden="true" className="text-primary" size={14} />
+                    <span className="tabular-nums">
+                      View {wishlistCount} saved in Wishlist
+                    </span>
+                  </Link>
+                ) : null}
                 <Link className={catalogQuietLinkStyle} href="/categories">
                   Browse categories
                 </Link>
@@ -217,21 +236,24 @@ export function CartPageView() {
                     )}
                   </header>
                   {cart.lines.length ? (
-                    cart.lines.map((line, index) => (
-                      <CartLine
-                        key={line.id}
-                        cart={cart}
-                        line={line}
-                        busy={busy}
-                        eagerImage={index < 2}
-                        fallbackFocusId="cart-heading"
-                        focusId={`${itemPrefix}-line-${index}`}
-                        confirmationPlacement="bottom-sheet"
-                        layout="page"
-                        hasCartIssue={hasCriticalIssue}
-                        onReviewIssue={reviewMessage}
-                      />
-                    ))
+                    <AnimatePresence initial={false}>
+                      {cart.lines.map((line, index) => (
+                        <AnimatedListRow key={line.id}>
+                          <CartLine
+                            cart={cart}
+                            line={line}
+                            busy={busy}
+                            eagerImage={index < 2}
+                            fallbackFocusId="cart-heading"
+                            focusId={`${itemPrefix}-line-${index}`}
+                            confirmationPlacement="bottom-sheet"
+                            layout="page"
+                            hasCartIssue={hasCriticalIssue}
+                            onReviewIssue={reviewMessage}
+                          />
+                        </AnimatedListRow>
+                      ))}
+                    </AnimatePresence>
                   ) : (
                     <p className="py-6 text-body-sm text-on-surface-variant">
                       Your bag has coupons but no items.

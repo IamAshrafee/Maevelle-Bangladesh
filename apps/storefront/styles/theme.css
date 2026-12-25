@@ -402,9 +402,29 @@
   animation: maevelle-activity-sheen 1.8s linear infinite;
 }
 
+@keyframes maevelle-toast-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.toast-countdown-bar {
+  transform-origin: left center;
+  animation-name: maevelle-toast-countdown;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .activity-bar-fill-running {
     animation: none !important;
+  }
+  .toast-countdown-bar {
+    display: none;
   }
 }
 

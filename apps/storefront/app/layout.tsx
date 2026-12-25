@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { Noto_Sans_Bengali, Playfair_Display, Plus_Jakarta_Sans } from 'next/font/google';
 
 import './globals.css';
+import { StorefrontMotionProvider } from '@/components/motion/storefront-motion';
 import { NavigationProgress } from '@/components/navigation/navigation-progress';
 import { ScrollMemoryObserver } from '@/components/navigation/scroll-memory-observer';
 import { StorefrontToastViewport } from '@/components/ui/storefront-toast-viewport';
@@ -61,11 +62,13 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <TouchPressObserver />
         <ScrollMemoryObserver />
         <NavigationProgress />
-        <StorefrontQueryProvider>
-          <GlobalCartFeedback />
-          {children}
-          <StorefrontToastViewport />
-        </StorefrontQueryProvider>
+        <StorefrontMotionProvider>
+          <StorefrontQueryProvider>
+            <GlobalCartFeedback />
+            {children}
+            <StorefrontToastViewport />
+          </StorefrontQueryProvider>
+        </StorefrontMotionProvider>
       </body>
     </html>
   );

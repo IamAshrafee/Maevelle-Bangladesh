@@ -76,3 +76,23 @@ Use the asymmetric `@utility` classes in `styles/theme.css` (press-in `45ms` eas
   - Preserve `role="dialog"`, `aria-modal="true"`, properly linked `aria-labelledby` / `aria-describedby`, Tab focus trap, Escape closing only the topmost sheet, backdrop tap dismissal (disabled while busy via `dismissDisabled`), and immediate focus restoration to the trigger without stealing focus from a newer open overlay.
   - Clear any active `[data-pressed="true"]` highlights when a drag commits so `TouchPressObserver` never sticks pressed states.
   - Under `prefers-reduced-motion: reduce`, suppress vertical transforms and settle with calm opacity transitions while keeping dismissal responsive.
+
+## 7. Forgiving Undo, Draft Persistence & Smart Recovery
+- **Right-Size Undo vs. `ConfirmDialog`:**
+  - **Use instant action + Undo toast** (`showStorefrontToast` with `durationMs: ACTION_TOAST_DURATION_MS` = `5500ms`) for low-stakes, cleanly reversible actions: removing a single cart item (or decrementing quantity `1 → 0`), removing a saved wishlist item, removing an applied promo/coupon code, and clearing active catalog filters.
+  - **Keep `ConfirmDialog` (`BottomSheet`)** for genuinely high-stakes, security-sensitive, or non-atomic actions: deleting a saved account address, revoking active sessions, clearing an entire multi-item bag + coupons, stopping pending cart recovery, or starting a fresh guest bag.
+- **Accessible, Single-Fire Action Toasts:**
+  - Always route action buttons through `triggerStorefrontToastAction(revision)` (`components/ui/storefront-toast.ts`) so rapid double-taps cannot execute the callback twice, async Undo actions hold the toast open in a pending state, hover/focus/touch pauses auto-dismiss (`onBlurCapture` checks `contains(relatedTarget)`), and replacement error/retry toasts are never overwritten by stale dismissals.
+  - Provide descriptive `ariaLabel` values on Undo buttons (e.g., `Undo removing Silk scarf`), meet comfortable mobile touch targets (`pointer-coarse:min-h-9`), and keep `StorefrontToastViewport` at `z-[60]` above `BottomSheet` (`z-50`) using `--storefront-bottom-clearance`.
+  - Style toasts in Maevelle's warm porcelain & Berry editorial system (`bg-surface-container-lowest/94 border-border/80 shadow-floating`, soft linen medallion icon in `text-primary`, Berry Undo pill `bg-primary-fixed/75 text-primary`, and a pausing hairline countdown bar echoing `ActivityBar`). Reuse `StorefrontMotionProvider` (`components/motion/storefront-motion.tsx`, `<LazyMotion features={domAnimation}>` + `<MotionConfig reducedMotion="user">`) for toast spring physics and `<AnimatedListRow>` collapse/re-expand choreography in Bag and Wishlist.
+  - When an optimistic or Undo action fails, roll back cleanly and surface a calm danger toast with the human-readable reason (and a `Retry` action where transient).
+- **Privacy-Safe Draft Persistence:**
+  - Wrap Web Storage access in `safeReadStorage` / `safeWriteStorage` / `safeRemoveStorage` (`lib/browser/safe-storage.ts`) so private browsing, disabled storage, quota limits, and SSR never throw or cause hydration mismatches.
+  - Persist non-sensitive checkout contact/delivery drafts via `features/checkout/delivery-draft.ts` (versioned envelope, strict field allow-list, clamped lengths, debounced writes flushed on `pagehide`/`visibilitychange`). **Never persist payment details, card numbers, CVVs, passwords, OTPs, or auth tokens.** Clear drafts automatically on order completion, checkout reset, and shopper sign-out.
+  - On coupon/form rejection, preserve the shopper's typed input in place with a calm inline explanation so typos can be tweaked without retyping.
+- **Zero-Dead-End Recovery States:**
+  - Zero search results show the searched query, a one-tap **Clear search** action, broader keyword/category suggestions, and recovery picks.
+  - Over-filtered catalog/wishlist views identify the active filter(s) and offer single-chip removal plus a one-tap reset (paired with Undo on catalog filters).
+  - Empty bag views bridge shoppers back to `/shop`, `/categories`, and (when saved items exist) `/wishlist`.
+  - Stock/availability conflicts in the bag pair inline explanation with direct recovery (reduce to suggested quantity, save for later / move to Wishlist, or remove with Undo).
+  - Error boundaries detect offline moments calmly (`navigator.onLine === false`) and always present a working **Try again** action without raw technical dumps.

@@ -73,7 +73,7 @@ export function useWishlist() {
     null,
   );
   const recentlyRemoved =
-    removal?.ownerGeneration === wishlist.ownerGeneration ? removal.item : null;
+    removal?.ownerGeneration === wishlist.ownerGeneration ? removal : null;
 
   const showToast = (message: string) => setToastMessage(message);
   const clearToast = () => setToastMessage(null);
@@ -125,14 +125,13 @@ export function useWishlist() {
     if (wishlistStore.replace([])) showToast('Wishlist cleared.');
     else showToast("Couldn't update your wishlist. Please try again.");
   };
-  const undoRemove = async () => {
-    if (
-      !recentlyRemoved ||
-      removal?.ownerGeneration !== wishlistStore.getSnapshot().ownerGeneration
-    )
-      return;
-    const removed = recentlyRemoved;
-    const owner = removal.ownerGeneration;
+  const undoRemove = async (target?: { item: WishlistItem; ownerGeneration: number }): Promise<boolean> => {
+    const entry = target ?? recentlyRemoved;
+    if (!entry || entry.ownerGeneration !== wishlistStore.getSnapshot().ownerGeneration) {
+      return false;
+    }
+    const removed = entry.item;
+    const owner = entry.ownerGeneration;
     try {
       const eligible = await requestStorefrontClient<{ id: string }[]>(
         '/api/storefront/v1/wishlist/products',
@@ -142,16 +141,21 @@ export function useWishlist() {
           body: JSON.stringify({ productIds: [removed.id] }),
         },
       );
-      if (wishlistStore.getSnapshot().ownerGeneration !== owner) return;
+      if (wishlistStore.getSnapshot().ownerGeneration !== owner) return false;
       if (!eligible.some((product) => product.id === removed.id)) {
-        showToast('This item is no longer available.');
-        setRemoval(null);
-        return;
+        setRemoval((current) => (current?.item.id === removed.id ? null : current));
+        return false;
       }
-      if (addItem(removed, removed.preferredVariantId)) setRemoval(null);
+      if (addItem(removed, removed.preferredVariantId)) {
+        setRemoval((current) => (current?.item.id === removed.id ? null : current));
+        return true;
+      }
+      return false;
     } catch {
-      if (wishlistStore.getSnapshot().ownerGeneration === owner)
-        showToast("Couldn't restore that item just now. Try Undo again.");
+      if (wishlistStore.getSnapshot().ownerGeneration === owner) {
+        throw new Error("Couldn't restore that item just now.");
+      }
+      return false;
     }
   };
   const categoryCounts = useMemo(() => {

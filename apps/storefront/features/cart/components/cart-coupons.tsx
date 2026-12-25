@@ -4,6 +4,10 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { beginAnchoredErrorScope, showButtonBubble } from '@/components/commerce/fly-to-target';
 import { Button } from '@/components/ui/button';
 import { ChevronDownIcon } from '@/components/ui/icons';
+import {
+  ACTION_TOAST_DURATION_MS,
+  showStorefrontToast,
+} from '@/components/ui/storefront-toast';
 import { formatMoney } from '@/lib/format/money';
 import { cartStore } from '../browser-runtime';
 import { cartIssue, isTransientCartIssue } from '../errors';
@@ -27,7 +31,10 @@ export function CartCoupons({
   const feedbackElement = useRef<HTMLDivElement>(null);
   const actionFocus = useRef<HTMLElement | null>(null);
   const [expanded, setExpanded] = useState(() => cart.appliedCoupons.length > 0);
-  const [feedback, setFeedback] = useState<'applied' | 'removed' | 'error' | null>(null);
+  const [feedback, setFeedback] = useState<{
+    kind: 'applied' | 'removed' | 'error';
+    message?: string;
+  } | null>(null);
   const isOpen = expanded || cart.appliedCoupons.length > 0 || feedback !== null;
 
   // Auto-open when navigated directly to #cart-coupons
@@ -83,16 +90,17 @@ export function CartCoupons({
     try {
       await cartStore.applyCoupon(code);
       if (form.isConnected) form.reset();
-      setFeedback('applied');
+      setFeedback({ kind: 'applied' });
     } catch (error) {
       const issue = cartIssue(error, Date.now(), true);
       if (
         isTransientCartIssue(issue) &&
         showButtonBubble(applyButtonRef.current, issue.message, { tone: 'danger' })
       ) {
+        setFeedback({ kind: 'error', message: issue.message });
         return;
       }
-      setFeedback('error');
+      setFeedback({ kind: 'error', message: issue.message });
     } finally {
       endAnchoredScope();
     }
@@ -103,9 +111,38 @@ export function CartCoupons({
     setFeedback(null);
     try {
       await cartStore.removeCoupon(code);
-      setFeedback('removed');
-    } catch {
-      setFeedback('error');
+      setFeedback({ kind: 'removed' });
+      showStorefrontToast({
+        message: `Removed coupon “${code}”`,
+        icon: 'check',
+        durationMs: ACTION_TOAST_DURATION_MS,
+        action: {
+          label: 'Undo',
+          ariaLabel: `Undo removing coupon ${code}`,
+          onClick: async () => {
+            try {
+              await cartStore.applyCoupon(code);
+            } catch (error) {
+              const issue = cartIssue(error, Date.now(), true);
+              showStorefrontToast({
+                message: issue.message,
+                icon: 'alert',
+                tone: 'danger',
+                durationMs: ACTION_TOAST_DURATION_MS,
+              });
+            }
+          },
+        },
+      });
+    } catch (error) {
+      const issue = cartIssue(error, Date.now(), true);
+      setFeedback({ kind: 'error', message: issue.message });
+      showStorefrontToast({
+        message: issue.message,
+        icon: 'alert',
+        tone: 'danger',
+        durationMs: ACTION_TOAST_DURATION_MS,
+      });
     }
   }
 
@@ -172,12 +209,12 @@ export function CartCoupons({
               role="status"
               className="scroll-mb-[var(--storefront-bottom-clearance,0px)] text-caption text-on-surface-variant"
             >
-              {feedback === 'applied'
+              {feedback.kind === 'applied'
                 ? 'Coupon selected. Check its current discount below.'
-                : feedback === 'removed'
+                : feedback.kind === 'removed'
                   ? 'Coupon removed.'
-                  : 'Check the bag message before trying this coupon change again.'}
-              {feedback === 'error' && onReviewIssue && (
+                  : (feedback.message ?? 'Check the bag message before trying this coupon change again.')}
+              {feedback.kind === 'error' && onReviewIssue && (
                 <button
                   type="button"
                   className="ml-1 min-h-9 font-semibold text-primary underline underline-offset-4"
