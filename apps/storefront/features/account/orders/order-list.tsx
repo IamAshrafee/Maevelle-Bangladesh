@@ -24,17 +24,36 @@ import {
 } from './order-api';
 import { deliveryLabels } from './order-labels';
 import { readCurrentViewState, saveCurrentViewState } from '@/lib/navigation/scroll-memory';
+import {
+  extractAttributionParams,
+  formatNormalizedHref,
+  mergeSearchParams,
+  replaceUrlInPlace,
+} from '@/lib/navigation/url-state';
 
 export function OrderList({ reference, status }: { reference: string; status: string }) {
   const params = new URLSearchParams();
   if (reference) params.set('reference', reference);
   if (status) params.set('status', status);
   const query = params.toString();
+  const canonicalPath = orderHistoryHref(reference, status);
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.location.search) return;
+    const canonicalSearch = new URL(canonicalPath, window.location.origin).searchParams;
+    const attribution = extractAttributionParams(window.location.search);
+    replaceUrlInPlace(
+      formatNormalizedHref(
+        window.location.pathname,
+        mergeSearchParams(canonicalSearch, attribution),
+        window.location.hash,
+      ),
+    );
+  }, [canonicalPath]);
   return (
     <ShopperAccountAccess
       title="My Orders"
       purpose="see your orders"
-      path={orderHistoryHref(reference, status)}
+      path={canonicalPath}
       section="orders"
     >
       {(partition, recheck) => (

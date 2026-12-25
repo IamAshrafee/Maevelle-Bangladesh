@@ -5,11 +5,13 @@ import {
   SCROLL_MEMORY_STORAGE_KEY,
   SCROLL_RESTORED_EVENT,
   computeAnchorTargetY,
+  consumeInPlaceReplaceRouteKey,
   createScrollMemoryStore,
   ensureHistoryNavKey,
   isDocumentTallEnough,
   isExactGeometryMatch,
   isUserScrollKey,
+  replaceHistoryUrlPreservingNavKey,
   resolveNavigationIntent,
   startScrollRestoration,
   type ScrollMemoryStorageLike,
@@ -745,5 +747,58 @@ describe('startScrollRestoration', () => {
 
     expect(windowTarget.scrollY).toBe(340);
     expect(settledSpy).toHaveBeenCalledWith(340);
+  });
+
+  it('preserves __maevelleNavKey and Next.js history state on in-place URL replace', () => {
+    const fakeLocation = {
+      origin: 'https://maevelle.test',
+      href: 'https://maevelle.test/products/silk-scarf',
+      pathname: '/products/silk-scarf',
+      search: '',
+      hash: '',
+    };
+    const fakeHistory = {
+      state: {
+        __NA: true,
+        [SCROLL_MEMORY_HISTORY_KEY]: 'nav-entry-42',
+      } as Record<string, unknown>,
+      replaceState: vi.fn((nextState: Record<string, unknown>, _title: string, url?: string) => {
+        fakeHistory.state = nextState;
+        if (url) {
+          const parsed = new URL(url, fakeLocation.href);
+          fakeLocation.pathname = parsed.pathname;
+          fakeLocation.search = parsed.search;
+          fakeLocation.hash = parsed.hash;
+          fakeLocation.href = parsed.href;
+        }
+      }),
+    };
+
+    vi.stubGlobal('window', {
+      location: fakeLocation,
+      history: fakeHistory,
+      scrollY: 180,
+      scrollX: 0,
+    });
+
+    const changed = replaceHistoryUrlPreservingNavKey(
+      '/products/silk-scarf?variant=11111111-1111-4111-8111-111111111111',
+    );
+    expect(changed).toBe(true);
+    expect(fakeHistory.replaceState).toHaveBeenCalledTimes(1);
+    expect(fakeHistory.state.__NA).toBe(true);
+    expect(fakeHistory.state[SCROLL_MEMORY_HISTORY_KEY]).toBe('nav-entry-42');
+    expect(fakeLocation.search).toBe('?variant=11111111-1111-4111-8111-111111111111');
+    expect(
+      consumeInPlaceReplaceRouteKey(
+        '/products/silk-scarf?variant=11111111-1111-4111-8111-111111111111',
+      ),
+    ).toBe(true);
+    // Consumed once so subsequent real pushes are never misclassified.
+    expect(
+      consumeInPlaceReplaceRouteKey(
+        '/products/silk-scarf?variant=11111111-1111-4111-8111-111111111111',
+      ),
+    ).toBe(false);
   });
 });

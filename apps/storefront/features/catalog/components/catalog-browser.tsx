@@ -22,6 +22,7 @@ import { CatalogClearFiltersButton } from './catalog-clear-filters-button';
 import { CatalogFilterChips } from './catalog-filter-chips';
 import { CatalogRetry } from './catalog-retry';
 import { CatalogToolbar } from './catalog-toolbar';
+import { CatalogUrlNormalizer } from './catalog-url-normalizer';
 import {
   CatalogPendingRegion,
   CatalogTransitionLink,
@@ -170,6 +171,7 @@ export function CatalogResults({
         className="scroll-mt-24 space-y-2.5 sm:space-y-3.5 md:space-y-4"
         aria-label="Product results"
       >
+        <CatalogUrlNormalizer pathname={pathname} queryKey={currentHref} />
         <h2 className="sr-only">Products</h2>
         {searchKey && <SearchTracker searchKey={searchKey} resultCount={result.total} />}
         {hideEmptyToolbar ? (

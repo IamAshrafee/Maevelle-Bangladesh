@@ -31,6 +31,7 @@ import {
   useCheckoutEntryController,
 } from '@/features/checkout/components/checkout-entry';
 import { publicMediaPath } from '@/lib/media/url';
+import { replaceUrlInPlace } from '@/lib/navigation/url-state';
 import {
   PdpCommercialHeader,
   type AvailabilityTone,
@@ -41,7 +42,11 @@ import { PdpProductDetails } from './pdp-product-details';
 import { PdpStickyBar } from './pdp-sticky-bar';
 import { PdpTrustGrid } from './pdp-trust-grid';
 import { PdpVariantSelector, type OptionValueState } from './pdp-variant-selector';
-import { initialVariantOptions } from './variant-selection';
+import {
+  buildPdpVariantUrl,
+  initialVariantOptions,
+  resolveInitialVariant,
+} from './variant-selection';
 
 export interface PdpViewProps {
   readonly initialVariantId?: string | undefined;
@@ -140,6 +145,32 @@ export function PdpView({
       product.options.every((axis) => variant.optionValueIds.includes(selected[axis.id]!)),
     );
   }, [product, selected]);
+
+  // Bidirectional shallow URL sync (`replace`, never `push`) so sharing/refreshing lands
+  // on the exact selected variant without polluting Back history or jumping scroll.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const targetVariantId = product.options.length > 0 ? selectedVariant?.id : undefined;
+    const nextUrl = buildPdpVariantUrl(
+      window.location.pathname,
+      window.location.search,
+      targetVariantId,
+      window.location.hash,
+    );
+    replaceUrlInPlace(nextUrl);
+  }, [product.options.length, selectedVariant?.id]);
+
+  // Keep variant selection synced if browser Back/Forward lands on a different `?variant=`.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      const requested = new URLSearchParams(window.location.search).get('variant') ?? undefined;
+      const matched = resolveInitialVariant(product, requested);
+      setSelected(initialVariantOptions(product, matched?.id));
+    };
+    window.addEventListener('popstate', onPopState, { passive: true });
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [product]);
 
   const matchingVariants = useMemo(() => {
     return product.variants.filter((variant) =>

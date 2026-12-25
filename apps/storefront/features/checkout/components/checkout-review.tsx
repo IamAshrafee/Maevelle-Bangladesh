@@ -133,7 +133,8 @@ export function CheckoutReview() {
     [activeStep, setActiveStep] = useState<CheckoutStepId>('account'),
     [stepDirection, setStepDirection] = useState<'forward' | 'back'>('forward'),
     [stepInitializedFor, setStepInitializedFor] = useState(''),
-    [formValue, setFormValue] = useState<CheckoutDeliveryInput>(blankDelivery);
+    [formValue, setFormValue] = useState<CheckoutDeliveryInput>(blankDelivery),
+    [bagChangedInOtherTab, setBagChangedInOtherTab] = useState(false);
   const stepTransitionClass =
     stepDirection === 'back' ? 'checkout-step-back' : 'checkout-step-forward';
 
@@ -201,6 +202,39 @@ export function CheckoutReview() {
     addEventListener('beforeunload', warn);
     return () => removeEventListener('beforeunload', warn);
   }, [pendingPlacement]);
+
+  // Multi-tab checkout safety: detect if the shopper modified their bag in another tab
+  // and prompt a calm reconciliation before placing the order with stale totals.
+  const cartSourceId = state.draft?.source.kind === 'CART' ? state.draft.source.cartId : null;
+  const cartSourceRevision =
+    state.draft?.source.kind === 'CART' ? state.draft.source.cartRevision : null;
+  useEffect(() => {
+    if (!cartSourceId || cartSourceRevision === null || orderStage) {
+      setBagChangedInOtherTab(false);
+      return;
+    }
+    const evaluateDrift = () => {
+      const confirmedCart = cartStore.getSnapshot().confirmed;
+      if (
+        confirmedCart &&
+        confirmedCart.id === cartSourceId &&
+        confirmedCart.intentRevision !== cartSourceRevision
+      ) {
+        setBagChangedInOtherTab(true);
+      } else if (
+        confirmedCart &&
+        confirmedCart.id === cartSourceId &&
+        confirmedCart.intentRevision === cartSourceRevision
+      ) {
+        setBagChangedInOtherTab(false);
+      }
+    };
+    evaluateDrift();
+    const unsubscribeCart = cartStore.subscribe(evaluateDrift);
+    return () => {
+      unsubscribeCart();
+    };
+  }, [cartSourceId, cartSourceRevision, orderStage]);
 
   const draft = state.draft,
     busy =
@@ -415,7 +449,7 @@ export function CheckoutReview() {
         : null;
   const stickyIsEstimate = !state.placement.terms && !quoteCurrent;
   const canPlaceFromBar = Boolean(
-    activeStep === 'payment' && state.placement.terms && !busy && !expired,
+    activeStep === 'payment' && state.placement.terms && !busy && !expired && !bagChangedInOtherTab,
   );
 
   // After delivery is saved (or already eligible), automatically keep the server quote synced
@@ -816,6 +850,35 @@ export function CheckoutReview() {
         {!showRecoveryScreen && state.issue && (
           <Notice variant="warning" title="Please check your checkout">
             {state.issue.message}
+          </Notice>
+        )}
+        {!showRecoveryScreen && !orderStage && bagChangedInOtherTab && draft?.source.kind === 'CART' && (
+          <Notice variant="warning" title="Your bag changed in another tab">
+            <p>Review and update your order total so it reflects your latest bag before confirming.</p>
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              <Button
+                className="rounded-full"
+                size="sm"
+                variant="outline"
+                disabled={busy || pending || privatePending || expired}
+                onClick={() =>
+                  void action(async () => {
+                    await reviewActions.refreshCart();
+                    setBagChangedInOtherTab(false);
+                    autoQuoteToken.current = '';
+                    autoAckToken.current = '';
+                  })
+                }
+              >
+                Update from bag
+              </Button>
+              <Link
+                href="/cart"
+                className="inline-flex min-h-8 items-center rounded-full px-3 text-caption font-semibold text-primary underline-offset-4 hover:underline"
+              >
+                Review bag
+              </Link>
+            </div>
           </Notice>
         )}
         {actionError && (

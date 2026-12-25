@@ -324,6 +324,18 @@ export const scrollMemoryStore = createScrollMemoryStore();
 let activeHistoryKey: string | null = null;
 let lastRestoredRails: ReadonlyMap<string, number> = new Map();
 let lastRestoreTimestamp = 0;
+let lastInPlaceReplaceRouteKey: string | null = null;
+
+/**
+ * Returns true once when a same-entry `replaceHistoryUrlPreservingNavKey` update
+ * matches the committed `routeKey`, letting `<ScrollMemoryObserver />` preserve
+ * the active `__maevelleNavKey` without treating the query update as a new push.
+ */
+export function consumeInPlaceReplaceRouteKey(routeKey: string): boolean {
+  if (lastInPlaceReplaceRouteKey !== routeKey) return false;
+  lastInPlaceReplaceRouteKey = null;
+  return true;
+}
 
 export function getActiveHistoryKey(): string | null {
   if (activeHistoryKey) return activeHistoryKey;
@@ -395,6 +407,59 @@ export function ensureHistoryNavKey(
     return nextKey;
   } catch {
     return nextKey;
+  }
+}
+
+/**
+ * Replaces the current browser URL in place (shallowly, without pushing a history
+ * entry or scrolling) while preserving Next.js internal `history.state` and the
+ * active ScrollMemory `__maevelleNavKey`. Also updates the stored snapshot `url`
+ * so Back-navigation restoration still matches after variant or param normalization.
+ */
+export function replaceHistoryUrlPreservingNavKey(nextUrl: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const resolved = new URL(nextUrl, window.location.href);
+    if (resolved.origin !== window.location.origin) return false;
+    const relative = `${resolved.pathname}${resolved.search}${resolved.hash}`;
+    const currentRelative = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (relative === currentRelative) return false;
+
+    const existingKey = readHistoryNavKey(window.history.state) ?? ensureHistoryNavKey();
+    const baseState =
+      window.history.state && typeof window.history.state === 'object'
+        ? (window.history.state as Record<string, unknown>)
+        : {};
+    const nextState = existingKey
+      ? { ...baseState, [SCROLL_MEMORY_HISTORY_KEY]: existingKey }
+      : baseState;
+
+    const nextRouteKey = buildRouteKey(resolved.pathname, resolved.search);
+    lastInPlaceReplaceRouteKey = nextRouteKey;
+    window.history.replaceState(nextState, '', relative);
+
+    if (existingKey) {
+      activeHistoryKey = existingKey;
+      const existingEntry = scrollMemoryStore.get(existingKey);
+      scrollMemoryStore.set(
+        existingKey,
+        {
+          url: nextRouteKey,
+          scrollY: existingEntry?.scrollY ?? window.scrollY,
+          scrollX: existingEntry?.scrollX ?? window.scrollX,
+          ...(existingEntry?.viewportWidth !== undefined
+            ? { viewportWidth: existingEntry.viewportWidth }
+            : {}),
+          ...(existingEntry?.docHeight !== undefined
+            ? { docHeight: existingEntry.docHeight }
+            : {}),
+        },
+        { persist: false },
+      );
+    }
+    return true;
+  } catch {
+    return false;
   }
 }
 

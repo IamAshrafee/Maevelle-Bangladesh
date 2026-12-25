@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { StorefrontProductDto } from '@maevelle/contracts';
 
-import { initialVariantOptions, productHref, resolveInitialVariant } from './variant-selection';
+import {
+  buildPdpVariantUrl,
+  initialVariantOptions,
+  matchVariantForOptions,
+  productHref,
+  resolveInitialVariant,
+} from './variant-selection';
 
 const testProduct: StorefrontProductDto = {
   id: 'prod-001',
@@ -97,5 +103,27 @@ describe('PDP variant selection and matched-variant handoff', () => {
   it('returns empty option selection map when variant is invalid or missing', () => {
     expect(initialVariantOptions(testProduct, undefined)).toEqual({});
     expect(initialVariantOptions(testProduct, 'invalid-id')).toEqual({});
+  });
+
+  it('builds normalized shareable PDP URLs, strips bogus params, and preserves attribution', () => {
+    expect(
+      buildPdpVariantUrl(
+        '/products/silk-scarf',
+        '?variant=invalid&utm_source=whatsapp&foo=bar',
+        '11111111-1111-4111-8111-111111111111',
+        '#reviews',
+      ),
+    ).toBe('/products/silk-scarf?variant=11111111-1111-4111-8111-111111111111&utm_source=whatsapp#reviews');
+
+    expect(
+      buildPdpVariantUrl('/products/silk-scarf', '?variant=not-a-uuid&junk=1', undefined),
+    ).toBe('/products/silk-scarf');
+  });
+
+  it('matches concrete variant only when all option axes are selected', () => {
+    expect(matchVariantForOptions(testProduct, { 'opt-color': 'val-rose' })).toBeUndefined();
+    expect(
+      matchVariantForOptions(testProduct, { 'opt-color': 'val-rose', 'opt-size': 'val-s' })?.id,
+    ).toBe('11111111-1111-4111-8111-111111111111');
   });
 });

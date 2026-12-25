@@ -4,6 +4,8 @@ import type { CheckoutSourceDto } from '@maevelle/contracts';
 import { measureCheckoutInitiation } from '@/lib/analytics/confirmed-commerce';
 import { resolveShopperPartition } from '@/lib/auth/shopper-session';
 import { subscribeReturnRevalidation } from '@/lib/browser/return-revalidation';
+import { storefrontCrossTabSync } from '@/lib/browser/cross-tab-sync';
+import { clearAllCheckoutDeliveryDrafts } from './delivery-draft';
 import {
   SHOPPER_TRANSITION_EVENT,
   SHOPPER_TRANSITION_STORAGE,
@@ -55,11 +57,14 @@ function createRuntime() {
         if (clients) void controller.refresh().catch(() => undefined);
       }
     };
-    const transition = (phase: string, local = false) => {
+    const transition = (phase: string, local = false, signedOut = false) => {
       if (!local && (localHold || (authHold && phase === 'begin'))) return;
       if (local) localHold = phase === 'begin';
       clearTimeout(remoteTimer);
       authHold = phase === 'begin';
+      if (signedOut) {
+        clearAllCheckoutDeliveryDrafts();
+      }
       controller.invalidate(authHold);
       // A closed sibling cannot leave this tab permanently waiting. Verify live authority.
       if (authHold && !local) remoteTimer = setTimeout(() => transition('settled'), 20_000);
@@ -67,7 +72,10 @@ function createRuntime() {
     };
     addEventListener(
       SHOPPER_TRANSITION_EVENT,
-      (event) => transition((event as CustomEvent<{ phase: string }>).detail.phase, true),
+      (event) => {
+        const detail = (event as CustomEvent<{ phase: string; signedOut?: boolean }>).detail;
+        transition(detail.phase, true, detail.signedOut === true);
+      },
       options,
     );
     addEventListener(
@@ -76,8 +84,9 @@ function createRuntime() {
         if (![SHOPPER_TRANSITION_STORAGE, SHOPPER_AUTH_STORAGE].includes(event.key ?? '')) return;
         if (event.key === SHOPPER_TRANSITION_STORAGE && event.newValue) {
           try {
-            const value = JSON.parse(event.newValue);
-            if (value.phase === 'begin' || value.phase === 'settled') transition(value.phase);
+            const value = JSON.parse(event.newValue) as { phase?: unknown; signedOut?: unknown };
+            if (value.phase === 'begin' || value.phase === 'settled')
+              transition(value.phase, false, value.signedOut === true);
             else refresh();
           } catch {
             refresh();
@@ -86,6 +95,19 @@ function createRuntime() {
       },
       options,
     );
+    const unsubscribeCrossTab = storefrontCrossTabSync.subscribe((payload) => {
+      if (payload.type === 'SESSION_SIGNED_OUT') {
+        transition('settled', false, true);
+        return;
+      }
+      if (payload.type === 'SESSION_SIGNED_IN') {
+        transition('settled', false, false);
+        return;
+      }
+      if (payload.type === 'SESSION_TRANSITION') {
+        transition(payload.phase, false, payload.signedOut === true);
+      }
+    });
     subscribeReturnRevalidation({
       minIntervalMs: 5_000,
       signal: events.signal,
@@ -105,6 +127,7 @@ function createRuntime() {
       /* Focus and same-tab events still invalidate. */
     }
     cleanup = () => {
+      unsubscribeCrossTab();
       clearTimeout(remoteTimer);
       localHold = false;
       authHold = false;

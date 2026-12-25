@@ -1,19 +1,24 @@
 import type { StorefrontProductDto } from '@maevelle/contracts';
+import {
+  extractAttributionParams,
+  formatNormalizedHref,
+  mergeSearchParams,
+} from '@/lib/navigation/url-state';
+
+const VARIANT_UUID_PATTERN = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu;
 
 export function productHref(handle: string, variantId?: string) {
   const pathname = `/products/${encodeURIComponent(handle)}`;
-  return variantId ? `${pathname}?${new URLSearchParams({ variant: variantId })}` : pathname;
+  return variantId
+    ? `${pathname}?${new URLSearchParams({ variant: variantId.toLowerCase() })}`
+    : pathname;
 }
 
 export function resolveInitialVariant(
   product: StorefrontProductDto,
   requested: string | string[] | undefined,
 ) {
-  if (
-    typeof requested !== 'string' ||
-    !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu.test(requested)
-  )
-    return;
+  if (typeof requested !== 'string' || !VARIANT_UUID_PATTERN.test(requested)) return;
   const variant = product.variants.find((item) => item.id === requested.toLowerCase());
   if (!variant || variant.optionValueIds.length !== product.options.length) return;
   if (
@@ -24,6 +29,36 @@ export function resolveInitialVariant(
   )
     return;
   return variant;
+}
+
+export function matchVariantForOptions(
+  product: StorefrontProductDto,
+  selected: Readonly<Record<string, string>>,
+) {
+  if (product.options.length === 0) return undefined;
+  const allSelected = product.options.every((axis) => Boolean(selected[axis.id]));
+  if (!allSelected) return undefined;
+  return product.variants.find((variant) =>
+    product.options.every((axis) => variant.optionValueIds.includes(selected[axis.id]!)),
+  );
+}
+
+/**
+ * Builds the canonical, shareable PDP URL reflecting the selected variant while
+ * stripping malformed/unknown parameters and preserving attribution params and `#hash`.
+ */
+export function buildPdpVariantUrl(
+  pathname: string,
+  currentSearch: string,
+  variantId: string | undefined,
+  hash = '',
+): string {
+  const primary = new URLSearchParams();
+  if (variantId && VARIANT_UUID_PATTERN.test(variantId)) {
+    primary.set('variant', variantId.toLowerCase());
+  }
+  const attribution = extractAttributionParams(currentSearch);
+  return formatNormalizedHref(pathname, mergeSearchParams(primary, attribution), hash);
 }
 
 export function initialVariantOptions(

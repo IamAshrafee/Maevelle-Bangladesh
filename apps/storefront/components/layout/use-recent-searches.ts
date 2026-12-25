@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { storefrontCrossTabSync } from '@/lib/browser/cross-tab-sync';
 
 const STORAGE_KEY = 'maevelle_recent_searches';
 const MAX_RECENT_ITEMS = 6;
@@ -30,6 +31,7 @@ function writeStoredSearches(items: readonly string[]) {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
     }
     window.dispatchEvent(new Event(CHANGE_EVENT));
+    storefrontCrossTabSync.publish({ type: 'PREFERENCES_UPDATED', key: 'recent_searches' });
   } catch {
     // Ignore storage quota or privacy-mode failures
   }
@@ -45,12 +47,18 @@ export function useRecentSearches() {
     const handleStorage = (event: StorageEvent) => {
       if (event.key === STORAGE_KEY || event.key === null) sync();
     };
+    const unsubscribeCrossTab = storefrontCrossTabSync.subscribe((payload) => {
+      if (payload.type === 'PREFERENCES_UPDATED' && payload.key === 'recent_searches') {
+        sync();
+      }
+    });
 
     window.addEventListener(CHANGE_EVENT, sync);
     window.addEventListener('storage', handleStorage);
     return () => {
       window.removeEventListener(CHANGE_EVENT, sync);
       window.removeEventListener('storage', handleStorage);
+      unsubscribeCrossTab();
     };
   }, []);
 

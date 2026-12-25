@@ -3,6 +3,7 @@
 import { clearAllCheckoutDeliveryDrafts } from '@/features/checkout/delivery-draft';
 import { announceShopperTransition } from '@/lib/auth/shopper-transitions';
 import { shopperAuthRequest } from '@/lib/auth/shopper-auth-request';
+import { storefrontCrossTabSync } from '@/lib/browser/cross-tab-sync';
 
 import { emitCartObservation } from '@/lib/analytics/cart-telemetry';
 import { measureCartAddition } from '@/lib/analytics/confirmed-commerce';
@@ -41,6 +42,8 @@ function createRuntime() {
     (typeof window !== 'undefined' &&
       /^\/(?:cart|checkout)(?:\/|$)/.test(window.location.pathname));
   let hintTimer: ReturnType<typeof setTimeout> | undefined;
+  let deferredRemoteRefresh = false;
+  let deferredCheckTimer: ReturnType<typeof setTimeout> | undefined;
   const seen = new Set<string>();
   const storage = {
     getItem: (key: string) => window.sessionStorage.getItem(key),
@@ -133,6 +136,7 @@ function createRuntime() {
       const hint = { ...message, nonce: crypto.randomUUID() };
       channel?.postMessage(hint);
       if (message.kind === 'cart') {
+        storefrontCrossTabSync.recordLocalRevision('cart');
         try {
           localStorage.setItem(CART_SIGNAL, JSON.stringify(hint));
         } catch {
@@ -199,6 +203,7 @@ function createRuntime() {
     },
     sessionSignal: (phase) => {
       post({ kind: 'session', phase });
+      storefrontCrossTabSync.recordLocalRevision('cart');
       try {
         localStorage.setItem(RESET_SIGNAL, JSON.stringify({ phase, nonce: crypto.randomUUID() }));
       } catch {
@@ -218,6 +223,21 @@ function createRuntime() {
     if (document.visibilityState === 'visible' && !authHold)
       void (authorityResolved ? controller.refresh() : checkOwner()).catch(() => undefined);
   }
+  function scheduleDeferredRemoteRefresh() {
+    if (deferredCheckTimer) return;
+    deferredCheckTimer = setTimeout(() => {
+      deferredCheckTimer = undefined;
+      if (!deferredRemoteRefresh || authHold || !authorityResolved) return;
+      if (controller.hasPendingOptimistic()) {
+        scheduleDeferredRemoteRefresh();
+        return;
+      }
+      deferredRemoteRefresh = false;
+      if (document.visibilityState === 'visible') {
+        void controller.refresh(true).catch(() => undefined);
+      }
+    }, 600);
+  }
   function receiveCart(hint: Record<string, unknown>) {
     const snapshot = controller.getSnapshot();
     const current = snapshot.confirmed;
@@ -233,13 +253,25 @@ function createRuntime() {
         : snapshot.mode !== 'empty' && snapshot.mode !== 'loading')
     )
       return;
+    // Conflict safety: do not clobber active in-flight optimistic intent in this tab.
+    if (controller.hasPendingOptimistic()) {
+      deferredRemoteRefresh = true;
+      scheduleDeferredRemoteRefresh();
+      return;
+    }
     if (hintTimer) return;
     hintTimer = setTimeout(
       () => {
         hintTimer = undefined;
         lastHint = Date.now();
-        if (document.visibilityState === 'visible' && !authHold && authorityResolved)
-          void controller.refresh(true).catch(() => undefined);
+        if (document.visibilityState !== 'visible' || authHold || !authorityResolved) return;
+        if (controller.hasPendingOptimistic()) {
+          deferredRemoteRefresh = true;
+          scheduleDeferredRemoteRefresh();
+          return;
+        }
+        storefrontCrossTabSync.acknowledgeRevision('cart');
+        void controller.refresh(true).catch(() => undefined);
       },
       Math.max(0, 500 - (Date.now() - lastHint)),
     );
@@ -266,9 +298,19 @@ function createRuntime() {
     authorityResolved = false;
     authorityAbort?.abort();
     invalidateShopperSessionCache();
+    // Privacy & security hygiene: peer tabs immediately purge checkout delivery drafts on sign-out.
+    if (signedOut) {
+      clearAllCheckoutDeliveryDrafts();
+    }
     controller.ownerTransition(true);
+    if (!broadcast) {
+      // Ensure same-tab QueryClient, accountReadCache, wishlist, and checkout all react
+      // even when the peer signal arrived exclusively via BroadcastChannel.
+      announceShopperTransition(phase, signedOut);
+    }
     if (broadcast) {
       post({ kind: 'identity', phase, signedOut });
+      storefrontCrossTabSync.recordLocalRevision('session');
       try {
         localStorage.setItem(
           SIGNAL,
@@ -387,7 +429,13 @@ function createRuntime() {
         options,
       );
       subscribeReturnRevalidation({
-        minIntervalMs: () => (isHighStakesSurface() ? 5_000 : 20_000),
+        minIntervalMs: () =>
+          storefrontCrossTabSync.hasRemoteRevision('cart') ||
+          storefrontCrossTabSync.hasRemoteRevision('session')
+            ? 0
+            : isHighStakesSurface()
+              ? 5_000
+              : 20_000,
         signal: events.signal,
         onHidden: () => {
           // Cancel in-flight authority check when backgrounded, but preserve confirmed cart UI.
@@ -399,17 +447,38 @@ function createRuntime() {
         },
         onReturn: () => {
           if (authHold) return;
+          const remoteCartChanged = storefrontCrossTabSync.hasRemoteRevision('cart');
+          const remoteSessionChanged = storefrontCrossTabSync.hasRemoteRevision('session');
+          if (remoteCartChanged) storefrontCrossTabSync.acknowledgeRevision('cart');
+          if (remoteSessionChanged) storefrontCrossTabSync.acknowledgeRevision('session');
           const snapshot = controller.getSnapshot();
+          if (remoteCartChanged && !remoteSessionChanged && authorityResolved) {
+            if (controller.hasPendingOptimistic()) {
+              deferredRemoteRefresh = true;
+              scheduleDeferredRemoteRefresh();
+            } else {
+              void controller.refresh(true).catch(() => undefined);
+            }
+            return;
+          }
           // On active Cart/Drawer/Checkout screens, keep confirmed prices and stock fresh
           // silently every 5s on return without repeating session checks when already settled.
-          if (isHighStakesSurface() && authorityResolved && (partition !== null || snapshot.confirmed)) {
+          if (
+            !remoteSessionChanged &&
+            isHighStakesSurface() &&
+            authorityResolved &&
+            (partition !== null || snapshot.confirmed)
+          ) {
             void controller.refresh().catch(() => undefined);
             return;
           }
           void checkOwner(false, true).catch(() => undefined);
         },
         onOnline: () => {
-          if (!authHold) void checkOwner(false, true).catch(() => undefined);
+          if (!authHold) {
+            storefrontCrossTabSync.acknowledgeRevision('cart');
+            void checkOwner(false, true).catch(() => undefined);
+          }
         },
       });
       addEventListener(
@@ -433,6 +502,9 @@ function createRuntime() {
       cleanup = () => {
         clearTimeout(remoteHoldTimer);
         clearTimeout(resetHoldTimer);
+        clearTimeout(deferredCheckTimer);
+        deferredCheckTimer = undefined;
+        deferredRemoteRefresh = false;
         if (!localAuthHold) authHold = false;
         authorityAbort?.abort();
         authorityCheck = null;

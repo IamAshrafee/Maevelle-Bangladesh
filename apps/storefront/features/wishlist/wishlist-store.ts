@@ -5,6 +5,7 @@ import {
   resolveShopperPartition,
 } from '@/lib/auth/shopper-session';
 import { subscribeReturnRevalidation } from '@/lib/browser/return-revalidation';
+import { storefrontCrossTabSync } from '@/lib/browser/cross-tab-sync';
 import { SHOPPER_AUTH_STORAGE, subscribeShopperTransitions } from '@/lib/auth/shopper-transitions';
 import type { WishlistItem } from './types';
 import { WISHLIST_CHANGED_EVENT } from './wishlist-events';
@@ -93,6 +94,25 @@ let mergeInFlight = false;
 let retryAt = 0;
 let recoveredAccountIntent = false;
 let cartReconciliationOwner: number | null = null;
+let pendingRemoteWishlistSync = false;
+
+function broadcastWishlistUpdated(mode: 'guest' | 'account', nextVersion?: number, count?: number) {
+  storefrontCrossTabSync.publish({
+    type: 'WISHLIST_UPDATED',
+    mode,
+    ...(nextVersion !== undefined && Number.isSafeInteger(nextVersion) && nextVersion >= 1
+      ? { version: nextVersion }
+      : {}),
+    ...(count !== undefined && Number.isSafeInteger(count) && count >= 0 ? { count } : {}),
+  });
+}
+
+function flushRemoteWishlistSync() {
+  if (!pendingRemoteWishlistSync || draining || mergeInFlight || identityChanging) return;
+  pendingRemoteWishlistSync = false;
+  if (snapshot.mode === 'account') void wishlistStore.revalidateSession(false);
+  else if (snapshot.mode === 'guest' && readGuest()) publish();
+}
 
 function flushCartReconciliation() {
   if (cartReconciliationOwner === null || draining || mergeInFlight) return;
@@ -576,7 +596,9 @@ async function processMerge(epoch: number, currentPartition: string) {
     if (desired.size && epoch === generation) void drain();
     if (completed && guest.items.length && epoch === generation)
       void processMerge(epoch, currentPartition);
+    if (completed) broadcastWishlistUpdated('account', version, accountCount);
     flushCartReconciliation();
+    flushRemoteWishlistSync();
   }
 }
 function expire(message: string) {
@@ -656,6 +678,7 @@ async function drain() {
       if (!superseded) desired.delete(id);
       persistAccountIntents();
       publish({ sync: desired.size ? 'pending' : 'synced', message: null });
+      broadcastWishlistUpdated('account', version, accountCount);
       if (!superseded && confirmedAbsent && liveSaves.has(intent) && result.version > beforeVersion) {
         const title = presentations.get(id)?.title;
         if (
@@ -734,6 +757,7 @@ async function drain() {
   if (!desired.size && epoch === generation && partition && guest.items.length)
     void processMerge(epoch, partition);
   flushCartReconciliation();
+  flushRemoteWishlistSync();
 }
 function start() {
   if (started || typeof window === 'undefined') return;
@@ -744,9 +768,28 @@ function start() {
       if (readGuest() && snapshot.mode === 'guest') publish();
     }
   });
+  storefrontCrossTabSync.subscribe((payload) => {
+    if (payload.type !== 'WISHLIST_UPDATED' || identityChanging) return;
+    if (payload.mode === 'guest') {
+      if (snapshot.mode === 'guest' && readGuest()) {
+        publish();
+      }
+      return;
+    }
+    if (snapshot.mode !== 'account') return;
+    if (draining || mergeInFlight || desired.size > 0) {
+      pendingRemoteWishlistSync = true;
+      return;
+    }
+    if (payload.version === undefined || payload.version > version) {
+      storefrontCrossTabSync.acknowledgeRevision('wishlist');
+      void wishlistStore.revalidateSession(false);
+    }
+  });
   subscribeShopperTransitions((phase) => {
     identityChanging = phase === 'begin';
     if (identityChanging) {
+      pendingRemoteWishlistSync = false;
       sessionAbort?.abort();
       generation += 1;
       ownerGeneration += 1;
@@ -754,9 +797,19 @@ function start() {
     } else void wishlistStore.revalidateSession(true);
   });
   subscribeReturnRevalidation({
-    minIntervalMs: 45_000,
-    onReturn: () => void wishlistStore.revalidateSession(),
-    onOnline: () => void wishlistStore.revalidateSession(),
+    minIntervalMs: () =>
+      storefrontCrossTabSync.hasRemoteRevision('wishlist') ||
+      storefrontCrossTabSync.hasRemoteRevision('session')
+        ? 0
+        : 45_000,
+    onReturn: () => {
+      storefrontCrossTabSync.acknowledgeRevision('wishlist');
+      void wishlistStore.revalidateSession();
+    },
+    onOnline: () => {
+      storefrontCrossTabSync.acknowledgeRevision('wishlist');
+      void wishlistStore.revalidateSession();
+    },
   });
   void wishlistStore.revalidateSession();
 }
@@ -885,10 +938,12 @@ export const wishlistStore = {
       mergeConflict: false,
     });
     signalAuth();
+    storefrontCrossTabSync.publish({ type: 'SESSION_SIGNED_OUT' });
     invalidateShopperSessionCache();
   },
   afterSignIn() {
     signalAuth();
+    storefrontCrossTabSync.publish({ type: 'SESSION_SIGNED_IN' });
     invalidateShopperSessionCache();
     return this.revalidateSession(true);
   },
@@ -1036,6 +1091,7 @@ export const wishlistStore = {
           guest = writeGuestOperation(localStorage, item.id, 'save', preferredVariantId ?? null);
           saved = guest.items.some(({ productId }) => productId === item.id);
           publish({ sync: 'synced', message: null });
+          broadcastWishlistUpdated('guest', undefined, guest.items.length);
         }
       } catch {
         saved = memoryGuestChange(item.id, 'save', preferredVariantId ?? null);
@@ -1077,6 +1133,7 @@ export const wishlistStore = {
         if (guestMemoryOnly) return memoryGuestChange(id, 'remove', null);
         guest = writeGuestOperation(localStorage, id, 'remove');
         publish({ sync: 'synced', message: null });
+        broadcastWishlistUpdated('guest', undefined, guest.items.length);
         return true;
       } catch {
         return memoryGuestChange(id, 'remove', null);

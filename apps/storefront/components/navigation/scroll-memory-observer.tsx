@@ -6,6 +6,7 @@ import {
   buildRouteKey,
   captureScrollAnchor,
   captureScrollRails,
+  consumeInPlaceReplaceRouteKey,
   ensureHistoryNavKey,
   getInitialNavigationType,
   readHistoryNavKey,
@@ -388,6 +389,34 @@ function ScrollMemoryObserverInner() {
             activeRestoreKeyRef.current = null;
           },
         });
+      }
+      return;
+    }
+
+    // In-place shallow replaces (e.g. PDP variant toggles, invalid query normalization)
+    // deliberately keep the same history entry key and scroll position.
+    const isInPlaceReplace =
+      !isInitialLoad &&
+      prevPathname === pathname &&
+      consumeInPlaceReplaceRouteKey(routeKey);
+
+    if (isInPlaceReplace) {
+      const keptKey = readHistoryNavKey(window.history.state) ?? departingKey ?? ensureHistoryNavKey();
+      if (keptKey) {
+        currentKeyRef.current = keptKey;
+        setActiveHistoryKey(keptKey);
+        const existingEntry = scrollMemoryStore.get(keptKey);
+        if (existingEntry && existingEntry.url !== routeKey) {
+          scrollMemoryStore.set(
+            keptKey,
+            {
+              url: routeKey,
+              scrollY: existingEntry.scrollY,
+              scrollX: existingEntry.scrollX,
+            },
+            { persist: false },
+          );
+        }
       }
       return;
     }

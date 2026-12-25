@@ -93,16 +93,42 @@ export function parseCatalogSearchParams(parameters: StorefrontSearchParams): Ca
   };
 }
 
-export function catalogParameters(query: CatalogQuery): URLSearchParams {
+export type CatalogUrlDefaults = {
+  readonly sort?: StorefrontDiscoverySortDto | undefined;
+  readonly pageSize?: number | undefined;
+};
+
+export const DEFAULT_CATALOG_PAGE_SIZE = 24;
+
+export function defaultSortForCatalogPath(
+  pathname: string,
+  hasQuery = false,
+): StorefrontDiscoverySortDto {
+  if (hasQuery) return 'RELEVANCE';
+  if (pathname === '/new-arrivals' || pathname.startsWith('/categories/')) return 'NEWEST';
+  return 'RECOMMENDED';
+}
+
+export function catalogParameters(
+  query: CatalogQuery,
+  defaults?: CatalogUrlDefaults,
+): URLSearchParams {
   const parameters = new URLSearchParams();
-  if (query.query) parameters.set('q', query.query);
+  const normalizedQuery = query.query?.trim();
+  const defaultSort = defaults?.sort ?? (normalizedQuery ? 'RELEVANCE' : undefined);
+  const defaultPageSize = defaults?.pageSize ?? DEFAULT_CATALOG_PAGE_SIZE;
+
+  if (normalizedQuery) parameters.set('q', normalizedQuery);
   if (query.minimumPrice) parameters.set('minimumPrice', query.minimumPrice);
   if (query.maximumPrice) parameters.set('maximumPrice', query.maximumPrice);
   if (query.availability) parameters.set('availability', query.availability);
-  if (query.sort) parameters.set('sort', query.sort);
+  if (query.sort && query.sort !== defaultSort) parameters.set('sort', query.sort);
   if (query.page && query.page > 1) parameters.set('page', String(query.page));
-  if (query.pageSize) parameters.set('pageSize', String(query.pageSize));
-  for (const facet of query.facet ?? []) parameters.append('facet', facet);
+  if (query.pageSize && query.pageSize !== defaultPageSize) {
+    parameters.set('pageSize', String(query.pageSize));
+  }
+  const uniqueFacets = [...new Set(query.facet ?? [])].sort();
+  for (const facet of uniqueFacets) parameters.append('facet', facet);
   return parameters;
 }
 
@@ -110,8 +136,14 @@ export function catalogHref(
   pathname: string,
   query: CatalogQuery,
   overrides: Partial<CatalogQuery> = {},
+  defaults?: CatalogUrlDefaults,
 ) {
-  const suffix = catalogParameters({ ...query, ...overrides }).toString();
+  const merged = { ...query, ...overrides };
+  const resolvedDefaults: CatalogUrlDefaults = defaults ?? {
+    sort: defaultSortForCatalogPath(pathname, Boolean(merged.query?.trim())),
+    pageSize: DEFAULT_CATALOG_PAGE_SIZE,
+  };
+  const suffix = catalogParameters(merged, resolvedDefaults).toString();
   return suffix ? `${pathname}?${suffix}` : pathname;
 }
 

@@ -90,6 +90,24 @@ describe('catalog search parameters', () => {
     expect(hasCatalogFilters(cleared)).toBe(false);
   });
 
+  it('omits route default sort and pageSize for clean canonical URLs', () => {
+    expect(catalogHref('/shop', { sort: 'RECOMMENDED', pageSize: 24, page: 1 })).toBe('/shop');
+    expect(catalogHref('/categories/scarves', { sort: 'NEWEST', pageSize: 24 })).toBe(
+      '/categories/scarves',
+    );
+    expect(catalogHref('/new-arrivals', { sort: 'NEWEST' })).toBe('/new-arrivals');
+    expect(catalogHref('/search', { query: 'silk', sort: 'RELEVANCE' })).toBe('/search?q=silk');
+    expect(catalogHref('/shop', { sort: 'PRICE_ASC', pageSize: 12 })).toBe(
+      '/shop?sort=PRICE_ASC&pageSize=12',
+    );
+  });
+
+  it('deduplicates and deterministically sorts facet selections', () => {
+    expect(
+      catalogHref('/shop', { facet: ['option:size=l', 'color=ivory', 'option:size=l'] }),
+    ).toBe('/shop?facet=color%3Divory&facet=option%3Asize%3Dl');
+  });
+
   it('correctly constructs encoded category hrefs', () => {
     expect(categoryHref('clothing/bottoms/skirts')).toBe('/categories/clothing/bottoms/skirts');
     expect(categoryHref('fine-jewelry/pearls & beads')).toBe(
