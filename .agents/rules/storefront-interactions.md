@@ -127,3 +127,25 @@ Use the asymmetric `@utility` classes in `styles/theme.css` (press-in `45ms` eas
   - Validate late, clear early: never scold on the first keystroke. Validate on blur once touched or on submit; clear errors immediately when input becomes valid.
   - On invalid submit, call `scrollToFirstInvalidField(...)` (respecting `scroll-margin-top`/`bottom` and `prefers-reduced-motion`, focusing with `preventScroll: true` to avoid double-scrolls).
   - Animate inline errors smoothly via `Field`'s `.field-error-collapse` rule and preserve typed input on server rejection.
+
+## 10. Product Photography, Gallery Physics & Lightbox Zoom
+- **Zero-CLS, Warm Placeholders & LCP Safety:**
+  - Always reserve explicit aspect ratios (`aspect-[3/4]` for catalog/bag/wishlist cards, `aspect-square` for PDP galleries, `aspect-[4/3]` for directory hubs) before paint.
+  - Render product and catalog imagery through `<StorefrontImage>` (`components/ui/storefront-image.tsx`), keeping warm porcelain placeholders (`bg-surface-container-low`) and a fast `200ms` opacity reveal for genuinely uncached lazy images.
+  - **Never hide LCP or cached imagery at `opacity: 0`.** Mark above-the-fold hero/primary imagery with `priority` (`loading="eager"`, `decoding="sync"`, `fetchPriority="high"`, instant opacity). For lazy images, check `img.complete && img.naturalWidth > 0` synchronously before paint so Back navigation (`ScrollMemoryObserver`) and fast frame switches paint instantaneously with zero fade delay.
+  - Always retry one unversioned `/api/media/public/` URL via `stripMediaVersion` / `stripMediaVersionFromSrcSet` before rendering a calm porcelain monogram/icon fallback instead of a broken browser icon.
+- **Data-Aware Predictive Preloading:**
+  - Use `preloadImageUrls(...)` and `getAdjacentIndices(...)` (`lib/media/preload.ts`) to warm adjacent gallery frames (`index - 1`, `index + 1`).
+  - Strictly respect `navigator.connection?.saveData` and constrained network types (`slow-2g`, `2g`). Never speculatively download zoom renditions (`rendition=zoom`) before a shopper explicitly opens a viewer or lightbox.
+- **Hover-Only Secondary Angles on Cards:**
+  - Gate `ProductCard` alternate-angle loading on explicit mouse hover (`event.pointerType === 'mouse'`) and crossfade inside Tailwind's `@media (hover: hover)` `group-hover:opacity-100` so touch taps never get stuck on swapped images and initial grids stay light.
+  - Keep `data-press-media=""` and `data-scroll-anchor` intact across card artwork updates.
+- **Dual-Experience PDP Gallery (`features/pdp/pdp-gallery.tsx`):**
+  - Mobile/touch (`< lg`): native CSS `scroll-snap-type: x mandatory` with `overscroll-x-contain` and passive `requestAnimationFrame`-throttled scroll sync—never fight vertical page scrolling.
+  - Desktop (`lg+`): in-place click-to-zoom (`2.25x`) with direct-DOM `transform-origin` pointer pan, restrained Prev/Next porcelain medallions, keyboard arrows (`ArrowLeft` / `ArrowRight`, `Enter`/`Space` zoom, `Escape` exit zoom), thumbnail rail (`layoutScroll` + scoped `layoutId`), and dedicated fullscreen expand control.
+- **Unified iOS Photos-Style Lightbox (`components/ui/media-lightbox.tsx` & `lightbox-physics.ts`):**
+  - Build fullscreen photo/review/chat viewers on `<MediaLightbox>` rather than creating new raw `<dialog>` or `fixed inset-0` lightboxes with duplicated scroll locks or gesture code.
+  - Keep all gesture math pure inside `components/ui/lightbox-physics.ts` and mutate GPU-composited `translate3d` + `scale` directly via DOM refs with zero per-pixel React state updates during pinch, pan, swipe, or vertical drag-to-dismiss.
+  - Pair active direct-DOM tracking with Motion's imperative `animate()` + `MAEVELLE_LIGHTBOX_SPRING` (carrying finger release velocity and immediately cancellable on touch-down) for snap-back/zoom settles, `<AnimatePresence initial={false}>` for calm frame crossfades/slides, `<LayoutGroup>` + `layoutScroll` + `<MotionIndicator>` on thumbnail rails, and `<MotionCount>` for rolling counters.
+  - Scope `touch-action: none` strictly *inside* the active fullscreen lightbox zoom stage; never disable native pinch-zoom on the main document viewport.
+  - Reuse `acquireScrollLock(ownerId)` (`components/ui/scroll-lock.ts`, never `body { position: fixed }`), trap and restore focus, announce slide/zoom updates politely, close passively on `popstate` (never mutating `__maevelleNavKey`), clear active `[data-pressed="true"]` highlights on drag start, and honor `prefers-reduced-motion: reduce`.

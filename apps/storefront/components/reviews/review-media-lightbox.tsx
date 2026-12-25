@@ -1,7 +1,9 @@
 'use client';
 
-import { useEffect, useCallback } from 'react';
 import type { PublicReviewDto } from '@maevelle/contracts';
+import { CheckIcon } from '@/components/ui/icons';
+import { MediaLightbox, type MediaLightboxItem } from '@/components/ui/media-lightbox';
+import { appendZoomRendition } from '@/lib/media/preload';
 import { StarRating } from './star-rating';
 
 export interface ReviewMediaLightboxProps {
@@ -12,6 +14,12 @@ export interface ReviewMediaLightboxProps {
   readonly review: PublicReviewDto | null;
 }
 
+/**
+ * Customer review media viewer built on the unified iOS Photos-style `MediaLightbox`.
+ * Replaces legacy raw CSS modal styles with semantic porcelain/Berry tokens while
+ * gaining pinch-to-zoom, focal double-tap/click zoom, swipe navigation, vertical
+ * drag-to-dismiss, ScrollMemory-safe scroll locking, focus trapping, and `popstate` safety.
+ */
 export function ReviewMediaLightbox({
   isOpen,
   onClose,
@@ -20,161 +28,78 @@ export function ReviewMediaLightbox({
   review,
 }: ReviewMediaLightboxProps) {
   const mediaList = review?.media ?? [];
-  const currentItem = mediaList[activeIndex];
-  const hasMultiple = mediaList.length > 1;
+  const items: MediaLightboxItem[] = mediaList.map((item, idx) => {
+    const isVideo = item.mediaType === 'VIDEO';
+    return {
+      id: item.assetId,
+      type: isVideo ? 'VIDEO' : 'IMAGE',
+      src: isVideo ? item.url : appendZoomRendition(item.url),
+      thumbnailSrc: item.thumbnailUrl ?? item.url,
+      posterSrc: item.thumbnailUrl,
+      alt:
+        item.altText ??
+        `Customer review ${isVideo ? 'video' : 'photo'} ${idx + 1} of ${mediaList.length}`,
+      width: item.width ?? undefined,
+      height: item.height ?? undefined,
+    };
+  });
 
-  const handlePrev = useCallback(() => {
-    if (mediaList.length === 0) return;
-    onIndexChange((activeIndex - 1 + mediaList.length) % mediaList.length);
-  }, [activeIndex, mediaList.length, onIndexChange]);
-
-  const handleNext = useCallback(() => {
-    if (mediaList.length === 0) return;
-    onIndexChange((activeIndex + 1) % mediaList.length);
-  }, [activeIndex, mediaList.length, onIndexChange]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        onClose();
-      } else if (event.key === 'ArrowLeft') {
-        handlePrev();
-      } else if (event.key === 'ArrowRight') {
-        handleNext();
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose, handlePrev, handleNext]);
-
-  if (!isOpen || !currentItem || !review) return null;
+  if (!review || items.length === 0) return null;
 
   return (
-    <div
-      className="review-lightbox-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Customer review media lightbox"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="review-lightbox-modal">
-        {/* Close Button */}
-        <button
-          type="button"
-          className="lightbox-close-btn"
-          onClick={onClose}
-          aria-label="Close media viewer"
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
-        </button>
-
-        {/* Media Viewer Area */}
-        <div className="lightbox-media-viewport">
-          {currentItem.mediaType === 'VIDEO' ? (
-            <video
-              src={currentItem.url}
-              poster={currentItem.thumbnailUrl}
-              controls
-              autoPlay
-              className="lightbox-video-player"
-            />
-          ) : (
-            <img
-              src={`${currentItem.url}?rendition=zoom`}
-              alt="Customer review photo enlarged"
-              className="lightbox-image-main"
-            />
-          )}
-
-          {hasMultiple ? (
-            <>
-              <button
-                type="button"
-                className="lightbox-nav-btn prev"
-                onClick={handlePrev}
-                aria-label="Previous photo"
-              >
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <polyline points="15 18 9 12 15 6" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                className="lightbox-nav-btn next"
-                onClick={handleNext}
-                aria-label="Next photo"
-              >
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <polyline points="9 18 15 12 9 6" />
-                </svg>
-              </button>
-              <div className="lightbox-counter-pill">
-                {activeIndex + 1} / {mediaList.length}
-              </div>
-            </>
-          ) : null}
-        </div>
-
-        {/* Connected Review Context Panel */}
-        <aside className="lightbox-review-context">
-          <div className="lightbox-context-header">
+    <MediaLightbox
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabel="Customer review media lightbox"
+      items={items}
+      activeIndex={activeIndex}
+      onIndexChange={onIndexChange}
+      aside={
+        <div className="flex flex-col gap-3 p-4 sm:p-5 lg:p-6">
+          <div className="flex items-center justify-between gap-2">
             <StarRating value={review.rating} size="sm" />
             {review.verifiedPurchase ? (
-              <span className="context-verified-badge">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
+              <span className="inline-flex items-center gap-1 rounded-full bg-success-subtle px-2.5 py-0.5 font-label-sm text-[11px] font-semibold text-success-foreground">
+                <CheckIcon size={11} strokeWidth="3" />
                 Verified
               </span>
             ) : null}
           </div>
 
           {review.title ? (
-            <h4 className="lightbox-review-title">{review.title}</h4>
+            <h4 className="font-headline-sm text-base font-semibold text-on-surface">
+              {review.title}
+            </h4>
           ) : null}
 
           {review.purchasedVariant?.label ? (
-            <p className="lightbox-variant-meta">
-              Purchased: <strong>{review.purchasedVariant.label}</strong>
+            <p className="text-caption text-on-surface-variant">
+              Purchased:{' '}
+              <strong className="font-semibold text-on-surface">
+                {review.purchasedVariant.label}
+              </strong>
             </p>
           ) : null}
 
           {review.body ? (
-            <p className="lightbox-review-body">{review.body}</p>
+            <p className="whitespace-pre-line text-body-sm leading-relaxed text-on-surface">
+              {review.body}
+            </p>
           ) : null}
 
-          <div className="lightbox-author-meta">
-            <span>{review.publicDisplayName}</span>
-            <span>·</span>
-            <time>{new Date(review.submittedAt).toLocaleDateString()}</time>
+          <div className="flex items-center gap-1.5 border-t border-border-subtle pt-3 text-caption text-on-surface-variant">
+            <span className="font-medium text-on-surface">{review.publicDisplayName}</span>
+            <span aria-hidden="true">·</span>
+            <time dateTime={review.submittedAt}>
+              {new Intl.DateTimeFormat('en-BD', {
+                month: 'short',
+                day: 'numeric',
+                year: 'numeric',
+              }).format(new Date(review.submittedAt))}
+            </time>
           </div>
-
-          {/* Thumbnail navigation row */}
-          {hasMultiple ? (
-            <div className="lightbox-thumbnail-row" aria-label="Media thumbnails">
-              {mediaList.map((m, idx) => (
-                <button
-                  type="button"
-                  key={m.assetId}
-                  className={`lightbox-thumb-btn ${idx === activeIndex ? 'is-active' : ''}`}
-                  onClick={() => onIndexChange(idx)}
-                  aria-label={`Jump to item ${idx + 1}`}
-                >
-                  <img src={m.thumbnailUrl ?? m.url} alt="" />
-                </button>
-              ))}
-            </div>
-          ) : null}
-        </aside>
-      </div>
-    </div>
+        </div>
+      }
+    />
   );
 }

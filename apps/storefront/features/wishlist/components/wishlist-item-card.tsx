@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { Money } from '@/components/commerce/price';
 import { IconButton } from '@/components/ui/icon-button';
 import { TrashIcon } from '@/components/ui/icons';
+import { StorefrontImage } from '@/components/ui/storefront-image';
 import { catalogQuietLinkStyle } from '@/features/catalog/components/listing-layout';
 import { publicMediaPath } from '@/lib/media/url';
 import type { WishlistDisplayItem } from './wishlist-view-model';
@@ -37,11 +38,11 @@ export function WishlistItemCard({
   const productHref = product?.handle ? `/products/${product.handle}` : null;
 
   const artwork = image ? (
-    <img
+    <StorefrontImage
       alt={title}
       className="size-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
-      loading="lazy"
       src={image}
+      fallbackLabel="Image unavailable"
     />
   ) : (
     <span className="flex size-full items-center justify-center px-2 text-center text-label-sm text-on-surface-variant">

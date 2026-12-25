@@ -2,11 +2,13 @@
 
 import type { ReactNode } from 'react';
 import {
+  animate,
   AnimatePresence as MotionAnimatePresence,
   LayoutGroup as MotionLayoutGroup,
   LazyMotion,
   MotionConfig,
   m,
+  type AnimationPlaybackControls,
   type Transition,
 } from 'motion/react';
 import { cx } from '@/components/ui/classnames';
@@ -23,6 +25,14 @@ export const MAEVELLE_SPRING = {
   stiffness: 390,
   damping: 33,
   mass: 0.78,
+} satisfies Transition;
+
+/** Velocity-aware, near-critical spring for lightbox zoom/pan/dismiss settles. */
+export const MAEVELLE_LIGHTBOX_SPRING = {
+  type: 'spring' as const,
+  stiffness: 380,
+  damping: 35,
+  mass: 0.85,
 } satisfies Transition;
 
 /** Crisp indicator glide spring for `layoutId` pills, rings, and tabs. */
@@ -257,4 +267,10 @@ export function MotionCount({
   );
 }
 
-export { MotionAnimatePresence as AnimatePresence, MotionLayoutGroup as LayoutGroup, m };
+export {
+  animate,
+  MotionAnimatePresence as AnimatePresence,
+  MotionLayoutGroup as LayoutGroup,
+  m,
+  type AnimationPlaybackControls,
+};

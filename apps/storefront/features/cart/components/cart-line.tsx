@@ -7,6 +7,7 @@ import { QuantityStepper } from '@/components/commerce/quantity-stepper';
 import { Button } from '@/components/ui/button';
 import { cx } from '@/components/ui/classnames';
 import { HeartIcon, ShoppingBagIcon } from '@/components/ui/icons';
+import { StorefrontImage } from '@/components/ui/storefront-image';
 import {
   ACTION_TOAST_DURATION_MS,
   showStorefrontToast,
@@ -156,13 +157,14 @@ export function CartLine({
       )}
     >
       {line.mediaAssetId ? (
-        <img
+        <StorefrontImage
           alt=""
-          loading={eagerImage ? 'eager' : 'lazy'}
+          priority={eagerImage}
           className="size-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
           src={publicMediaPath(line.mediaAssetId, 'thumbnail')}
           width={isSheet ? 72 : 96}
           height={isSheet ? 96 : 128}
+          fallback={<ShoppingBagIcon size={isSheet ? 20 : 22} />}
         />
       ) : (
         <ShoppingBagIcon size={isSheet ? 20 : 22} />

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { ArrowRightIcon } from '@/components/ui/icons';
 import { LinkPending } from '@/components/ui/link-pending';
 import { Skeleton } from '@/components/ui/skeleton';
+import { StorefrontImage } from '@/components/ui/storefront-image';
 import { publicMediaPath } from '@/lib/media/url';
 import { formatPieceCount } from './listing-layout';
 
@@ -45,16 +46,24 @@ export function DirectoryHubCard({
       {/* 4:3 visual media frame distinguishes browse hubs from 3:4 product cards. */}
       <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-surface-container-low">
         {imageUrl ? (
-          <img
+          <StorefrontImage
             alt={imageAlt?.trim() || title}
             className="size-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
-            decoding={eagerImage ? 'sync' : 'async'}
-            fetchPriority={eagerImage ? 'high' : undefined}
+            priority={eagerImage}
             height={480}
-            loading={eagerImage ? 'eager' : 'lazy'}
             sizes="(min-width: 64rem) 380px, (min-width: 40rem) 46vw, 94vw"
             src={imageUrl}
             width={640}
+            fallback={
+              <div
+                aria-hidden="true"
+                className="flex size-full items-center justify-center bg-gradient-to-br from-surface-container-low via-surface-container to-surface-container-high"
+              >
+                <span className="font-serif text-[4.5rem] leading-none font-semibold text-primary/20 select-none">
+                  {monogram}
+                </span>
+              </div>
+            }
           />
         ) : (
           <div

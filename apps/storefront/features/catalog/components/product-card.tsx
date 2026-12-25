@@ -17,6 +17,10 @@ export function ProductCard({
   const secondaryImageUrl = item.secondaryMediaAssetId
     ? publicMediaPath(item.secondaryMediaAssetId, 'card', item.secondaryMediaVersions?.card)
     : undefined;
+  const secondaryImageSourceSet =
+    item.secondaryMediaAssetId && secondaryImageUrl
+      ? `${publicMediaPath(item.secondaryMediaAssetId, 'thumbnail', item.secondaryMediaVersions?.thumbnail)} 320w, ${secondaryImageUrl} 640w`
+      : undefined;
 
   const rating =
     item.averageRating && item.reviewCount > 0
@@ -57,6 +61,7 @@ export function ProductCard({
       }
       rating={rating}
       secondaryImageUrl={secondaryImageUrl}
+      secondaryImageSourceSet={secondaryImageSourceSet}
       title={item.title}
       variantLabel={item.representative.matchingOptions
         ?.map(({ name, value }) => `${name} ${value}`)

@@ -10,6 +10,7 @@ import { BellIcon, BoltIcon, CheckIcon, ShoppingBagIcon, StarIcon } from '@/comp
 import { Spinner } from '@/components/ui/spinner';
 import { Money } from '@/components/commerce/price';
 import { WishlistButton } from '@/components/commerce/wishlist-button';
+import { StorefrontImage } from '@/components/ui/storefront-image';
 import { stripMediaVersion, stripMediaVersionFromSrcSet } from '@/lib/media/url';
 import {
   beginAnchoredErrorScope,
@@ -91,6 +92,8 @@ export interface ProductCardProps {
   rating?: ProductCardRating | undefined;
   /** Secondary image URL for desktop hover crossfade */
   secondaryImageUrl?: string | undefined;
+  /** Optional responsive `srcSet` for the secondary hover image */
+  secondaryImageSourceSet?: string | undefined;
   /** Legacy alias for delivery/shipping pill */
   shippingTag?: string | undefined;
   /** Legacy prop: display persistent button on mobile */
@@ -171,6 +174,7 @@ export function ProductCard({
   pricePrefix,
   rating,
   secondaryImageUrl,
+  secondaryImageSourceSet,
   shippingTag,
   showAddButton = false,
   soldOutLabel = 'Sold Out',
@@ -251,6 +255,15 @@ export function ProductCard({
         ? (stripMediaVersionFromSrcSet(imageSourceSet) ?? undefined)
         : imageSourceSet
       : undefined;
+  const resolvedSecondarySrc = secondaryImageUrl
+    ? (fallbackImage[secondaryImageUrl] ?? secondaryImageUrl)
+    : undefined;
+  const resolvedSecondarySourceSet =
+    secondaryImageUrl && secondaryImageSourceSet
+      ? fallbackImage[secondaryImageUrl]
+        ? (stripMediaVersionFromSrcSet(secondaryImageSourceSet) ?? undefined)
+        : secondaryImageSourceSet
+      : undefined;
 
   const handleWishlistToggle = (active: boolean) => {
     if (onWishlistToggle) {
@@ -323,56 +336,74 @@ export function ProductCard({
           </Link>
         ) : null}
         {/* Primary Product Artwork */}
-        {currentImage && failedImage !== currentImage ? (
-          <img
-            alt={imageAlt || title}
-            className={cx(
-              'size-full object-cover transition-[transform,opacity] duration-300 ease-out motion-reduce:transition-none',
-              !isSoldOut && 'group-hover:scale-[1.03] motion-reduce:group-hover:scale-100',
-              isSoldOut && 'filter grayscale-[30%]',
-              readyAlternate === secondaryImageUrl &&
-                readyAlternate &&
-                !isSoldOut &&
-                'group-hover:opacity-0',
-            )}
-            loading={eagerImage ? 'eager' : 'lazy'}
-            decoding={eagerImage ? 'sync' : 'async'}
-            fetchPriority={eagerImage ? 'high' : undefined}
-            width={640}
-            height={853}
-            sizes={rawImage === imageUrl ? imageSizes : undefined}
-            srcSet={resolvedSourceSet}
-            onError={() => {
-              const unversioned = !fallbackImage[rawImage] ? stripMediaVersion(rawImage) : null;
-              if (unversioned) {
-                setFallbackImage((previous) => ({ ...previous, [rawImage]: unversioned }));
-                return;
-              }
-              setFailedImage(currentImage);
-            }}
-            src={currentImage}
-          />
-        ) : (
-          <div className="flex size-full items-center justify-center bg-surface-container text-on-surface-variant font-label-sm text-xs">
-            Image unavailable
-          </div>
-        )}
+        <StorefrontImage
+          alt={imageAlt || title}
+          className={cx(
+            'size-full object-cover transition-[transform,opacity] duration-300 ease-out motion-reduce:transition-none',
+            !isSoldOut && 'group-hover:scale-[1.03] motion-reduce:group-hover:scale-100',
+            isSoldOut && 'filter grayscale-[30%]',
+            readyAlternate === secondaryImageUrl &&
+              readyAlternate &&
+              !isSoldOut &&
+              'group-hover:opacity-0',
+          )}
+          priority={Boolean(eagerImage)}
+          width={640}
+          height={853}
+          sizes={rawImage === imageUrl ? imageSizes : undefined}
+          srcSet={resolvedSourceSet}
+          src={currentImage}
+          onPermanentError={() => setFailedImage(currentImage)}
+          fallback={
+            <div
+              role="img"
+              aria-label={imageAlt || title}
+              className="flex size-full flex-col items-center justify-center bg-gradient-to-br from-surface-container-low to-surface-container-high p-4 text-center select-none"
+            >
+              <span
+                aria-hidden="true"
+                className="font-serif text-3xl font-semibold leading-none text-primary/35"
+              >
+                M
+              </span>
+              <span className="mt-1.5 font-label-sm text-[10px] font-medium text-on-surface-variant/75">
+                Image unavailable
+              </span>
+            </div>
+          }
+        />
 
-        {/* Secondary Image for Desktop Hover Crossfade */}
+        {/* Secondary Image for Desktop Hover Crossfade (mouse hover only, lazy-mounted) */}
         {alternateRequested &&
+        resolvedSecondarySrc &&
         secondaryImageUrl &&
         currentImage &&
         failedImage !== currentImage &&
         !isSoldOut ? (
           <img
             alt=""
+            aria-hidden="true"
+            decoding="async"
+            width={640}
+            height={853}
+            sizes={imageSizes}
+            srcSet={resolvedSecondarySourceSet}
             className={cx(
-              'absolute inset-0 size-full object-cover opacity-0 transition-opacity duration-300 motion-reduce:transition-none pointer-events-none',
+              'absolute inset-0 size-full object-cover opacity-0 transition-opacity duration-250 ease-out motion-reduce:transition-none pointer-events-none',
               readyAlternate === secondaryImageUrl && 'group-hover:opacity-100',
             )}
             onLoad={() => setReadyAlternate(secondaryImageUrl)}
-            onError={() => setReadyAlternate(undefined)}
-            src={secondaryImageUrl}
+            onError={() => {
+              const unversioned = !fallbackImage[secondaryImageUrl]
+                ? stripMediaVersion(secondaryImageUrl)
+                : null;
+              if (unversioned) {
+                setFallbackImage((previous) => ({ ...previous, [secondaryImageUrl]: unversioned }));
+                return;
+              }
+              setReadyAlternate(undefined);
+            }}
+            src={resolvedSecondarySrc}
           />
         ) : null}
 

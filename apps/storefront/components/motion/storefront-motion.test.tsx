@@ -8,6 +8,7 @@ import {
   MAEVELLE_EASE,
   MAEVELLE_EXIT_EASE,
   MAEVELLE_INDICATOR_SPRING,
+  MAEVELLE_LIGHTBOX_SPRING,
   MAEVELLE_SPRING,
   MotionChevron,
   MotionCollapse,
@@ -76,10 +77,15 @@ describe('Storefront Motion architecture & primitives', () => {
     expect(MAEVELLE_EXIT_EASE).toEqual([0.4, 0, 1, 1]);
     expect(MAEVELLE_SPRING.type).toBe('spring');
     expect(MAEVELLE_INDICATOR_SPRING.type).toBe('spring');
+    expect(MAEVELLE_LIGHTBOX_SPRING.type).toBe('spring');
     // Critically damped / near-critical damping ratio check
     const springRatio =
       MAEVELLE_SPRING.damping / (2 * Math.sqrt(MAEVELLE_SPRING.stiffness * MAEVELLE_SPRING.mass));
     expect(springRatio).toBeGreaterThanOrEqual(0.85);
+    const lightboxSpringRatio =
+      MAEVELLE_LIGHTBOX_SPRING.damping /
+      (2 * Math.sqrt(MAEVELLE_LIGHTBOX_SPRING.stiffness * MAEVELLE_LIGHTBOX_SPRING.mass));
+    expect(lightboxSpringRatio).toBeGreaterThanOrEqual(0.85);
   });
 
   it('renders MotionCollapse content visibly on SSR when open and omits when closed', () => {

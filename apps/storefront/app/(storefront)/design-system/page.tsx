@@ -65,6 +65,7 @@ import { DesktopFooter } from '@/components/layout/desktop-footer';
 import { WishlistDesignSpecimen } from '@/features/wishlist/components/wishlist-design-specimen';
 import { WishlistSharingSpecimen } from '@/features/wishlist/components/wishlist-sharing-specimen';
 import { SpatialTransitionsSpecimen } from '@/components/motion/spatial-transitions-specimen';
+import { MediaZoomSpecimen } from '@/components/media/media-zoom-specimen';
 import { SizeGuideDialog } from '@/components/size-guide-dialog';
 
 export default function StorefrontDesignSystemPage() {
@@ -1996,6 +1997,7 @@ export default function StorefrontDesignSystemPage() {
             </div>
 
             <SpatialTransitionsSpecimen />
+            <MediaZoomSpecimen />
           </div>
         </section>
 

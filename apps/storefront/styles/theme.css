@@ -525,3 +525,61 @@
     transition: opacity 150ms ease-out !important;
   }
 }
+
+/*
+ * Zero-jank storefront photography reveal.
+ * - Priority / LCP and already-cached images stay at opacity 1 with zero fade delay.
+ * - Uncached lazy images transition smoothly over 200ms once decoded.
+ */
+.media-reveal {
+  opacity: 1;
+  transition: opacity 200ms var(--ease-sheet-in, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.media-reveal[data-media-state='loading'] {
+  opacity: 0;
+  transition: none;
+}
+
+.media-reveal-instant {
+  opacity: 1;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .media-reveal {
+    transition: opacity 100ms ease-out !important;
+  }
+  .media-reveal[data-media-state='loading'] {
+    opacity: 0.65;
+  }
+}
+
+/*
+ * Unified iOS Photos-style MediaLightbox backdrop & entrance motion.
+ * During active touch/pointer gestures, JS updates transform/opacity directly
+ * via DOM refs with `transition: none` for zero-rerender 60/120fps tracking.
+ */
+.media-lightbox-backdrop {
+  background-color: rgb(22 17 16 / 92%);
+  opacity: 0;
+  transition: opacity 220ms var(--ease-sheet-out, cubic-bezier(0.4, 0, 1, 1));
+  will-change: opacity;
+}
+
+.media-lightbox-backdrop[data-state='open'] {
+  opacity: 1;
+  transition: opacity 260ms var(--ease-sheet-in, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+@starting-style {
+  .media-lightbox-backdrop[data-state='open'] {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .media-lightbox-backdrop {
+    transition: opacity 140ms ease-out !important;
+  }
+}

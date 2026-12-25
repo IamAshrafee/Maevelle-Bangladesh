@@ -132,18 +132,23 @@ export function RecommendationSection({
         </p>
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
-        {section.items.map((item) => (
-          <ProductCard
-            key={item.productId}
-            id={item.productId}
-            href={`/products/${encodeURIComponent(item.handle)}`}
-            title={item.title}
-            price={item.price.amount}
-            imageUrl={publicMediaPath(item.mediaAssetId, 'card')}
-            imageAlt={item.imageAlt}
-            variant="auto"
-          />
-        ))}
+        {section.items.map((item) => {
+          const cardUrl = publicMediaPath(item.mediaAssetId, 'card');
+          return (
+            <ProductCard
+              key={item.productId}
+              id={item.productId}
+              href={`/products/${encodeURIComponent(item.handle)}`}
+              title={item.title}
+              price={item.price.amount}
+              imageUrl={cardUrl}
+              imageSourceSet={`${publicMediaPath(item.mediaAssetId, 'thumbnail')} 320w, ${cardUrl} 640w`}
+              imageSizes="(min-width: 80rem) 300px, (min-width: 48rem) 31vw, 46vw"
+              imageAlt={item.imageAlt}
+              variant="auto"
+            />
+          );
+        })}
       </div>
     </section>
   );
