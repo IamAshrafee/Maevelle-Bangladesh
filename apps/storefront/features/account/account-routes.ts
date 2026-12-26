@@ -34,7 +34,7 @@ function parseLocalAccountUrl(value: unknown) {
   if (
     typeof value !== 'string' ||
     value.length > 2048 ||
-    !value.startsWith('/account') ||
+    (!value.startsWith('/account') && value !== '/checkout') ||
     /[\\\p{Cc}]/u.test(value)
   )
     return;
@@ -65,6 +65,7 @@ export function orderDetailHref(id: string, options: { history?: string; payment
 export function safeAccountReturn(value: unknown) {
   const url = parseLocalAccountUrl(value);
   if (!url) return;
+  if (url.pathname === '/checkout') return '/checkout';
   if (url.pathname === accountPath) return accountPath;
   if (url.pathname === profilePath) return profilePath;
   if (url.pathname === profilePath + '/email')

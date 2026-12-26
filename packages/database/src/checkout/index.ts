@@ -41,6 +41,7 @@ export {
   readCheckoutReadinessSnapshot,
 } from './operational-control.js';
 export { checkoutGuestOrderCredential } from './guest-order-credential.js';
+export { cleanupExpiredCheckoutAndCartState } from './cleanup.js';
 export {
   getCheckoutOrderPayment,
   submitCheckoutPaymentClaim,

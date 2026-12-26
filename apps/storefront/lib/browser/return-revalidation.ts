@@ -36,7 +36,10 @@ export function subscribeReturnRevalidation({
   const internal = new AbortController();
   const listenerOptions = { signal: internal.signal };
   let lastRunAt = Date.now();
+  let wasHidden = false;
+  let hiddenAt = 0;
   let coalesceTimer: ReturnType<typeof setTimeout> | undefined;
+  let onlineTimer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
 
   const isVisible = () => document.visibilityState === 'visible';
@@ -45,6 +48,10 @@ export function subscribeReturnRevalidation({
     if (coalesceTimer !== undefined) {
       clearTimeout(coalesceTimer);
       coalesceTimer = undefined;
+    }
+    if (onlineTimer !== undefined) {
+      clearTimeout(onlineTimer);
+      onlineTimer = undefined;
     }
   };
 
@@ -67,16 +74,24 @@ export function subscribeReturnRevalidation({
   };
 
   const handleFocus = () => {
-    scheduleReturn(false);
+    const returnedFromHidden = wasHidden;
+    wasHidden = false;
+    scheduleReturn(returnedFromHidden);
   };
 
   const handleVisibilityChange = () => {
     if (document.visibilityState === 'hidden') {
+      wasHidden = true;
+      hiddenAt = Date.now();
       clearTimer();
       onHidden?.();
       return;
     }
-    scheduleReturn(false);
+    const returnedFromHidden = wasHidden;
+    wasHidden = false;
+    // Always invoke onReturn when returning from hidden (even <5s app switches
+    // to bKash/Nagad/OTP SMS) so consumers never stay stranded in a suspended state.
+    scheduleReturn(returnedFromHidden || Date.now() - hiddenAt > 0);
   };
 
   const handlePageShow = (event: PageTransitionEvent) => {
@@ -86,9 +101,15 @@ export function subscribeReturnRevalidation({
 
   const handleOnline = () => {
     if (disposed || !isVisible()) return;
-    lastRunAt = Date.now();
-    if (onOnline) onOnline();
-    else onReturn();
+    // Debounce flaky mobile network flaps so repeated online events don't wipe active forms.
+    if (onlineTimer !== undefined) clearTimeout(onlineTimer);
+    onlineTimer = setTimeout(() => {
+      onlineTimer = undefined;
+      if (disposed || !isVisible()) return;
+      lastRunAt = Date.now();
+      if (onOnline) onOnline();
+      else onReturn();
+    }, Math.max(coalesceMs, 350));
   };
 
   const cleanup = () => {

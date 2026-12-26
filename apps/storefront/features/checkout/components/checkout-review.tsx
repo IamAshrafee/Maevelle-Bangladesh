@@ -203,30 +203,46 @@ export function CheckoutReview() {
     return () => removeEventListener('beforeunload', warn);
   }, [pendingPlacement]);
 
-  // Multi-tab checkout safety: detect if the shopper modified their bag in another tab
-  // and prompt a calm reconciliation before placing the order with stale totals.
+  // Track partition switches inside the same mounted tab so User A's form PII
+  // or stale step tokens never bleed into User B's checkout session.
+  const previousPartitionRef = useRef<string | null>(state.partition);
+  useEffect(() => {
+    if (previousPartitionRef.current === state.partition) return;
+    const prev = previousPartitionRef.current;
+    previousPartitionRef.current = state.partition;
+    if (prev !== null) {
+      draftWriterRef.current?.cancel();
+      setFormValue(blankDelivery);
+      setSelectedAreaId('');
+      setActionError('');
+      setActiveStep('account');
+      setStepInitializedFor('');
+      deliveryInitLoaded.current = '';
+      autoQuoteToken.current = '';
+      autoAckToken.current = '';
+    }
+  }, [state.partition]);
+
+  // Multi-tab checkout safety: detect if the shopper modified, cleared, or placed
+  // their bag in another tab and prompt a calm reconciliation before placing the order.
   const cartSourceId = state.draft?.source.kind === 'CART' ? state.draft.source.cartId : null;
   const cartSourceRevision =
     state.draft?.source.kind === 'CART' ? state.draft.source.cartRevision : null;
+  const sawMatchingCartRef = useRef(false);
   useEffect(() => {
+    sawMatchingCartRef.current = false;
     if (!cartSourceId || cartSourceRevision === null || orderStage) {
       setBagChangedInOtherTab(false);
       return;
     }
     const evaluateDrift = () => {
-      const confirmedCart = cartStore.getSnapshot().confirmed;
-      if (
-        confirmedCart &&
-        confirmedCart.id === cartSourceId &&
-        confirmedCart.intentRevision !== cartSourceRevision
-      ) {
+      const snapshot = cartStore.getSnapshot();
+      const confirmedCart = snapshot.confirmed;
+      if (confirmedCart && confirmedCart.id === cartSourceId) {
+        sawMatchingCartRef.current = true;
+        setBagChangedInOtherTab(confirmedCart.intentRevision !== cartSourceRevision);
+      } else if (sawMatchingCartRef.current && snapshot.mode === 'ready' && !confirmedCart) {
         setBagChangedInOtherTab(true);
-      } else if (
-        confirmedCart &&
-        confirmedCart.id === cartSourceId &&
-        confirmedCart.intentRevision === cartSourceRevision
-      ) {
-        setBagChangedInOtherTab(false);
       }
     };
     evaluateDrift();
@@ -275,6 +291,10 @@ export function CheckoutReview() {
     } else if (cached.recipientName || cached.mobile || cached.addressLine1) {
       setFormValue(cached);
       setSelectedAreaId(cached.geographyNodeId);
+    } else {
+      // Clear stale fields from any previously viewed draft.
+      setFormValue(blankDelivery);
+      setSelectedAreaId('');
     }
     if (deliveryDone) {
       setActiveStep('payment');
@@ -366,11 +386,14 @@ export function CheckoutReview() {
     draftWriterRef.current?.cancel();
     clearCheckoutDeliveryDraft(checkoutDeliveryDraftKey(state.partition, draft.id));
     if (
-      state.partition === 'guest' &&
       draft.source.kind === 'CART' &&
       (state.placement.receipt || draft.status === 'COMMITTED')
     ) {
-      cartStore.forgetConvertedGuestCart(draft.source.cartId);
+      if (state.partition === 'guest') {
+        cartStore.forgetConvertedGuestCart(draft.source.cartId);
+      } else {
+        void cartStore.refresh().catch(() => undefined);
+      }
     }
   }, [orderStage, draft?.id, draft?.source, draft?.status, state.partition, state.placement.receipt]);
 
@@ -391,13 +414,18 @@ export function CheckoutReview() {
     }
     if (
       state.partition === 'guest' &&
-      !draft &&
+      state.issue?.code === 'GUEST_CONTEXT_LIMIT' &&
+      !state.placement.pending
+    ) {
+      await reviewActions.revokeAllGuestSessions().catch(() => undefined);
+    } else if (
+      state.partition === 'guest' &&
       !state.placement.pending &&
       !privatePending
     ) {
       reviewActions.freshGuest();
     } else {
-      reviewActions.stopRecovering();
+      reviewActions.stopRecovering({ clearPrivatePending: !state.placement.pending });
     }
     router.push('/cart');
   }
@@ -578,15 +606,26 @@ export function CheckoutReview() {
     setActionError('');
     try {
       await run();
-    } catch {
-      setActionError('The action could not be confirmed. Please try again.');
+    } catch (error) {
+      setActionError(
+        error instanceof Error && error.message && error.message.length < 180
+          ? error.message
+          : 'The action could not be confirmed. Please try again.',
+      );
     }
   }
+
+  const actionableGuestCandidate =
+    state.partition !== 'guest' &&
+    !draft &&
+    state.guestCandidate &&
+    state.guestCandidate.hasDelivery === true
+      ? state.guestCandidate
+      : null;
 
   const isHydrating =
     !draft &&
     !orderStage &&
-    !state.guestCandidate &&
     !state.issue &&
     !state.pending &&
     (!bootstrapped || busy);
@@ -597,7 +636,7 @@ export function CheckoutReview() {
     !orderStage &&
     !busy &&
     !pending &&
-    !state.guestCandidate &&
+    !actionableGuestCandidate &&
     !state.issue;
 
   if (isHydrating) {
@@ -817,7 +856,7 @@ export function CheckoutReview() {
                       ? 'Retry request'
                       : 'Refresh'}
               </Button>
-              {pending && !state.placement.pending && (
+              {(pending || expired || draft?.status === 'ABANDONED') && !state.placement.pending && (
                 <Button
                   className="rounded-full"
                   size="sm"
@@ -928,23 +967,81 @@ export function CheckoutReview() {
             ))}
           </nav>
         )}
-        {state.partition !== 'guest' &&
-          state.guestCandidate &&
+        {actionableGuestCandidate &&
           !pending &&
           !privatePending &&
           !orderStage && (
-            <Notice variant="neutral" title="Continue your guest checkout?">
-              <p>Bring your guest delivery details into your account if you&apos;d like to keep them.</p>
-              <Button
-                className="mt-3 rounded-full"
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() => void action(reviewActions.adopt)}
-              >
-                Use guest checkout
-              </Button>
+            <Notice variant="neutral" title="Continue your previous guest checkout?">
+              <p>You have saved delivery details from an earlier guest checkout in this tab.</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  className="rounded-full"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void action(reviewActions.adopt)}
+                >
+                  Use guest checkout
+                </Button>
+                <Button
+                  className="rounded-full"
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => reviewActions.dismissGuestCandidate()}
+                >
+                  Not now
+                </Button>
+              </div>
             </Notice>
+          )}
+        {!orderStage &&
+          draft &&
+          (state.quote.phase === 'unknown' || state.quote.phase === 'conflict') && (
+            <div className="lg:hidden">
+              <Notice
+                variant="warning"
+                title={
+                  state.quote.phase === 'unknown'
+                    ? 'Order total awaiting confirmation'
+                    : 'Order total changed'
+                }
+              >
+                <p>
+                  {state.quote.issue?.message ??
+                    'Confirm the latest order total before placing your order.'}
+                </p>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  <Button
+                    className="rounded-full"
+                    size="sm"
+                    variant="outline"
+                    disabled={
+                      busy ||
+                      (state.quote.phase === 'unknown' &&
+                        clock < (state.quote.issue?.retryAt ?? 0))
+                    }
+                    onClick={() =>
+                      void action(() =>
+                        state.quote.phase === 'unknown'
+                          ? reviewActions.quote().retry()
+                          : state.quote.conflictReady
+                            ? reviewActions.quote().reviewConflict()
+                            : reviewActions.quote().refresh(),
+                      )
+                    }
+                  >
+                    {state.quote.phase === 'unknown'
+                      ? clock < (state.quote.issue?.retryAt ?? 0)
+                        ? `Wait ${Math.max(1, Math.ceil(((state.quote.issue?.retryAt ?? 0) - clock) / 1000))}s`
+                        : 'Retry update'
+                      : state.quote.conflictReady
+                        ? 'Continue with latest total'
+                        : 'Reload latest total'}
+                  </Button>
+                </div>
+              </Notice>
+            </div>
           )}
 
         {draft && !state.suspended && orderStage && (
@@ -1033,35 +1130,51 @@ export function CheckoutReview() {
               />
 
               {activeStep === 'account' && (
-                <CheckoutStepAccount
-                  isSignedIn={isSignedIn}
-                  value={formValue}
-                  email={formValue.email ?? ''}
-                  disabled={busy || pending || expired}
-                  hidePrimaryOnMobile={!hideStickyForKeyboard && !expired && !state.suspended}
-                  transitionClass={stepTransitionClass}
-                  onChange={(next) => {
-                    setFormValue(next);
-                    draftWriterRef.current?.schedule(
-                      checkoutDeliveryDraftKey(state.partition, draft.id),
-                      next,
-                    );
-                  }}
-                  onEmailChange={(email) => {
-                    setFormValue((prev) => {
-                      const next = { ...prev, email: email.trim() ? email : null };
+                <div className="space-y-4">
+                  {(expired || draft.status === 'ABANDONED') && (
+                    <Notice variant="warning" title="Checkout session expired">
+                      <p>Start a fresh checkout from your bag to continue placing your order.</p>
+                      <Button
+                        className="mt-2.5 rounded-full"
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => void handleStartFresh()}
+                      >
+                        Start fresh from bag
+                      </Button>
+                    </Notice>
+                  )}
+                  <CheckoutStepAccount
+                    isSignedIn={isSignedIn}
+                    value={formValue}
+                    email={formValue.email ?? ''}
+                    disabled={busy || pending || expired}
+                    hidePrimaryOnMobile={!hideStickyForKeyboard && !expired && !state.suspended}
+                    transitionClass={stepTransitionClass}
+                    onChange={(next) => {
+                      setFormValue(next);
                       draftWriterRef.current?.schedule(
                         checkoutDeliveryDraftKey(state.partition, draft.id),
                         next,
                       );
-                      return next;
-                    });
-                  }}
-                  onContinue={() => {
-                    draftWriterRef.current?.flush();
-                    goToStep('delivery');
-                  }}
-                />
+                    }}
+                    onEmailChange={(email) => {
+                      setFormValue((prev) => {
+                        const next = { ...prev, email: email.trim() ? email : null };
+                        draftWriterRef.current?.schedule(
+                          checkoutDeliveryDraftKey(state.partition, draft.id),
+                          next,
+                        );
+                        return next;
+                      });
+                    }}
+                    onContinue={() => {
+                      draftWriterRef.current?.flush();
+                      goToStep('delivery');
+                    }}
+                  />
+                </div>
               )}
 
               {activeStep === 'delivery' && (
@@ -1203,17 +1316,14 @@ export function CheckoutReview() {
           </div>
         )}
 
-        {showRecoveryBar && state.partition === 'guest' && !orderStage && (
+        {showRecoveryBar && !orderStage && (
           <div className="flex flex-wrap items-center gap-2 border-t border-border-subtle pt-4">
             <Button
               className="rounded-full text-on-surface-variant"
               size="sm"
               variant="ghost"
               disabled={busy || pending || privatePending}
-              onClick={() => {
-                reviewActions.freshGuest();
-                router.push('/cart');
-              }}
+              onClick={() => void handleStartFresh()}
             >
               Start fresh from bag
             </Button>

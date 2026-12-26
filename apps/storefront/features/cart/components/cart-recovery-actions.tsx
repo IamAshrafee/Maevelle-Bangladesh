@@ -36,7 +36,6 @@ export function CartRecoveryActions({
   const canReset =
     state.owner === 'guest' &&
     state.mode === 'expired' &&
-    !state.pending &&
     state.sync !== 'resetting';
   const retryAt = state.issue?.retryAt ?? 0;
   useCartObservation(state.owner, 'RECOVERY', trackRecovery && (pending || canReset));

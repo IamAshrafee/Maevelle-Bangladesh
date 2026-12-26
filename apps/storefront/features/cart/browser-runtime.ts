@@ -54,11 +54,9 @@ function createRuntime() {
       }
     },
     setItem: (key: string, value: string) => {
-      try {
-        window.sessionStorage.setItem(key, value);
-      } catch {
-        /* Storage is optional in restricted WebViews. */
-      }
+      // Do NOT swallow write errors here; journal.save() needs to catch them
+      // so recoveryPersisted accurately warns shoppers in restricted WebViews.
+      window.sessionStorage.setItem(key, value);
     },
     removeItem: (key: string) => {
       try {
@@ -348,6 +346,9 @@ function createRuntime() {
     controller.expectFreshSession();
     controller.ownerTransition();
     if (phase === 'settled') {
+      // Tab A completed its session reset; clear the review fence in this peer tab
+      // so a valid newly created bag is never rejected as OWNER_TRANSITION.
+      controller.clearSessionReview();
       if (!authHold && document.visibilityState === 'visible')
         void checkOwner(true).catch(() => undefined);
       return;
@@ -618,7 +619,7 @@ export const cartStore = {
     }
   },
   ownerTransition: (phase: 'begin' | 'settled', signedOut = false) => {
-    announceShopperTransition(phase);
+    announceShopperTransition(phase, signedOut);
     instance().identity(phase, true, signedOut);
   },
 };

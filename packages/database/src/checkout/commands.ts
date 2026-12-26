@@ -283,22 +283,24 @@ export async function updateCheckoutDraft(
 export async function adoptCheckoutDraft(
   db: Kysely<DatabaseSchema>,
   account: Extract<CheckoutAuthority, { kind: 'ACCOUNT' }>,
-  guest: Extract<CheckoutAuthority, { kind: 'GUEST' }>,
+  guest: Extract<CheckoutAuthority, { kind: 'GUEST' }> | null,
   id: string,
   revision: string,
   key: string,
 ) {
-  if (account.organizationId !== guest.organizationId)
+  if (guest && account.organizationId !== guest.organizationId)
     throw new CheckoutError('NOT_FOUND', 'Checkout was not found.');
   return checkoutTransaction(db, async (tx) => {
     await lockCheckoutAuthority(tx, account);
-    await lockCheckoutAuthority(tx, guest);
     const record = await receipt(tx, account, key, 'adopt', {
       id,
       revision,
-      guestSessionId: guest.sessionId,
+      guestSessionId: guest?.sessionId ?? null,
     });
     if (record.draftId) return draftView(tx, await ownedDraft(tx, account, record.draftId));
+    if (!guest)
+      throw new CheckoutError('SESSION_EXPIRED', 'Guest Checkout authority is unavailable.');
+    await lockCheckoutAuthority(tx, guest);
     const row = await ownedDraft(tx, guest, id);
     if ((await draftView(tx, row)).status !== 'ACTIVE')
       throw new CheckoutError('DRAFT_EXPIRED', 'Checkout draft is no longer active.');

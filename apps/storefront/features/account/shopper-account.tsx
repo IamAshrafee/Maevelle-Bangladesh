@@ -94,14 +94,16 @@ export function ShopperAccount({
         await shopperAuthRequest('send-verification-email', { email: trimmedEmail });
         setMessage('If verification is needed, check your inbox for a new link.');
       } else {
+        // Perform credential verification BEFORE announcing an identity transition
+        // so a mistyped password never invalidates carts, checkouts, or caches across tabs.
+        await shopperAuthRequest('sign-in/email', { email: trimmedEmail, password });
         cartStore.ownerTransition('begin');
         try {
-          await shopperAuthRequest('sign-in/email', { email: trimmedEmail, password });
+          if ((await check()).status !== 'account')
+            throw new Error('Sign-in could not be confirmed. Try again.');
         } finally {
           cartStore.ownerTransition('settled');
         }
-        if ((await check()).status !== 'account')
-          throw new Error('Sign-in could not be confirmed. Try again.');
         await wishlistStore.afterSignIn();
         if (returnTo) router.replace(returnTo);
         setMessage('You are signed in.');

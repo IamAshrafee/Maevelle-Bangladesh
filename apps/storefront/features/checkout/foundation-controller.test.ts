@@ -342,4 +342,56 @@ describe('Checkout journal and safe failure presentation', () => {
       lastCheckedAt: null,
     });
   });
+  it('dismisses guest candidate on new account initiate and does not resurface it on resume', async () => {
+    const f = fixture();
+    await f.controller.initiate(source());
+    const guestRef = f.journal.reference('guest')!;
+    expect(guestRef.id).toBeTruthy();
+
+    f.setOwner('A'.repeat(43));
+    f.controller.invalidate();
+    await f.controller.initiate(source());
+    expect(f.journal.reference('guest')).toBeUndefined();
+    expect(f.controller.getSnapshot().guestCandidate).toBeNull();
+
+    f.controller.suspend();
+    await f.controller.resume();
+    expect(f.controller.getSnapshot().guestCandidate).toBeNull();
+  });
+  it('allows explicit dismissal of a guest checkout candidate without adopting it', async () => {
+    const f = fixture();
+    await f.controller.initiate(source());
+    expect(f.journal.reference('guest')?.id).toBeTruthy();
+
+    f.setOwner('A'.repeat(43));
+    f.controller.invalidate();
+    await f.controller.refresh();
+    expect(f.controller.getSnapshot().guestCandidate?.id).toBeTruthy();
+
+    f.controller.dismissGuestCandidate();
+    expect(f.journal.reference('guest')).toBeUndefined();
+    expect(f.controller.getSnapshot().guestCandidate).toBeNull();
+  });
+  it('clears pending update intent on deterministic 409 STALE_REVISION', async () => {
+    const f = fixture();
+    await f.controller.initiate(source());
+    const draft = f.controller.getSnapshot().draft!;
+    f.api.mutate.mockRejectedValueOnce(
+      new StorefrontClientApiError(409, 'STALE_REVISION', 'stale'),
+    );
+    await expect(
+      f.controller.update({ revision: draft.revision, action: 'ABANDON' }),
+    ).rejects.toThrow();
+    expect(f.journal.pending('guest')).toBeUndefined();
+    expect(f.controller.getSnapshot().pending).toBeNull();
+  });
+  it('prunes dead 404 draft references during restore', async () => {
+    const f = fixture();
+    await f.controller.initiate(source());
+    const draft = f.controller.getSnapshot().draft!;
+    f.api.read.mockRejectedValueOnce(new StorefrontClientApiError(404, 'NOT_FOUND', 'gone'));
+    f.controller.invalidate();
+    await expect(f.controller.refresh(draft.id)).rejects.toThrow();
+    expect(f.journal.reference('guest')).toBeUndefined();
+  });
 });

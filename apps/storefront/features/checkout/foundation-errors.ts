@@ -17,11 +17,21 @@ export function reviewIssue(error: unknown, now = Date.now()): ReviewIssue {
   if (error instanceof StorefrontClientApiError) {
     const codeMessages: Partial<Record<string, string>> = {
       DRAFT_LIMIT:
-        'You have too many open checkouts right now. Try again in a moment or start fresh from your bag.',
+        'You have too many open checkouts right now. Start fresh from your bag to continue.',
       GUEST_CONTEXT_LIMIT:
-        'Too many checkout sessions are open in this browser. Start fresh from your bag to continue.',
+        'Too many checkout sessions are open in this browser. Start fresh to clear them and continue.',
       IDEMPOTENCY_CONFLICT:
-        'Your previous checkout request is still being processed. Wait a moment and try again.',
+        'Your previous checkout request is still being processed. Wait a moment, then check status or start fresh.',
+      OWNER_CHANGED:
+        'Your account session changed in another tab. Refresh to continue with your current account.',
+      CHECKOUT_COMMITTED:
+        'This order has already been placed. Refresh to view your confirmation.',
+      ORIGIN_REJECTED:
+        'This request could not be verified. Reload the page in your browser and try again.',
+      SHOPPER_SESSION_REQUIRED:
+        'Sign in to continue with this checkout.',
+      POLICY_BLOCKED:
+        'Checkout is currently paused for this order. Your bag is saved.',
     };
     return {
       message:

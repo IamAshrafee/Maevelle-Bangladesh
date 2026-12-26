@@ -10,7 +10,7 @@ import {
   getCheckoutDraft,
 } from '@maevelle/database/checkout';
 import { checkoutRequestContext } from './checkout-context.js';
-import { cartCookies, guestCookiePrefix, type CartShopperResolver } from './cart-context.js';
+import { singleCartCookieToken, type CartShopperResolver } from './cart-context.js';
 import { strictBody, intentKey } from './checkout-input.js';
 import { CheckoutRequestError } from './checkout-errors.js';
 
@@ -31,14 +31,11 @@ export function registerCheckoutQuoteRoutes(
     const draft = await getCheckoutDraft(database.db, owner, id);
     let token: string | undefined;
     if (owner.kind === 'GUEST' && draft.source.kind === 'CART') {
-      const secure = config.nodeEnv === 'production';
-      const name = `${guestCookiePrefix(secure)}${draft.source.cartId.replaceAll('-', '')}`;
-      const pair = (request.headers.cookie ?? '')
-        .split(';')
-        .map((p) => p.trim())
-        .find((p) => p.startsWith(`${name}=`));
-      const candidate = pair?.slice(name.length + 1);
-      if (candidate && cartCookies(request, secure).includes(candidate)) token = candidate;
+      token = singleCartCookieToken(
+        request,
+        draft.source.cartId,
+        config.nodeEnv === 'production',
+      );
     }
     return { owner, id, token };
   };

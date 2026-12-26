@@ -79,7 +79,7 @@ export function cartIssue(error: unknown, now: number, submitted = false): CartI
     return {
       code,
       message: 'Too many tries at once. Please wait a few seconds and try again.',
-      recovery: submitted ? 'same-intent' : 'wait',
+      recovery: 'wait',
       retryAt,
     };
   if (['SESSION_ESTABLISHMENT_REQUIRED', 'OWNER_CONTEXT_REQUIRED'].includes(code))

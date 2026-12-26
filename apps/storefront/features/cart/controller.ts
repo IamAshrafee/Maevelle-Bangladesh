@@ -271,13 +271,11 @@ export function createCartController(deps: Dependencies) {
         ) {
           accepted = ticket;
           // An account can consume its active bag at checkout and remain signed in.
-          // Guest context loss still requires the existing explicit session review.
+          // Clear dead selected guest context so "Check bag again" never loops on 404.
           const noActiveAccountBag = partition !== null && error.code === 'NOT_FOUND';
           const hadOwner = !noActiveAccountBag && Boolean(context || state.confirmed || ownerLost);
-          if (noActiveAccountBag) {
-            selected = undefined;
-            journal.select();
-          }
+          selected = undefined;
+          journal.select();
           ownerLost = hadOwner;
           publish({
             confirmed: null,
@@ -485,8 +483,12 @@ export function createCartController(deps: Dependencies) {
           notice: null,
         });
       } else {
+        const deterministicRejection =
+          error instanceof StorefrontClientApiError &&
+          [400, 404, 410, 422].includes(error.status);
         const unresolvedReplay =
-          recovering || ['IDEMPOTENCY_CONFLICT', 'INTENT_EXPIRED'].includes(policy.code);
+          !deterministicRejection &&
+          (recovering || ['IDEMPOTENCY_CONFLICT', 'INTENT_EXPIRED'].includes(policy.code));
         if (!unresolvedReplay) {
           journal.save(null);
           unresolvedIntent = null;
@@ -716,7 +718,9 @@ export function createCartController(deps: Dependencies) {
         return;
       const normalized = cartId.toLowerCase();
       const matchesSelected = selected?.toLowerCase() === normalized;
-      const matchesConfirmed = state.confirmed?.ownerContext.toLowerCase() === normalized;
+      const matchesConfirmed =
+        state.confirmed?.id?.toLowerCase() === normalized ||
+        state.confirmed?.ownerContext.toLowerCase() === normalized;
       if (!matchesSelected && !matchesConfirmed) return;
       optimistic.reset();
       epoch++;
@@ -983,6 +987,10 @@ export function createCartController(deps: Dependencies) {
     expectFreshSession: () => {
       freshSessionExpected = true;
       journal.markSessionForgotten(true);
+    },
+    clearSessionReview: () => {
+      freshSessionExpected = false;
+      journal.markSessionForgotten(false);
     },
     reconcile: () => {
       freshSessionExpected = false;

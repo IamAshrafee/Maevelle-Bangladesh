@@ -18,7 +18,8 @@ export async function cartTransaction<T>(
           return execute(tx);
         });
     } catch (error) {
-      if (attempt >= 3 || (error as { code?: string } | null)?.code !== '40001') throw error;
+      const code = (error as { code?: string } | null)?.code;
+      if (attempt >= 3 || (code !== '40001' && code !== '40P01' && code !== '55P03')) throw error;
     }
   }
 }

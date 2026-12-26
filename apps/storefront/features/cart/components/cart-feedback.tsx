@@ -238,18 +238,43 @@ export function CartFeedback({
 
           <div className="flex flex-wrap items-center gap-2 sm:pl-12">
             {state.mode === 'ambiguous' ? (
-              state.contexts.map((context, index) => (
-                <Button
-                  key={context}
-                  size="sm"
-                  className="rounded-full"
-                  variant="outline"
-                  disabled={acting}
-                  onClick={() => void act(() => cartStore.selectContext(context))}
-                >
-                  Review bag {index + 1}
-                </Button>
-              ))
+              state.contexts.length > 0 ? (
+                state.contexts.map((context, index) => (
+                  <Button
+                    key={context}
+                    size="sm"
+                    className="rounded-full"
+                    variant="outline"
+                    disabled={acting}
+                    onClick={() => void act(() => cartStore.selectContext(context))}
+                  >
+                    Review bag {index + 1}
+                  </Button>
+                ))
+              ) : (
+                <>
+                  <Button
+                    size="sm"
+                    className="rounded-full"
+                    variant="primary"
+                    disabled={acting}
+                    onClick={() => void act(() => cartStore.reconcile())}
+                  >
+                    Check bag again
+                  </Button>
+                  {state.owner === 'guest' && (
+                    <Button
+                      size="sm"
+                      className="rounded-full"
+                      variant="outline"
+                      disabled={acting}
+                      onClick={() => void act(() => cartStore.forgetSession())}
+                    >
+                      Start a fresh bag
+                    </Button>
+                  )}
+                </>
+              )
             ) : null}
             {state.mode === 'ready' && state.contexts.length > 1 ? (
               <Button
@@ -301,7 +326,13 @@ export function CartFeedback({
                     Sign in
                   </Link>
                 ) : null}
-                {state.owner === 'checking' && state.issue.code === 'SESSION_EXPIRED' ? (
+                {state.owner === 'checking' &&
+                [
+                  'SESSION_EXPIRED',
+                  'INVALID_SESSION',
+                  'UNAUTHENTICATED',
+                  'SHOPPER_SESSION_REQUIRED',
+                ].includes(state.issue.code) ? (
                   <Button
                     size="sm"
                     className="rounded-full"

@@ -16,6 +16,7 @@ import { cartIsBusy } from '../types';
 import { useCartObservation } from '../use-cart-observation';
 import { useCartSnapshot } from '../use-cart';
 import { CartMergePlan } from './cart-merge-plan';
+import { CartFeedback } from './cart-feedback';
 
 export function CartMergePage() {
   const state = useCartSnapshot();
@@ -43,6 +44,7 @@ export function CartMergePage() {
               </p>
             </div>
           </header>
+          <CartFeedback />
           {canReview ? (
             <MergeWorkspace key={partition} partition={partition} />
           ) : state.mode === 'loading' || state.mode === 'idle' ? (
@@ -109,8 +111,11 @@ function MergeWorkspace({ partition }: { partition: string }) {
 
   const mergeConfirmed = !state.pending && state.confirmed?.outcome?.operation === 'merge_guest';
   useEffect(() => {
-    if (mergeConfirmed) router.replace('/cart');
-  }, [mergeConfirmed, router]);
+    // Only auto-redirect when there are no remaining guest bags to review sequentially.
+    if (mergeConfirmed && (guests === null || guests.length <= 1)) {
+      router.replace('/cart');
+    }
+  }, [mergeConfirmed, guests, router]);
 
   async function inspect(guest: CartMergeGuestContextDto) {
     const abort = new AbortController();
@@ -162,13 +167,14 @@ function MergeWorkspace({ partition }: { partition: string }) {
         version: Number(review.accountRevision),
         reviewFingerprint: review.reviewFingerprint,
       });
-    } catch {
+    } catch (error) {
       if (cartStore.accountPartition() !== partition) return;
-      if (cartStore.getSnapshot().pending)
+      if (cartStore.getSnapshot().pending) {
         setNotice('Check the earlier merge using the recovery action above.');
-      else {
+      } else {
         setReview(null);
-        setNotice('This merge could not be confirmed. Review the latest bags before trying again.');
+        const issue = cartIssue(error, Date.now());
+        setNotice(issue.message);
       }
     } finally {
       setBusy(false);

@@ -33,21 +33,29 @@ export function deliveryIssue(error: unknown, now = Date.now()): ReviewIssue {
   const message =
     e?.status === 401
       ? 'Your session has ended. Sign in again before accessing delivery details.'
-      : e?.status === 409
-        ? 'Delivery or a saved address changed. Review the latest information before saving again.'
-        : e?.status === 410
-          ? 'This checkout has expired. Start again from your product or bag.'
-          : e?.status === 422
-            ? code === 'INVALID_CONTACT'
-              ? 'Check the name, Bangladesh mobile number and address. Your other entries are still here.'
-              : 'Delivery is unavailable for this area. Choose another area or contact us.'
-            : e?.status === 429
-              ? 'Too many requests. Wait before retrying the same request.'
-              : e?.status === 404
-                ? 'These details are unavailable to the current shopper. Restore your checkout.'
-                : e?.status === 413
-                  ? 'The details are too long. Shorten the address or instructions.'
-                  : 'We could not confirm the result. Keep this checkout page open and retry the same request.';
+      : e?.status === 403
+        ? 'This request could not be verified. Reload the page and try again.'
+        : e?.status === 409
+          ? code === 'OWNER_CHANGED'
+            ? 'Your account session changed. Refresh checkout to continue.'
+            : 'Delivery or a saved address changed. Review the latest information before saving again.'
+          : e?.status === 410
+            ? 'This checkout has expired. Start again from your product or bag.'
+            : e?.status === 422
+              ? code === 'INVALID_CONTACT'
+                ? 'Check the name, Bangladesh mobile number and address. Your other entries are still here.'
+                : 'Delivery is unavailable for this area. Choose another area or contact us.'
+              : e?.status === 429
+                ? 'Too many requests. Wait before retrying the same request.'
+                : e?.status === 404
+                  ? 'These details are unavailable to the current shopper. Restore your checkout.'
+                  : e?.status === 413
+                    ? 'The details are too long. Shorten the address or instructions.'
+                    : e?.status === 503
+                      ? code === 'CHECKOUT_DISABLED'
+                        ? 'Checkout is temporarily unavailable. Your bag is saved.'
+                        : 'Delivery could not be updated right now. Retry in a moment.'
+                      : 'We could not confirm the result. Keep this checkout page open and retry the same request.';
   return {
     code,
     message,

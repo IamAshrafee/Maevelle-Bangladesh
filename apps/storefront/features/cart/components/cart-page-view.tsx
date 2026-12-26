@@ -275,7 +275,9 @@ export function CartPageView() {
                     </AnimatePresence>
                   ) : (
                     <p className="py-6 text-body-sm text-on-surface-variant">
-                      Your bag has coupons but no items.
+                      {cart.appliedCoupons?.length
+                        ? 'Your bag has coupons but no items.'
+                        : 'Your bag is empty.'}
                     </p>
                   )}
                 </section>

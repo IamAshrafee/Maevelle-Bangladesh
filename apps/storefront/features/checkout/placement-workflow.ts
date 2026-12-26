@@ -30,6 +30,10 @@ const messages: Record<string, string> = {
   CUSTOMER_RESTRICTED: 'This checkout cannot use the selected payment method.',
   IDEMPOTENCY_CONFLICT:
     'This request conflicts with an earlier attempt. Check order status before doing anything else.',
+  PLACEMENT_REVIEW_LIMIT:
+    'This checkout has been refreshed too many times. Start a fresh checkout from your bag.',
+  ORDER_GRANT_EXPIRED:
+    'Access to this checkout expired. Use order tracking or your account orders to view it.',
 };
 const code = (error: unknown) =>
   error instanceof StorefrontClientApiError ? error.code : 'UNKNOWN_OUTCOME';
@@ -56,6 +60,9 @@ const reviewCodes = new Set([
   'UNSUPPORTED_AREA',
   'INSUFFICIENT_STOCK',
   'PROMOTION_UNAVAILABLE',
+  'PAYMENT_METHOD_UNAVAILABLE',
+  'CUSTOMER_RESTRICTED',
+  'PLACEMENT_REVIEW_LIMIT',
   'SUPERSEDED',
 ]);
 

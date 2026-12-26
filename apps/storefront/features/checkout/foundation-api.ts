@@ -101,4 +101,16 @@ export const reviewApi = {
       },
     );
   },
+  async revokeAll(signal: AbortSignal) {
+    return requestWithDeadline<{ sessionForgotten: true; cleared: number }>(
+      '/api/storefront/v1/checkout/guest-sessions',
+      {
+        method: 'DELETE',
+        signal,
+        cache: 'no-store',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      },
+    );
+  },
 };

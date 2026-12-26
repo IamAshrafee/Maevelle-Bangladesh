@@ -786,7 +786,7 @@ function start() {
       void wishlistStore.revalidateSession(false);
     }
   });
-  subscribeShopperTransitions((phase) => {
+  subscribeShopperTransitions((phase, meta) => {
     identityChanging = phase === 'begin';
     if (identityChanging) {
       pendingRemoteWishlistSync = false;
@@ -794,7 +794,7 @@ function start() {
       generation += 1;
       ownerGeneration += 1;
       publish({ mode: 'resolving', sync: 'loading', message: null });
-    } else void wishlistStore.revalidateSession(true);
+    } else void wishlistStore.revalidateSession(true, meta?.signedOut === true);
   });
   subscribeReturnRevalidation({
     minIntervalMs: () =>
@@ -828,7 +828,7 @@ export const wishlistStore = {
     cartReconciliationOwner = ownerGeneration;
     flushCartReconciliation();
   },
-  async revalidateSession(force = false) {
+  async revalidateSession(force = false, allowSignedOutGuest = false) {
     if (typeof window === 'undefined') return;
     if (identityChanging || (!force && (mergeInFlight || draining))) return;
     const epoch = ++generation;
@@ -851,8 +851,16 @@ export const wishlistStore = {
     }
     if (epoch !== generation) return;
     if (!nextPartition) {
-      if (oldPartition) expire('Your session ended. Sign in to access your account wishlist.');
-      else {
+      if (oldPartition && !allowSignedOutGuest) {
+        expire('Your session ended. Sign in to access your account wishlist.');
+      } else {
+        partition = null;
+        confirmed = new Map();
+        accountCount = 0;
+        nextCursor = null;
+        knownMembership.clear();
+        savedMembership.clear();
+        desired.clear();
         readGuest();
         publish({ mode: 'guest', sync: 'synced', message: null });
       }

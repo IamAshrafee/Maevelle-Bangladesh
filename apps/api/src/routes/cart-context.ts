@@ -39,6 +39,26 @@ export type CartShopperResolver = (
 export const guestCookiePrefix = (secure: boolean) =>
   secure ? '__Host-maevelle_cart_' : 'maevelle_cart_';
 
+/**
+ * Extracts only the exact cookie slot token for a known guest Cart ID without
+ * failing on unrelated malformed, legacy, or excess cookies. This preserves
+ * Checkout creation, quote reads, and idempotent replay resilience.
+ */
+export function singleCartCookieToken(
+  request: FastifyRequest,
+  cartId: string,
+  secure: boolean,
+): string | undefined {
+  const name = `${guestCookiePrefix(secure)}${cartId.toLowerCase().replaceAll('-', '')}`;
+  const matches = (request.headers.cookie ?? '')
+    .split(';')
+    .map((part) => part.trim())
+    .filter((part) => part.startsWith(`${name}=`));
+  if (matches.length !== 1) return undefined;
+  const token = matches[0]!.slice(name.length + 1);
+  return /^[A-Za-z0-9_-]{43}$/.test(token) ? token : undefined;
+}
+
 export function cartCookies(request: FastifyRequest, secure: boolean): string[] {
   const values: string[] = [];
   const names = new Set<string>();
@@ -150,8 +170,6 @@ export async function resolveCartRequest(
   const expiredActive = matched.filter((row) => row.status === 'ACTIVE' && row.expired);
   const converted = matched.filter((row) => row.status === 'CONVERTED');
   const active = matched.filter((row) => row.status === 'ACTIVE' && !row.expired);
-  if (expiredActive.length > 0)
-    throw new CartRequestError('SESSION_EXPIRED', 401, 'Your guest Cart session is unavailable.');
   const clearedCookies =
     allowConvertedCleanup && converted.length > 0
       ? converted.map(
@@ -159,6 +177,21 @@ export async function resolveCartRequest(
             `${prefix}${row.id.replaceAll('-', '')}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? '; Secure' : ''}`,
         )
       : undefined;
+  if (expiredActive.length > 0) {
+    if (clearedCookies?.length) {
+      // Allow callers that can emit Set-Cookie to self-heal stale converted slots
+      // before surfacing the expired session error.
+      const error = new CartRequestError(
+        'SESSION_EXPIRED',
+        401,
+        'Your guest Cart session is unavailable.',
+      );
+      (error as CartRequestError & { clearedCookies?: readonly string[] }).clearedCookies =
+        clearedCookies;
+      throw error;
+    }
+    throw new CartRequestError('SESSION_EXPIRED', 401, 'Your guest Cart session is unavailable.');
+  }
   if (!active.length) {
     if (allowConvertedCleanup && converted.length > 0) {
       return {

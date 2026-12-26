@@ -30,12 +30,15 @@ export function protectCheckoutRoutes(
     const orderPayment = route?.startsWith('/storefront/v1/checkouts/:id/order-payment');
     const placement = route === '/storefront/v1/checkouts/:id/placement';
     const recoveryDraft = !mutation && route === '/storefront/v1/checkouts/:id';
+    const guestSessionForget =
+      request.method === 'DELETE' && route === '/storefront/v1/checkout/guest-sessions';
     const availability = route === '/storefront/v1/checkout/availability';
     if (
       !draftsAllowed() &&
       !orderPayment &&
       !placement &&
       !recoveryDraft &&
+      !guestSessionForget &&
       !availability &&
       !accountAddresses &&
       !overview &&
@@ -81,8 +84,13 @@ export function protectCheckoutRoutes(
         throw new CheckoutRequestError('UNSUPPORTED_MEDIA_TYPE', 415, 'JSON is required.');
     }
     const ip = rateLimitClientIp(request, config.apiTrustedGatewayIp);
-    if (!ip)
+    if (!ip) {
+      request.log.warn(
+        { component: 'checkout', code: 'MISSING_CLIENT_IP', route },
+        'Client IP header missing behind trusted gateway.',
+      );
       throw new CheckoutRequestError('UNAVAILABLE', 503, 'Request protection is unavailable.');
+    }
     const bootstrap =
       request.routeOptions.url === '/storefront/v1/checkout/guest-sessions' &&
       request.method === 'POST';
@@ -99,9 +107,31 @@ export function protectCheckoutRoutes(
             : orderPayment
               ? 'claim'
               : 'write';
-    const maximum = bootstrap || bucket === 'claim' ? 12 : bucket.endsWith('read') ? 120 : 40;
+    // Shared mobile/CGNAT IPs in Bangladesh routinely carry many concurrent shoppers.
+    // Keep authenticated requests isolated per partition when present, while using
+    // NAT-safe IP ceilings to prevent false 429s during legitimate checkout traffic.
+    const partitionHeader = request.headers['x-shopper-partition'];
+    const principalKey =
+      typeof partitionHeader === 'string' && /^[A-Za-z0-9_-]{43}$/.test(partitionHeader)
+        ? `acct:${partitionHeader}`
+        : `ip:${ip}`;
+    const isAuthenticatedPrincipal = principalKey.startsWith('acct:');
+    const maximum =
+      bootstrap
+        ? 40
+        : bucket === 'claim'
+          ? isAuthenticatedPrincipal
+            ? 20
+            : 40
+          : bucket.endsWith('read')
+            ? isAuthenticatedPrincipal
+              ? 180
+              : 300
+            : isAuthenticatedPrincipal
+              ? 80
+              : 150;
     const hash = createHmac('sha256', config.betterAuthSecret)
-      .update(`checkout-rate:v2:${config.storefrontOrganizationCode}:${ip}:${bucket}`)
+      .update(`checkout-rate:v3:${config.storefrontOrganizationCode}:${principalKey}:${bucket}`)
       .digest('hex');
     if ((await incrementAuthStorageValue(database.db, hash, 60)) > maximum) {
       reply.header('retry-after', '60');

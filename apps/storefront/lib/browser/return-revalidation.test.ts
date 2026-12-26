@@ -112,4 +112,28 @@ describe('subscribeReturnRevalidation', () => {
     vi.advanceTimersByTime(200);
     expect(onReturn).not.toHaveBeenCalled();
   });
+
+  it('invokes onReturn when returning from hidden even within cooldown (<5s app switch)', () => {
+    const onReturn = vi.fn();
+    const onHidden = vi.fn();
+    const stop = subscribeReturnRevalidation({
+      minIntervalMs: 5_000,
+      coalesceMs: 100,
+      onReturn,
+      onHidden,
+    });
+
+    documentTarget.visibilityState = 'hidden';
+    documentTarget.dispatchEvent(new Event('visibilitychange'));
+    expect(onHidden).toHaveBeenCalledTimes(1);
+
+    // Return quickly (e.g., 1.5s switch to bKash/Nagad/OTP SMS).
+    vi.advanceTimersByTime(1_500);
+    documentTarget.visibilityState = 'visible';
+    documentTarget.dispatchEvent(new Event('visibilitychange'));
+    vi.advanceTimersByTime(150);
+
+    expect(onReturn).toHaveBeenCalledTimes(1);
+    stop();
+  });
 });

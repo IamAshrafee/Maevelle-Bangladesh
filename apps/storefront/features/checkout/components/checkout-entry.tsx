@@ -64,8 +64,23 @@ export function useCheckoutEntryController(): CheckoutEntryController {
     setMessage('');
     setNeedsBagReview(false);
     try {
-      // Checkout Flush Barrier: immediately flush any debounced quantity edits or deferred
-      // Undo removals so Checkout never initiates against a stale cart revision.
+      // Check availability BEFORE flushing deferred Undo removals so an unavailable
+      // checkout never prematurely commits a shopper's removal.
+      const currentAvailability = await readCheckoutAvailability().catch(() => null);
+      if (!currentAvailability) {
+        setMessage('We could not check checkout availability. Try again.');
+        return;
+      }
+      if (!availableCheckoutMethods(currentAvailability?.methods).length) {
+        setMessage(
+          source.kind === 'CART'
+            ? 'Checkout is temporarily unavailable. Your bag is saved.'
+            : 'Checkout is temporarily unavailable.',
+        );
+        return;
+      }
+      // Checkout Flush Barrier: immediately flush any debounced quantity edits,
+      // in-flight adds, or deferred Undo removals so Checkout never initiates against a stale cart.
       let effectiveSource = source;
       if (source.kind === 'CART' && cartStore.hasPendingOptimistic()) {
         const flushed = await cartStore.flushOptimistic();
@@ -86,21 +101,13 @@ export function useCheckoutEntryController(): CheckoutEntryController {
           cartRevision: latest.intentRevision,
         };
       }
-      const currentAvailability = await readCheckoutAvailability().catch(() => null);
-      if (!currentAvailability) {
-        setMessage('We could not check checkout availability. Try again.');
-        return;
-      }
-      if (!availableCheckoutMethods(currentAvailability?.methods).length) {
-        setMessage(
-          effectiveSource.kind === 'CART'
-            ? 'Checkout is temporarily unavailable. Your bag is saved.'
-            : 'Checkout is temporarily unavailable.',
-        );
-        return;
-      }
       const { startReview } = await import('../foundation-runtime');
-      await startReview(effectiveSource, handles);
+      const created = await startReview(effectiveSource, handles);
+      if (!created) {
+        onContinue?.();
+        router.push('/checkout');
+        return;
+      }
       if (canContinue && !canContinue()) {
         setMessage('Your bag is ready for checkout. Select Checkout to continue.');
         return;
@@ -113,9 +120,11 @@ export function useCheckoutEntryController(): CheckoutEntryController {
         source.kind === 'CART' && ['SOURCE_CHANGED', 'SOURCE_INELIGIBLE'].includes(issue.code);
       setNeedsBagReview(checkBag);
       setMessage(
-        checkBag
-          ? 'Your bag needs review. Check the current items before continuing.'
-          : issue.message,
+        issue.code === 'CHECKOUT_BUSY'
+          ? 'Another checkout is already opening. Wait a moment and try again.'
+          : checkBag
+            ? 'Your bag needs review. Check the current items before continuing.'
+            : issue.message,
       );
     } finally {
       lock.current = false;

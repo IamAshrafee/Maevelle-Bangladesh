@@ -11,10 +11,12 @@ export class CheckoutRequestError extends Error {
 
 export function checkoutDomainStatus(code: string): number {
   if (code === 'INVALID_REQUEST') return 400;
-  if (code === 'SESSION_EXPIRED' || code === 'OWNER_CHANGED') return 401;
+  if (code === 'SESSION_EXPIRED') return 401;
   if (code === 'NOT_FOUND') return 404;
   if (
     [
+      'OWNER_CHANGED',
+      'POLICY_BLOCKED',
       'SOURCE_CHANGED',
       'STALE_REVISION',
       'IDEMPOTENCY_CONFLICT',

@@ -12,6 +12,7 @@ import {
   SHOPPER_AUTH_STORAGE,
 } from '@/lib/auth/shopper-transitions';
 import { cartStore } from '@/features/cart/browser-runtime';
+import { isTransientCartIssue } from '@/features/cart/errors';
 import { cartIsBusy } from '@/features/cart/types';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
 import { reviewApi } from './foundation-api';
@@ -35,11 +36,9 @@ function createRuntime() {
       }
     },
     setItem: (key, value) => {
-      try {
-        sessionStorage.setItem(key, value);
-      } catch {
-        /* Storage is optional in restricted WebViews. */
-      }
+      // Do NOT swallow write errors here; journal.persist() needs to catch them
+      // so state.persisted accurately warns shoppers in restricted WebViews.
+      sessionStorage.setItem(key, value);
     },
   });
   const controller = createReviewController({
@@ -76,6 +75,7 @@ function createRuntime() {
       authHold = phase === 'begin';
       if (signedOut) {
         clearAllCheckoutDeliveryDrafts();
+        journal.forgetAccount();
       }
       controller.invalidate(authHold);
       // A closed sibling cannot leave this tab permanently waiting. Verify live authority.
@@ -133,19 +133,22 @@ function createRuntime() {
       channel = new BroadcastChannel('maevelle:cart-coordination:v1');
       channel.onmessage = ({ data }) => {
         if (data?.kind === 'identity' && (data.phase === 'begin' || data.phase === 'settled'))
-          transition(data.phase);
+          transition(data.phase, false, data.signedOut === true);
       };
     } catch {
       /* Focus and same-tab events still invalidate. */
     }
     cleanup = () => {
+      const snapshot = controller.getSnapshot();
+      const keepAlive = Boolean(snapshot.placement.pending || snapshot.orderPayment.pendingClaim);
       unsubscribeCrossTab();
       clearTimeout(remoteTimer);
       localHold = false;
       authHold = false;
       events.abort();
       channel?.close();
-      controller.invalidate();
+      // Never abort an in-flight order placement or payment claim on SPA unmount.
+      if (!keepAlive) controller.invalidate();
       cleanup = undefined;
     };
   }
@@ -194,7 +197,7 @@ function currentCart(expected?: Extract<CheckoutSourceDto, { kind: 'CART' }>) {
   if (
     !cart ||
     cartIsBusy(snapshot) ||
-    snapshot.issue ||
+    (snapshot.issue && !isTransientCartIssue(snapshot.issue)) ||
     !cart.lines.length ||
     !cart.commerceReview?.merchandiseReady
   )
@@ -232,6 +235,8 @@ export const reviewActions = {
     return c.update({ revision: draft.revision, action: 'ABANDON' });
   },
   adopt: () => instance().controller.adopt(),
+  dismissGuestCandidate: () => instance().controller.dismissGuestCandidate(),
+  revokeAllGuestSessions: () => instance().controller.revokeAllGuestSessions(),
   async refreshCart() {
     await cartStore.refresh();
     const c = instance().controller,
@@ -242,7 +247,8 @@ export const reviewActions = {
     if (!state.draft) return;
     return c.update({ revision: state.draft.revision, source: intended.source }, intended.handles);
   },
-  stopRecovering: () => instance().controller.stopRecovering(),
+  stopRecovering: (options?: { clearPrivatePending?: boolean }) =>
+    instance().controller.stopRecovering(options),
   freshGuest: () => instance().controller.startNewGuest(),
   revoke: () => instance().controller.revoke(),
   references: () => {

@@ -93,12 +93,16 @@ function reference(v: unknown, now: number): v is ReviewReference {
       'handles',
       'savedAt',
       'placementAttempted',
+      'hasDelivery',
+      'sourceKind',
     ]) &&
     partition(v.partition) &&
     (v.context === undefined || id(v.context)) &&
     (v.id === undefined || id(v.id)) &&
     (v.revision === undefined || version(v.revision)) &&
     (v.placementAttempted === undefined || v.placementAttempted === true) &&
+    (v.hasDelivery === undefined || typeof v.hasDelivery === 'boolean') &&
+    (v.sourceKind === undefined || v.sourceKind === 'CART' || v.sourceKind === 'BUY_NOW') &&
     handles(v.handles) &&
     recent(v.savedAt, now) &&
     (v.partition !== 'guest' || id(v.context))
@@ -113,6 +117,7 @@ export function createReviewJournal(storage: Storage, now = Date.now) {
   let refs: ReviewReference[] = [],
     pending: ReviewIntent[] = [],
     guestContext: string | undefined,
+    guestContextAt: number | undefined,
     healthy = true;
   try {
     const raw = storage.getItem(KEY);
@@ -121,7 +126,7 @@ export function createReviewJournal(storage: Storage, now = Date.now) {
       const value: unknown = JSON.parse(raw);
       if (
         !object(value) ||
-        !keys(value, ['version', 'refs', 'pending', 'guestContext']) ||
+        !keys(value, ['version', 'refs', 'pending', 'guestContext', 'guestContextAt']) ||
         value.version !== 1 ||
         !Array.isArray(value.refs) ||
         !Array.isArray(value.pending) ||
@@ -131,7 +136,12 @@ export function createReviewJournal(storage: Storage, now = Date.now) {
         throw new Error('invalid');
       refs = value.refs.filter((v) => reference(v, now()));
       pending = value.pending.filter((v) => intent(v, now()));
-      guestContext = id(value.guestContext) ? value.guestContext : undefined;
+      const contextFresh =
+        value.guestContextAt === undefined || recent(value.guestContextAt, now());
+      guestContext = id(value.guestContext) && contextFresh ? value.guestContext : undefined;
+      guestContextAt = guestContext && recent(value.guestContextAt, now())
+        ? value.guestContextAt
+        : undefined;
     }
   } catch {
     healthy = false;
@@ -142,7 +152,7 @@ export function createReviewJournal(storage: Storage, now = Date.now) {
         version: 1,
         refs,
         pending,
-        ...(guestContext ? { guestContext } : {}),
+        ...(guestContext ? { guestContext, guestContextAt: guestContextAt ?? now() } : {}),
       });
       if (value.length > 65536) throw new Error('oversized');
       storage.setItem(KEY, value);
@@ -153,10 +163,17 @@ export function createReviewJournal(storage: Storage, now = Date.now) {
   }
   return {
     healthy: () => healthy,
-    context: () => guestContext,
+    context: () => {
+      if (guestContext && guestContextAt !== undefined && !recent(guestContextAt, now())) {
+        guestContext = undefined;
+        guestContextAt = undefined;
+      }
+      return guestContext;
+    },
     setContext(value: string) {
       if (!id(value)) throw new Error('Invalid guest reference');
       guestContext = value;
+      guestContextAt = now();
       persist();
     },
     reference: (part: string) => refs.find((v) => v.partition === part),
@@ -165,11 +182,27 @@ export function createReviewJournal(storage: Storage, now = Date.now) {
     save(value: ReviewReference) {
       if (!reference(value, now())) throw new Error('Invalid review reference');
       const prior = refs.find((v) => v.partition === value.partition && v.id === value.id);
+      const sourceKind = value.sourceKind ?? prior?.sourceKind;
+      const merged: ReviewReference = {
+        ...value,
+        ...(prior?.placementAttempted ? { placementAttempted: true } : {}),
+        ...(value.hasDelivery ?? prior?.hasDelivery ? { hasDelivery: true } : {}),
+        ...(sourceKind !== undefined ? { sourceKind } : {}),
+      };
       refs = [
-        prior?.placementAttempted ? { ...value, placementAttempted: true } : value,
+        merged,
         ...refs.filter((v) => !(v.partition === value.partition && v.id === value.id)),
       ].slice(0, 8);
       persist();
+    },
+    markDeliverySaved(part: string, draftId: string) {
+      let changed = false;
+      refs = refs.map((ref) => {
+        if (ref.partition !== part || ref.id !== draftId || ref.hasDelivery) return ref;
+        changed = true;
+        return { ...ref, hasDelivery: true };
+      });
+      if (changed) persist();
     },
     markPlacement(part: string, draftId: string, attempted: boolean) {
       refs = refs.map((ref) => {
@@ -196,8 +229,19 @@ export function createReviewJournal(storage: Storage, now = Date.now) {
       refs = refs.filter((v) => v.partition !== part || v.id !== id);
       persist();
     },
+    forgetAccount(part?: string) {
+      if (part) {
+        refs = refs.filter((v) => v.partition !== part);
+        pending = pending.filter((v) => ownerPartition(v.owner) !== part);
+      } else {
+        refs = refs.filter((v) => v.partition === 'guest');
+        pending = pending.filter((v) => v.owner.kind === 'GUEST');
+      }
+      persist();
+    },
     forgetGuest() {
       guestContext = undefined;
+      guestContextAt = undefined;
       refs = refs.filter((v) => v.partition !== 'guest');
       pending = pending.filter((v) => v.owner.kind !== 'GUEST');
       persist();

@@ -255,6 +255,7 @@ export function PlacementPanel({
   useEffect(() => {
     if (stepMode) headingRef.current?.focus({ preventScroll: true });
   }, [stepMode]);
+  const methodUnavailableNotice = Boolean(selectedMethod && !methods.includes(selectedMethod));
   const method =
     selectedMethod && methods.includes(selectedMethod)
       ? selectedMethod
@@ -275,8 +276,26 @@ export function PlacementPanel({
   const canCheck = Boolean(input && !busy && clock >= (p.issue?.retryAt ?? 0));
   const autoChecked = useRef('');
 
+  // Clear cached auto-check token when returning from a suspended session so final
+  // terms re-verify automatically instead of dropping the shopper on a manual button.
   useEffect(() => {
-    if (!input || !method || !canCheck || final || p.issue || p.pending || p.receipt) return;
+    if (review.suspended) {
+      autoChecked.current = '';
+    }
+  }, [review.suspended]);
+
+  useEffect(() => {
+    if (
+      review.suspended ||
+      !input ||
+      !method ||
+      !canCheck ||
+      final ||
+      p.issue ||
+      p.pending ||
+      p.receipt
+    )
+      return;
     const token = `${input.revision}:${input.quoteId}:${method}`;
     if (autoChecked.current === token) return;
     autoChecked.current = token;
@@ -284,7 +303,7 @@ export function PlacementPanel({
       .placement()
       .check(method)
       .catch(() => undefined);
-  }, [input, method, canCheck, final, p.issue, p.pending, p.receipt]);
+  }, [review.suspended, input, method, canCheck, final, p.issue, p.pending, p.receipt]);
 
   return (
     <section
@@ -310,6 +329,12 @@ export function PlacementPanel({
           All transactions are secure and confirmed before dispatch.
         </p>
       </header>
+      {methodUnavailableNotice && (
+        <Notice variant="warning" title="Payment method updated">
+          Your previously selected payment method is temporarily unavailable. Please confirm your
+          current selection before placing your order.
+        </Notice>
+      )}
 
       {!explicitMethods && availability.loading && (
         <div role="status" aria-busy="true" className="grid gap-2.5">

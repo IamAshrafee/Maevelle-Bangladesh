@@ -46,12 +46,33 @@ export function protectCartRoutes(
       request.method === 'POST' &&
       ['/storefront/v1/carts', '/storefront/v1/carts/account'].includes(request.url.split('?')[0]!);
     const bucket = create ? 'initialize' : write ? 'mutate' : 'read';
-    const maximum = create ? 20 : write ? 120 : 240;
     const clientIp = rateLimitClientIp(request, config.apiTrustedGatewayIp);
-    if (!clientIp)
+    if (!clientIp) {
+      request.log.warn(
+        { component: 'cart', code: 'MISSING_CLIENT_IP', route: request.routeOptions.url },
+        'Client IP header missing behind trusted gateway.',
+      );
       throw new CartRequestError('UNAVAILABLE', 503, 'Request protection is temporarily unavailable.');
+    }
+    const partitionHeader = request.headers['x-shopper-partition'];
+    const principalKey =
+      typeof partitionHeader === 'string' && /^[A-Za-z0-9_-]{43}$/.test(partitionHeader)
+        ? `acct:${partitionHeader}`
+        : `ip:${clientIp}`;
+    const isAuthenticatedPrincipal = principalKey.startsWith('acct:');
+    const maximum = create
+      ? isAuthenticatedPrincipal
+        ? 40
+        : 60
+      : write
+        ? isAuthenticatedPrincipal
+          ? 120
+          : 240
+        : isAuthenticatedPrincipal
+          ? 240
+          : 480;
     const key = createHmac('sha256', config.betterAuthSecret)
-      .update(`cart-rate:v1:${config.storefrontOrganizationCode}:${clientIp}:${bucket}`)
+      .update(`cart-rate:v2:${config.storefrontOrganizationCode}:${principalKey}:${bucket}`)
       .digest('hex');
     const attempts = await incrementAuthStorageValue(database.db, key, 60);
     if (attempts > maximum) {
@@ -112,11 +133,18 @@ export function protectCartRoutes(
               ].includes(error.code)
             ? 409
             : error.code === 'UNAVAILABLE' || error.code === 'INVALID_CONFIGURATION'
-              ? 422
+              ? 503
               : 422
         : transport.statusCode && transport.statusCode < 500
           ? transport.statusCode
           : 503;
+    const clearedCookies = (error as { clearedCookies?: readonly string[] } | null)?.clearedCookies;
+    if (clearedCookies?.length) {
+      reply.header(
+        'set-cookie',
+        clearedCookies.length === 1 ? clearedCookies[0]! : [...clearedCookies],
+      );
+    }
     const code =
       known || domain
         ? error.code

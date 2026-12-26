@@ -29,6 +29,11 @@ export const quoteIssueMessages: Readonly<Record<string, string>> = {
   SOURCE_INELIGIBLE: 'Your selection needs attention. Review the product or complete bag.',
   IDEMPOTENCY_CONFLICT:
     'This request conflicts with an earlier intent. Check the latest evaluation and explicitly review it.',
+  CHECKOUT_DISABLED: 'Checkout is temporarily unavailable. Your bag is saved.',
+  POLICY_BLOCKED: 'Ordering is currently unavailable. Your bag and delivery details are saved.',
+  QUOTE_REVIEW_REQUIRED: 'Review the latest total before continuing.',
+  OWNER_CHANGED: 'Your account session changed. Refresh checkout to continue.',
+  UNAVAILABLE: 'Order totals could not be calculated right now. Please try again shortly.',
 };
 export function quoteIssue(error: unknown, now: number): ReviewIssue {
   const e = error instanceof StorefrontClientApiError ? error : null;
@@ -40,9 +45,13 @@ export function quoteIssue(error: unknown, now: number): ReviewIssue {
       quoteIssueMessages[e?.code ?? ''] ??
       (e?.status === 429
         ? 'Too many requests. Wait before retrying the same evaluation request.'
-        : e?.status === 400
-          ? 'Check the coupon codes and selection before trying again.'
-          : 'The evaluation result could not be confirmed. Keep this page open and retry the same request.'),
+        : e?.status === 410
+          ? 'This checkout expired. Return to the product or bag to start a fresh review.'
+          : e?.status === 503
+            ? 'Checkout totals are temporarily unavailable. Please try again shortly.'
+            : e?.status === 400
+              ? 'Check the coupon codes and selection before trying again.'
+              : 'The evaluation result could not be confirmed. Keep this page open and retry the same request.'),
   };
 }
 interface Dependencies {

@@ -26,7 +26,10 @@ import {
 } from '@maevelle/database/checkout';
 import { resolveStorefrontContext } from '@maevelle/database/storefront';
 import { isOperationalControlEnabled } from '@maevelle/database/platform';
-import { cartCookies, guestCookiePrefix, type CartShopperResolver } from './cart-context.js';
+import {
+  singleCartCookieToken,
+  type CartShopperResolver,
+} from './cart-context.js';
 import { hasShopperSessionCookie } from '../auth/shopper-partition.js';
 import {
   checkoutRequestContext,
@@ -132,9 +135,15 @@ export function registerCheckoutRoutes(
             503,
             'Checkout configuration is unavailable.',
           );
+        const secure = config.nodeEnv === 'production';
+        const guestSlotPattern = new RegExp(
+          `^${secure ? '__Host-' : ''}maevelle_checkout_guest_[0-9a-f]{32}$`,
+          'i',
+        );
         const slots = (request.headers.cookie ?? '')
           .split(';')
-          .filter((p) => p.includes('maevelle_checkout_guest_'));
+          .map((p) => p.trim().split('=')[0] ?? '')
+          .filter((name) => guestSlotPattern.test(name));
         if (slots.length >= 16)
           throw new CheckoutRequestError(
             'GUEST_CONTEXT_LIMIT',
@@ -142,12 +151,39 @@ export function registerCheckoutRoutes(
             'Resolve existing Checkout sessions first.',
           );
         const result = await createCheckoutGuestSession(database.db, context);
-        const secure = config.nodeEnv === 'production';
         reply.header(
           'set-cookie',
           `${checkoutGuestCookieName(result.session.id, secure)}=${result.token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400${secure ? '; Secure' : ''}`,
         );
         return reply.code(201).send({ data: result.session });
+      },
+    );
+    // Bulk browser recovery for guest Checkout sessions (e.g., GUEST_CONTEXT_LIMIT).
+    // Expires matching cookie slots locally without requiring a live session UUID or adopting authority.
+    checkout.delete(
+      '/storefront/v1/checkout/guest-sessions',
+      {
+        bodyLimit: 1024,
+        preValidation: async (r) => strictBody(r, []),
+        schema: { body: Type.Object({}, { additionalProperties: false }) },
+      },
+      async (request, reply) => {
+        const secure = config.nodeEnv === 'production';
+        const names = new Set<string>();
+        for (const pair of (request.headers.cookie ?? '').split(';')) {
+          const name = (pair.trim().split('=')[0] ?? '').trim();
+          if (/^(?:__Host-)?maevelle_checkout_guest_[0-9a-f]{32}$/i.test(name)) {
+            names.add(name);
+          }
+        }
+        if (names.size) {
+          const cookies = [...names].map(
+            (name) =>
+              `${name}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${name.startsWith('__Host-') || secure ? '; Secure' : ''}`,
+          );
+          reply.header('set-cookie', cookies.length === 1 ? cookies[0]! : cookies);
+        }
+        return { data: { sessionForgotten: true, cleared: names.size } };
       },
     );
     checkout.delete(
@@ -175,17 +211,13 @@ export function registerCheckoutRoutes(
       guest: boolean,
     ) => {
       if (!guest || intent?.kind !== 'CART') return undefined;
-      // The explicit source ID selects a slot. Liveness belongs to the Cart domain
-      // after Checkout receipt replay, so a lost response survives Cart expiry.
-      const secure = config.nodeEnv === 'production';
-      const tokens = cartCookies(request, secure);
-      const name = `${guestCookiePrefix(secure)}${intent.cartId.toLowerCase().replaceAll('-', '')}`;
-      const pair = (request.headers.cookie ?? '')
-        .split(';')
-        .map((value) => value.trim())
-        .find((value) => value.startsWith(`${name}=`));
-      const token = pair?.slice(name.length + 1);
-      return token && tokens.includes(token) ? token : undefined;
+      // Extract only the explicit source cart slot so unrelated malformed or excess
+      // cart cookies cannot break Checkout creation, edits, or idempotent replays.
+      return singleCartCookieToken(
+        request,
+        intent.cartId,
+        config.nodeEnv === 'production',
+      );
     };
     checkout.post(
       '/storefront/v1/checkouts',
@@ -282,11 +314,18 @@ export function registerCheckoutRoutes(
             401,
             'Sign in before adopting a draft.',
           );
+        let guest: ReturnType<typeof checkoutGuestAuthority> | null = null;
+        try {
+          guest = checkoutGuestAuthority(request, config, context.organizationId);
+        } catch (error) {
+          // Exact authenticated replay can succeed even after the guest cookie expired or was cleared.
+          if (!(error instanceof CheckoutRequestError)) throw error;
+        }
         return {
           data: await adoptCheckoutDraft(
             database.db,
             owner,
-            checkoutGuestAuthority(request, config, context.organizationId),
+            guest,
             (request.params as { id: string }).id,
             (request.body as AdoptCheckoutDraftDto).revision,
             intentKey(request),

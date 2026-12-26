@@ -17,6 +17,8 @@ export interface ReviewReference {
   id?: string;
   revision?: string;
   placementAttempted?: boolean;
+  hasDelivery?: boolean;
+  sourceKind?: 'CART' | 'BUY_NOW';
   handles: CatalogReferences;
   savedAt: number;
 }

@@ -195,7 +195,9 @@ export function createOptimisticCartQueue(deps: OptimisticQueueDeps) {
         'NETWORK_UNAVAILABLE',
         "You're offline. Reconnect to update your bag.",
       );
-      deps.onRejection?.({
+      // Fail fast without firing a duplicate global toast when line UI shows its inline notice.
+      if (!deps.onRejection) return false;
+      deps.onRejection({
         kind: 'set-quantity',
         lineId,
         attemptedQuantity: safeNext,
@@ -247,18 +249,21 @@ export function createOptimisticCartQueue(deps: OptimisticQueueDeps) {
     return true;
   }
 
+  const inFlightResults = new Map<Promise<void>, OptimisticFlushResult>();
+
   async function dispatchQuantity(lineId: string): Promise<OptimisticFlushResult> {
     const entry = quantities.get(lineId);
     if (!entry) return { ok: true };
     clearTimer(entry.timer);
     entry.timer = null;
 
-    // Wait for any prior PATCH on this same line before dispatching the latest coalesced target.
+    // Wait for any prior PATCH on this same line and propagate its failure if no newer edit exists.
     if (entry.inFlight) {
-      await entry.inFlight.catch(() => undefined);
-      // Entry may have been canceled/removed while waiting.
+      const priorFlight = entry.inFlight;
+      await priorFlight.catch(() => undefined);
+      const priorResult = inFlightResults.get(priorFlight);
       const after = quantities.get(lineId);
-      if (!after || !after.dirty) return { ok: true };
+      if (!after || !after.dirty) return priorResult ?? { ok: true };
       return dispatchQuantity(lineId);
     }
 
@@ -342,7 +347,7 @@ export function createOptimisticCartQueue(deps: OptimisticQueueDeps) {
 
           const clampMessage =
             clampedQuantity !== undefined
-              ? `Only ${clampedQuantity} available right now. Adjusted your quantity to ${clampedQuantity}.`
+              ? `Only ${clampedQuantity} available right now. Your previous quantity was kept.`
               : issue.message;
 
           deps.onRejection?.({
@@ -486,8 +491,9 @@ export function createOptimisticCartQueue(deps: OptimisticQueueDeps) {
     }
 
     if (entry.inFlight) {
-      await entry.inFlight.catch(() => undefined);
-      return { ok: true };
+      const priorFlight = entry.inFlight;
+      await priorFlight.catch(() => undefined);
+      return inFlightResults.get(priorFlight) ?? { ok: true };
     }
 
     // Wait for any already-dispatched quantity PATCH for this line so versions never collide.
@@ -557,6 +563,7 @@ export function createOptimisticCartQueue(deps: OptimisticQueueDeps) {
       }
     };
     const flight: Promise<void> = task().finally(() => {
+      inFlightResults.set(flight, result);
       const current = removals.get(lineId);
       if (current?.inFlight === flight) {
         current.inFlight = null;
@@ -567,6 +574,7 @@ export function createOptimisticCartQueue(deps: OptimisticQueueDeps) {
     entry.inFlight = flight;
     emit();
     await flight;
+    inFlightResults.delete(flight);
     return result;
   }
 

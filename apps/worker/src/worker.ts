@@ -32,6 +32,7 @@ import { deliverPendingInvitationEmails } from '@maevelle/database/iam';
 import { processStorefrontSearchOutbox, readStorefrontSearchBacklog } from '@maevelle/database/storefront';
 import { cleanupWishlistShares } from '@maevelle/database/wishlist-share-lifecycle';
 import { processExpiredPaymentOrders, processOrderOutbox } from '@maevelle/database/orders';
+import { cleanupExpiredCheckoutAndCartState } from '@maevelle/database/checkout';
 import { processPaymentReviewAging } from '@maevelle/database/payments';
 import { expireInventoryReservations } from '@maevelle/database/inventory';
 import { dispatchPostDeliveryReviewInvitations } from '@maevelle/database/reviews';
@@ -209,6 +210,7 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
         instagramResourcesPurged,
         instagramHistoricalSyncs,
         instagramAttachmentsRefreshed,
+        checkoutCartCleaned,
       ] = await Promise.all([
         runJob(() => reclaimExpiredJobs(options.database.db)),
         runJob(() =>
@@ -438,6 +440,16 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
             )
           : Promise.resolve(0),
         runJob(() => refreshInstagramAttachmentSecurity(options.database.db)),
+        runJob(async () => {
+          const result = await cleanupExpiredCheckoutAndCartState(options.database.db);
+          return (
+            result.expiredDrafts +
+            result.purgedDrafts +
+            result.purgedGuestSessions +
+            result.expiredCarts +
+            result.purgedReceipts
+          );
+        }),
       ]);
       if (
         options.storefrontRevalidate &&
@@ -518,6 +530,7 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
           instagramResourcesPurged,
           instagramHistoricalSyncs,
           instagramAttachmentsRefreshed,
+          checkoutCartCleaned,
         },
         'Worker recovery tick.',
       );

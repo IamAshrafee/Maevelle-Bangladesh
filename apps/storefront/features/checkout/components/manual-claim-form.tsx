@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type {
   CheckoutOrderPaymentDto,
   MfsGuideLanguage,
@@ -21,6 +21,7 @@ import { reviewActions } from '../foundation-runtime';
 import type { OrderPaymentProjection } from '../order-payment-types';
 
 export function ManualClaimForm({
+  payment,
   projection,
   lang = 'en',
   actions,
@@ -33,13 +34,69 @@ export function ManualClaimForm({
     retry: () => Promise<unknown>;
   };
 }) {
-  const [transactionId, setTransactionId] = useState('');
-  const [sendingMobile, setSendingMobile] = useState('');
+  const claimDraftKey = `maevelle_claim_draft_v1:${payment.orderId}`;
+  const [transactionId, setTransactionId] = useState(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(claimDraftKey) ?? 'null') as {
+        transactionId?: unknown;
+      } | null;
+      return typeof saved?.transactionId === 'string' ? saved.transactionId : '';
+    } catch {
+      return '';
+    }
+  });
+  const [sendingMobile, setSendingMobile] = useState(() => {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(claimDraftKey) ?? 'null') as {
+        sendingMobile?: unknown;
+      } | null;
+      return typeof saved?.sendingMobile === 'string' ? saved.sendingMobile : '';
+    } catch {
+      return '';
+    }
+  });
+  const [clock, setClock] = useState(Date.now);
   const [fieldErrors, setFieldErrors] = useState<{
     form?: string;
     transactionId?: string;
     sendingMobile?: string;
   }>({});
+
+  // Persist typed TrxID & mobile across mobile app switches (e.g. bKash/Nagad/SMS)
+  useEffect(() => {
+    try {
+      if (transactionId || sendingMobile) {
+        sessionStorage.setItem(
+          claimDraftKey,
+          JSON.stringify({ transactionId, sendingMobile }),
+        );
+      } else {
+        sessionStorage.removeItem(claimDraftKey);
+      }
+    } catch {
+      /* Storage may be unavailable in restricted WebViews. */
+    }
+  }, [claimDraftKey, transactionId, sendingMobile]);
+
+  useEffect(() => {
+    if (projection.submittedClaim) {
+      try {
+        sessionStorage.removeItem(claimDraftKey);
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [claimDraftKey, projection.submittedClaim]);
+
+  const cooldownSeconds = Math.max(
+    0,
+    Math.ceil(((projection.issue?.retryAt ?? 0) - clock) / 1000),
+  );
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return;
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [cooldownSeconds]);
 
   const isBn = lang === 'bn';
   const isSubmitting = projection.phase === 'submitting';
@@ -151,10 +208,18 @@ export function ManualClaimForm({
             type="button"
             variant="outline"
             size="sm"
-            disabled={isSubmitting}
+            disabled={isSubmitting || cooldownSeconds > 0}
             onClick={handleRetry}
           >
-            {isBn ? 'আবার চেষ্টা করুন' : 'Retry submission'}
+            {cooldownSeconds > 0 ? (
+              <span className="tabular-nums">
+                {isBn ? `${cooldownSeconds} সেকেন্ড অপেক্ষা করুন` : `Wait ${cooldownSeconds}s`}
+              </span>
+            ) : isBn ? (
+              'আবার চেষ্টা করুন'
+            ) : (
+              'Retry submission'
+            )}
           </Button>
         </div>
       )}

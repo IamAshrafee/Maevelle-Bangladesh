@@ -239,7 +239,7 @@ export function CheckoutStepAccount({
             backLabel="Continue as guest"
             primary={
               <Link
-                href="/account"
+                href="/account?returnTo=/checkout"
                 className="inline-flex min-h-12 w-full items-center justify-center rounded-full bg-primary px-8 text-label-md font-semibold text-white transition-colors duration-150 hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:w-auto"
               >
                 Go to sign in
