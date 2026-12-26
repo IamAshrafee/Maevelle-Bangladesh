@@ -1,6 +1,9 @@
 'use client';
 
 import {
+  BadgeCheck,
+  Bell,
+  BellOff,
   CheckSquare2,
   ChevronsUp,
   Facebook,
@@ -9,6 +12,8 @@ import {
   MessageCircle,
   Search,
   Star,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
@@ -35,6 +40,12 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { toast } from '@/components/ui/toast';
+import {
+  readAdminSoundEnabled,
+  readNotificationPermission,
+  requestAdminNotificationPermission,
+  saveAdminSoundEnabled,
+} from './admin-notifications';
 import * as api from './api';
 import { useMessaging } from './messaging-provider';
 import type { ConversationScope, InboxFilters, InboxSort } from './types';
@@ -69,6 +80,14 @@ export function InboxPane() {
   const [draft, setDraft] = useState<InboxFilters>(messaging.filters);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(false);
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(
+    'unsupported',
+  );
+  useEffect(() => {
+    setSoundEnabled(readAdminSoundEnabled());
+    setNotifPermission(readNotificationPermission());
+  }, []);
   const canViewAll = messaging.capabilities.includes('messaging.inbox.view_all');
   const canBulkStatus = messaging.capabilities.includes('messaging.status.manage');
   const canBulkPriority = messaging.capabilities.includes('messaging.priority.manage');
@@ -85,6 +104,7 @@ export function InboxPane() {
       [
         messaging.filters.status,
         messaging.filters.channelKind,
+        messaging.filters.customerType,
         messaging.filters.priority,
         messaging.filters.unread,
         messaging.filters.starred,
@@ -207,6 +227,42 @@ export function InboxPane() {
           })}
         </div>
 
+        <div
+          className="flex gap-1.5 overflow-x-auto overscroll-x-contain"
+          role="group"
+          aria-label="Filter by visitor type"
+        >
+          {(
+            [
+              { value: undefined, label: 'Everyone' },
+              { value: 'CUSTOMER', label: 'Customers' },
+              { value: 'GUEST', label: 'Guests' },
+            ] as const
+          ).map((option) => {
+            const isActive = (messaging.filters.customerType ?? undefined) === option.value;
+            return (
+              <button
+                key={option.label}
+                type="button"
+                aria-pressed={isActive}
+                onClick={() =>
+                  messaging.setFilters(
+                    optionalFilter(messaging.filters, 'customerType', option.value),
+                  )
+                }
+                className={cn(
+                  'min-h-8 shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  isActive
+                    ? 'border-primary/30 bg-primary-subtle text-primary'
+                    : 'border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground',
+                )}
+              >
+                {option.label}
+              </button>
+            );
+          })}
+        </div>
+
         <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
           <span className="flex items-center gap-1.5">
             <span
@@ -221,20 +277,91 @@ export function InboxPane() {
                 ? 'Offline'
                 : 'Reconnecting'}
           </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() =>
-              setSelected(
-                selected.size === messaging.conversations.length
-                  ? new Set()
-                  : new Set(messaging.conversations.map((item) => item.id)),
-              )
-            }
-          >
-            <CheckSquare2 className="size-4" />
-            Select
-          </Button>
+          <div className="flex items-center gap-1">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={soundEnabled ? 'Mute message sound' : 'Enable message sound'}
+                    aria-pressed={soundEnabled}
+                    onClick={() => {
+                      const next = !soundEnabled;
+                      setSoundEnabled(next);
+                      saveAdminSoundEnabled(next);
+                    }}
+                  />
+                }
+              >
+                {soundEnabled ? (
+                  <Volume2 className="size-3.5 text-primary" />
+                ) : (
+                  <VolumeX className="size-3.5" />
+                )}
+              </TooltipTrigger>
+              <TooltipContent>
+                {soundEnabled ? 'New message sound on' : 'New message sound muted'}
+              </TooltipContent>
+            </Tooltip>
+            {notifPermission !== 'unsupported' ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Enable browser alerts"
+                      aria-pressed={notifPermission === 'granted'}
+                      onClick={() => {
+                        if (notifPermission === 'granted') {
+                          toast.add({
+                            title: 'Browser alerts enabled',
+                            description: 'Manage notification permissions in your browser settings.',
+                            type: 'info',
+                          });
+                          return;
+                        }
+                        void requestAdminNotificationPermission().then((result) => {
+                          setNotifPermission(result);
+                          if (result === 'granted') {
+                            toast.add({ title: 'Browser alerts enabled', type: 'success' });
+                          }
+                        });
+                      }}
+                    />
+                  }
+                >
+                  {notifPermission === 'granted' ? (
+                    <Bell className="size-3.5 text-primary" />
+                  ) : (
+                    <BellOff className="size-3.5" />
+                  )}
+                </TooltipTrigger>
+                <TooltipContent>
+                  {notifPermission === 'granted'
+                    ? 'Desktop alerts enabled'
+                    : notifPermission === 'denied'
+                      ? 'Desktop alerts blocked in browser'
+                      : 'Enable desktop alerts'}
+                </TooltipContent>
+              </Tooltip>
+            ) : null}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                setSelected(
+                  selected.size === messaging.conversations.length
+                    ? new Set()
+                    : new Set(messaging.conversations.map((item) => item.id)),
+                )
+              }
+            >
+              <CheckSquare2 className="size-4" />
+              Select
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -323,8 +450,12 @@ export function InboxPane() {
               <div
                 key={item.id}
                 className={cn(
-                  'group relative flex border-b border-border transition-colors duration-150',
-                  active ? 'bg-primary-subtle' : 'hover:bg-muted/60',
+                  'group relative flex border-b border-border transition-colors duration-150 before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:transition-colors before:duration-150',
+                  active
+                    ? 'bg-primary-subtle before:bg-primary'
+                    : item.unreadCount
+                      ? 'bg-primary-subtle/35 before:bg-primary/65 hover:bg-muted/60'
+                      : 'before:bg-transparent hover:bg-muted/60',
                 )}
                 role="listitem"
               >
@@ -346,13 +477,20 @@ export function InboxPane() {
                   <div className="flex items-start gap-2.5">
                     <div className="relative shrink-0 mt-0.5">
                       <Avatar size="default" className="size-9">
-                        <AvatarFallback className="text-[11px] font-semibold bg-muted text-muted-foreground">
+                        <AvatarFallback
+                          className={cn(
+                            'text-[11px] font-semibold',
+                            item.contact.customerId
+                              ? 'bg-primary-subtle text-primary ring-1 ring-primary/20'
+                              : 'bg-muted text-muted-foreground',
+                          )}
+                        >
                           {getInitials(item.contact.displayName)}
                         </AvatarFallback>
                       </Avatar>
                       <span className="absolute -bottom-1 -right-1 flex size-4 items-center justify-center rounded-full bg-card border border-border shadow-2xs">
                         {item.channel.kind === 'FACEBOOK' ? (
-                          <Facebook className="size-2.5 text-[#1877f2]" />
+                          <Facebook className="size-2.5 text-info" />
                         ) : item.channel.kind === 'INSTAGRAM' ? (
                           <Instagram className="size-2.5 text-primary" />
                         ) : (
@@ -407,6 +545,21 @@ export function InboxPane() {
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-1.5">
                     <StatusBadge status={item.status} />
+                    {item.contact.customerId ? (
+                      <Badge
+                        variant="secondary"
+                        className="gap-1 border-primary/30 bg-primary-subtle text-[10px] font-medium text-primary"
+                      >
+                        <BadgeCheck className="size-2.5" aria-hidden="true" /> Customer
+                      </Badge>
+                    ) : (
+                      <Badge
+                        variant="outline"
+                        className="border-border bg-card/60 text-[10px] font-normal text-muted-foreground"
+                      >
+                        Guest
+                      </Badge>
+                    )}
                     {item.priority !== 'NORMAL' ? (
                       <Badge variant="outline" className="text-[10px]">
                         <ChevronsUp className="size-3" /> {item.priority.toLowerCase()}
@@ -415,7 +568,7 @@ export function InboxPane() {
                     {item.channel.kind === 'FACEBOOK' ? (
                       <Badge
                         variant="secondary"
-                        className="text-[10px] bg-[#1877f2]/10 text-[#1877f2] border-[#1877f2]/20 gap-1 font-medium"
+                        className="gap-1 border-info/25 bg-info/10 text-[10px] font-medium text-info"
                       >
                         <Facebook className="size-2.5" /> Messenger
                       </Badge>
@@ -530,6 +683,23 @@ export function InboxPane() {
                 { value: 'WEBSITE', label: 'Website' },
                 { value: 'FACEBOOK', label: 'Facebook Messenger' },
                 { value: 'INSTAGRAM', label: 'Instagram Direct' },
+              ]}
+            />
+            <FilterSelect
+              label="Visitor type"
+              value={draft.customerType ?? ''}
+              onChange={(value) =>
+                setDraft(
+                  optionalFilter(
+                    draft,
+                    'customerType',
+                    (value || undefined) as InboxFilters['customerType'],
+                  ),
+                )
+              }
+              options={[
+                { value: 'CUSTOMER', label: 'Verified customer' },
+                { value: 'GUEST', label: 'Guest' },
               ]}
             />
             <FilterSelect

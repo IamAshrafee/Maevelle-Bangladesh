@@ -123,7 +123,7 @@ export function FacebookSettingsPanel() {
       {/* If No Connection exists: Show Disconnected State */}
       {!activeConnection ? (
         <div className="rounded-2xl border border-dashed border-border bg-card p-6 sm:p-10 text-center space-y-5 shadow-2xs">
-          <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-[#1877f2]/10 text-[#1877f2]">
+          <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-info/10 text-info">
             <Facebook className="size-8" />
           </div>
 
@@ -206,7 +206,7 @@ export function FacebookSettingsPanel() {
                   onClick={() => setSelectedConnectionId(c.id)}
                   className="gap-1.5 text-xs font-mono tabular-nums"
                 >
-                  <Facebook className="size-3 text-[#1877f2]" />
+                  <Facebook className="size-3 text-info" />
                   {c.pageName}
                 </Button>
               ))}

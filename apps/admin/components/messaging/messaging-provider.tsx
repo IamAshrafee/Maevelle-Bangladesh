@@ -27,9 +27,14 @@ import type {
 import { useAdminContext } from '@/components/admin-capabilities';
 import { toast } from '@/components/ui/toast';
 import { ApiRequestError } from '@/lib/api';
+import {
+  playAdminMessageChime,
+  readAdminSoundEnabled,
+  showAdminMessageNotification,
+} from './admin-notifications';
 import * as api from './api';
 import type { InboxFilters, PendingMessage } from './types';
-import { useMessagingRealtime } from './use-messaging-realtime';
+import { useMessagingRealtime, type MessagingTypingEvent } from './use-messaging-realtime';
 import {
   isConversationOperationCurrent,
   latestReadSequence,
@@ -55,12 +60,17 @@ interface MessagingContextValue {
   readonly conversationError: string;
   readonly hasOlderMessages: boolean;
   readonly realtimeState: 'connecting' | 'connected' | 'reconnecting' | 'offline';
+  readonly contactTyping: boolean;
   readonly selectConversation: (conversationId: string | null) => void;
   readonly loadMoreConversations: () => Promise<void>;
   readonly loadOlderMessages: () => Promise<void>;
   readonly refreshInbox: () => Promise<void>;
   readonly refreshConversation: () => Promise<void>;
-  readonly send: (text: string, attachmentIds?: readonly string[]) => Promise<boolean>;
+  readonly send: (
+    text: string,
+    attachmentIds?: readonly string[],
+    productCard?: { productId: string; variantId?: string | null },
+  ) => Promise<boolean>;
   readonly retryPending: (key: string) => Promise<boolean>;
   readonly removePending: (key: string) => void;
   readonly claim: () => Promise<void>;
@@ -126,7 +136,10 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
     'idle' | 'loading' | 'ready' | 'error'
   >('idle');
   const [conversationError, setConversationError] = useState('');
+  const [typingConversationId, setTypingConversationId] = useState<string | null>(null);
+  const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const baseTitleRef = useRef<string | null>(null);
   const lastMarkedSequenceRef = useRef<string | null>(null);
   const markReadInFlightRef = useRef(new Set<string>());
   const selectedConversationRef = useRef<string | null>(selectedConversationId);
@@ -279,6 +292,36 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
   const refreshSelectedConversation = useRef(false);
   const onRealtimeEvent = useCallback(
     (event: MessagingEvent) => {
+      if (
+        event.type === 'messaging.message.created.v1' &&
+        event.payload.direction === 'INBOUND' &&
+        typeof document !== 'undefined'
+      ) {
+        const isBackground = document.visibilityState === 'hidden';
+        const isDifferentThread =
+          Boolean(event.conversationId) && event.conversationId !== selectedConversationRef.current;
+        if (isBackground || isDifferentThread) {
+          if (readAdminSoundEnabled()) playAdminMessageChime();
+          if (isBackground) {
+            const preview =
+              typeof event.payload.preview === 'string' && event.payload.preview.trim()
+                ? event.payload.preview.trim().slice(0, 120)
+                : 'A customer sent a new message.';
+            showAdminMessageNotification({
+              title: 'New customer message',
+              body: preview,
+              tag: `maevelle-msg-${event.conversationId ?? event.eventId}`,
+              onClick: () => {
+                if (event.conversationId) {
+                  const params = new URLSearchParams(window.location.search);
+                  params.set('conversation', event.conversationId);
+                  router.replace(`/messaging?${params.toString()}`, { scroll: false });
+                }
+              },
+            });
+          }
+        }
+      }
       if (!event.conversationId || event.conversationId === selectedConversationId)
         refreshSelectedConversation.current = true;
       if (refreshTimer.current) return;
@@ -290,16 +333,45 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
         if (refreshSelected) void refreshConversation();
       }, 180);
     },
-    [refreshConversation, selectedConversationId],
+    [refreshConversation, router, selectedConversationId],
   );
+
+  // Browser tab-title nudge reflecting unread inbox conversations.
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const unread = counts?.unread ?? 0;
+    if (unread > 0) {
+      if (baseTitleRef.current === null) {
+        baseTitleRef.current = document.title.replace(/^\(\d+\+?\)\s*/, '');
+      }
+      document.title = `(${unread > 99 ? '99+' : unread}) ${baseTitleRef.current}`;
+    } else if (baseTitleRef.current !== null) {
+      document.title = baseTitleRef.current;
+      baseTitleRef.current = null;
+    }
+  }, [counts?.unread]);
   const onReplayReset = useCallback(() => {
     void refreshInbox();
     void refreshConversation();
   }, [refreshConversation, refreshInbox]);
+  const onTyping = useCallback((event: MessagingTypingEvent) => {
+    if (event.sender !== 'CONTACT') return;
+    if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+    if (!event.active) {
+      setTypingConversationId(null);
+      return;
+    }
+    setTypingConversationId(event.conversationId);
+    typingTimerRef.current = setTimeout(() => {
+      setTypingConversationId(null);
+      typingTimerRef.current = null;
+    }, 4_500);
+  }, []);
   const realtimeState = useMessagingRealtime(
     context.organizationId,
     onRealtimeEvent,
     onReplayReset,
+    onTyping,
   );
 
   useEffect(
@@ -431,6 +503,8 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
           clientMessageId: pending.clientMessageId,
           idempotencyKey: pending.idempotencyKey,
           ...(pending.text ? { text: pending.text } : {}),
+          ...(pending.productId ? { productId: pending.productId } : {}),
+          ...(pending.variantId ? { variantId: pending.variantId } : {}),
           attachmentIds: pending.attachmentIds,
         });
         if (!operationIsCurrent(operation)) return true;
@@ -460,8 +534,16 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
   );
 
   const send = useCallback(
-    async (text: string, attachmentIds: readonly string[] = []) => {
-      if (!selectedConversationId || (!text.trim() && attachmentIds.length === 0)) return false;
+    async (
+      text: string,
+      attachmentIds: readonly string[] = [],
+      productCard?: { productId: string; variantId?: string | null },
+    ) => {
+      if (
+        !selectedConversationId ||
+        (!text.trim() && attachmentIds.length === 0 && !productCard)
+      )
+        return false;
       const pending: PendingMessage = {
         key: crypto.randomUUID(),
         conversationId: selectedConversationId,
@@ -469,6 +551,8 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
         idempotencyKey: crypto.randomUUID(),
         text: text.trim(),
         attachmentIds,
+        ...(productCard?.productId ? { productId: productCard.productId } : {}),
+        ...(productCard?.variantId ? { variantId: productCard.variantId } : {}),
         createdAt: new Date().toISOString(),
         state: 'SENDING',
       };
@@ -540,6 +624,7 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
       conversationError,
       hasOlderMessages: Boolean(messageCursor),
       realtimeState,
+      contactTyping: Boolean(selectedConversationId && typingConversationId === selectedConversationId),
       selectConversation,
       loadMoreConversations,
       loadOlderMessages,
@@ -604,6 +689,7 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
       conversationError,
       messageCursor,
       realtimeState,
+      typingConversationId,
       selectConversation,
       loadMoreConversations,
       loadOlderMessages,

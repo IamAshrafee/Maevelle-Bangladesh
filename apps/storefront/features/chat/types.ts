@@ -1,4 +1,8 @@
-import type { MessageView, StorefrontConversationContext } from '@maevelle/contracts';
+import type {
+  ChatProductCardPayload,
+  MessageView,
+  StorefrontConversationContext,
+} from '@maevelle/contracts';
 
 export type ChatPageContext = Omit<StorefrontConversationContext, 'capturedAt' | 'productTitle'> & {
   readonly productTitle?: string | null;
@@ -10,6 +14,7 @@ export interface PendingMessage {
   readonly clientMessageId: string;
   readonly idempotencyKey: string;
   readonly text: string | null;
+  readonly productCard?: ChatProductCardPayload;
   readonly context?: ChatPageContext;
   readonly previewUrls: readonly string[];
   readonly attachmentIds: readonly string[];

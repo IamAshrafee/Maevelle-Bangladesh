@@ -2,12 +2,18 @@
 
 import Link from 'next/link';
 import {
+  AlertTriangle,
+  BadgeCheck,
   CalendarClock,
   Check,
   CircleUserRound,
   ExternalLink,
+  Facebook,
+  History,
+  Instagram,
   Link2,
   Loader2,
+  MessageCircle,
   NotebookPen,
   Plus,
   Tag,
@@ -191,7 +197,7 @@ export function CollaborationPanel() {
 
   useEffect(() => {
     void refresh();
-  }, [conversation?.id]);
+  }, [conversation?.id, conversation?.contact.customerId]);
 
   if (!conversation) return null;
 
@@ -267,20 +273,34 @@ function CustomerContext({
 
   return (
     <div className="space-y-5">
-      <section className="space-y-3">
+      <section className="space-y-3 rounded-xl border border-border bg-background/60 p-3">
         <div className="flex items-start gap-3">
-          <div className="grid size-10 shrink-0 place-items-center rounded-full bg-primary-subtle text-primary">
+          <div className="grid size-10 shrink-0 place-items-center rounded-full bg-primary-subtle text-primary ring-1 ring-primary/20">
             <CircleUserRound className="size-5" />
           </div>
           <div className="min-w-0 flex-1">
-            <h3 className="truncate font-semibold">
-              {context?.customer?.displayName ??
-                conversation.contact.displayName ??
-                'Website visitor'}
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              {context?.customer ? context.customer.customerNumber : 'Unlinked messaging contact'}
+            <div className="flex items-center gap-1.5">
+              <h3 className="truncate font-semibold">
+                {context?.customer?.displayName ??
+                  conversation.contact.displayName ??
+                  'Website visitor'}
+              </h3>
+              {context?.customer ? (
+                <BadgeCheck className="size-4 shrink-0 text-primary" aria-label="Verified customer" />
+              ) : null}
+            </div>
+            <p className="text-xs text-muted-foreground font-mono tabular-nums">
+              {context?.customer
+                ? `${context.customer.customerNumber}`
+                : 'Guest · unlinked contact'}
             </p>
+            {context?.linkedIdentities.some(
+              (identity) => identity.evidenceMethod === 'AUTHENTICATED_ACCOUNT',
+            ) ? (
+              <p className="mt-0.5 text-[11px] font-medium text-primary">
+                Signed-in account verified
+              </p>
+            ) : null}
           </div>
         </div>
         {context?.customer ? (
@@ -291,7 +311,7 @@ function CustomerContext({
             {context.customer.primaryEmail ? (
               <p className="break-all">{context.customer.primaryEmail}</p>
             ) : null}
-            <div className="flex gap-2 pt-1">
+            <div className="flex flex-wrap gap-2 pt-1">
               <Button
                 variant="outline"
                 size="sm"
@@ -324,9 +344,90 @@ function CustomerContext({
         ) : null}
       </section>
 
+      {context?.unverifiedContact ? (
+        <section>
+          <SectionTitle>Submitted contact (unverified)</SectionTitle>
+          <div className="space-y-1.5 rounded-xl border border-warning/35 bg-warning/10 p-3 text-xs">
+            <div className="flex items-start gap-2 text-warning">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <p className="leading-snug">
+                Self-reported by visitor. Verify identity before sharing private order details.
+              </p>
+            </div>
+            {context.unverifiedContact.name ? (
+              <p className="text-foreground">{context.unverifiedContact.name}</p>
+            ) : null}
+            {context.unverifiedContact.email ? (
+              <p className="break-all text-muted-foreground">
+                {context.unverifiedContact.email}
+                {context.unverifiedContact.emailConsent ? ' · follow-up OK' : ''}
+              </p>
+            ) : null}
+            {context.unverifiedContact.phone ? (
+              <p className="font-mono tabular-nums text-muted-foreground">
+                {context.unverifiedContact.phone}
+                {context.unverifiedContact.phoneConsent ? ' · follow-up OK' : ''}
+              </p>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+
+      {context?.possibleCustomerMatch && !context.customer ? (
+        <section>
+          <SectionTitle>Possible customer match</SectionTitle>
+          <div className="space-y-2 rounded-xl border border-info/35 bg-info/10 p-3 text-xs">
+            <p className="font-medium text-foreground">
+              {context.possibleCustomerMatch.displayName}
+            </p>
+            <p className="font-mono text-[11px] tabular-nums text-muted-foreground">
+              {context.possibleCustomerMatch.customerNumber} · Matched by{' '}
+              {context.possibleCustomerMatch.matchedBy.toLowerCase()}
+            </p>
+            <p className="text-[11px] text-muted-foreground leading-snug">
+              Not auto-linked. Verify customer ownership before linking or sharing order data.
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 text-xs"
+              render={<Link href={`/customers/${context.possibleCustomerMatch.id}`} />}
+            >
+              <ExternalLink className="size-3" /> Review profile
+            </Button>
+          </div>
+        </section>
+      ) : null}
+
       {context?.customer ? (
         <section>
           <SectionTitle>Commerce snapshot</SectionTitle>
+          {context.buyerSignal ? (
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              <StatusBadge
+                status={
+                  context.buyerSignal.tier === 'VIP'
+                    ? 'VIP Buyer'
+                    : context.buyerSignal.tier === 'REPEAT'
+                      ? 'Repeat Buyer'
+                      : 'New Buyer'
+                }
+                tone={
+                  context.buyerSignal.tier === 'VIP'
+                    ? 'success'
+                    : context.buyerSignal.tier === 'REPEAT'
+                      ? 'info'
+                      : 'neutral'
+                }
+              />
+              {context.buyerSignal.openReturns > 0 ? (
+                <StatusBadge
+                  status={`${context.buyerSignal.openReturns} open return${context.buyerSignal.openReturns === 1 ? '' : 's'}`}
+                  tone="warning"
+                />
+              ) : null}
+            </div>
+          ) : null}
           <div className="grid grid-cols-2 gap-2">
             <Metric label="Orders" value={String(context.customer.commerceMetrics.totalOrders)} />
             <Metric
@@ -344,6 +445,17 @@ function CustomerContext({
               )}
             />
           </div>
+          {context.liveCart ? (
+            <div className="mt-2 flex items-center justify-between rounded-xl border border-primary/30 bg-primary-subtle px-3 py-2 text-xs">
+              <span className="font-medium text-primary">
+                Active cart · {context.liveCart.itemCount} item
+                {context.liveCart.itemCount === 1 ? '' : 's'}
+              </span>
+              <span className="font-mono font-semibold tabular-nums text-foreground">
+                {formatMoney(context.liveCart.estimatedTotal, context.liveCart.currency)}
+              </span>
+            </div>
+          ) : null}
         </section>
       ) : null}
 
@@ -544,6 +656,49 @@ function CustomerContext({
                   {order.fulfillmentStatus.toLowerCase()} · {order.deliveryStatus.toLowerCase()}
                 </p>
               </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {context?.previousConversations?.length ? (
+        <section>
+          <SectionTitle>
+            <span className="inline-flex items-center gap-1.5">
+              <History className="size-3.5" aria-hidden="true" />
+              <span>Previous conversations</span>
+              <span className="rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-muted-foreground">
+                {context.previousConversations.length}
+              </span>
+            </span>
+          </SectionTitle>
+          <div className="space-y-2">
+            {context.previousConversations.map((prev) => (
+              <button
+                key={prev.id}
+                type="button"
+                onClick={() => messaging.selectConversation(prev.id)}
+                className="block w-full rounded-lg border border-border p-2.5 text-left transition-colors duration-150 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    {prev.channelKind === 'FACEBOOK' ? (
+                      <Facebook className="size-3 shrink-0 text-info" aria-hidden="true" />
+                    ) : prev.channelKind === 'INSTAGRAM' ? (
+                      <Instagram className="size-3 shrink-0 text-primary" aria-hidden="true" />
+                    ) : (
+                      <MessageCircle className="size-3 shrink-0 text-primary" aria-hidden="true" />
+                    )}
+                    <StatusBadge status={prev.status} />
+                  </div>
+                  <time className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+                    {formatDateTime(prev.lastMessageAt ?? prev.createdAt)}
+                  </time>
+                </div>
+                <p className="mt-1.5 line-clamp-2 text-xs text-muted-foreground">
+                  {prev.preview || `${prev.channelKind.toLowerCase()} conversation`}
+                </p>
+              </button>
             ))}
           </div>
         </section>

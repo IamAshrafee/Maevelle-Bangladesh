@@ -31,7 +31,7 @@ export async function getMessagingReportSummary(
   const filters = sql`conversation.organization_id=${input.organizationId} and conversation.created_at>=${from} and conversation.created_at<${to}
     and (${input.channelKind ?? null}::text is null or conversation.channel_kind=${input.channelKind ?? null})
     and (${input.assigneeMembershipId ?? null}::uuid is null or conversation.assignee_membership_id=${input.assigneeMembershipId ?? null}::uuid)`;
-  const [totals, channels, agents, response] = await Promise.all([
+  const [totals, channels, agents, response, feedback] = await Promise.all([
     sql<
       Record<string, string>
     >`select count(*)::text total,count(*) filter(where conversation.status='NEW')::text new_count,count(*) filter(where conversation.status='OPEN')::text open_count,count(*) filter(where conversation.status='PENDING')::text pending,count(*) filter(where conversation.status='RESOLVED')::text resolved,count(*) filter(where conversation.status='CLOSED')::text closed,count(*) filter(where conversation.last_inbound_at is not null and (conversation.last_outbound_at is null or conversation.last_inbound_at>conversation.last_outbound_at))::text unanswered,
@@ -78,10 +78,26 @@ export async function getMessagingReportSummary(
       select count(first_response_seconds)::text first_response_count,avg(first_response_seconds)::text average_first_response_seconds,count(resolution_seconds)::text resolution_count,avg(resolution_seconds)::text average_resolution_seconds from measurements`.execute(
       db,
     ),
+    sql<{
+      total: string;
+      helpful: string;
+      needs_follow_up: string;
+      unhelpful: string;
+    }>`select count(*)::text total,
+      count(*) filter(where f.rating='HELPFUL')::text helpful,
+      count(*) filter(where f.rating='NEEDS_FOLLOW_UP')::text needs_follow_up,
+      count(*) filter(where f.rating='UNHELPFUL')::text unhelpful
+      from messaging.conversation_feedback f
+      join messaging.conversations conversation
+        on conversation.organization_id=f.organization_id and conversation.id=f.conversation_id
+      where ${filters}`.execute(db),
   ]);
   const row = totals.rows[0] ?? {},
     number = (key: string) => Number(row[key] ?? 0),
-    responseRow = response.rows[0]!;
+    responseRow = response.rows[0]!,
+    feedbackRow = feedback.rows[0]!,
+    totalFeedback = Number(feedbackRow.total),
+    helpfulCount = Number(feedbackRow.helpful);
   return {
     from: from.toISOString(),
     to: to.toISOString(),
@@ -121,5 +137,13 @@ export async function getMessagingReportSummary(
       assigned: Number(item.assigned),
       outboundMessages: Number(item.outbound_messages),
     })),
+    feedback: {
+      totalResponses: totalFeedback,
+      helpfulCount,
+      needsFollowUpCount: Number(feedbackRow.needs_follow_up),
+      unhelpfulCount: Number(feedbackRow.unhelpful),
+      helpfulRatePercent:
+        totalFeedback > 0 ? Math.round((helpfulCount / totalFeedback) * 100) : null,
+    },
   };
 }

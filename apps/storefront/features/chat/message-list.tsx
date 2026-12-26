@@ -2,10 +2,12 @@
 
 import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { m } from 'motion/react';
 
+import { MAEVELLE_EASE } from '../../components/motion/storefront-motion';
 import { Button } from '../../components/ui/button';
 import { cx } from '../../components/ui/classnames';
-import { ChevronDownIcon } from '../../components/ui/icons';
+import { CheckIcon, ChevronDownIcon } from '../../components/ui/icons';
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -87,12 +89,14 @@ export function renderFormattedMessage(text: string) {
 }
 
 export function MessageBubble({
+  animateEnter = false,
   isGrouped,
   item,
   onOpenImage,
   onRemove,
   onRetry,
 }: {
+  readonly animateEnter?: boolean;
   readonly isGrouped: boolean;
   readonly item: ChatMessageItem;
   readonly onOpenImage: (props: {
@@ -111,16 +115,11 @@ export function MessageBubble({
   const text = pending?.text ?? message?.text;
   const previewUrls = pending?.previewUrls ?? [];
   const attachments = message?.attachments ?? [];
+  const productCard = pending?.productCard ?? message?.structuredPayload?.productCard ?? null;
   const status = deliveryLabel(item);
 
-  return (
-    <article
-      className={cx(
-        'flex flex-col gap-1',
-        fromCustomer ? 'items-end pl-12' : 'items-start pr-12',
-        isGrouped ? 'mt-1' : 'mt-3.5',
-      )}
-    >
+  const bubbleContent = (
+    <>
       {!fromCustomer && message?.sender.name && !isGrouped ? (
         <span className="px-1 font-sans text-caption font-semibold leading-none tracking-normal text-on-surface-variant">
           {message.sender.name}
@@ -141,6 +140,50 @@ export function MessageBubble({
           pending?.state !== 'sending' && pending ? 'ring-1 ring-warning' : '',
         )}
       >
+        {productCard ? (
+          <a
+            className={cx(
+              'mb-2 flex items-center gap-2.5 rounded-xl border p-2 text-left transition-colors duration-150',
+              fromCustomer
+                ? 'border-white/25 bg-white/10 text-on-primary hover:bg-white/15'
+                : 'border-border-subtle bg-surface-container-low text-on-surface hover:bg-surface-container',
+            )}
+            href={`/products/${encodeURIComponent(productCard.slug)}`}
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            {productCard.imageUrl ? (
+              <img
+                alt={productCard.title}
+                className="size-12 shrink-0 rounded-lg object-cover"
+                src={productCard.imageUrl}
+              />
+            ) : null}
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-body-sm font-semibold leading-snug">
+                {productCard.title}
+              </p>
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-caption opacity-85">
+                {productCard.variantLabel ? <span>{productCard.variantLabel}</span> : null}
+                {productCard.priceAmount ? (
+                  <span className="font-semibold tabular-nums">
+                    {productCard.currency === 'BDT' ? '৳' : `${productCard.currency} `}
+                    {Number(productCard.priceAmount).toLocaleString('en-BD')}
+                  </span>
+                ) : null}
+                {productCard.inStock === false ? (
+                  <span className="rounded bg-danger-subtle px-1 py-0.5 text-label-sm font-medium text-danger-foreground">
+                    Out of stock
+                  </span>
+                ) : productCard.inStock === true ? (
+                  <span className="rounded bg-success-subtle px-1 py-0.5 text-label-sm font-medium text-success-foreground">
+                    In stock
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          </a>
+        ) : null}
         {previewUrls.length ? (
           <div className={cx('mb-2 grid gap-1.5', previewUrls.length > 1 && 'grid-cols-2')}>
             {previewUrls.map((url, index) => (
@@ -200,9 +243,28 @@ export function MessageBubble({
         ) : null}
         {text ? renderFormattedMessage(text) : null}
       </div>
-      <div className="flex items-center gap-1.5 px-1 font-sans text-label-sm font-normal leading-none tracking-normal text-on-surface-variant/80 tabular-nums">
+      <div className="flex items-center gap-1 px-1 font-sans text-label-sm font-normal leading-none tracking-normal text-on-surface-variant/80 tabular-nums">
         <time dateTime={createdAt}>{formatTime(createdAt)}</time>
-        {status ? <span>· {status}</span> : null}
+        {status === 'Seen' ? (
+          <span
+            aria-label="Seen"
+            className="ml-0.5 inline-flex items-center text-primary"
+            title="Seen"
+          >
+            <CheckIcon size={12} />
+            <CheckIcon className="-ml-1.5" size={12} />
+          </span>
+        ) : status === 'Sent' ? (
+          <span
+            aria-label="Sent"
+            className="ml-0.5 inline-flex items-center text-on-surface-variant/75"
+            title="Sent"
+          >
+            <CheckIcon size={12} />
+          </span>
+        ) : status ? (
+          <span>· {status}</span>
+        ) : null}
       </div>
       {pending && pending.state !== 'sending' ? (
         <div className="flex items-center gap-1.5 pt-0.5">
@@ -222,7 +284,28 @@ export function MessageBubble({
           </button>
         </div>
       ) : null}
-    </article>
+    </>
+  );
+
+  const articleClass = cx(
+    'flex flex-col gap-1',
+    fromCustomer ? 'items-end pl-12' : 'items-start pr-12',
+    isGrouped ? 'mt-1' : 'mt-3.5',
+  );
+
+  if (!animateEnter) {
+    return <article className={articleClass}>{bubbleContent}</article>;
+  }
+
+  return (
+    <m.article
+      animate={{ opacity: 1, y: 0 }}
+      className={articleClass}
+      initial={{ opacity: 0, y: 6 }}
+      transition={{ duration: 0.14, ease: MAEVELLE_EASE }}
+    >
+      {bubbleContent}
+    </m.article>
   );
 }
 
@@ -308,6 +391,17 @@ function MessageListInner({
     () => items.filter((i) => i.pending !== null).length,
     [items],
   );
+  const initialKeysRef = useRef<Set<string> | null>(null);
+  if (initialKeysRef.current === null) {
+    initialKeysRef.current = new Set(items.map((item) => item.key));
+  }
+  const animatedNewKeysRef = useRef<Set<string>>(new Set());
+  const wasLoadingOlderRef = useRef(loadingOlder);
+  if (wasLoadingOlderRef.current && !loadingOlder) {
+    // Messages prepended via pagination must never animate in as new arrivals.
+    for (const item of items) initialKeysRef.current.add(item.key);
+  }
+  wasLoadingOlderRef.current = loadingOlder;
   useEffect(() => {
     if (currentPendingCount > previousPendingCountRef.current) {
       scroller.scrollToEnd({ behavior: 'smooth' });
@@ -453,7 +547,7 @@ function MessageListInner({
                       scrollAnchor={false}
                       className="my-4 flex justify-center [contain-intrinsic-size:auto_2rem]"
                     >
-                      <span className="rounded-full border border-border-subtle/80 bg-surface-container-low px-3 py-1 font-sans text-label-sm font-medium leading-none tracking-[0.01em] text-on-surface-variant select-none">
+                      <span className="rounded-full border border-border-subtle/80 bg-surface-container-lowest/90 px-3 py-1 font-sans text-label-sm font-medium leading-none tracking-[0.01em] text-on-surface-variant shadow-xs select-none">
                         {currentDay}
                       </span>
                     </MessageScrollerItem>
@@ -481,6 +575,16 @@ function MessageListInner({
                     className="min-w-0"
                   >
                     <MessageBubble
+                      animateEnter={(() => {
+                        if (initialKeysRef.current?.has(item.key)) return false;
+                        if (animatedNewKeysRef.current.has(item.key)) return false;
+                        if (index < items.length - 2) {
+                          initialKeysRef.current?.add(item.key);
+                          return false;
+                        }
+                        animatedNewKeysRef.current.add(item.key);
+                        return true;
+                      })()}
                       isGrouped={isGrouped}
                       item={item}
                       onOpenImage={(props) => setLightbox({ isOpen: true, ...props })}

@@ -1,9 +1,13 @@
 'use client';
 
 import type {
+  ChatOrderSummaryItem,
+  ChatProductCardPayload,
+  ConversationFeedbackRating,
   MessageView,
   StorefrontChatBootstrap,
   StorefrontChatConfig,
+  StorefrontConversationListItem,
   StorefrontConversationView,
 } from '@maevelle/contracts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -22,7 +26,21 @@ import type {
 type Phase = 'idle' | 'initializing' | 'ready' | 'expired' | 'unavailable' | 'error';
 type Connection = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'offline' | 'standby';
 
-const LIVE_REFRESH_INTERVAL_MS = 5_000;
+const FALLBACK_REFRESH_INTERVAL_MS = 15_000;
+const STANDBY_REFRESH_INTERVAL_MS = 30_000;
+
+function clearChatCursorScope() {
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (key && key.startsWith('maevelle:website-chat:')) keys.push(key);
+    }
+    for (const key of keys) window.localStorage.removeItem(key);
+  } catch {
+    // Ignore storage errors when storage is unavailable.
+  }
+}
 
 function readChatCursor(key: string): string | null {
   try {
@@ -68,9 +86,12 @@ export function useChat(input: {
   const [bootstrap, setBootstrap] = useState<StorefrontChatBootstrap | null>(null);
   const [config, setConfig] = useState<StorefrontChatConfig | null>(null);
   const [conversation, setConversation] = useState<StorefrontConversationView | null>(null);
+  const conversationRef = useRef<StorefrontConversationView | null>(null);
+  conversationRef.current = conversation;
   const conversationId = conversation?.id;
   const visitorSessionId = bootstrap?.session.id;
   const currentConversationId = useRef<string | undefined>(undefined);
+  const viewingClosedHistoryRef = useRef(false);
   const refreshingConversation = useRef<string | undefined>(undefined);
   const historyExtended = useRef(false);
   const supportRequest = input.supportRequest;
@@ -95,10 +116,20 @@ export function useChat(input: {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [history, setHistory] = useState<readonly StorefrontConversationListItem[]>([]);
+  const [historyCursor, setHistoryCursor] = useState<string | null>(null);
+  const [historyHasMore, setHistoryHasMore] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [orders, setOrders] = useState<readonly ChatOrderSummaryItem[]>([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [staffTyping, setStaffTyping] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [contactSaved, setContactSaved] = useState(false);
   const currentContext = useRef(input.context);
   const refreshTimer = useRef<number | null>(null);
+  const typingExpireTimer = useRef<number | null>(null);
+  const lastTypingEmitRef = useRef(0);
   const readSequence = useRef('0');
   const lastContextSignature = useRef('');
   const activeUploads = useRef(new Set<AbortController>());
@@ -129,6 +160,7 @@ export function useChat(input: {
       setBootstrap(next);
       setConfig(next.config);
       currentConversationId.current = next.conversation?.id;
+      viewingClosedHistoryRef.current = next.conversation?.status === 'CLOSED';
       historyExtended.current = false;
       setConversation(next.conversation);
       readSequence.current = next.conversation?.lastReadSequence ?? '0';
@@ -146,6 +178,7 @@ export function useChat(input: {
         cause instanceof ChatApiError &&
         ['SESSION_EXPIRED', 'UNAUTHENTICATED'].includes(cause.code)
       ) {
+        clearChatCursorScope();
         setPhase('expired');
       } else if (cause instanceof ChatApiError && cause.status === 503) {
         setPhase('unavailable');
@@ -165,6 +198,7 @@ export function useChat(input: {
       for (const controller of activeUploads.current) controller.abort();
       activeUploads.current.clear();
       if (refreshTimer.current !== null) window.clearTimeout(refreshTimer.current);
+      if (typingExpireTimer.current !== null) window.clearTimeout(typingExpireTimer.current);
     };
   }, []);
 
@@ -182,10 +216,18 @@ export function useChat(input: {
     if (!conversationId || refreshingConversation.current === conversationId) return;
     refreshingConversation.current = conversationId;
     try {
+      // Do not yank a user out of a closed conversation they opened from history.
+      if (viewingClosedHistoryRef.current) {
+        const current = conversationRef.current;
+        if (current) await loadLatest(current);
+        if (mounted.current && currentConversationId.current === conversationId) setError(null);
+        return;
+      }
       const next = await chatApi.currentConversation();
       if (!mounted.current || currentConversationId.current !== conversationId) return;
       if (next.id !== conversationId) {
         currentConversationId.current = next.id;
+        viewingClosedHistoryRef.current = next.status === 'CLOSED';
         historyExtended.current = false;
         readSequence.current = next.lastReadSequence;
         setMessages([]);
@@ -200,6 +242,7 @@ export function useChat(input: {
         cause instanceof ChatApiError &&
         ['SESSION_EXPIRED', 'UNAUTHENTICATED'].includes(cause.code)
       ) {
+        clearChatCursorScope();
         setPhase('expired');
         setMessages([]);
         setPending([]);
@@ -258,6 +301,27 @@ export function useChat(input: {
                 channel?.postMessage({ type: 'invalidate' });
                 scheduleRefresh();
               },
+              onTyping: (typing) => {
+                if (
+                  typing.sender !== 'STAFF' ||
+                  typing.conversationId !== currentConversationId.current
+                ) {
+                  return;
+                }
+                if (typingExpireTimer.current !== null) {
+                  window.clearTimeout(typingExpireTimer.current);
+                  typingExpireTimer.current = null;
+                }
+                if (!typing.active) {
+                  setStaffTyping(false);
+                  return;
+                }
+                setStaffTyping(true);
+                typingExpireTimer.current = window.setTimeout(() => {
+                  setStaffTyping(false);
+                  typingExpireTimer.current = null;
+                }, 4_500);
+              },
             });
           } catch (cause) {
             if (controller.signal.aborted) return;
@@ -268,6 +332,7 @@ export function useChat(input: {
               continue;
             }
             if (cause instanceof ChatApiError && cause.status === 401) {
+              clearChatCursorScope();
               setPhase('expired');
               setMessages([]);
               setPending([]);
@@ -315,21 +380,33 @@ export function useChat(input: {
     return () => {
       controller.abort();
       if (refreshTimer.current !== null) window.clearTimeout(refreshTimer.current);
+      if (typingExpireTimer.current !== null) window.clearTimeout(typingExpireTimer.current);
       refreshTimer.current = null;
       channel?.close();
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', scheduleRefresh);
     };
+    // Only depend on stable session/conversation identity so state refreshes
+    // never tear down and reopen the live SSE connection.
   }, [conversationId, phase, scheduleRefresh, visitorSessionId]);
 
   useEffect(() => {
     if (!input.open || phase !== 'ready' || !conversationId) return;
     scheduleRefresh();
+  }, [conversationId, input.open, phase, scheduleRefresh]);
+
+  useEffect(() => {
+    if (!input.open || phase !== 'ready' || !conversationId) return;
+    // Skip periodic polling while SSE is actively connected; keep only a light
+    // fallback for reconnecting/standby tabs to minimize API and DB load.
+    if (connection === 'connected') return;
+    const intervalMs =
+      connection === 'standby' ? STANDBY_REFRESH_INTERVAL_MS : FALLBACK_REFRESH_INTERVAL_MS;
     const timer = window.setInterval(() => {
       if (navigator.onLine) scheduleRefresh();
-    }, LIVE_REFRESH_INTERVAL_MS);
+    }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [conversationId, input.open, phase, scheduleRefresh]);
+  }, [connection, conversationId, input.open, phase, scheduleRefresh]);
 
   const unreadCount = useMemo(() => {
     if (input.open || !conversation) return 0;
@@ -483,6 +560,12 @@ export function useChat(input: {
           clientMessageId: message.clientMessageId,
           idempotencyKey: message.idempotencyKey,
           ...(message.text ? { text: message.text } : {}),
+          ...(message.productCard
+            ? {
+                productId: message.productCard.productId,
+                variantId: message.productCard.variantId ?? null,
+              }
+            : {}),
           ...(message.attachmentIds.length ? { attachmentIds: message.attachmentIds } : {}),
           ...(message.context ? { context: message.context } : {}),
         });
@@ -505,6 +588,58 @@ export function useChat(input: {
     [conversation],
   );
 
+  const sendProductCard = useCallback(
+    async (product: ChatProductCardPayload): Promise<boolean> => {
+      if (!conversation || conversation.status === 'CLOSED') return false;
+      const clientMessageId = crypto.randomUUID();
+      const idempotencyKey = crypto.randomUUID();
+      const optimistic: PendingMessage = {
+        clientMessageId,
+        idempotencyKey,
+        text: `Hi, I have a question about ${product.title}.`,
+        productCard: product,
+        previewUrls: [],
+        attachmentIds: [],
+        createdAt: new Date().toISOString(),
+        state: 'sending',
+        error: null,
+      };
+      setPending((current) => [...current, optimistic]);
+      try {
+        const accepted = await chatApi.send(conversation.id, {
+          clientMessageId,
+          idempotencyKey,
+          ...(optimistic.text ? { text: optimistic.text } : {}),
+          productId: product.productId,
+          variantId: product.variantId ?? null,
+        });
+        if (currentConversationId.current !== conversation.id) return true;
+        setMessages((current) => mergeCanonicalMessages(current, [accepted]));
+        setPending((current) =>
+          current.filter((item) => item.clientMessageId !== clientMessageId),
+        );
+        setError(null);
+        return true;
+      } catch (cause) {
+        const uncertain = !(cause instanceof ChatApiError) || cause.status >= 500;
+        setPending((current) =>
+          current.map((item) =>
+            item.clientMessageId === clientMessageId
+              ? {
+                  ...item,
+                  state: uncertain ? 'uncertain' : 'rejected',
+                  error: friendlyError(cause),
+                }
+              : item,
+          ),
+        );
+        setError(friendlyError(cause));
+        return false;
+      }
+    },
+    [conversation],
+  );
+
   const removePending = useCallback((clientMessageId: string) => {
     setPending((current) =>
       current.filter((message) => message.clientMessageId !== clientMessageId),
@@ -521,10 +656,77 @@ export function useChat(input: {
     }
   }, [conversation]);
 
+  const loadHistory = useCallback(
+    async (reset = false) => {
+      if (historyLoading) return;
+      const cursor = reset ? undefined : (historyCursor ?? undefined);
+      if (!reset && !historyHasMore && history.length > 0) return;
+      setHistoryLoading(true);
+      setHistoryError(null);
+      try {
+        const page = await chatApi.conversations(cursor);
+        if (!mounted.current) return;
+        setHistory((existing) => {
+          if (reset) return page.data;
+          const byId = new Map(existing.map((item) => [item.id, item]));
+          for (const item of page.data) byId.set(item.id, item);
+          return [...byId.values()];
+        });
+        setHistoryCursor(page.pagination.nextCursor);
+        setHistoryHasMore(page.pagination.hasMore);
+      } catch (cause) {
+        if (!mounted.current) return;
+        setHistoryError(friendlyError(cause));
+      } finally {
+        if (mounted.current) setHistoryLoading(false);
+      }
+    },
+    [history.length, historyCursor, historyHasMore, historyLoading],
+  );
+
+  const selectConversation = useCallback(
+    async (target: StorefrontConversationListItem) => {
+      const next: StorefrontConversationView = {
+        id: target.id,
+        status: target.status,
+        lastMessageSequence: '0',
+        lastReadSequence: '0',
+        capabilities: conversation?.capabilities ??
+          config?.capabilities ?? {
+            text: true,
+            attachments: true,
+            replies: true,
+            readReceipts: true,
+            maximumTextLength: 10_000,
+          },
+        context: target.context,
+        createdAt: target.createdAt,
+        updatedAt: target.updatedAt,
+      };
+      currentConversationId.current = next.id;
+      viewingClosedHistoryRef.current = next.status === 'CLOSED';
+      historyExtended.current = false;
+      readSequence.current = '0';
+      setConversation(next);
+      setMessages([]);
+      setPending([]);
+      setNextCursor(null);
+      setHasMore(false);
+      setError(null);
+      try {
+        await loadLatest(next);
+      } catch (cause) {
+        if (mounted.current) setError(friendlyError(cause));
+      }
+    },
+    [config?.capabilities, conversation?.capabilities, loadLatest],
+  );
+
   const startNew = useCallback(async () => {
     try {
       const next = await chatApi.startConversation(currentContext.current);
       currentConversationId.current = next.id;
+      viewingClosedHistoryRef.current = next.status === 'CLOSED';
       historyExtended.current = false;
       readSequence.current = next.lastReadSequence;
       setConversation(next);
@@ -537,6 +739,52 @@ export function useChat(input: {
     }
   }, [loadLatest]);
 
+  const loadOrders = useCallback(async () => {
+    if (!bootstrap?.customer || ordersLoading) return;
+    setOrdersLoading(true);
+    try {
+      setOrders(await chatApi.orders());
+    } catch {
+      setOrders([]);
+    } finally {
+      setOrdersLoading(false);
+    }
+  }, [bootstrap?.customer, ordersLoading]);
+
+  const attachOrderContext = useCallback(
+    async (orderId: string) => {
+      if (!conversationId) return;
+      const partition = await resolveShopperPartition();
+      if (!partition) return;
+      await chatApi.attachAccountSupport(
+        conversationId,
+        partition,
+        { orderId },
+        new AbortController().signal,
+      );
+    },
+    [conversationId],
+  );
+
+  const notifyTyping = useCallback(() => {
+    if (!conversationId || conversation?.status === 'CLOSED') return;
+    const now = Date.now();
+    if (now - lastTypingEmitRef.current < 2_500) return;
+    lastTypingEmitRef.current = now;
+    void chatApi.sendTyping(conversationId, true);
+  }, [conversation?.status, conversationId]);
+
+  const submitFeedback = useCallback(
+    async (rating: ConversationFeedbackRating, note?: string) => {
+      if (!conversationId) return;
+      const saved = await chatApi.submitFeedback(conversationId, rating, note);
+      setConversation((current) =>
+        current && current.id === conversationId ? { ...current, feedback: saved } : current,
+      );
+    },
+    [conversationId],
+  );
+
   const saveContact = useCallback(async (details: ContactDetails) => {
     await chatApi.updateContact(details);
     setContactSaved(true);
@@ -546,17 +794,33 @@ export function useChat(input: {
     phase,
     connection,
     bootstrap,
+    customer: bootstrap?.customer ?? null,
     config,
+    responseExpectation: config?.responseExpectation ?? null,
     conversation,
     items: messageItems(messages, pending),
     hasMore,
     loadingOlder,
+    history,
+    historyHasMore,
+    historyLoading,
+    historyError,
+    orders,
+    ordersLoading,
+    staffTyping,
     error,
     contactSaved,
     initialize,
     refresh,
     loadOlder,
+    loadHistory,
+    loadOrders,
+    attachOrderContext,
+    selectConversation,
+    notifyTyping,
+    submitFeedback,
     send,
+    sendProductCard,
     retry,
     removePending,
     reopen,

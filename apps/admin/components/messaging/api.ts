@@ -2,6 +2,7 @@ import type { CustomerSummaryDto, PaginatedEnvelope } from '@maevelle/contracts'
 import type {
   AgentAvailabilityView,
   BusinessHoursView,
+  ChatProductCardPayload,
   ConversationActivityView,
   ConversationDetail,
   ConversationPriority,
@@ -75,6 +76,8 @@ export const sendMessage = (
     idempotencyKey: string;
     text?: string;
     attachmentIds?: readonly string[];
+    productId?: string;
+    variantId?: string;
   },
 ) =>
   fetchApiData<MessageView>(`${base}/conversations/${conversationId}/messages`, {
@@ -84,8 +87,24 @@ export const sendMessage = (
       clientMessageId: input.clientMessageId,
       ...(input.text ? { text: input.text } : {}),
       ...(input.attachmentIds?.length ? { attachmentIds: input.attachmentIds } : {}),
+      ...(input.productId ? { productId: input.productId } : {}),
+      ...(input.variantId ? { variantId: input.variantId } : {}),
     }),
   });
+
+export const sendTyping = (conversationId: string, active: boolean) =>
+  fetch(`/api${base}/conversations/${conversationId}/typing`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ active }),
+  }).catch(() => undefined);
+
+export const searchCatalogCards = (query: string, signal?: AbortSignal) =>
+  fetchApiData<readonly ChatProductCardPayload[]>(
+    `${base}/catalog-cards?${queryString({ q: query, limit: 10 })}`,
+    signalInit(signal),
+  );
 
 export const claimConversation = (conversationId: string) =>
   fetchApiData<ConversationDetail>(`${base}/conversations/${conversationId}/claim`, {

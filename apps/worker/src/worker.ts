@@ -52,6 +52,7 @@ import {
   purgeExpiredWebsiteVisitorResources,
   reclaimExpiredMessagingDeliveries,
   processDueMessagingFollowUps,
+  enqueueUnreadMessagingReplyEmails,
   processMessagingAssignmentRules,
   purgeExpiredFacebookResources,
   refreshFacebookAttachmentSecurity,
@@ -398,7 +399,18 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
         runJob(() => reclaimExpiredMessagingDeliveries(options.database.db)),
         runJob(() => purgeExpiredRealtimeEvents(options.database.db)),
         runJob(() => purgeExpiredWebsiteVisitorResources(options.database.db)),
-        runJob(() => processDueMessagingFollowUps(options.database.db)),
+        runJob(async () => {
+          const followUps = await processDueMessagingFollowUps(options.database.db);
+          const nudges =
+            options.emailEnabled !== false && options.emailStorefrontBaseUrl
+              ? await enqueueUnreadMessagingReplyEmails(options.database.db, {
+                  storefrontBaseUrl: options.emailStorefrontBaseUrl,
+                  ...(options.emailSenderFrom ? { senderFrom: options.emailSenderFrom } : {}),
+                  ...(options.emailSupportAddress ? { supportEmail: options.emailSupportAddress } : {}),
+                }).catch(() => 0)
+              : 0;
+          return followUps + nudges;
+        }),
         runJob(() => processMessagingAssignmentRules(options.database.db)),
         runJob(() =>
           processFacebookProviderEvents(

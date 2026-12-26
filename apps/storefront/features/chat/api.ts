@@ -1,12 +1,16 @@
 'use client';
 
 import type {
+  ChatOrderSummaryItem,
+  ConversationFeedbackRating,
+  ConversationFeedbackView,
   CursorPage,
   MessageView,
   MessagingEvent,
   StorefrontAttachmentUploadView,
   StorefrontChatBootstrap,
   StorefrontChatConfig,
+  StorefrontConversationListItem,
   StorefrontConversationView,
 } from '@maevelle/contracts';
 
@@ -96,6 +100,24 @@ export const chatApi = {
       `${ROOT}/session`,
       json('POST', { context: wireContext(context) }),
     ),
+  endSession: () =>
+    fetch(`${ROOT}/session`, {
+      method: 'DELETE',
+      credentials: 'include',
+      cache: 'no-store',
+      keepalive: true,
+    }),
+  conversations: async (cursor?: string) => {
+    const query = new URLSearchParams({ limit: '20' });
+    if (cursor) query.set('cursor', cursor);
+    const response = await fetch(`${ROOT}/conversations?${query}`, {
+      credentials: 'include',
+      cache: 'no-store',
+      headers: { accept: 'application/json' },
+    });
+    if (!response.ok) throw await responseError(response);
+    return (await response.json()) as CursorPage<StorefrontConversationListItem>;
+  },
   attachAccountSupport: (
     conversationId: string,
     partition: string,
@@ -147,6 +169,8 @@ export const chatApi = {
       readonly clientMessageId: string;
       readonly idempotencyKey: string;
       readonly text?: string;
+      readonly productId?: string;
+      readonly variantId?: string | null;
       readonly attachmentIds?: readonly string[];
       readonly context?: ChatPageContext;
     },
@@ -155,6 +179,8 @@ export const chatApi = {
       ...json('POST', {
         clientMessageId: input.clientMessageId,
         ...(input.text ? { text: input.text } : {}),
+        ...(input.productId ? { productId: input.productId } : {}),
+        ...(input.variantId ? { variantId: input.variantId } : {}),
         ...(input.attachmentIds?.length ? { attachmentIds: input.attachmentIds } : {}),
         ...(input.context ? { context: wireContext(input.context) } : {}),
       }),
@@ -172,6 +198,20 @@ export const chatApi = {
     ),
   updateContact: (details: ContactDetails) =>
     envelope<{ updated: true }>(`${ROOT}/contact`, json('PATCH', details)),
+  orders: () => envelope<readonly ChatOrderSummaryItem[]>(`${ROOT}/orders`),
+  submitFeedback: (conversationId: string, rating: ConversationFeedbackRating, note?: string) =>
+    envelope<ConversationFeedbackView>(
+      `${ROOT}/conversations/${encodeURIComponent(conversationId)}/feedback`,
+      json('POST', { rating, ...(note ? { note } : {}) }),
+    ),
+  sendTyping: (conversationId: string, active: boolean) =>
+    fetch(`${ROOT}/conversations/${encodeURIComponent(conversationId)}/typing`, {
+      method: 'POST',
+      credentials: 'include',
+      cache: 'no-store',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ active }),
+    }).catch(() => undefined),
 };
 
 type UploadAuthorization = {
@@ -255,11 +295,20 @@ export async function uploadChatImage(
   return status;
 }
 
+export interface ChatTypingEvent {
+  readonly conversationId: string;
+  readonly sender: 'STAFF' | 'CONTACT';
+  readonly name: string | null;
+  readonly active: boolean;
+  readonly expiresAt: string;
+}
+
 export async function streamChatEvents(input: {
   readonly cursor: string | null;
   readonly signal: AbortSignal;
   readonly onOpen?: () => void;
   readonly onEvent: (event: MessagingEvent) => void;
+  readonly onTyping?: (event: ChatTypingEvent) => void;
 }): Promise<void> {
   const query = input.cursor ? `?cursor=${encodeURIComponent(input.cursor)}` : '';
   const response = await fetch(`${ROOT}/events${query}`, {
@@ -282,14 +331,22 @@ export async function streamChatEvents(input: {
     while (boundary?.index !== undefined) {
       const block = buffer.slice(0, boundary.index);
       buffer = buffer.slice(boundary.index + boundary[0].length);
-      const data = block
-        .split(/\r?\n/)
+      const lines = block.split(/\r?\n/);
+      const eventName = lines
+        .find((line) => line.startsWith('event:'))
+        ?.slice(6)
+        .trim();
+      const data = lines
         .find((line) => line.startsWith('data:'))
         ?.slice(5)
         .trim();
       if (data) {
         try {
-          input.onEvent(JSON.parse(data) as MessagingEvent);
+          if (eventName === 'messaging.typing.v1') {
+            input.onTyping?.(JSON.parse(data) as ChatTypingEvent);
+          } else {
+            input.onEvent(JSON.parse(data) as MessagingEvent);
+          }
         } catch {
           // ignore malformed frame
         }

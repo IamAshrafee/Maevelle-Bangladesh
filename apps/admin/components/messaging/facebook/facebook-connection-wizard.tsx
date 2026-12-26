@@ -220,7 +220,7 @@ export function FacebookConnectionWizard({
       <DialogContent className="max-h-[92dvh] w-full max-w-xl overflow-y-auto sm:max-h-[85dvh]">
         <DialogHeader>
           <div className="flex items-center gap-2">
-            <div className="flex size-8 items-center justify-center rounded-lg bg-[#1877f2]/10 text-[#1877f2]">
+            <div className="flex size-8 items-center justify-center rounded-lg bg-info/10 text-info">
               <Facebook className="size-5" />
             </div>
             <div>

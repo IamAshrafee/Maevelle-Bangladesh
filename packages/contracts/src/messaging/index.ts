@@ -47,6 +47,8 @@ export interface ConversationSummary {
     readonly displayName: string | null;
     readonly username: string | null;
     readonly customerId: string | null;
+    readonly customerNumber?: string | null;
+    readonly linkStatus?: 'UNLINKED' | 'LINKED' | 'DISPUTED' | 'UNLINKED_BY_POLICY';
   };
   readonly status: ConversationStatus;
   readonly priority: ConversationPriority;
@@ -170,6 +172,46 @@ export interface InboxCounts {
   readonly overdueFollowUps: number;
 }
 
+export type ConversationFeedbackRating = 'HELPFUL' | 'NEEDS_FOLLOW_UP' | 'UNHELPFUL';
+
+export interface ConversationFeedbackView {
+  readonly rating: ConversationFeedbackRating;
+  readonly note: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface ChatProductCardPayload {
+  readonly productId: string;
+  readonly slug: string;
+  readonly title: string;
+  readonly variantId?: string | null;
+  readonly variantLabel?: string | null;
+  readonly priceAmount: string | null;
+  readonly currency: string;
+  readonly imageUrl: string | null;
+  readonly inStock: boolean | null;
+}
+
+export interface ChatOrderSummaryItem {
+  readonly id: string;
+  readonly orderNumber: string;
+  readonly status: string;
+  readonly paymentStatus: string;
+  readonly deliveryStatus: string;
+  readonly totalAmount: string;
+  readonly currency: string;
+  readonly createdAt: string;
+}
+
+export interface MessagingReportFeedbackSummary {
+  readonly totalResponses: number;
+  readonly helpfulCount: number;
+  readonly needsFollowUpCount: number;
+  readonly unhelpfulCount: number;
+  readonly helpfulRatePercent: number | null;
+}
+
 export interface MessagingReportSummary {
   readonly from: string;
   readonly to: string;
@@ -187,6 +229,7 @@ export interface MessagingReportSummary {
     readonly assigned: number;
     readonly outboundMessages: number;
   }[];
+  readonly feedback?: MessagingReportFeedbackSummary;
 }
 
 export interface ConversationDetail extends ConversationSummary {
@@ -210,6 +253,7 @@ export interface MessageView {
   readonly type: 'TEXT' | 'ATTACHMENT' | 'MIXED' | 'SYSTEM_EVENT';
   readonly clientMessageId: string | null;
   readonly text: string | null;
+  readonly structuredPayload?: { readonly productCard?: ChatProductCardPayload } | null;
   readonly attachments: readonly AttachmentView[];
   readonly delivery: {
     readonly state: MessageDeliveryState;
@@ -229,6 +273,11 @@ export interface StorefrontChatConfig {
   readonly acceptsMessages: boolean;
   readonly greeting: string;
   readonly offlineMessage: string;
+  readonly responseExpectation?: {
+    readonly label: string;
+    readonly nextOpenAt: string | null;
+    readonly timezone: string;
+  };
   readonly capabilities: ChannelCapabilities;
   readonly attachmentPolicy: {
     readonly mimeTypes: readonly ('image/jpeg' | 'image/png' | 'image/webp')[];
@@ -251,6 +300,8 @@ export interface StorefrontConversationView {
   readonly lastReadSequence: string;
   readonly capabilities: ChannelCapabilities;
   readonly context: StorefrontConversationContext | null;
+  readonly assigneeFirstName?: string | null;
+  readonly feedback?: ConversationFeedbackView | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -261,13 +312,33 @@ export interface StorefrontConversationContext {
   readonly productId: string | null;
   readonly variantId: string | null;
   readonly productTitle: string | null;
+  readonly product?: ChatProductCardPayload | null;
   readonly capturedAt: string;
+}
+
+export interface StorefrontChatCustomerSummary {
+  readonly firstName: string;
+  readonly displayName: string;
+  readonly isVerified: true;
+}
+
+export interface StorefrontConversationListItem {
+  readonly id: string;
+  readonly status: ConversationStatus;
+  readonly lastMessagePreview: string | null;
+  readonly lastMessageDirection: MessageDirection | null;
+  readonly lastMessageAt: string | null;
+  readonly unreadCount: number;
+  readonly context: StorefrontConversationContext | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
 }
 
 export interface StorefrontChatBootstrap {
   readonly config: StorefrontChatConfig;
   readonly session: StorefrontVisitorSessionView;
   readonly conversation: StorefrontConversationView;
+  readonly customer?: StorefrontChatCustomerSummary | null;
 }
 
 export interface StorefrontAttachmentUploadView {

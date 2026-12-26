@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
 import { setTimeout as waitForPoll } from 'node:timers/promises';
 import { CheckoutError, getShopperOrder } from '@maevelle/database/checkout';
+import { consumeRateLimit } from '@maevelle/database/platform';
 import { recordShopperSupportConversation } from '@maevelle/database/shopper';
 import type { CartShopperResolver } from './cart-context.js';
 import { requireShopperAccount } from './shopper-account-context.js';
@@ -21,6 +23,7 @@ import { createMediaObjectKey, type ObjectStoragePort } from '@maevelle/media';
 
 import { hasShopperSessionCookie } from '../auth/shopper-partition.js';
 import { storeLocalMediaUpload } from './media-upload-stream.js';
+import { messagingTypingBus } from './messaging-typing-bus.js';
 
 const UUID = Type.String({ format: 'uuid' });
 const COOKIE_NAME = 'maevelle_chat';
@@ -118,7 +121,6 @@ export function registerStorefrontMessagingRoutes(
   const digestKey = Buffer.from(config.authEncryptionKey, 'base64');
   const activeStreams = new Map<string, number>();
   const streamControllers = new Set<AbortController>();
-  const attempts = new Map<string, { count: number; resetAt: number }>();
   app.addHook('onRequest', async (request, reply) => {
     if (request.url.startsWith('/storefront/v1/chat/'))
       reply.header('cache-control', 'private, no-store');
@@ -162,29 +164,27 @@ export function registerStorefrontMessagingRoutes(
     await requireSupportShopper(request, principal);
     return principal;
   };
-  const limited = (
+  const limited = async (
     reply: FastifyReply,
     key: string,
     maximum: number,
     windowMs: number,
     requestId: string,
-  ): boolean => {
-    const now = Date.now();
-    if (attempts.size > 10_000)
-      for (const [attemptKey, attempt] of attempts)
-        if (attempt.resetAt <= now) attempts.delete(attemptKey);
-    const previous = attempts.get(key);
-    const state =
-      !previous || previous.resetAt <= now ? { count: 0, resetAt: now + windowMs } : previous;
-    state.count++;
-    attempts.set(key, state);
-    if (state.count <= maximum) return false;
-    reply.header('retry-after', String(Math.max(1, Math.ceil((state.resetAt - now) / 1000))));
+  ): Promise<boolean> => {
+    const result = await consumeRateLimit(database.db, {
+      key: `chat:${key}`,
+      maximum,
+      windowMs,
+    });
+    if (result.allowed) return false;
+    reply.header('retry-after', String(result.retryAfterSeconds));
     reply.code(429).send({
       error: { code: 'RATE_LIMITED', message: 'Too many chat requests.', requestId },
     });
     return true;
   };
+  const hashIp = (ip: string) =>
+    createHash('sha256').update(ip).digest('hex').slice(0, 24);
 
   app.get('/storefront/v1/chat/config', async (_request, reply) => {
     try {
@@ -199,9 +199,23 @@ export function registerStorefrontMessagingRoutes(
     '/storefront/v1/chat/session',
     { schema: { body: Type.Optional(Type.Object({ context: Type.Optional(contextSchema) })) } },
     async (request, reply) => {
-      if (limited(reply, `session:${request.ip}`, 10, 60 * 60_000, request.id)) return;
+      if (await limited(reply, `session:${hashIp(request.ip)}`, 10, 60 * 60_000, request.id))
+        return;
       try {
         const context = await storefront();
+        let verifiedShopper: { userId: string; customerId: string } | undefined;
+        if (hasShopperSessionCookie(request.headers.cookie)) {
+          try {
+            const owner = await shopper(request, true);
+            if (owner && owner.organizationId === context.organizationId) {
+              verifiedShopper = { userId: owner.userId, customerId: owner.customerId };
+            }
+          } catch {
+            // Invalid or expired shopper auth must never grant account chat access;
+            // fall back cleanly to unauthenticated guest chat handling.
+            verifiedShopper = undefined;
+          }
+        }
         let credential = cookieValue(request);
         if (credential) {
           try {
@@ -219,6 +233,7 @@ export function registerStorefrontMessagingRoutes(
           organizationId: context.organizationId,
           ...(credential ? { credential } : {}),
           digestKey,
+          ...(verifiedShopper ? { shopper: verifiedShopper } : {}),
           ...((request.body as { context?: messaging.StorefrontContextInput } | undefined)?.context
             ? { context: (request.body as { context: messaging.StorefrontContextInput }).context }
             : {}),
@@ -229,6 +244,7 @@ export function registerStorefrontMessagingRoutes(
             config: await messaging.getStorefrontChatConfig(database.db, context.organizationId),
             session: result.session,
             conversation: result.conversation,
+            customer: result.customer,
           },
         });
       } catch (error) {
@@ -239,7 +255,27 @@ export function registerStorefrontMessagingRoutes(
 
   app.delete('/storefront/v1/chat/session', async (request, reply) => {
     try {
-      await messaging.revokeVisitorSession(database.db, await visitor(request));
+      const credential = cookieValue(request);
+      if (credential) {
+        try {
+          const context = await storefront();
+          // Revoke by raw visitor credential so logout teardown succeeds even after
+          // the shopper auth cookie has already been cleared.
+          const principal = await messaging.authenticateVisitorCredential(database.db, {
+            organizationId: context.organizationId,
+            credential,
+            digestKey,
+            touch: false,
+          });
+          await messaging.revokeVisitorSession(database.db, principal);
+        } catch (error) {
+          if (
+            !(error instanceof messaging.MessagingDomainError) ||
+            !['UNAUTHENTICATED', 'SESSION_EXPIRED'].includes(error.code)
+          )
+            throw error;
+        }
+      }
       clearVisitorCookie(reply, config);
       return reply.code(204).send();
     } catch (error) {
@@ -263,7 +299,7 @@ export function registerStorefrontMessagingRoutes(
           .send({ error: { code: 'ORIGIN_REJECTED', message: 'Request origin is not trusted.' } });
       try {
         const principal = await visitor(request, false);
-        if (limited(reply, 'account-support:' + principal.sessionId, 10, 60_000, request.id))
+        if (await limited(reply, 'account-support:' + principal.sessionId, 10, 60_000, request.id))
           return;
         const { conversationId } = request.params as { conversationId: string };
         await messaging.getVisitorConversation(database.db, principal, conversationId);
@@ -287,6 +323,88 @@ export function registerStorefrontMessagingRoutes(
     },
   );
 
+  app.get('/storefront/v1/chat/orders', async (request, reply) => {
+    try {
+      const principal = await visitor(request, false);
+      if (await limited(reply, `orders:${principal.sessionId}`, 20, 60_000, request.id)) return;
+      if (!principal.customerId) return { data: [] };
+      const orders = await messaging.listVisitorOrders(database.db, {
+        visitor: principal,
+        limit: 5,
+      });
+      return { data: orders };
+    } catch (error) {
+      return fail(reply, error, request.id);
+    }
+  });
+
+  app.post(
+    '/storefront/v1/chat/conversations/:conversationId/typing',
+    {
+      schema: {
+        params: Type.Object({ conversationId: UUID }),
+        body: Type.Object({ active: Type.Boolean() }, { additionalProperties: false }),
+      },
+    },
+    async (request, reply) => {
+      try {
+        const principal = await visitor(request, false);
+        if (await limited(reply, `typing:${principal.sessionId}`, 30, 60_000, request.id)) return;
+        const { conversationId } = request.params as { conversationId: string };
+        await messaging.getVisitorConversation(database.db, principal, conversationId);
+        messagingTypingBus.emit({
+          organizationId: principal.organizationId,
+          conversationId,
+          sender: 'CONTACT',
+          active: (request.body as { active: boolean }).active,
+        });
+        return reply.code(204).send();
+      } catch (error) {
+        return fail(reply, error, request.id);
+      }
+    },
+  );
+
+  app.post(
+    '/storefront/v1/chat/conversations/:conversationId/feedback',
+    {
+      schema: {
+        params: Type.Object({ conversationId: UUID }),
+        body: Type.Object(
+          {
+            rating: Type.Union([
+              Type.Literal('HELPFUL'),
+              Type.Literal('NEEDS_FOLLOW_UP'),
+              Type.Literal('UNHELPFUL'),
+            ]),
+            note: Type.Optional(Type.String({ maxLength: 500 })),
+          },
+          { additionalProperties: false },
+        ),
+      },
+    },
+    async (request, reply) => {
+      try {
+        const principal = await visitor(request);
+        if (await limited(reply, `feedback:${principal.sessionId}`, 15, 60_000, request.id)) return;
+        const { conversationId } = request.params as { conversationId: string };
+        const body = request.body as {
+          rating: 'HELPFUL' | 'NEEDS_FOLLOW_UP' | 'UNHELPFUL';
+          note?: string;
+        };
+        const saved = await messaging.submitVisitorConversationFeedback(database.db, {
+          visitor: principal,
+          conversationId,
+          rating: body.rating,
+          ...(body.note ? { note: body.note } : {}),
+        });
+        return { data: saved };
+      } catch (error) {
+        return fail(reply, error, request.id);
+      }
+    },
+  );
+
   app.get('/storefront/v1/chat/conversations/current', async (request, reply) => {
     try {
       const principal = await visitor(request);
@@ -295,6 +413,31 @@ export function registerStorefrontMessagingRoutes(
       return fail(reply, error, request.id);
     }
   });
+
+  app.get(
+    '/storefront/v1/chat/conversations',
+    {
+      schema: {
+        querystring: Type.Object({
+          cursor: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
+          limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50 })),
+        }),
+      },
+    },
+    async (request, reply) => {
+      try {
+        const principal = await visitor(request);
+        if (await limited(reply, `history:${principal.sessionId}`, 30, 60_000, request.id)) return;
+        const query = request.query as { cursor?: string; limit?: number };
+        return await messaging.listVisitorConversations(database.db, {
+          visitor: principal,
+          ...query,
+        });
+      } catch (error) {
+        return fail(reply, error, request.id);
+      }
+    },
+  );
 
   app.post(
     '/storefront/v1/chat/conversations',
@@ -348,6 +491,8 @@ export function registerStorefrontMessagingRoutes(
         body: Type.Object({
           clientMessageId: Type.String({ minLength: 1, maxLength: 160 }),
           text: Type.Optional(Type.String({ maxLength: 10_000 })),
+          productId: Type.Optional(UUID),
+          variantId: Type.Optional(UUID),
           attachmentIds: Type.Optional(Type.Array(UUID, { maxItems: 5, uniqueItems: true })),
           context: Type.Optional(contextSchema),
         }),
@@ -356,7 +501,7 @@ export function registerStorefrontMessagingRoutes(
     async (request, reply) => {
       try {
         const principal = await visitor(request);
-        if (limited(reply, `message:${principal.sessionId}`, 30, 60_000, request.id)) return;
+        if (await limited(reply, `message:${principal.sessionId}`, 30, 60_000, request.id)) return;
         const key = request.headers['idempotency-key'];
         if (typeof key !== 'string' || key.length < 8 || key.length > 200)
           throw new messaging.MessagingDomainError(
@@ -366,14 +511,34 @@ export function registerStorefrontMessagingRoutes(
         const body = request.body as {
           clientMessageId: string;
           text?: string;
+          productId?: string;
+          variantId?: string;
           attachmentIds?: string[];
           context?: messaging.StorefrontContextInput;
         };
+        const productCard = body.productId
+          ? await messaging.lookupChatProductCard(
+              database.db,
+              principal.organizationId,
+              body.productId,
+              body.variantId,
+            )
+          : null;
+        if (body.productId && !productCard) {
+          throw new messaging.MessagingDomainError(
+            'VALIDATION_FAILED',
+            'Product is unavailable to share right now.',
+          );
+        }
         const result = await messaging.sendVisitorMessage(database.db, {
           visitor: principal,
           conversationId: (request.params as { conversationId: string }).conversationId,
           idempotencyKey: key,
-          ...body,
+          clientMessageId: body.clientMessageId,
+          ...(body.text !== undefined ? { text: body.text } : {}),
+          ...(productCard ? { productCard } : {}),
+          ...(body.attachmentIds ? { attachmentIds: body.attachmentIds } : {}),
+          ...(body.context ? { context: body.context } : {}),
         });
         return reply.code(result.replayed ? 200 : 202).send({ data: result.message });
       } catch (error) {
@@ -465,7 +630,8 @@ export function registerStorefrontMessagingRoutes(
     async (request, reply) => {
       try {
         const principal = await visitor(request);
-        if (limited(reply, `upload:${principal.sessionId}`, 10, 60 * 60_000, request.id)) return;
+        if (await limited(reply, `upload:${principal.sessionId}`, 10, 60 * 60_000, request.id))
+          return;
         const body = request.body as {
           conversationId: string;
           fileName: string;
@@ -718,10 +884,43 @@ export function registerStorefrontMessagingRoutes(
         const started = Date.now();
         let heartbeat = 0;
         let revalidate = Date.now() + 30_000;
+        let subscribedConversationId: string | null = null;
+        let unsubscribeTyping: (() => void) | undefined;
         try {
+          const initialConversation = await messaging
+            .getVisitorConversation(database.db, principal)
+            .catch(() => null);
+          if (initialConversation) {
+            subscribedConversationId = initialConversation.id;
+            unsubscribeTyping = messagingTypingBus.subscribeConversation(
+              initialConversation.id,
+              (typingEvent) => {
+                if (controller.signal.aborted || reply.raw.destroyed) return;
+                reply.raw.write(
+                  `event: messaging.typing.v1\ndata: ${JSON.stringify(typingEvent)}\n\n`,
+                );
+              },
+            );
+          }
           while (!controller.signal.aborted && Date.now() - started < 30 * 60_000) {
             if (Date.now() >= revalidate) {
               principal = await visitor(request, false);
+              const latestConversation = await messaging
+                .getVisitorConversation(database.db, principal)
+                .catch(() => null);
+              if (latestConversation && latestConversation.id !== subscribedConversationId) {
+                unsubscribeTyping?.();
+                subscribedConversationId = latestConversation.id;
+                unsubscribeTyping = messagingTypingBus.subscribeConversation(
+                  latestConversation.id,
+                  (typingEvent) => {
+                    if (controller.signal.aborted || reply.raw.destroyed) return;
+                    reply.raw.write(
+                      `event: messaging.typing.v1\ndata: ${JSON.stringify(typingEvent)}\n\n`,
+                    );
+                  },
+                );
+              }
               revalidate = Date.now() + 30_000;
             }
             const events = await messaging.listVisitorRealtimeEvents(database.db, {
@@ -755,6 +954,7 @@ export function registerStorefrontMessagingRoutes(
           if (!controller.signal.aborted)
             request.log.warn('Website chat stream closed before the next event.');
         } finally {
+          unsubscribeTyping?.();
           streamControllers.delete(controller);
           const remaining = (activeStreams.get(streamKey) ?? 1) - 1;
           if (remaining > 0) activeStreams.set(streamKey, remaining);

@@ -15,6 +15,7 @@ import { createMediaObjectKey, type ObjectStoragePort } from '@maevelle/media';
 
 import { storeLocalMediaUpload } from './media-upload-stream.js';
 import { registerOperationalMessagingRoutes } from './messaging-operations.js';
+import { messagingTypingBus } from './messaging-typing-bus.js';
 import {
   authenticateMessagingAdmin as requireCapability,
   hasMessagingInboxAccess as hasInboxAccess,
@@ -356,6 +357,9 @@ export function registerMessagingRoutes(
               Type.Literal('INSTAGRAM'),
             ]),
           ),
+          customerType: Type.Optional(
+            Type.Union([Type.Literal('CUSTOMER'), Type.Literal('GUEST')]),
+          ),
           priority: Type.Optional(
             Type.Union(['LOW', 'NORMAL', 'HIGH', 'URGENT'].map((value) => Type.Literal(value))),
           ),
@@ -398,6 +402,7 @@ export function registerMessagingRoutes(
         scope?: 'mine' | 'unassigned' | 'all';
         status?: (typeof conversationStatuses)[number];
         channelKind?: 'WEBSITE' | 'FACEBOOK' | 'INSTAGRAM';
+        customerType?: 'CUSTOMER' | 'GUEST';
         priority?: 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
         assignedMembershipId?: string;
         tagId?: string;
@@ -512,6 +517,8 @@ export function registerMessagingRoutes(
             Type.Array(Type.String({ format: 'uuid' }), { maxItems: 10 }),
           ),
           replyToMessageId: Type.Optional(Type.String({ format: 'uuid' })),
+          productId: Type.Optional(Type.String({ format: 'uuid' })),
+          variantId: Type.Optional(Type.String({ format: 'uuid' })),
         }),
       },
     },
@@ -540,8 +547,24 @@ export function registerMessagingRoutes(
         text?: string;
         attachmentIds?: string[];
         replyToMessageId?: string;
+        productId?: string;
+        variantId?: string;
       };
       try {
+        const productCard = body.productId
+          ? await messaging.lookupChatProductCard(
+              database.db,
+              context.organizationId,
+              body.productId,
+              body.variantId,
+            )
+          : null;
+        if (body.productId && !productCard) {
+          throw new messaging.MessagingDomainError(
+            'VALIDATION_FAILED',
+            'Selected product is unavailable for storefront sharing.',
+          );
+        }
         const result = await messaging.prepareOutboundMessage(database.db, {
           actor: actor(context),
           access: access(context),
@@ -549,6 +572,7 @@ export function registerMessagingRoutes(
           idempotencyKey: key,
           clientMessageId: body.clientMessageId,
           ...(body.text !== undefined ? { text: body.text } : {}),
+          ...(productCard ? { structuredPayload: { productCard } } : {}),
           ...(body.attachmentIds ? { attachmentIds: body.attachmentIds } : {}),
           ...(body.replyToMessageId ? { replyToMessageId: body.replyToMessageId } : {}),
           requestId: request.id,
@@ -720,6 +744,69 @@ export function registerMessagingRoutes(
     },
   );
 
+  app.post(
+    '/admin/messaging/conversations/:conversationId/typing',
+    {
+      schema: {
+        params: Type.Object({ conversationId: Type.String({ format: 'uuid' }) }),
+        body: Type.Object({ active: Type.Boolean() }, { additionalProperties: false }),
+      },
+    },
+    async (request, reply) => {
+      const context = await authenticate(database, auth, request.headers, 'messaging.reply');
+      if (!context || !hasInboxAccess(context))
+        return reply.code(403).send({
+          error: { code: 'FORBIDDEN', message: 'Messaging reply access is required.' },
+        });
+      const { conversationId } = request.params as { conversationId: string };
+      try {
+        await messaging.getConversation(database.db, {
+          organizationId: context.organizationId,
+          conversationId,
+          membershipId: context.membershipId,
+          access: access(context),
+        });
+        messagingTypingBus.emit({
+          organizationId: context.organizationId,
+          conversationId,
+          sender: 'STAFF',
+          name: 'Support',
+          active: (request.body as { active: boolean }).active,
+        });
+        return reply.code(204).send();
+      } catch (error) {
+        return fail(reply, error, request.id);
+      }
+    },
+  );
+
+  app.get(
+    '/admin/messaging/catalog-cards',
+    {
+      schema: {
+        querystring: Type.Object({
+          q: Type.String({ minLength: 2, maxLength: 100 }),
+          limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 20 })),
+        }),
+      },
+    },
+    async (request, reply) => {
+      const context = await authenticate(database, auth, request.headers, 'messaging.reply');
+      if (!context || !hasInboxAccess(context))
+        return reply.code(403).send({
+          error: { code: 'FORBIDDEN', message: 'Messaging reply access is required.' },
+        });
+      const query = request.query as { q: string; limit?: number };
+      const cards = await messaging.searchChatProductCards(
+        database.db,
+        context.organizationId,
+        query.q,
+        query.limit ?? 10,
+      );
+      return { data: cards };
+    },
+  );
+
   app.get(
     '/admin/messaging/events',
     {
@@ -789,6 +876,13 @@ export function registerMessagingRoutes(
       const started = Date.now();
       let heartbeat = 0;
       let revalidate = Date.now() + 30_000;
+      const unsubscribeTyping = messagingTypingBus.subscribeOrganization(
+        context.organizationId,
+        (typingEvent) => {
+          if (controller.signal.aborted || reply.raw.destroyed) return;
+          reply.raw.write(`event: messaging.typing.v1\ndata: ${JSON.stringify(typingEvent)}\n\n`);
+        },
+      );
       try {
         while (!controller.signal.aborted && Date.now() - started < 30 * 60_000) {
           if (Date.now() >= revalidate) {
@@ -840,6 +934,7 @@ export function registerMessagingRoutes(
           'Messaging event stream closed after an error.',
         );
       } finally {
+        unsubscribeTyping();
         controllers.delete(controller);
         const remaining = (activeByMembership.get(streamKey) ?? 1) - 1;
         if (remaining > 0) activeByMembership.set(streamKey, remaining);

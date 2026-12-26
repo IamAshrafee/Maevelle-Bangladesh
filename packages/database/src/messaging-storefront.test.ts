@@ -262,6 +262,187 @@ describe('storefront website chat', () => {
         and contact_id=${visitor.contactId} and customer_id=${customer.rows[0]!.id}
         and action='LINKED' and method='AUTHENTICATED_ACCOUNT'`.execute(database.db);
     expect(evidence.rows[0]!.count).toBe('1');
+    const crmLink = await sql<{ count: string }>`select count(*)::text count
+      from customers.customer_identity_links where organization_id=${organizationId}
+        and contact_identity_id=${visitor.contactIdentityId} and customer_id=${customer.rows[0]!.id}
+        and status='LINKED' and assurance='HIGH' and evidence_method='AUTHENTICATED_ACCOUNT'`.execute(
+      database.db,
+    );
+    expect(crmLink.rows[0]!.count).toBe('1');
+  });
+
+  it('keeps cross-device customer history, isolates shared-device conflicts, filters inbox, and masks unverified contact claims', async () => {
+    const emailA = `shopper-a-${crypto.randomUUID()}@example.test`;
+    const emailB = `shopper-b-${crypto.randomUUID()}@example.test`;
+    const userA = (
+      await sql<{ id: string }>`insert into iam.users(name,email,email_normalized,email_verified,status)
+        values('Ayesha Rahman',${emailA},${emailA},true,'ACTIVE') returning id`.execute(
+        database.db,
+      )
+    ).rows[0]!.id;
+    const userB = (
+      await sql<{ id: string }>`insert into iam.users(name,email,email_normalized,email_verified,status)
+        values('Bashir Ahmed',${emailB},${emailB},true,'ACTIVE') returning id`.execute(
+        database.db,
+      )
+    ).rows[0]!.id;
+    const customerA = (
+      await sql<{ id: string }>`insert into customers.customers(
+        organization_id,customer_number,display_name,first_source,latest_source
+      ) values (${organizationId},${`CUS-${crypto.randomUUID()}`},'Ayesha Rahman','STOREFRONT','STOREFRONT')
+        returning id`.execute(database.db)
+    ).rows[0]!.id;
+    const customerB = (
+      await sql<{ id: string }>`insert into customers.customers(
+        organization_id,customer_number,display_name,first_source,latest_source
+      ) values (${organizationId},${`CUS-${crypto.randomUUID()}`},'Bashir Ahmed','STOREFRONT','STOREFRONT')
+        returning id`.execute(database.db)
+    ).rows[0]!.id;
+    await sql`insert into customers.customer_accounts(organization_id,customer_id,user_id,link_type,status)
+      values (${organizationId},${customerA},${userA},'VERIFIED_EMAIL','ACTIVE'),
+             (${organizationId},${customerB},${userB},'VERIFIED_EMAIL','ACTIVE')`.execute(
+      database.db,
+    );
+
+    // 1. Guest starts chatting, then signs in as Ayesha (Device A).
+    const guestStart = await issueVisitor();
+    await messaging.sendVisitorMessage(database.db, {
+      visitor: guestStart.visitor,
+      conversationId: guestStart.issued.conversation.id,
+      idempotencyKey: crypto.randomUUID(),
+      clientMessageId: crypto.randomUUID(),
+      text: 'Do you have size M?',
+    });
+    const handoffA = await messaging.createOrResumeVisitorSession(database.db, {
+      organizationId,
+      credential: guestStart.issued.credential,
+      digestKey,
+      shopper: { userId: userA, customerId: customerA },
+    });
+    expect(handoffA.session.isCustomerLinked).toBe(true);
+    expect(handoffA.customer).toMatchObject({ firstName: 'Ayesha', isVerified: true });
+    expect(handoffA.conversation.id).toBe(guestStart.issued.conversation.id);
+
+    // 2. Bashir signs in on the same shared browser holding Ayesha's cookie -> isolated session!
+    const handoffB = await messaging.createOrResumeVisitorSession(database.db, {
+      organizationId,
+      credential: handoffA.credential,
+      digestKey,
+      shopper: { userId: userB, customerId: customerB },
+    });
+    expect(handoffB.created).toBe(true);
+    expect(handoffB.customer).toMatchObject({ firstName: 'Bashir', isVerified: true });
+    expect(handoffB.conversation.id).not.toBe(handoffA.conversation.id);
+    // Ayesha's contact must NOT be corrupted to DISPUTED.
+    const ayeshaContact = (
+      await sql<{ link_status: string }>`select link_status from messaging.contacts
+        where organization_id=${organizationId} and id=${guestStart.visitor.contactId}`.execute(
+        database.db,
+      )
+    ).rows[0]!;
+    expect(ayeshaContact.link_status).toBe('LINKED');
+
+    // 3. Close Ayesha's first conversation, then open a new session on Device B (no cookie).
+    await sql`update messaging.conversations set status='CLOSED',closed_at=now(),updated_at=now()
+      where organization_id=${organizationId} and id=${handoffA.conversation.id}`.execute(
+      database.db,
+    );
+    const deviceB = await messaging.createOrResumeVisitorSession(database.db, {
+      organizationId,
+      digestKey,
+      shopper: { userId: userA, customerId: customerA },
+    });
+    const deviceBVisitor = await messaging.authenticateVisitorCredential(database.db, {
+      organizationId,
+      credential: deviceB.credential,
+      digestKey,
+    });
+    await messaging.sendVisitorMessage(database.db, {
+      visitor: deviceBVisitor,
+      conversationId: deviceB.conversation.id,
+      idempotencyKey: crypto.randomUUID(),
+      clientMessageId: crypto.randomUUID(),
+      text: 'Second chat from my phone',
+    });
+
+    const historyA = await messaging.listVisitorConversations(database.db, {
+      visitor: deviceBVisitor,
+    });
+    expect(historyA.data.map((item) => item.id)).toContain(handoffA.conversation.id);
+    expect(historyA.data.map((item) => item.id)).toContain(deviceB.conversation.id);
+    expect(historyA.data.map((item) => item.id)).not.toContain(handoffB.conversation.id);
+
+    // 4. Admin filters by customerType and reads previousConversations + masked unverified contact.
+    const customerInbox = await messaging.listConversations(database.db, {
+      organizationId,
+      membershipId,
+      access: 'ALL',
+      customerType: 'CUSTOMER',
+      search: 'Second chat from my phone',
+    });
+    expect(customerInbox.data).toHaveLength(1);
+    expect(customerInbox.data[0]?.contact.customerNumber).toBeTruthy();
+
+    const guestOnly = await messaging.listConversations(database.db, {
+      organizationId,
+      membershipId,
+      access: 'ALL',
+      customerType: 'GUEST',
+      search: 'Second chat from my phone',
+    });
+    expect(guestOnly.data).toHaveLength(0);
+
+    const contextView = await messaging.getConversationCustomerContext(database.db, {
+      actor: actor(),
+      access: 'ALL',
+      conversationId: deviceB.conversation.id,
+    });
+    expect(contextView.previousConversations.map((item) => item.id)).toContain(
+      handoffA.conversation.id,
+    );
+
+    const unlinkedGuest = await issueVisitor();
+    await messaging.sendVisitorMessage(database.db, {
+      visitor: unlinkedGuest.visitor,
+      conversationId: unlinkedGuest.issued.conversation.id,
+      idempotencyKey: crypto.randomUUID(),
+      clientMessageId: crypto.randomUUID(),
+      text: 'Guest with email',
+    });
+    await messaging.updateVisitorContact(database.db, {
+      visitor: unlinkedGuest.visitor,
+      name: 'Guest One',
+      email: 'guest.one@example.test',
+      emailConsent: true,
+    });
+    const maskedContext = await messaging.getConversationCustomerContext(database.db, {
+      actor: { ...actor(), capabilities: ['messaging.inbox.view_all', 'messaging.customer_context.view'] },
+      access: 'ALL',
+      conversationId: unlinkedGuest.issued.conversation.id,
+    });
+    expect(maskedContext.unverifiedContact?.email).not.toBe('guest.one@example.test');
+    expect(maskedContext.unverifiedContact?.email).toContain('•••');
+
+    // 5. Abandoned empty guest conversation > 48h old is closed cleanly by purge.
+    const emptyGuest = await issueVisitor();
+    await sql`update messaging.conversations set created_at=now()-interval '49 hours'
+      where organization_id=${organizationId} and id=${emptyGuest.issued.conversation.id}`.execute(
+      database.db,
+    );
+    await sql`update messaging.visitor_sessions set issued_at=now()-interval '50 hours',
+      last_seen_at=now()-interval '49 hours',
+      expires_at=now()-interval '1 hour',status='EXPIRED'
+      where organization_id=${organizationId} and id=${emptyGuest.visitor.sessionId}`.execute(
+      database.db,
+    );
+    await messaging.purgeExpiredWebsiteVisitorResources(database.db);
+    const closedRow = (
+      await sql<{ status: string }>`select status from messaging.conversations
+        where organization_id=${organizationId} and id=${emptyGuest.issued.conversation.id}`.execute(
+        database.db,
+      )
+    ).rows[0]!;
+    expect(closedRow.status).toBe('CLOSED');
   });
 
   it('delivers staff replies through the website channel and records visitor read evidence', async () => {

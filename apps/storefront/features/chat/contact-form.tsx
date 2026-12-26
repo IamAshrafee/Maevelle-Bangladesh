@@ -7,6 +7,7 @@ import { CheckCircleIcon, ChevronDownIcon, PersonIcon } from '@/components/ui/ic
 import { Input } from '@/components/ui/input';
 
 import type { ContactDetails } from './types';
+import { normalizeBanglaPhone } from './chat-helpers';
 
 const EMPTY: ContactDetails = {
   name: '',
@@ -75,9 +76,9 @@ export function ContactForm({
         event.preventDefault();
         const trimmedName = details.name.trim();
         const trimmedEmail = details.email.trim();
-        const trimmedPhone = details.phone.trim();
+        const normalizedPhone = normalizeBanglaPhone(details.phone);
 
-        if (!trimmedName && !trimmedEmail && !trimmedPhone) {
+        if (!trimmedName && !trimmedEmail && !normalizedPhone) {
           setError('Please add at least one contact detail.');
           return;
         }
@@ -87,8 +88,8 @@ export function ContactForm({
           return;
         }
 
-        if (trimmedPhone && !/^[+0-9\s-]{6,16}$/.test(trimmedPhone)) {
-          setError('Please enter a valid phone number (e.g. +8801700000000).');
+        if (normalizedPhone && !/^\+?[0-9]{7,15}$/.test(normalizedPhone)) {
+          setError('Please enter a valid phone number (e.g. 01712345678 or +8801712345678).');
           return;
         }
 
@@ -97,7 +98,7 @@ export function ContactForm({
         void onSave({
           name: trimmedName,
           email: trimmedEmail,
-          phone: trimmedPhone,
+          phone: normalizedPhone,
           emailConsent: details.emailConsent,
           phoneConsent: details.phoneConsent,
         })
@@ -155,12 +156,15 @@ export function ContactForm({
           className="mt-1 text-base lg:text-body-md pointer-coarse:text-base"
           enterKeyHint="done"
           inputMode="tel"
-          maxLength={16}
+          maxLength={24}
           onChange={(event) => setDetails({ ...details, phone: event.target.value })}
-          placeholder="+880 1…"
+          placeholder="017… or ০১৭…"
           type="tel"
           value={details.phone}
         />
+        <span className="mt-1 block text-label-sm font-normal text-on-surface-variant">
+          Supports English or Bangla digits (spaces/dashes allowed).
+        </span>
       </label>
 
       {details.email.trim() ? (

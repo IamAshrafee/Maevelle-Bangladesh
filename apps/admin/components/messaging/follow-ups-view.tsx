@@ -7,6 +7,7 @@ import {
   Edit2,
   MessageCircle,
   Plus,
+  RefreshCw,
   UserRound,
   X,
 } from 'lucide-react';
@@ -144,19 +145,31 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
               Scheduled operational reminders and tasks linked to customer conversations.
             </p>
           </div>
-          {canManageFollowUps ? (
-            <Button onClick={() => setCreateOpen(true)} className="self-start sm:self-auto gap-1.5">
-              <Plus className="size-4" />
-              Schedule follow-up
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={() => void load()}
+              disabled={state === 'loading'}
+              aria-label="Refresh follow-ups"
+              title="Refresh follow-ups"
+            >
+              <RefreshCw className={cn('size-4', state === 'loading' && 'animate-spin')} />
             </Button>
-          ) : null}
+            {canManageFollowUps ? (
+              <Button onClick={() => setCreateOpen(true)} className="gap-1.5">
+                <Plus className="size-4" />
+                Schedule follow-up
+              </Button>
+            ) : null}
+          </div>
         </div>
 
         {/* Filter bar */}
         <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3 sm:flex-row sm:items-center sm:justify-between shadow-2xs">
           <div className="flex flex-wrap items-center gap-2">
             <div
-              className="flex items-center rounded-lg border border-border bg-muted/30 p-0.5"
+              className="no-scrollbar flex max-w-full items-center overflow-x-auto rounded-lg border border-border bg-muted/30 p-0.5"
               aria-label="Status filter"
             >
               {(['PENDING', 'COMPLETED', 'CANCELLED'] as const).map((status) => (
@@ -165,7 +178,7 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
                   variant={statusFilter === status ? 'secondary' : 'ghost'}
                   size="sm"
                   onClick={() => setStatusFilter(status)}
-                  className="capitalize h-8 text-xs font-medium"
+                  className="capitalize h-8 shrink-0 text-xs font-medium"
                 >
                   {status.toLowerCase()}
                   {status === 'PENDING' && messaging.counts?.overdueFollowUps ? (
@@ -181,14 +194,14 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
             </div>
 
             <div
-              className="flex items-center rounded-lg border border-border bg-muted/30 p-0.5"
+              className="no-scrollbar flex max-w-full items-center overflow-x-auto rounded-lg border border-border bg-muted/30 p-0.5"
               aria-label="Scope filter"
             >
               <Button
                 variant={mineOnly ? 'secondary' : 'ghost'}
                 size="sm"
                 onClick={() => setMineOnly(true)}
-                className="h-8 text-xs font-medium"
+                className="h-8 shrink-0 text-xs font-medium"
               >
                 My follow-ups
               </Button>
@@ -196,7 +209,7 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
                 variant={!mineOnly ? 'secondary' : 'ghost'}
                 size="sm"
                 onClick={() => setMineOnly(false)}
-                className="h-8 text-xs font-medium"
+                className="h-8 shrink-0 text-xs font-medium"
               >
                 All team
               </Button>
@@ -386,7 +399,7 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
                                   render={
                                     <Button
                                       size="sm"
-                                      className="h-7 px-2 text-xs gap-1 bg-success hover:bg-success/90 text-white"
+                                      className="h-7 px-2 text-xs gap-1 bg-success hover:bg-success/90 text-success-foreground"
                                       onClick={() => void transition(item, 'COMPLETED')}
                                     />
                                   }
@@ -520,7 +533,8 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
                       <div className="flex items-center gap-1">
                         <Button
                           size="sm"
-                          className="min-h-10 text-xs bg-success hover:bg-success/90 text-white px-3"
+                          className="min-h-10 text-xs bg-success hover:bg-success/90 text-success-foreground px-3"
+                          aria-label="Mark follow-up completed"
                           onClick={() => void transition(item, 'COMPLETED')}
                         >
                           <Check className="size-3.5" />
@@ -529,6 +543,7 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
                           variant="outline"
                           size="sm"
                           className="min-h-10 px-3 text-xs"
+                          aria-label="Reschedule or edit follow-up"
                           onClick={() => setEditingItem(item)}
                         >
                           <Edit2 className="size-3.5" />
@@ -537,6 +552,7 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
                           variant="ghost"
                           size="sm"
                           className="min-h-10 px-3 text-xs text-muted-foreground hover:text-destructive"
+                          aria-label="Cancel follow-up"
                           onClick={() => void transition(item, 'CANCELLED')}
                         >
                           <X className="size-3.5" />
@@ -614,7 +630,13 @@ function ScheduleFollowUpDialog({
       })
       .catch(() => undefined);
     if (!dueAt && presets[1]) setDueAt(presets[1].value);
-  }, [open, presets, dueAt]);
+  }, [open, presets]);
+
+  useEffect(() => {
+    if (open && !responsibleId && agents[0]) {
+      setResponsibleId(agents[0].membershipId);
+    }
+  }, [open, responsibleId, agents]);
 
   async function submit() {
     if (!conversationId || !responsibleId || !dueAt) return;

@@ -11,6 +11,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { toast } from '@/components/ui/toast';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import * as api from './api';
@@ -19,6 +20,7 @@ const choices: readonly AgentAvailabilityView['status'][] = ['ONLINE', 'BUSY', '
 
 export function AvailabilityControl() {
   const [availability, setAvailability] = useState<AgentAvailabilityView | null>(null);
+  const [saving, setSaving] = useState(false);
   useEffect(() => {
     let active = true;
     void api
@@ -44,7 +46,12 @@ export function AvailabilityControl() {
           render={
             <DropdownMenuTrigger
               render={
-                <Button variant="outline" size="sm" className="gap-1.5 h-8 text-xs font-medium" />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={saving}
+                  className="h-9 shrink-0 gap-1.5 text-xs font-medium"
+                />
               }
             />
           }
@@ -74,9 +81,26 @@ export function AvailabilityControl() {
         {choices.map((choice) => (
           <DropdownMenuItem
             key={choice}
-            onClick={async () =>
-              setAvailability(await api.setOwnAvailability(choice, availability?.capacity ?? 10))
-            }
+            onClick={async () => {
+              if (choice === status) return;
+              setSaving(true);
+              try {
+                const updated = await api.setOwnAvailability(choice, availability?.capacity ?? 10);
+                setAvailability(updated);
+                toast.add({
+                  title: `Availability set to ${choice.toLowerCase()}`,
+                  type: 'success',
+                });
+              } catch (error) {
+                toast.add({
+                  title: 'Could not update availability',
+                  description: error instanceof Error ? error.message : 'Please try again.',
+                  type: 'error',
+                });
+              } finally {
+                setSaving(false);
+              }
+            }}
           >
             <Circle
               className={cn(

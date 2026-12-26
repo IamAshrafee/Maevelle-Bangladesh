@@ -139,6 +139,16 @@ export function ReportsView() {
                   {preset.label}
                 </Button>
               ))}
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => void load()}
+                disabled={state === 'loading'}
+                aria-label="Refresh report"
+                className="h-8 w-8"
+              >
+                <RefreshCw className={cn('size-3.5', state === 'loading' && 'animate-spin')} />
+              </Button>
             </div>
           </div>
         </div>
@@ -282,6 +292,51 @@ export function ReportsView() {
               </Stats>
             </div>
 
+            {report.feedback ? (
+              <Card className="shadow-2xs border-border">
+                <CardHeader>
+                  <CardTitle className="text-sm font-semibold">
+                    Customer Satisfaction (CSAT)
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    One-tap post-conversation feedback from resolved and closed chats
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div className="rounded-lg border border-border p-3">
+                      <p className="text-[11px] font-medium text-muted-foreground">Helpful Rate</p>
+                      <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-success">
+                        {report.feedback.helpfulRatePercent === null
+                          ? '—'
+                          : `${report.feedback.helpfulRatePercent}%`}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-border p-3">
+                      <p className="text-[11px] font-medium text-muted-foreground">Helpful</p>
+                      <p className="mt-1 font-mono text-2xl font-bold tabular-nums">
+                        {report.feedback.helpfulCount}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-border p-3">
+                      <p className="text-[11px] font-medium text-muted-foreground">
+                        Needs Follow-up
+                      </p>
+                      <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-warning">
+                        {report.feedback.needsFollowUpCount}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-border p-3">
+                      <p className="text-[11px] font-medium text-muted-foreground">Not Helpful</p>
+                      <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-destructive">
+                        {report.feedback.unhelpfulCount}
+                      </p>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            ) : null}
+
             {/* Status Breakdown & Follow-ups */}
             <div className="grid gap-4 lg:grid-cols-2">
               {/* Status Breakdown Card */}
@@ -413,7 +468,7 @@ export function ReportsView() {
 
                     const channelIcon =
                       item.channelKind === 'FACEBOOK' ? (
-                        <Facebook className="size-4 text-[#1877f2]" />
+                        <Facebook className="size-4 text-info" />
                       ) : item.channelKind === 'INSTAGRAM' ? (
                         <Instagram className="size-4 text-primary" />
                       ) : (
@@ -440,7 +495,7 @@ export function ReportsView() {
                         </div>
                         <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
                           <div
-                            className="h-full rounded-full bg-primary transition-all duration-300"
+                            className="h-full rounded-full bg-primary transition-[width] duration-300"
                             style={{ width: `${(item.count / max) * 100}%` }}
                           />
                         </div>

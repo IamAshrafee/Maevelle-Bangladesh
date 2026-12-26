@@ -28,16 +28,27 @@ const eventTypes = [
 
 type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'offline';
 
+export interface MessagingTypingEvent {
+  readonly conversationId: string;
+  readonly sender: 'STAFF' | 'CONTACT';
+  readonly name: string | null;
+  readonly active: boolean;
+  readonly expiresAt: string;
+}
+
 export function useMessagingRealtime(
   organizationId: string,
   onEvent: (event: MessagingEvent) => void,
   onReplayReset: () => void,
+  onTyping?: (event: MessagingTypingEvent) => void,
 ) {
   const [state, setState] = useState<ConnectionState>('connecting');
   const callbackRef = useRef(onEvent);
   const replayResetRef = useRef(onReplayReset);
+  const typingRef = useRef(onTyping);
   callbackRef.current = onEvent;
   replayResetRef.current = onReplayReset;
+  typingRef.current = onTyping;
 
   useEffect(() => {
     if (!organizationId) return;
@@ -137,6 +148,13 @@ export function useMessagingRealtime(
           }
         });
       }
+      source.addEventListener('messaging.typing.v1', (raw) => {
+        try {
+          typingRef.current?.(JSON.parse((raw as MessageEvent<string>).data) as MessagingTypingEvent);
+        } catch {
+          // Ignore malformed typing pulses.
+        }
+      });
     };
 
     const elect = () => {

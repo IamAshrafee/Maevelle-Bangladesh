@@ -108,7 +108,7 @@ export function FacebookConnectionOverview({
       <div className="rounded-2xl border border-border bg-card p-5 shadow-2xs">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex items-start gap-3.5">
-            <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[#1877f2]/10 text-[#1877f2]">
+            <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-info/10 text-info">
               <Facebook className="size-6" />
             </div>
             <div className="min-w-0">

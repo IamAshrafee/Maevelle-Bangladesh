@@ -40,7 +40,9 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { EmptyState, ErrorState } from '@/components/ui/page-shell';
 import { SearchInput } from '@/components/ui/search-input';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
   TableBody,
@@ -55,6 +57,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils';
 import * as api from './api';
 import { FacebookSettingsPanel } from './facebook/facebook-settings-panel';
+import { formatLocalDateTime } from './format';
 import { useMessaging } from './messaging-provider';
 import type { AssignmentRuleView, ChannelSettingsView, NotificationPreferenceView } from './types';
 
@@ -66,7 +69,16 @@ const InstagramSettingsPanel = dynamic(
     import('./instagram/instagram-settings-panel').then((module) => module.InstagramSettingsPanel),
   {
     loading: () => (
-      <p className="py-12 text-center text-sm text-muted-foreground">Loading Instagram settings…</p>
+      <div className="space-y-4 rounded-xl border border-border bg-card p-6">
+        <div className="flex items-center gap-3">
+          <Skeleton className="size-11 rounded-xl" />
+          <div className="space-y-2 flex-1">
+            <Skeleton className="h-4 w-44" />
+            <Skeleton className="h-3 w-72 max-w-full" />
+          </div>
+        </div>
+        <Skeleton className="h-24 w-full rounded-lg" />
+      </div>
     ),
   },
 );
@@ -177,16 +189,31 @@ export function SettingsView() {
         </div>
 
         {state === 'loading' ? (
-          <p className="py-16 text-center text-sm text-muted-foreground">Loading settings…</p>
+          <div className="space-y-4" aria-label="Loading settings">
+            <Skeleton className="h-10 w-full max-w-md rounded-xl" />
+            <Card className="shadow-2xs border-border">
+              <CardHeader className="space-y-2">
+                <Skeleton className="h-5 w-48" />
+                <Skeleton className="h-3.5 w-80 max-w-full" />
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <Skeleton className="h-16 w-full rounded-lg" />
+                <Skeleton className="h-16 w-full rounded-lg" />
+                <div className="flex justify-end">
+                  <Skeleton className="h-9 w-40 rounded-md" />
+                </div>
+              </CardContent>
+            </Card>
+          </div>
         ) : null}
 
         {state === 'error' ? (
-          <div className="py-16 text-center">
-            <p className="text-sm text-muted-foreground">Settings could not be loaded.</p>
-            <Button variant="outline" className="mt-3" onClick={() => void load()}>
-              Retry
-            </Button>
-          </div>
+          <ErrorState
+            title="Settings unavailable"
+            message="Messaging settings could not be loaded. Check your connection and try again."
+            onRetry={() => void load()}
+            className="my-4"
+          />
         ) : null}
 
         {state === 'ready' && tab === 'channels' ? (
@@ -207,7 +234,7 @@ export function SettingsView() {
                 className="flex-1 text-xs gap-1.5 h-8 font-medium"
                 onClick={() => setChannelSubTab('facebook')}
               >
-                <Facebook className="size-3.5 text-[#1877f2]" />
+                <Facebook className="size-3.5 text-info" />
                 Messenger
               </Button>
               <Button
@@ -270,31 +297,31 @@ function Channels({
   onReload: () => Promise<void>;
 }) {
   const [drafts, setDrafts] = useState(channels);
+  const [savingId, setSavingId] = useState<string | null>(null);
   useEffect(() => setDrafts(channels), [channels]);
 
   if (!drafts.length)
     return (
-      <div className="rounded-xl border border-dashed border-border bg-card p-8 text-center shadow-2xs">
-        <h3 className="font-semibold text-sm">No website channel configured</h3>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Create the organization’s website messaging connection before configuring greetings and
-          offline behavior.
-        </p>
-      </div>
+      <EmptyState
+        icon={MessageSquare}
+        title="No website channel configured"
+        description="Create the organization’s website messaging connection before configuring greetings and offline behavior."
+        className="rounded-xl border border-dashed border-border bg-card shadow-2xs"
+      />
     );
 
   return (
     <div className="space-y-4">
       {drafts.map((channel, index) => (
         <Card key={channel.id} className="shadow-2xs border-border">
-          <CardHeader className="flex flex-row items-start justify-between pb-3">
+          <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between pb-3">
             <div>
               <CardTitle className="text-base font-semibold">{channel.displayName}</CardTitle>
               <CardDescription className="text-xs">
                 {channel.channelKind.toLowerCase()} channel · Status: {channel.status.toLowerCase()}
               </CardDescription>
             </div>
-            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer shrink-0">
               <Checkbox
                 checked={channel.enabled}
                 onCheckedChange={(checked) =>
@@ -359,14 +386,27 @@ function Channels({
               </label>
 
               <Button
+                disabled={savingId === channel.id}
                 onClick={async () => {
-                  await api.updateChannelSettings(channel);
-                  toast.add({ title: 'Channel settings saved', type: 'success' });
-                  await onReload();
+                  setSavingId(channel.id);
+                  try {
+                    await api.updateChannelSettings(channel);
+                    toast.add({ title: 'Channel settings saved', type: 'success' });
+                    await onReload();
+                  } catch (error) {
+                    toast.add({
+                      title: 'Could not save channel settings',
+                      description: error instanceof Error ? error.message : 'Please try again.',
+                      type: 'error',
+                    });
+                  } finally {
+                    setSavingId(null);
+                  }
                 }}
                 className="gap-1.5 self-end sm:self-auto"
               >
-                <Save className="size-4" /> Save channel settings
+                <Save className="size-4" />
+                {savingId === channel.id ? 'Saving…' : 'Save channel settings'}
               </Button>
             </div>
           </CardContent>
@@ -386,6 +426,7 @@ function BusinessHours({
   onReload: () => Promise<void>;
 }) {
   const [exceptionDialogOpen, setExceptionDialogOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   function updateDay(day: string, part: 'enabled' | 'start' | 'end', input: boolean | string) {
     const current = value.weeklySchedule[day]?.[0] ?? { start: '09:00', end: '18:00' };
@@ -521,7 +562,11 @@ function BusinessHours({
               <span>Closed until</span>
               <Input
                 type="datetime-local"
-                value={value.manualClosureUntil ? value.manualClosureUntil.slice(0, 16) : ''}
+                value={
+                  value.manualClosureUntil
+                    ? formatLocalDateTime(new Date(value.manualClosureUntil))
+                    : ''
+                }
                 onChange={(event) =>
                   onChange({
                     ...value,
@@ -530,7 +575,7 @@ function BusinessHours({
                       : null,
                   })
                 }
-                className="h-8 text-xs font-mono w-60"
+                className="h-8 text-xs font-mono tabular-nums w-60"
               />
             </label>
             {value.manualClosureUntil ? (
@@ -549,7 +594,7 @@ function BusinessHours({
 
       {/* Holiday & Date Exceptions */}
       <Card className="shadow-2xs border-border">
-        <CardHeader className="flex flex-row items-center justify-between pb-3">
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pb-3">
           <div>
             <CardTitle className="text-base font-semibold">
               Holiday & Special Date Exceptions
@@ -562,7 +607,7 @@ function BusinessHours({
           <Button
             size="sm"
             onClick={() => setExceptionDialogOpen(true)}
-            className="gap-1.5 h-8 text-xs"
+            className="gap-1.5 h-8 text-xs self-start sm:self-auto shrink-0"
           >
             <Plus className="size-4" /> Add Date Exception
           </Button>
@@ -627,14 +672,27 @@ function BusinessHours({
 
       <div className="flex justify-end pt-2">
         <Button
+          disabled={saving}
           onClick={async () => {
-            await api.updateBusinessHours(value);
-            toast.add({ title: 'Business hours saved successfully', type: 'success' });
-            await onReload();
+            setSaving(true);
+            try {
+              await api.updateBusinessHours(value);
+              toast.add({ title: 'Business hours saved successfully', type: 'success' });
+              await onReload();
+            } catch (error) {
+              toast.add({
+                title: 'Could not save business hours',
+                description: error instanceof Error ? error.message : 'Please try again.',
+                type: 'error',
+              });
+            } finally {
+              setSaving(false);
+            }
           }}
           className="gap-1.5"
         >
-          <Save className="size-4" /> Save all hours & exceptions
+          <Save className="size-4" />
+          {saving ? 'Saving…' : 'Save all hours & exceptions'}
         </Button>
       </div>
 
@@ -782,11 +840,19 @@ function Routing({
     if (targetIndex < 0 || targetIndex >= rules.length) return;
     const targetRule = rules[targetIndex]!;
 
-    await Promise.all([
-      api.updateAssignmentRule({ ...rule, position: targetRule.position }),
-      api.updateAssignmentRule({ ...targetRule, position: rule.position }),
-    ]);
-    await onReload();
+    try {
+      await Promise.all([
+        api.updateAssignmentRule({ ...rule, position: targetRule.position }),
+        api.updateAssignmentRule({ ...targetRule, position: rule.position }),
+      ]);
+      await onReload();
+    } catch (error) {
+      toast.add({
+        title: 'Could not reorder rules',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        type: 'error',
+      });
+    }
   }
 
   async function toggleRule(rule: AssignmentRuleView) {
@@ -805,7 +871,7 @@ function Routing({
   return (
     <div className="space-y-4">
       <Card className="shadow-2xs border-border">
-        <CardHeader className="flex flex-row items-center justify-between pb-3">
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pb-3">
           <div>
             <CardTitle className="text-base font-semibold">Automated Assignment Rules</CardTitle>
             <CardDescription className="text-xs">
@@ -814,7 +880,11 @@ function Routing({
             </CardDescription>
           </div>
           {canManageRules ? (
-            <Button size="sm" onClick={() => setAddRuleOpen(true)} className="gap-1.5 h-8 text-xs">
+            <Button
+              size="sm"
+              onClick={() => setAddRuleOpen(true)}
+              className="gap-1.5 h-8 text-xs self-start sm:self-auto shrink-0"
+            >
               <Plus className="size-4" /> Add Rule
             </Button>
           ) : null}
@@ -1117,12 +1187,12 @@ function ContentLibrary({
                 Pre-approved responses with optional shortcuts for rapid staff replies.
               </CardDescription>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <SearchInput
                 value={replySearch}
                 onChange={setReplySearch}
                 placeholder="Search replies…"
-                className="h-8 text-xs w-48"
+                className="h-8 text-xs w-full sm:w-48"
               />
               {canManageReplies ? (
                 <Button
@@ -1131,7 +1201,7 @@ function ContentLibrary({
                     setEditingReply(null);
                     setReplyDialogOpen(true);
                   }}
-                  className="gap-1.5 h-8 text-xs"
+                  className="gap-1.5 h-8 text-xs shrink-0"
                 >
                   <Plus className="size-4" /> New Reply
                 </Button>
@@ -1211,11 +1281,36 @@ function ContentLibrary({
                                   variant="ghost"
                                   size="icon-sm"
                                   className="size-7 text-muted-foreground hover:text-destructive"
+                                  aria-label={
+                                    reply.status === 'ACTIVE'
+                                      ? `Archive ${reply.title}`
+                                      : `Restore ${reply.title}`
+                                  }
                                   onClick={async () => {
-                                    await api.updateSavedReply(reply.id, reply.version, {
-                                      status: reply.status === 'ACTIVE' ? 'ARCHIVED' : 'ACTIVE',
-                                    });
-                                    await onReload();
+                                    const nextStatus =
+                                      reply.status === 'ACTIVE' ? 'ARCHIVED' : 'ACTIVE';
+                                    try {
+                                      await api.updateSavedReply(reply.id, reply.version, {
+                                        status: nextStatus,
+                                      });
+                                      toast.add({
+                                        title:
+                                          nextStatus === 'ARCHIVED'
+                                            ? 'Saved reply archived'
+                                            : 'Saved reply restored',
+                                        type: 'success',
+                                      });
+                                      await onReload();
+                                    } catch (error) {
+                                      toast.add({
+                                        title: 'Could not update saved reply',
+                                        description:
+                                          error instanceof Error
+                                            ? error.message
+                                            : 'Please try again.',
+                                        type: 'error',
+                                      });
+                                    }
                                   }}
                                 />
                               }
@@ -1253,7 +1348,7 @@ function ContentLibrary({
         </Card>
       ) : (
         <Card className="shadow-2xs border-border">
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
+          <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pb-3">
             <div>
               <CardTitle className="text-base font-semibold">
                 Conversation Organization Tags
@@ -1266,7 +1361,7 @@ function ContentLibrary({
               <Button
                 size="sm"
                 onClick={() => setTagDialogOpen(true)}
-                className="gap-1.5 h-8 text-xs"
+                className="gap-1.5 h-8 text-xs self-start sm:self-auto shrink-0"
               >
                 <Plus className="size-4" /> New Tag
               </Button>
@@ -1313,10 +1408,24 @@ function ContentLibrary({
                           size="sm"
                           className="h-7 text-xs text-muted-foreground hover:text-foreground"
                           onClick={async () => {
-                            await api.updateTag(tag.id, tag.version, {
-                              status: tag.status === 'ACTIVE' ? 'ARCHIVED' : 'ACTIVE',
-                            });
-                            await onReload();
+                            const nextStatus = tag.status === 'ACTIVE' ? 'ARCHIVED' : 'ACTIVE';
+                            try {
+                              await api.updateTag(tag.id, tag.version, {
+                                status: nextStatus,
+                              });
+                              toast.add({
+                                title: nextStatus === 'ARCHIVED' ? 'Tag archived' : 'Tag restored',
+                                type: 'success',
+                              });
+                              await onReload();
+                            } catch (error) {
+                              toast.add({
+                                title: 'Could not update tag',
+                                description:
+                                  error instanceof Error ? error.message : 'Please try again.',
+                                type: 'error',
+                              });
+                            }
                           }}
                         >
                           {tag.status === 'ACTIVE' ? 'Archive' : 'Restore'}
@@ -1574,16 +1683,26 @@ function Notifications({
             true;
 
           return (
-            <div key={item.id} className="flex items-center justify-between py-4">
-              <div className="space-y-0.5">
+            <div key={item.id} className="flex items-center justify-between gap-4 py-4">
+              <div className="space-y-0.5 min-w-0">
                 <p className="text-sm font-medium">{item.label}</p>
                 <p className="text-xs text-muted-foreground">{item.description}</p>
               </div>
               <Checkbox
+                className="shrink-0"
                 checked={enabled}
                 onCheckedChange={async (checked) => {
-                  await api.updateNotificationPreference(item.id, Boolean(checked));
-                  await onReload();
+                  try {
+                    await api.updateNotificationPreference(item.id, Boolean(checked));
+                    toast.add({ title: 'Notification preference updated', type: 'success' });
+                    await onReload();
+                  } catch (error) {
+                    toast.add({
+                      title: 'Could not update preference',
+                      description: error instanceof Error ? error.message : 'Please try again.',
+                      type: 'error',
+                    });
+                  }
                 }}
               />
             </div>

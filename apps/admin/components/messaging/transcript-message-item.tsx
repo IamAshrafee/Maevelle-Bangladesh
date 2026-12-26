@@ -310,7 +310,7 @@ export function TranscriptMessageItem({
           isProviderPage
             ? channelKind === 'INSTAGRAM'
               ? 'border border-primary/20 bg-primary-subtle text-primary'
-              : 'bg-[#1877f2]/10 text-[#1877f2] border border-[#1877f2]/30'
+              : 'border border-info/30 bg-info/10 text-info'
             : outbound
               ? 'bg-primary/15 text-primary border border-primary/20'
               : 'bg-muted text-muted-foreground border border-border',
@@ -332,10 +332,52 @@ export function TranscriptMessageItem({
           className={cn(
             'rounded-2xl px-3.5 py-2.5 text-sm shadow-2xs leading-relaxed',
             outbound
-              ? 'rounded-tr-xs border border-primary/25 bg-primary-subtle text-foreground'
+              ? 'rounded-tr-xs border border-primary/30 bg-primary-subtle text-foreground'
               : 'rounded-tl-xs border border-border bg-card text-foreground',
           )}
         >
+          {message.structuredPayload?.productCard ? (
+            <div className="mb-2 flex items-center gap-2.5 rounded-xl border border-border/80 bg-card p-2 text-xs shadow-2xs">
+              {message.structuredPayload.productCard.imageUrl ? (
+                <img
+                  src={message.structuredPayload.productCard.imageUrl}
+                  alt={message.structuredPayload.productCard.title}
+                  className="size-11 shrink-0 rounded-lg border border-border/60 object-cover"
+                />
+              ) : null}
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-semibold text-foreground">
+                  {message.structuredPayload.productCard.title}
+                </p>
+                <p className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+                  {message.structuredPayload.productCard.variantLabel ? (
+                    <span>{message.structuredPayload.productCard.variantLabel}</span>
+                  ) : null}
+                  {message.structuredPayload.productCard.priceAmount ? (
+                    <span className="font-semibold text-foreground">
+                      {message.structuredPayload.productCard.currency === 'BDT'
+                        ? '৳'
+                        : `${message.structuredPayload.productCard.currency} `}
+                      {Number(message.structuredPayload.productCard.priceAmount).toLocaleString(
+                        'en-BD',
+                      )}
+                    </span>
+                  ) : (
+                    <span>Price unavailable</span>
+                  )}
+                  {message.structuredPayload.productCard.inStock === false ? (
+                    <span className="rounded bg-destructive/10 px-1 py-0.5 text-[10px] font-medium text-destructive">
+                      Out of stock
+                    </span>
+                  ) : message.structuredPayload.productCard.inStock === true ? (
+                    <span className="rounded bg-success/10 px-1 py-0.5 text-[10px] font-medium text-success">
+                      In stock
+                    </span>
+                  ) : null}
+                </p>
+              </div>
+            </div>
+          ) : null}
           {message.text ? (
             <p className="whitespace-pre-wrap break-words">
               <HighlightedText text={message.text} query={searchQuery} />

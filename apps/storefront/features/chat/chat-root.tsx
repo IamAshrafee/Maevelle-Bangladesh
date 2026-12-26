@@ -2,11 +2,12 @@
 
 import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { cx } from '@/components/ui/classnames';
 import { ArrowDownIcon, ArrowUpIcon, ChatCheckIcon } from '@/components/ui/icons';
 import { subscribeShopperTransitions } from '@/lib/auth/shopper-transitions';
+import { clearAllChatDrafts, playSubtleChatChime, readChatSoundEnabled } from './chat-helpers';
 import {
   HOLD_FEEDBACK_DELAY_MS,
   HOLD_MS,
@@ -26,6 +27,19 @@ const ChatPanel = dynamic(() => import('./chat-panel').then((module) => module.C
 
 const HOLD_FILL_MS = Math.max(120, HOLD_MS - HOLD_FEEDBACK_DELAY_MS);
 
+function clearLocalChatCursors() {
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (key && key.startsWith('maevelle:website-chat:')) keys.push(key);
+    }
+    for (const key of keys) window.localStorage.removeItem(key);
+  } catch {
+    // Ignore storage access errors in private/restricted browsers.
+  }
+}
+
 export function StorefrontChat() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -34,10 +48,43 @@ export function StorefrontChat() {
   const [contextVersion, setContextVersion] = useState(0);
   const [supportRequest, setSupportRequest] = useState<{ orderId?: string } | null>(null);
   const [holdFilled, setHoldFilled] = useState(false);
+  const previousUnreadRef = useRef(0);
+  const baseTitleRef = useRef<string | null>(null);
 
   const launcher = useChatLauncherPosition({ disabled: open });
   const isHolding = !open && launcher.phase === 'holding';
   const isDragging = !open && launcher.phase === 'dragging';
+
+  // Tab-title nudge + optional subtle sound when a new staff reply arrives while closed/unfocused.
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const isHidden = document.visibilityState === 'hidden';
+    if (unread > previousUnreadRef.current && (!open || isHidden) && readChatSoundEnabled()) {
+      playSubtleChatChime();
+    }
+    previousUnreadRef.current = unread;
+
+    if (unread > 0 && (!open || isHidden)) {
+      if (baseTitleRef.current === null) {
+        baseTitleRef.current = document.title.replace(/^\(\d+\+?\)\s*/, '');
+      }
+      document.title = `(${unread > 9 ? '9+' : unread}) ${baseTitleRef.current}`;
+    } else if (baseTitleRef.current !== null) {
+      document.title = baseTitleRef.current;
+      baseTitleRef.current = null;
+    }
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && open && baseTitleRef.current !== null) {
+        document.title = baseTitleRef.current;
+        baseTitleRef.current = null;
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [open, unread]);
 
   useEffect(() => {
     if (!isHolding) {
@@ -59,7 +106,20 @@ export function StorefrontChat() {
   );
   useEffect(
     () =>
-      subscribeShopperTransitions(() => {
+      subscribeShopperTransitions((phase, meta) => {
+        if (phase !== 'settled') return;
+        clearLocalChatCursors();
+        clearAllChatDrafts();
+        if (meta?.signedOut) {
+          // Revoke the server-side visitor session and clear the HttpOnly cookie
+          // so shared-device users never inherit a signed-out shopper's chat.
+          void fetch('/api/storefront/v1/chat/session', {
+            method: 'DELETE',
+            credentials: 'include',
+            cache: 'no-store',
+            keepalive: true,
+          }).catch(() => {});
+        }
         setOpen(false);
         setLoaded(false);
         setSupportRequest(null);

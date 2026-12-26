@@ -43,11 +43,28 @@ export async function getConversationCustomerContext(
     access: input.access,
     conversationId: input.conversationId,
   });
-  if (!conversation.contact.customerId)
+  const canViewSensitive = input.actor.capabilities.includes('customers.sensitive.view');
+  const unverifiedContact = await getUnverifiedContactClaims(
+    db,
+    input.actor.organizationId,
+    conversation.id,
+    canViewSensitive,
+  );
+  if (!conversation.contact.customerId) {
+    const possibleCustomerMatch = await findPossibleGuestCustomerMatch(
+      db,
+      input.actor.organizationId,
+      conversation.id,
+    );
     return {
       conversationId: conversation.id,
       linkStatus: 'UNLINKED' as const,
       customer: null,
+      unverifiedContact,
+      possibleCustomerMatch,
+      liveCart: null,
+      buyerSignal: null,
+      previousConversations: [],
       orders: [],
       commerceOrders: {
         data: [],
@@ -58,29 +75,58 @@ export async function getConversationCustomerContext(
       linkedIdentities: [],
       productContext: await getProductContext(db, input.actor.organizationId, conversation.id),
     };
-  const [customer, orders, commerceOrders, returns, productContext, crmProfile, identities] =
-    await Promise.all([
-      getCustomerDetail(db, input.actor.organizationId, conversation.contact.customerId),
-      listCustomerOrders(db, input.actor.organizationId, conversation.contact.customerId, 20),
-      listOrders(db, input.actor.organizationId, {
-        customerId: conversation.contact.customerId,
-        page: 1,
-        pageSize: 20,
-      }),
-      listCustomerReturns(db, input.actor.organizationId, conversation.contact.customerId, 10),
-      getProductContext(db, input.actor.organizationId, conversation.id),
-      getCustomerCrmProfile(db, input.actor.organizationId, conversation.contact.customerId),
-      listCustomerIdentityLinks(db, {
-        organizationId: input.actor.organizationId,
-        customerId: conversation.contact.customerId,
-        status: 'LINKED',
-        limit: 20,
-      }),
-    ]);
+  }
+  const [
+    customer,
+    orders,
+    commerceOrders,
+    returns,
+    productContext,
+    crmProfile,
+    identities,
+    previousConversations,
+    liveCart,
+  ] = await Promise.all([
+    getCustomerDetail(db, input.actor.organizationId, conversation.contact.customerId),
+    listCustomerOrders(db, input.actor.organizationId, conversation.contact.customerId, 20),
+    listOrders(db, input.actor.organizationId, {
+      customerId: conversation.contact.customerId,
+      page: 1,
+      pageSize: 20,
+    }),
+    listCustomerReturns(db, input.actor.organizationId, conversation.contact.customerId, 10),
+    getProductContext(db, input.actor.organizationId, conversation.id),
+    getCustomerCrmProfile(db, input.actor.organizationId, conversation.contact.customerId),
+    listCustomerIdentityLinks(db, {
+      organizationId: input.actor.organizationId,
+      customerId: conversation.contact.customerId,
+      status: 'LINKED',
+      limit: 20,
+    }),
+    getPreviousCustomerConversations(
+      db,
+      input.actor.organizationId,
+      conversation.contact.customerId,
+      conversation.id,
+    ),
+    getLiveCustomerCartSummary(db, input.actor.organizationId, conversation.contact.customerId),
+  ]);
+  const totalOrders = customer.commerceMetrics.totalOrders;
+  const openReturns = returns.filter((item) => !['COMPLETED', 'CLOSED', 'REJECTED', 'CANCELLED'].includes(item.status)).length;
+  const buyerSignal = {
+    tier: totalOrders >= 5 ? ('VIP' as const) : totalOrders >= 2 ? ('REPEAT' as const) : ('NEW' as const),
+    totalOrders,
+    openReturns,
+  };
   return {
     conversationId: conversation.id,
     linkStatus: 'LINKED' as const,
-    customer: input.actor.capabilities.includes('customers.sensitive.view')
+    unverifiedContact,
+    possibleCustomerMatch: null,
+    liveCart,
+    buyerSignal,
+    previousConversations,
+    customer: canViewSensitive
       ? customer
       : {
           ...customer,
@@ -114,6 +160,157 @@ export async function getConversationCustomerContext(
     linkedIdentities: identities.items,
     productContext,
   };
+}
+
+async function getUnverifiedContactClaims(
+  db: Db,
+  organizationId: string,
+  conversationId: string,
+  canViewSensitive: boolean,
+) {
+  const result = await sql<{
+    display_name: string | null;
+    profile_metadata: Record<string, unknown>;
+  }>`select ci.display_name,ci.profile_metadata
+    from messaging.conversations c
+    join messaging.contact_identities ci on ci.organization_id=c.organization_id and ci.id=c.contact_identity_id
+    where c.organization_id=${organizationId} and c.id=${conversationId}
+    limit 1`.execute(db);
+  const row = result.rows[0];
+  if (!row) return null;
+  const meta = row.profile_metadata ?? {};
+  const rawEmail = typeof meta.unverifiedEmail === 'string' ? meta.unverifiedEmail : null;
+  const rawPhone = typeof meta.unverifiedPhone === 'string' ? meta.unverifiedPhone : null;
+  if (!rawEmail && !rawPhone) return null;
+  return {
+    name: row.display_name,
+    email: rawEmail ? (canViewSensitive ? rawEmail : maskedEmail(rawEmail)) : null,
+    phone: rawPhone ? (canViewSensitive ? rawPhone : maskedPhone(rawPhone)) : null,
+    emailConsent: meta.emailConsent === true,
+    phoneConsent: meta.phoneConsent === true,
+  };
+}
+
+async function getPreviousCustomerConversations(
+  db: Db,
+  organizationId: string,
+  customerId: string,
+  excludeConversationId: string,
+) {
+  const result = await sql<{
+    id: string;
+    status: string;
+    channel_kind: string;
+    preview: string | null;
+    last_message_at: Date | null;
+    created_at: Date;
+  }>`select c.id,c.status,c.channel_kind,left(lm.text_body,100) preview,c.last_message_at,c.created_at
+    from messaging.conversations c
+    join messaging.contacts ct on ct.organization_id=c.organization_id and ct.id=c.contact_id
+    left join messaging.messages lm on lm.organization_id=c.organization_id and lm.id=c.last_message_id
+    where c.organization_id=${organizationId} and ct.customer_id=${customerId}
+      and c.id<>${excludeConversationId}
+      and (c.channel_kind<>'WEBSITE' or c.last_message_sequence>0)
+    order by coalesce(c.last_message_at,c.created_at) desc,c.id desc
+    limit 10`.execute(db);
+  return result.rows.map((row) => ({
+    id: row.id,
+    status: row.status,
+    channelKind: row.channel_kind,
+    preview: row.preview,
+    lastMessageAt: row.last_message_at?.toISOString() ?? null,
+    createdAt: row.created_at.toISOString(),
+  }));
+}
+
+async function getLiveCustomerCartSummary(
+  db: Db,
+  organizationId: string,
+  customerId: string,
+) {
+  const result = await sql<{
+    currency_code: string;
+    item_count: string;
+    estimated_total: string;
+  }>`select cart.currency_code,
+      coalesce(sum(line.quantity),0)::int::text item_count,
+      coalesce(sum(line.quantity * coalesce(price.amount,line.last_seen_unit_price,0)),0)::numeric(20,2)::text estimated_total
+    from cart.carts cart
+    join cart.cart_lines line on line.organization_id=cart.organization_id and line.cart_id=cart.id
+    left join lateral (
+      select pd.amount from pricing.price_definitions pd
+      where pd.organization_id=cart.organization_id and pd.variant_id=line.variant_id
+        and pd.currency_code=cart.currency_code and pd.status='ACTIVE'
+        and pd.effective_from<=now() and (pd.effective_to is null or pd.effective_to>now())
+      order by pd.effective_from desc limit 1
+    ) price on true
+    where cart.organization_id=${organizationId} and cart.customer_id=${customerId}::uuid
+      and cart.status='ACTIVE' and cart.expires_at>now()
+    group by cart.id,cart.currency_code
+    order by cart.updated_at desc limit 1`.execute(db);
+  const row = result.rows[0];
+  if (!row || Number(row.item_count) <= 0) return null;
+  return {
+    itemCount: Number(row.item_count),
+    estimatedTotal: row.estimated_total,
+    currency: row.currency_code,
+  };
+}
+
+/**
+ * Read-only hint for agents when an unlinked guest submits an email or phone
+ * that matches an existing verified customer. Never auto-links or exposes PII.
+ */
+async function findPossibleGuestCustomerMatch(
+  db: Db,
+  organizationId: string,
+  conversationId: string,
+) {
+  const claims = await sql<{ profile_metadata: Record<string, unknown> }>`
+    select ci.profile_metadata from messaging.conversations c
+    join messaging.contact_identities ci on ci.organization_id=c.organization_id and ci.id=c.contact_identity_id
+    where c.organization_id=${organizationId} and c.id=${conversationId} limit 1`.execute(db);
+  const meta = claims.rows[0]?.profile_metadata ?? {};
+  const email =
+    typeof meta.unverifiedEmail === 'string' ? meta.unverifiedEmail.trim().toLowerCase() : null;
+  const phone = typeof meta.unverifiedPhone === 'string' ? meta.unverifiedPhone.trim() : null;
+  if (!email && !phone) return null;
+
+  if (email) {
+    const match = await sql<{ id: string; customer_number: string; display_name: string }>`
+      select cust.id,cust.customer_number,cust.display_name
+      from customers.customer_emails ce
+      join customers.customers cust on cust.organization_id=ce.organization_id and cust.id=ce.customer_id
+      where ce.organization_id=${organizationId} and ce.normalized_value=${email}
+        and ce.verification_status='VERIFIED' and cust.status='ACTIVE'
+      limit 1`.execute(db);
+    if (match.rows[0]) {
+      return {
+        id: match.rows[0].id,
+        customerNumber: match.rows[0].customer_number,
+        displayName: match.rows[0].display_name,
+        matchedBy: 'EMAIL' as const,
+      };
+    }
+  }
+  if (phone) {
+    const match = await sql<{ id: string; customer_number: string; display_name: string }>`
+      select cust.id,cust.customer_number,cust.display_name
+      from customers.customer_phones cp
+      join customers.customers cust on cust.organization_id=cp.organization_id and cust.id=cp.customer_id
+      where cp.organization_id=${organizationId} and cp.normalized_value=${phone}
+        and cp.verification_status='VERIFIED' and cust.status='ACTIVE'
+      limit 1`.execute(db);
+    if (match.rows[0]) {
+      return {
+        id: match.rows[0].id,
+        customerNumber: match.rows[0].customer_number,
+        displayName: match.rows[0].display_name,
+        matchedBy: 'PHONE' as const,
+      };
+    }
+  }
+  return null;
 }
 
 async function getProductContext(db: Db, organizationId: string, conversationId: string) {

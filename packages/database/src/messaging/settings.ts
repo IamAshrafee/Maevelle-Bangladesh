@@ -340,6 +340,11 @@ export async function evaluateBusinessHours(
   acceptsMessages: boolean;
   timezone: string;
   reason: 'OPEN' | 'OUTSIDE_HOURS' | 'MANUAL_CLOSURE' | 'UNCONFIGURED';
+  responseExpectation: {
+    readonly label: string;
+    readonly nextOpenAt: string | null;
+    readonly timezone: string;
+  };
 }> {
   const configured =
     (await getBusinessHours(db, {
@@ -348,15 +353,38 @@ export async function evaluateBusinessHours(
     })) ??
     (await getBusinessHours(db, { organizationId: input.organizationId, connectionId: null }));
   if (!configured)
-    return { isOpen: true, acceptsMessages: true, timezone: 'Asia/Dhaka', reason: 'UNCONFIGURED' };
+    return {
+      isOpen: true,
+      acceptsMessages: true,
+      timezone: 'Asia/Dhaka',
+      reason: 'UNCONFIGURED',
+      responseExpectation: {
+        label: 'Typically replies in a few minutes',
+        nextOpenAt: null,
+        timezone: 'Asia/Dhaka',
+      },
+    };
   const at = input.at ?? new Date();
-  if (configured.manualClosureUntil && new Date(configured.manualClosureUntil) > at)
+  if (configured.manualClosureUntil && new Date(configured.manualClosureUntil) > at) {
+    const reopen = new Date(configured.manualClosureUntil);
+    const formatted = new Intl.DateTimeFormat('en-BD', {
+      timeZone: configured.timezone,
+      weekday: 'short',
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(reopen);
     return {
       isOpen: false,
       acceptsMessages: configured.offlineAcceptsMessages,
       timezone: configured.timezone,
       reason: 'MANUAL_CLOSURE',
+      responseExpectation: {
+        label: `Back ${formatted}`,
+        nextOpenAt: reopen.toISOString(),
+        timezone: configured.timezone,
+      },
     };
+  }
   const local = localParts(at, configured.timezone);
   const exception = configured.exceptions.find((item) => item.localDate === local.date);
   const intervals = exception
@@ -378,12 +406,77 @@ export async function evaluateBusinessHours(
       return end < start && local.minutes < end;
     });
   }
+  if (isOpen) {
+    return {
+      isOpen: true,
+      acceptsMessages: true,
+      timezone: configured.timezone,
+      reason: 'OPEN',
+      responseExpectation: {
+        label: 'Typically replies in a few minutes',
+        nextOpenAt: null,
+        timezone: configured.timezone,
+      },
+    };
+  }
+  const nextLabel = computeNextOpenLabel(configured, at, local);
   return {
-    isOpen,
-    acceptsMessages: isOpen || configured.offlineAcceptsMessages,
+    isOpen: false,
+    acceptsMessages: configured.offlineAcceptsMessages,
     timezone: configured.timezone,
-    reason: isOpen ? 'OPEN' : 'OUTSIDE_HOURS',
+    reason: 'OUTSIDE_HOURS',
+    responseExpectation: {
+      label: nextLabel.label,
+      nextOpenAt: nextLabel.nextOpenAt,
+      timezone: configured.timezone,
+    },
   };
+}
+
+function formatHHMM(hhmm: string): string {
+  const [h = 0, m = 0] = hhmm.split(':').map(Number);
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const hour12 = h % 12 === 0 ? 12 : h % 12;
+  return `${hour12}:${String(m).padStart(2, '0')} ${suffix}`;
+}
+
+function computeNextOpenLabel(
+  configured: BusinessHoursView,
+  at: Date,
+  local: { date: string; weekday: string; minutes: number },
+): { label: string; nextOpenAt: string | null } {
+  const dayNames: Readonly<Record<string, string>> = {
+    sun: 'Sun',
+    mon: 'Mon',
+    tue: 'Tue',
+    wed: 'Wed',
+    thu: 'Thu',
+    fri: 'Fri',
+    sat: 'Sat',
+  };
+  for (let offset = 0; offset <= 7; offset += 1) {
+    const candidate = new Date(at.getTime() + offset * 86_400_000);
+    const parts = localParts(candidate, configured.timezone);
+    const exception = configured.exceptions.find((item) => item.localDate === parts.date);
+    const intervals = exception
+      ? exception.isClosed
+        ? []
+        : exception.intervals
+      : (configured.weeklySchedule[parts.weekday] ?? []);
+    const sorted = [...intervals].sort((a, b) => timeMinutes(a.start) - timeMinutes(b.start));
+    const match = sorted.find((interval) =>
+      offset === 0 ? timeMinutes(interval.start) > local.minutes : true,
+    );
+    if (match) {
+      const prefix =
+        offset === 0 ? 'today' : offset === 1 ? 'tomorrow' : (dayNames[parts.weekday] ?? parts.weekday);
+      return {
+        label: `Back ${prefix} at ${formatHHMM(match.start)}`,
+        nextOpenAt: null,
+      };
+    }
+  }
+  return { label: 'Leave a message — we will reply soon', nextOpenAt: null };
 }
 
 export async function listAssignmentRules(db: Db, organizationId: string) {

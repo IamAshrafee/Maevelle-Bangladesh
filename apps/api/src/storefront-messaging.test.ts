@@ -63,6 +63,9 @@ const tinyPng = Buffer.from(
 );
 
 beforeAll(async () => {
+  await sql`delete from platform.rate_limit_buckets where bucket_key like 'chat:%'`.execute(
+    database.db,
+  );
   await createOrganization(database.db, {
     code: organizationCode,
     displayName: 'Storefront Messaging API Test',
@@ -356,5 +359,93 @@ describe('storefront messaging API', () => {
     });
     expect(completed.statusCode).toBe(202);
     expect(completed.json().data).toMatchObject({ id: uploadId, status: 'PROCESSING' });
+  });
+
+  it('auto-links signed-in shoppers, serves conversation history, and revokes on logout without shopper cookie', async () => {
+    const origin = config.storefrontBaseUrl;
+    const shopperAuth = createShopperAuth(config, database, async () => {});
+    const email = `shopper-history-${crypto.randomUUID()}@example.test`;
+    const account = await shopperAuth.api.signUpEmail({
+      body: {
+        email,
+        password: 'fixture-password-long-enough-19',
+        name: 'Nadia Islam',
+      },
+    });
+    await sql`update iam.users set email_verified=true where id=${account.user.id}::uuid`.execute(
+      database.db,
+    );
+    const login = await app.inject({
+      method: 'POST',
+      url: '/shopper-auth/sign-in/email',
+      headers: { origin },
+      payload: { email, password: 'fixture-password-long-enough-19' },
+    });
+    expect(login.statusCode, login.body).toBe(200);
+    const shopperCookieObj = login.cookies.find((c) =>
+      c.name.includes('maevelle-shopper.session_token'),
+    )!;
+    const shopperCookie = shopperCookieObj.name + '=' + shopperCookieObj.value;
+
+    // Signed-in shopper starts chat -> receives customer summary & linked session
+    const chatSession = await app.inject({
+      method: 'POST',
+      url: '/storefront/v1/chat/session',
+      headers: { origin, cookie: shopperCookie },
+      payload: { context: { pageType: 'HOME', path: '/' } },
+    });
+    expect(chatSession.statusCode, chatSession.body).toBe(201);
+    const data = chatSession.json().data;
+    expect(data.session.isCustomerLinked).toBe(true);
+    expect(data.customer).toMatchObject({ firstName: 'Nadia', isVerified: true });
+
+    const chatCookie = visitorCookie(chatSession.headers['set-cookie']);
+    const combined = `${chatCookie}; ${shopperCookie}`;
+
+    const sent = await app.inject({
+      method: 'POST',
+      url: `/storefront/v1/chat/conversations/${data.conversation.id}/messages`,
+      headers: { origin, cookie: combined, 'idempotency-key': crypto.randomUUID() },
+      payload: { clientMessageId: crypto.randomUUID(), text: 'Hi from logged-in account' },
+    });
+    expect(sent.statusCode).toBe(202);
+
+    // History endpoint returns the conversation
+    const history = await app.inject({
+      method: 'GET',
+      url: '/storefront/v1/chat/conversations',
+      headers: { cookie: combined },
+    });
+    expect(history.statusCode, history.body).toBe(200);
+    expect(history.json().data).toEqual([
+      expect.objectContaining({
+        id: data.conversation.id,
+        lastMessagePreview: 'Hi from logged-in account',
+      }),
+    ]);
+
+    // Without shopper cookie, reading linked account chat fails closed (401)
+    const blocked = await app.inject({
+      method: 'GET',
+      url: '/storefront/v1/chat/conversations',
+      headers: { cookie: chatCookie },
+    });
+    expect(blocked.statusCode).toBe(401);
+
+    // Logout teardown succeeds even when only the visitor chat cookie is sent
+    const ended = await app.inject({
+      method: 'DELETE',
+      url: '/storefront/v1/chat/session',
+      headers: { origin, cookie: chatCookie },
+    });
+    expect(ended.statusCode).toBe(204);
+
+    // After revocation, the old chat cookie cannot access history even with shopper cookie
+    const afterRevoke = await app.inject({
+      method: 'GET',
+      url: '/storefront/v1/chat/conversations',
+      headers: { cookie: combined },
+    });
+    expect(afterRevoke.statusCode).toBe(401);
   });
 });

@@ -1,11 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { m } from 'motion/react';
 
+import { MAEVELLE_INDICATOR_SPRING } from '@/components/motion/storefront-motion';
 import { cx } from '@/components/ui/classnames';
-import { CloseIcon, ImageIcon, SendIcon } from '@/components/ui/icons';
+import { AlertCircleIcon, CloseIcon, ImageIcon, SendIcon } from '@/components/ui/icons';
 import { Spinner } from '@/components/ui/spinner';
 
+import {
+  detectSensitiveChatText,
+  loadChatDraft,
+  saveChatDraft,
+} from './chat-helpers';
 import {
   shouldClearComposerDraft,
   type AttachmentDraft,
@@ -28,14 +35,17 @@ function newDraft(file: File): AttachmentDraft {
 
 export function Composer({
   acceptsAttachments,
+  conversationId,
   disabled,
   draftSeed,
   maximumBytes,
   maximumCount,
   maximumTextLength,
   onSend,
+  onTyping,
 }: {
   readonly acceptsAttachments: boolean;
+  readonly conversationId?: string | undefined;
   readonly disabled: boolean;
   readonly draftSeed?: { readonly id: number; readonly text: string } | null;
   readonly maximumBytes: number;
@@ -46,8 +56,9 @@ export function Composer({
     attachments: readonly AttachmentDraft[],
     update: (localId: string, patch: Partial<AttachmentDraft>) => void,
   ) => Promise<ComposerSubmitOutcome>;
+  readonly onTyping?: () => void;
 }) {
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => loadChatDraft(conversationId));
   const [attachments, setAttachments] = useState<readonly AttachmentDraft[]>([]);
   const [validation, setValidation] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -56,7 +67,21 @@ export function Composer({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const attachmentRef = useRef(attachments);
   const lastSeedIdRef = useRef<number | null>(null);
+  const lastConversationRef = useRef<string | undefined>(conversationId);
   attachmentRef.current = attachments;
+
+  // Restore draft when switching between conversations.
+  useEffect(() => {
+    if (lastConversationRef.current === conversationId) return;
+    lastConversationRef.current = conversationId;
+    setText(loadChatDraft(conversationId));
+    setValidation(null);
+  }, [conversationId]);
+
+  // Persist draft cleanly in sessionStorage (cleared on send and logout).
+  useEffect(() => {
+    saveChatDraft(conversationId, text);
+  }, [conversationId, text]);
 
   useEffect(
     () => () => {
@@ -177,6 +202,7 @@ export function Composer({
     setSending(false);
     if (shouldClearComposerDraft(outcome)) {
       setText('');
+      saveChatDraft(conversationId, '');
       for (const attachment of attachments) URL.revokeObjectURL(attachment.previewUrl);
       setAttachments([]);
       textareaRef.current?.focus();
@@ -187,6 +213,7 @@ export function Composer({
   const hasBangla = BANGLA_REGEX.test(text);
   const isNearLimit = text.length > maximumTextLength - 200;
   const isAtLimit = text.length >= maximumTextLength;
+  const sensitiveWarning = detectSensitiveChatText(text);
 
   return (
     <div
@@ -218,15 +245,35 @@ export function Composer({
                 src={attachment.previewUrl}
               />
               {attachment.status !== 'selected' ? (
-                <span className="absolute inset-x-1 bottom-1 truncate rounded-md bg-inverse-surface/85 px-1 py-0.5 text-center text-label-sm font-medium leading-none tracking-normal text-inverse-on-surface backdrop-blur-xs">
-                  {attachment.status === 'uploading'
-                    ? 'Uploading'
-                    : attachment.status === 'processing'
-                      ? 'Preparing'
-                      : attachment.status === 'failed'
-                        ? 'Failed'
-                        : attachment.status}
-                </span>
+                <div
+                  className={cx(
+                    'absolute inset-0 grid place-items-center rounded-xl backdrop-blur-[1px]',
+                    attachment.status === 'failed'
+                      ? 'bg-danger/60 text-on-primary'
+                      : attachment.status === 'ready'
+                        ? 'bg-success/25 text-on-primary'
+                        : 'bg-inverse-surface/55 text-inverse-on-surface',
+                  )}
+                >
+                  {attachment.status === 'hashing' ||
+                  attachment.status === 'uploading' ||
+                  attachment.status === 'processing' ? (
+                    <div className="flex flex-col items-center gap-1">
+                      <Spinner label={attachment.status} size="sm" variant="white" />
+                      <span className="text-[10px] font-medium leading-none tracking-normal">
+                        {attachment.status === 'uploading'
+                          ? 'Uploading'
+                          : attachment.status === 'processing'
+                            ? 'Preparing'
+                            : 'Checking'}
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="rounded-md bg-inverse-surface/80 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-inverse-on-surface">
+                      {attachment.status === 'failed' ? 'Failed' : 'Ready'}
+                    </span>
+                  )}
+                </div>
               ) : null}
               <button
                 aria-label={`Remove ${attachment.file.name}`}
@@ -296,6 +343,7 @@ export function Composer({
           onChange={(event) => {
             setText(event.target.value);
             if (validation) setValidation(null);
+            if (event.target.value.trim()) onTyping?.();
           }}
           onKeyDown={(event) => {
             if (
@@ -315,28 +363,40 @@ export function Composer({
           value={text}
         />
 
-        <button
+        <m.button
           aria-busy={sending || undefined}
           aria-label="Send message"
           className={cx(
-            'grid size-10 shrink-0 place-items-center rounded-xl transition-[background-color,color,transform,box-shadow] duration-150 ease-maevelle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
+            'grid size-10 shrink-0 place-items-center rounded-xl transition-[background-color,color,box-shadow] duration-150 ease-maevelle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
             canSend
-              ? 'bg-primary text-on-primary shadow-xs press-icon hover:bg-primary-hover'
+              ? 'bg-primary text-on-primary shadow-xs hover:bg-primary-hover'
               : sending
                 ? 'bg-primary text-on-primary opacity-85 cursor-wait'
                 : 'bg-surface-container text-on-surface-variant/55 cursor-not-allowed',
           )}
           disabled={!canSend}
           onClick={() => void submit()}
+          transition={MAEVELLE_INDICATOR_SPRING}
           type="button"
+          {...(canSend ? { whileTap: { scale: 0.93 } } : {})}
         >
           {sending ? (
             <Spinner label="Sending message" size="sm" variant="white" />
           ) : (
             <SendIcon className="-translate-x-px translate-y-px" size={17} />
           )}
-        </button>
+        </m.button>
       </div>
+
+      {sensitiveWarning ? (
+        <div
+          className="mt-2 flex items-start gap-2 rounded-xl border border-warning/30 bg-warning-subtle px-3 py-2 text-caption text-warning-foreground"
+          role="status"
+        >
+          <AlertCircleIcon className="mt-0.5 shrink-0 text-warning" size={14} />
+          <p className="leading-snug">{sensitiveWarning}</p>
+        </div>
+      ) : null}
 
       {validation ? (
         <p

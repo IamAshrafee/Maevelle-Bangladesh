@@ -1,8 +1,10 @@
 'use client';
 
+import Link from 'next/link';
 import {
   AlertTriangle,
   ArrowLeft,
+  BadgeCheck,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -15,15 +17,19 @@ import {
   RotateCcw,
   Search,
   Send,
+  ShoppingBag,
   Star,
   UserRoundCheck,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatDistanceToNowStrict } from 'date-fns';
+import { AnimatePresence, motion } from 'motion/react';
+import { ADMIN_EASE } from '@/components/motion/motion-primitives';
 
 import type {
   AgentAvailabilityView,
+  ChatProductCardPayload,
   ConversationPriority,
   ConversationStatus,
   FacebookReplyEligibility,
@@ -169,7 +175,7 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
           <TooltipContent>Back to inbox</TooltipContent>
         </Tooltip>
         <div className="min-w-0 flex-1 basis-[calc(100%-3rem)] sm:basis-auto">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h2 className="truncate text-sm font-semibold">
               {conversation.contact.displayName ??
                 (conversation.channel.kind === 'FACEBOOK'
@@ -178,10 +184,36 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
                     ? 'Instagram user'
                     : 'Website visitor')}
             </h2>
+            {conversation.contact.customerId ? (
+              <Link
+                href={`/customers/${conversation.contact.customerId}`}
+                className="shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
+              >
+                <Badge
+                  variant="secondary"
+                  className="gap-1 border-primary/20 bg-primary-subtle text-[10px] font-medium text-primary hover:bg-primary/15 transition-colors duration-150"
+                >
+                  <BadgeCheck className="size-2.5" aria-hidden="true" />
+                  <span>Customer</span>
+                  {conversation.contact.customerNumber ? (
+                    <span className="font-mono tabular-nums opacity-80">
+                      · {conversation.contact.customerNumber}
+                    </span>
+                  ) : null}
+                </Badge>
+              </Link>
+            ) : (
+              <Badge
+                variant="outline"
+                className="shrink-0 text-[10px] font-normal text-muted-foreground"
+              >
+                Guest
+              </Badge>
+            )}
             {conversation.channel.kind === 'FACEBOOK' ? (
               <Badge
                 variant="secondary"
-                className="shrink-0 text-[10px] bg-[#1877f2]/10 text-[#1877f2] border-[#1877f2]/20 gap-1 font-medium"
+                className="shrink-0 gap-1 border-info/25 bg-info/10 text-[10px] font-medium text-info"
               >
                 <Facebook className="size-2.5" /> Messenger
               </Badge>
@@ -460,6 +492,14 @@ function Composer({
   const [sending, setSending] = useState(false);
   const [replyQuery, setReplyQuery] = useState('');
   const [replyOpen, setReplyOpen] = useState(false);
+  const [productOpen, setProductOpen] = useState(false);
+  const [productQuery, setProductQuery] = useState('');
+  const [productResults, setProductResults] = useState<readonly ChatProductCardPayload[]>([]);
+  const [selectedProduct, setSelectedProduct] = useState<ChatProductCardPayload | null>(null);
+  const [searchingProducts, setSearchingProducts] = useState(false);
+  const [slashDismissed, setSlashDismissed] = useState(false);
+  const [slashIndex, setSlashIndex] = useState(0);
+  const lastTypingEmitRef = useRef(0);
   const [eligibility, setEligibility] = useState<
     FacebookReplyEligibility | InstagramReplyEligibility | null
   >(null);
@@ -482,7 +522,32 @@ function Composer({
     setSending(false);
     setReplyQuery('');
     setReplyOpen(false);
+    setProductOpen(false);
+    setProductQuery('');
+    setProductResults([]);
+    setSelectedProduct(null);
+    setSlashDismissed(false);
   }, [conversation?.id]);
+
+  useEffect(() => {
+    if (!productOpen || productQuery.trim().length < 2) {
+      setProductResults([]);
+      return;
+    }
+    const controller = new AbortController();
+    setSearchingProducts(true);
+    const timer = setTimeout(() => {
+      void api
+        .searchCatalogCards(productQuery.trim(), controller.signal)
+        .then(setProductResults)
+        .catch(() => setProductResults([]))
+        .finally(() => setSearchingProducts(false));
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [productOpen, productQuery]);
 
   const refreshEligibility = useCallback(
     async (signal?: AbortSignal) => {
@@ -537,8 +602,37 @@ function Composer({
     );
   });
 
+  // Inline `/shortcut` trigger for keyboard-first saved reply insertion.
+  const slashMatch = !slashDismissed ? /(?:^|\s)\/([a-z0-9_-]{0,30})$/i.exec(text) : null;
+  const slashQuery = slashMatch ? (slashMatch[1] ?? '').toLowerCase() : null;
+  const slashReplies =
+    slashQuery !== null
+      ? savedReplies
+          .filter((reply) => {
+            if (!slashQuery) return true;
+            return (
+              reply.shortcut?.toLowerCase().includes(slashQuery) ||
+              reply.title.toLowerCase().includes(slashQuery)
+            );
+          })
+          .slice(0, 6)
+      : [];
+
+  function insertSlashReply(reply: SavedReplyView) {
+    setText((current) =>
+      current.replace(/(^|\s)\/[a-z0-9_-]{0,30}$/i, (_match, prefix: string) => `${prefix}${reply.body}`),
+    );
+    setSlashDismissed(true);
+    setSlashIndex(0);
+  }
+
   async function submit() {
-    if (sendingRef.current || !conversation || (!text.trim() && !attachmentIds.length)) return;
+    if (
+      sendingRef.current ||
+      !conversation ||
+      (!text.trim() && !attachmentIds.length && !selectedProduct)
+    )
+      return;
     const instagramDraftIssue = isInstagram
       ? instagramReplyDraftIssue(text, attachmentIds.length)
       : null;
@@ -585,11 +679,18 @@ function Composer({
           return;
         }
       }
-      await messaging.send(text, attachmentIds);
+      await messaging.send(
+        text,
+        attachmentIds,
+        selectedProduct
+          ? { productId: selectedProduct.productId, variantId: selectedProduct.variantId ?? null }
+          : undefined,
+      );
       if (generation === operationGenerationRef.current) {
         // The pending message now owns this immutable draft, including uncertain outcomes.
         setText('');
         setAttachmentIds([]);
+        setSelectedProduct(null);
       }
       if (isMeta) void refreshEligibility();
     } finally {
@@ -681,7 +782,7 @@ function Composer({
                 {isInstagram ? (
                   <Instagram className="size-3.5 text-primary" aria-hidden="true" />
                 ) : (
-                  <Facebook className="size-3.5 text-[#1877f2]" aria-hidden="true" />
+                  <Facebook className="size-3.5 text-info" aria-hidden="true" />
                 )}
                 {isInstagram ? 'Instagram' : 'Messenger'} 24-hour reply window active
               </span>
@@ -738,6 +839,86 @@ function Composer({
         </div>
       ) : null}
 
+      {messaging.contactTyping ? (
+        <motion.div
+          animate={{ opacity: 1, y: 0 }}
+          aria-live="polite"
+          className="mx-auto mb-2 flex max-w-3xl items-center gap-2 px-1 text-xs text-muted-foreground"
+          initial={{ opacity: 0, y: 4 }}
+          transition={{ duration: 0.14 }}
+        >
+          <span className="inline-flex items-center gap-1" aria-hidden="true">
+            {[0, 1, 2].map((index) => (
+              <motion.span
+                key={index}
+                animate={{ y: [0, -3.5, 0], opacity: [0.45, 1, 0.45] }}
+                className="size-1.5 rounded-full bg-primary"
+                transition={{
+                  duration: 0.9,
+                  repeat: Infinity,
+                  delay: index * 0.14,
+                  ease: 'easeInOut',
+                }}
+              />
+            ))}
+          </span>
+          <span>Customer is typing…</span>
+        </motion.div>
+      ) : null}
+
+      <AnimatePresence initial={false}>
+        {slashReplies.length ? (
+          <motion.div
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            aria-label="Quick saved replies"
+            className="mx-auto mb-2 max-w-3xl overflow-hidden rounded-xl border border-border bg-popover shadow-md"
+            exit={{ opacity: 0, y: 6, scale: 0.98 }}
+            initial={{ opacity: 0, y: 6, scale: 0.98 }}
+            key="slash-replies-popover"
+            role="listbox"
+            transition={{ duration: 0.14, ease: ADMIN_EASE }}
+          >
+            <div className="flex items-center justify-between border-b border-border/60 bg-muted/40 px-3 py-1.5 text-[10px] font-medium text-muted-foreground">
+              <span>Saved replies</span>
+              <span className="font-mono">↑↓ · Enter / Tab · Esc</span>
+            </div>
+            {slashReplies.map((reply, index) => {
+              const highlighted = index === Math.min(slashIndex, slashReplies.length - 1);
+              return (
+                <button
+                  key={reply.id}
+                  aria-selected={highlighted}
+                  role="option"
+                  type="button"
+                  onMouseEnter={() => setSlashIndex(index)}
+                  onClick={() => insertSlashReply(reply)}
+                  className={cn(
+                    'flex w-full items-center justify-between gap-2 border-b border-border/60 px-3 py-2 text-left text-xs transition-colors duration-150 last:border-b-0',
+                    highlighted ? 'bg-primary-subtle text-foreground' : 'hover:bg-muted/70',
+                  )}
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-foreground">{reply.title}</p>
+                    <p className="truncate text-[11px] text-muted-foreground">{reply.body}</p>
+                  </div>
+                  {reply.shortcut ? (
+                    <Badge
+                      variant="outline"
+                      className={cn(
+                        'shrink-0 font-mono text-[10px]',
+                        highlighted && 'border-primary/40 text-primary',
+                      )}
+                    >
+                      /{reply.shortcut}
+                    </Badge>
+                  ) : null}
+                </button>
+              );
+            })}
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+
       <div
         className={cn(
           'mx-auto max-w-3xl rounded-xl border border-border bg-background p-2 focus-within:ring-2 focus-within:ring-ring/40 transition-opacity',
@@ -749,8 +930,48 @@ function Composer({
           name="customer-reply"
           autoComplete="off"
           disabled={sending || isMetaBlocked || (isInstagram && attachmentIds.length > 0)}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => {
+            const nextValue = event.target.value;
+            setText(nextValue);
+            setSlashDismissed(false);
+            setSlashIndex(0);
+            if (
+              conversation?.channel.kind === 'WEBSITE' &&
+              nextValue.trim() &&
+              Date.now() - lastTypingEmitRef.current > 2_500
+            ) {
+              lastTypingEmitRef.current = Date.now();
+              void api.sendTyping(conversation.id, true);
+            }
+          }}
           onKeyDown={(event) => {
+            if (slashReplies.length) {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                setSlashDismissed(true);
+                return;
+              }
+              if (event.key === 'ArrowDown') {
+                event.preventDefault();
+                setSlashIndex((current) => (current + 1) % slashReplies.length);
+                return;
+              }
+              if (event.key === 'ArrowUp') {
+                event.preventDefault();
+                setSlashIndex(
+                  (current) => (current - 1 + slashReplies.length) % slashReplies.length,
+                );
+                return;
+              }
+              if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey)) {
+                const picked = slashReplies[Math.min(slashIndex, slashReplies.length - 1)];
+                if (picked) {
+                  event.preventDefault();
+                  insertSlashReply(picked);
+                  return;
+                }
+              }
+            }
             if (
               isSendKeyboardShortcut({
                 key: event.key,
@@ -774,6 +995,34 @@ function Composer({
           maxLength={conversation?.capabilities.maximumTextLength ?? (isMeta ? 1000 : 10000)}
           className="min-h-20 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0 disabled:cursor-not-allowed"
         />
+        {selectedProduct ? (
+          <div className="mb-2 flex items-center gap-2 rounded-lg border border-primary/25 bg-primary-subtle/50 p-2 text-xs">
+            {selectedProduct.imageUrl ? (
+              <img
+                src={selectedProduct.imageUrl}
+                alt={selectedProduct.title}
+                className="size-9 shrink-0 rounded-md object-cover"
+              />
+            ) : null}
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-medium text-foreground">{selectedProduct.title}</p>
+              {selectedProduct.priceAmount ? (
+                <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {selectedProduct.currency === 'BDT' ? '৳' : `${selectedProduct.currency} `}
+                  {Number(selectedProduct.priceAmount).toLocaleString('en-BD')}
+                </p>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedProduct(null)}
+              className="rounded-sm p-1 hover:text-destructive"
+              aria-label="Remove product card"
+            >
+              <X className="size-3.5" />
+            </button>
+          </div>
+        ) : null}
         {attachmentIds.length ? (
           <div className="mb-2 flex flex-wrap gap-1">
             <Badge variant="secondary" className="gap-1">
@@ -840,6 +1089,76 @@ function Composer({
                   }}
                 />
               </Button>
+            ) : null}
+            {conversation?.channel.kind === 'WEBSITE' ? (
+              <Popover open={productOpen} onOpenChange={setProductOpen}>
+                <PopoverTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      disabled={sending || isMetaBlocked}
+                      aria-label="Send product card"
+                      title="Attach product card"
+                    />
+                  }
+                >
+                  <ShoppingBag className="size-4" />
+                </PopoverTrigger>
+                <PopoverContent className="w-80 p-3" align="start">
+                  <div className="space-y-2">
+                    <SearchInput
+                      value={productQuery}
+                      onChange={setProductQuery}
+                      onClear={() => setProductQuery('')}
+                      placeholder="Search products…"
+                      className="h-8 text-xs"
+                    />
+                    <div className="max-h-60 overflow-y-auto space-y-1">
+                      {searchingProducts ? (
+                        <p className="py-4 text-center text-xs text-muted-foreground">Searching…</p>
+                      ) : productResults.length ? (
+                        productResults.map((product) => (
+                          <button
+                            key={`${product.productId}-${product.variantId ?? ''}`}
+                            type="button"
+                            onClick={() => {
+                              setSelectedProduct(product);
+                              setProductOpen(false);
+                            }}
+                            className="flex w-full items-center gap-2 rounded-lg p-2 text-left transition-colors duration-150 hover:bg-muted"
+                          >
+                            {product.imageUrl ? (
+                              <img
+                                src={product.imageUrl}
+                                alt={product.title}
+                                className="size-9 shrink-0 rounded-md object-cover"
+                              />
+                            ) : (
+                              <ShoppingBag className="size-5 shrink-0 text-muted-foreground" />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-xs font-medium">{product.title}</p>
+                              <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                                {product.priceAmount
+                                  ? `${product.currency === 'BDT' ? '৳' : `${product.currency} `}${Number(product.priceAmount).toLocaleString('en-BD')}`
+                                  : 'Price unavailable'}
+                                {product.inStock === false ? ' · Out of stock' : ''}
+                              </p>
+                            </div>
+                          </button>
+                        ))
+                      ) : (
+                        <p className="py-4 text-center text-xs text-muted-foreground">
+                          {productQuery.trim().length < 2
+                            ? 'Type at least 2 characters'
+                            : 'No matching products'}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </PopoverContent>
+              </Popover>
             ) : null}
             <Popover open={replyOpen} onOpenChange={setReplyOpen}>
               <PopoverTrigger
@@ -908,7 +1227,7 @@ function Composer({
               render={
                 <Button
                   disabled={
-                    (!text.trim() && !attachmentIds.length) ||
+                    (!text.trim() && !attachmentIds.length && !selectedProduct) ||
                     uploading ||
                     sending ||
                     isMetaBlocked ||
@@ -926,7 +1245,7 @@ function Composer({
         </div>
       </div>
       <p className="mt-1 text-center text-[10px] text-muted-foreground">
-        Enter to send · Shift+Enter for a new line
+        Enter to send · Shift+Enter for new line · Type / for saved replies
       </p>
     </div>
   );

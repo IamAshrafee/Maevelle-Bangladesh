@@ -30,6 +30,7 @@ export interface InboxFilters {
   readonly scope: ConversationScope;
   readonly status?: ConversationStatus;
   readonly channelKind?: ChannelKind;
+  readonly customerType?: 'CUSTOMER' | 'GUEST';
   readonly priority?: ConversationPriority;
   readonly assignedMembershipId?: string;
   readonly tagId?: string;
@@ -48,6 +49,8 @@ export interface PendingMessage {
   readonly idempotencyKey: string;
   readonly text: string;
   readonly attachmentIds: readonly string[];
+  readonly productId?: string;
+  readonly variantId?: string;
   readonly createdAt: string;
   readonly state: 'SENDING' | 'UNCERTAIN' | 'REJECTED';
   readonly error?: string;
@@ -103,6 +106,37 @@ export interface MessagingCustomerContextView {
   readonly conversationId: string;
   readonly linkStatus: 'LINKED' | 'UNLINKED';
   readonly customer: CustomerDetailDto | null;
+  readonly unverifiedContact?: {
+    readonly name: string | null;
+    readonly email: string | null;
+    readonly phone: string | null;
+    readonly emailConsent: boolean;
+    readonly phoneConsent: boolean;
+  } | null;
+  readonly possibleCustomerMatch?: {
+    readonly id: string;
+    readonly customerNumber: string;
+    readonly displayName: string;
+    readonly matchedBy: 'EMAIL' | 'PHONE';
+  } | null;
+  readonly liveCart?: {
+    readonly itemCount: number;
+    readonly estimatedTotal: string;
+    readonly currency: string;
+  } | null;
+  readonly buyerSignal?: {
+    readonly tier: 'VIP' | 'REPEAT' | 'NEW';
+    readonly totalOrders: number;
+    readonly openReturns: number;
+  } | null;
+  readonly previousConversations?: readonly {
+    readonly id: string;
+    readonly status: ConversationStatus;
+    readonly channelKind: ChannelKind;
+    readonly preview: string | null;
+    readonly lastMessageAt: string | null;
+    readonly createdAt: string;
+  }[];
   readonly crmProfile: CustomerCrmProfileDto | null;
   readonly linkedIdentities: readonly CustomerIdentityLinkDto[];
   readonly orders: readonly {

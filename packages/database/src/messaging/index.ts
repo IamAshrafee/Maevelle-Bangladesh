@@ -4,6 +4,7 @@ import { sql, type Kysely } from 'kysely';
 import type {
   ChannelCapabilities,
   ChannelKind,
+  ChatProductCardPayload,
   ConversationDetail,
   ConversationStatus,
   ConversationSummary,
@@ -100,6 +101,8 @@ interface ConversationRow {
   contact_name: string | null;
   contact_username: string | null;
   customer_id: string | null;
+  customer_number: string | null;
+  contact_link_status: 'UNLINKED' | 'LINKED' | 'DISPUTED' | 'UNLINKED_BY_POLICY';
   status: ConversationStatus;
   priority: ConversationSummary['priority'];
   assignee_membership_id: string | null;
@@ -155,6 +158,8 @@ function mapConversation(row: ConversationRow): ConversationDetail {
       displayName: row.contact_name,
       username: row.contact_username,
       customerId: row.customer_id,
+      customerNumber: row.customer_number,
+      linkStatus: row.contact_link_status,
     },
     status: row.status,
     priority: row.priority,
@@ -211,6 +216,7 @@ const conversationSelect = sql.raw(`
     facebook.status facebook_status,facebook.granted_scopes facebook_granted_scopes,facebook.page_tasks facebook_page_tasks,
     instagram.status instagram_status,instagram.granted_scopes instagram_granted_scopes,instagram.page_tasks instagram_page_tasks,
     cc.capability_snapshot, c.contact_id, ct.display_name contact_name, ci.username contact_username, ct.customer_id,
+    cust.customer_number, ct.link_status contact_link_status,
     c.status, c.priority, c.assignee_membership_id, am.display_name assignee_name,
     c.last_message_sequence::text, lm.text_body last_message_text,
     lm.direction last_message_direction, lm.created_at last_message_created_at,
@@ -227,6 +233,7 @@ const conversationSelect = sql.raw(`
   left join messaging.facebook_connection_state facebook on facebook.organization_id=cc.organization_id and facebook.channel_connection_id=cc.id
   left join messaging.instagram_connection_state instagram on instagram.organization_id=cc.organization_id and instagram.channel_connection_id=cc.id
   join messaging.contacts ct on ct.organization_id=c.organization_id and ct.id=c.contact_id
+  left join customers.customers cust on cust.organization_id=ct.organization_id and cust.id=ct.customer_id
   join messaging.contact_identities ci on ci.organization_id=c.organization_id and ci.id=c.contact_identity_id
   left join iam.organization_memberships am on am.organization_id=c.organization_id and am.id=c.assignee_membership_id
   left join messaging.messages lm on lm.organization_id=c.organization_id and lm.id=c.last_message_id
@@ -405,6 +412,7 @@ export async function listConversations(
     scope?: 'mine' | 'unassigned' | 'all';
     status?: ConversationStatus;
     channelKind?: ChannelKind;
+    customerType?: 'CUSTOMER' | 'GUEST';
     priority?: ConversationSummary['priority'];
     assignedMembershipId?: string;
     tagId?: string;
@@ -436,6 +444,7 @@ export async function listConversations(
     scope,
     status: input.status ?? null,
     channelKind: input.channelKind ?? null,
+    customerType: input.customerType ?? null,
     priority: input.priority ?? null,
     assignedMembershipId: input.assignedMembershipId ?? null,
     tagId: input.tagId ?? null,
@@ -459,6 +468,7 @@ export async function listConversations(
       and (c.channel_kind<>'WEBSITE' or c.last_inbound_at is not null)
       and (${input.status ?? null}::text is null or c.status=${input.status ?? null})
       and (${input.channelKind ?? null}::text is null or cc.channel_kind=${input.channelKind ?? null})
+      and (${input.customerType ?? null}::text is null or (${input.customerType ?? null}='CUSTOMER' and ct.customer_id is not null) or (${input.customerType ?? null}='GUEST' and ct.customer_id is null))
       and (${input.priority ?? null}::text is null or c.priority=${input.priority ?? null})
       and (${input.assignedMembershipId ?? null}::uuid is null or c.assignee_membership_id=${input.assignedMembershipId ?? null}::uuid)
       and (${input.tagId ?? null}::uuid is null or exists(select 1 from messaging.conversation_tag_assignments filter_tag where filter_tag.organization_id=c.organization_id and filter_tag.conversation_id=c.id and filter_tag.tag_id=${input.tagId ?? null}::uuid))
@@ -519,6 +529,7 @@ interface MessageRow {
   message_type: MessageView['type'];
   client_message_id: string | null;
   text_body: string | null;
+  structured_payload?: Record<string, unknown> | null;
   delivery_state: MessageView['delivery']['state'];
   failure_code: string | null;
   created_at: Date;
@@ -536,6 +547,16 @@ function mapMessage(row: MessageRow, attachments: MessageView['attachments'] = [
     type: row.message_type,
     clientMessageId: row.client_message_id,
     text: row.text_body,
+    ...(row.structured_payload &&
+    typeof row.structured_payload === 'object' &&
+    'productCard' in row.structured_payload &&
+    row.structured_payload.productCard
+      ? {
+          structuredPayload: {
+            productCard: row.structured_payload.productCard as ChatProductCardPayload,
+          },
+        }
+      : {}),
     attachments,
     delivery: {
       state: row.delivery_state,
@@ -599,7 +620,7 @@ async function loadMessage(
   const result =
     await sql<MessageRow>`select m.id,m.conversation_id,m.sequence::text,m.direction,m.sender_type,
     coalesce(m.sender_membership_id,m.sender_contact_identity_id)::text sender_id,coalesce(mem.display_name,ci.display_name) sender_name,
-    m.message_type,m.client_message_id,m.text_body,m.delivery_state,m.failure_code,m.created_at,m.edited_at,m.retracted_at
+    m.message_type,m.client_message_id,m.text_body,m.structured_payload,m.delivery_state,m.failure_code,m.created_at,m.edited_at,m.retracted_at
     from messaging.messages m left join iam.organization_memberships mem on mem.id=m.sender_membership_id
     left join messaging.contact_identities ci on ci.id=m.sender_contact_identity_id
     where m.organization_id=${organizationId}::uuid and m.id=${messageId}::uuid`.execute(db);
@@ -625,7 +646,7 @@ export async function listMessages(
   const before = decodeCursor<{ sequence: string }>(input.before);
   const result =
     await sql<MessageRow>`select m.id,m.conversation_id,m.sequence::text,m.direction,m.sender_type,coalesce(m.sender_membership_id,m.sender_contact_identity_id)::text sender_id,
-    coalesce(mem.display_name,ci.display_name) sender_name,m.message_type,m.client_message_id,m.text_body,m.delivery_state,m.failure_code,m.created_at,m.edited_at,m.retracted_at
+    coalesce(mem.display_name,ci.display_name) sender_name,m.message_type,m.client_message_id,m.text_body,m.structured_payload,m.delivery_state,m.failure_code,m.created_at,m.edited_at,m.retracted_at
     from messaging.messages m left join iam.organization_memberships mem on mem.id=m.sender_membership_id left join messaging.contact_identities ci on ci.id=m.sender_contact_identity_id
     where m.organization_id=${input.organizationId}::uuid and m.conversation_id=${input.conversationId}::uuid and (${before?.sequence ?? null}::bigint is null or m.sequence<${before?.sequence ?? null}::bigint)
     order by m.sequence desc limit ${limit + 1}`.execute(db);
@@ -693,6 +714,7 @@ export async function prepareOutboundMessage(
     idempotencyKey: string;
     clientMessageId: string;
     text?: string;
+    structuredPayload?: { readonly productCard?: ChatProductCardPayload };
     attachmentIds?: readonly string[];
     replyToMessageId?: string;
     requestId?: string;
@@ -700,7 +722,12 @@ export async function prepareOutboundMessage(
 ): Promise<{ message: MessageView; replayed: boolean }> {
   const text = input.text?.trim() ?? '';
   const attachmentIds = [...new Set(input.attachmentIds ?? [])];
-  if ((!text && !attachmentIds.length) || text.length > 10_000 || attachmentIds.length > 5)
+  const hasProductCard = Boolean(input.structuredPayload?.productCard);
+  if (
+    (!text && !attachmentIds.length && !hasProductCard) ||
+    text.length > 10_000 ||
+    attachmentIds.length > 5
+  )
     throw new MessagingDomainError(
       'VALIDATION_FAILED',
       'A message requires text or up to five attachments; text cannot exceed 10,000 characters.',
@@ -758,6 +785,7 @@ export async function prepareOutboundMessage(
           conversationId: input.conversationId,
           clientMessageId: input.clientMessageId,
           text,
+          productCardId: input.structuredPayload?.productCard?.productId ?? null,
           attachmentIds,
           replyToMessageId: input.replyToMessageId ?? null,
         }),
@@ -877,8 +905,8 @@ export async function prepareOutboundMessage(
       }
       const inserted = await sql<{
         id: string;
-      }>`insert into messaging.messages(organization_id,conversation_id,sequence,direction,sender_type,sender_membership_id,message_type,text_body,client_message_id,reply_to_message_id,delivery_state)
-        values(${input.actor.organizationId},${input.conversationId},${allocation.sequence}::bigint,'OUTBOUND','STAFF',${input.actor.membershipId},${attachmentIds.length ? (text ? 'MIXED' : 'ATTACHMENT') : 'TEXT'},${text || null},${input.clientMessageId},${input.replyToMessageId ?? null},'QUEUED') returning id`.execute(
+      }>`insert into messaging.messages(organization_id,conversation_id,sequence,direction,sender_type,sender_membership_id,message_type,text_body,structured_payload,client_message_id,reply_to_message_id,delivery_state)
+        values(${input.actor.organizationId},${input.conversationId},${allocation.sequence}::bigint,'OUTBOUND','STAFF',${input.actor.membershipId},${attachmentIds.length ? (text ? 'MIXED' : 'ATTACHMENT') : 'TEXT'},${text || (hasProductCard ? input.structuredPayload!.productCard!.title : null)},${JSON.stringify(input.structuredPayload ?? {})}::jsonb,${input.clientMessageId},${input.replyToMessageId ?? null},'QUEUED') returning id`.execute(
         tx,
       );
       const messageId = inserted.rows[0]!.id;
@@ -959,6 +987,7 @@ export async function acceptInboundMessage(
     idempotencyKey: string;
     externalMessageId: string;
     text?: string;
+    structuredPayload?: { readonly productCard?: ChatProductCardPayload };
     attachmentIds?: readonly string[];
     providerAttachments?: readonly {
       kind: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE' | 'STICKER' | 'PROVIDER_SHARE';
@@ -977,8 +1006,9 @@ export async function acceptInboundMessage(
   const occurredAt = input.providerCreatedAt ?? new Date();
   const attachmentIds = [...new Set(input.attachmentIds ?? [])];
   const providerAttachments = input.providerAttachments ?? [];
+  const hasProductCard = Boolean(input.structuredPayload?.productCard);
   if (
-    (!text && !attachmentIds.length && !providerAttachments.length) ||
+    (!text && !attachmentIds.length && !providerAttachments.length && !hasProductCard) ||
     text.length > 10_000 ||
     attachmentIds.length + providerAttachments.length > 5
   )
@@ -1014,6 +1044,7 @@ export async function acceptInboundMessage(
           conversationId: input.conversationId,
           externalMessageId: input.externalMessageId,
           text,
+          productCardId: input.structuredPayload?.productCard?.productId ?? null,
           attachmentIds,
           providerAttachments,
           providerCreatedAt: input.providerCreatedAt?.toISOString() ?? null,
@@ -1112,7 +1143,7 @@ export async function acceptInboundMessage(
         );
       const inserted = await sql<{
         id: string;
-      }>`insert into messaging.messages(organization_id,conversation_id,sequence,direction,sender_type,sender_contact_identity_id,message_type,text_body,provider_message_id,client_message_id,delivery_state,provider_created_at,created_at) values(${input.organizationId},${input.conversationId},${allocation.sequence}::bigint,'INBOUND','CONTACT',${input.contactIdentityId},${attachmentIds.length || providerAttachments.length ? (text ? 'MIXED' : 'ATTACHMENT') : 'TEXT'},${text || null},${input.externalMessageId},${input.externalMessageId},'RECEIVED',${input.providerCreatedAt ?? null},${input.historical ? occurredAt : new Date()}) returning id`.execute(
+      }>`insert into messaging.messages(organization_id,conversation_id,sequence,direction,sender_type,sender_contact_identity_id,message_type,text_body,structured_payload,provider_message_id,client_message_id,delivery_state,provider_created_at,created_at) values(${input.organizationId},${input.conversationId},${allocation.sequence}::bigint,'INBOUND','CONTACT',${input.contactIdentityId},${attachmentIds.length || providerAttachments.length ? (text ? 'MIXED' : 'ATTACHMENT') : 'TEXT'},${text || (hasProductCard ? input.structuredPayload!.productCard!.title : null)},${JSON.stringify(input.structuredPayload ?? {})}::jsonb,${input.externalMessageId},${input.externalMessageId},'RECEIVED',${input.providerCreatedAt ?? null},${input.historical ? occurredAt : new Date()}) returning id`.execute(
         tx,
       );
       const messageId = inserted.rows[0]!.id;
@@ -1673,3 +1704,4 @@ export * from './customer-context.js';
 export * from './reporting.js';
 export * from './facebook.js';
 export * from './instagram.js';
+export * from './unread-reply-email.js';

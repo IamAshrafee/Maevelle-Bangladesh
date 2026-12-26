@@ -191,6 +191,8 @@ export const migrations = {
   '3257_manual_mfs_accounts_and_solo_ops': manualMfsAccountsAndSoloOps,
   '3258_dynamic_checkout_payment_methods': dynamicCheckoutPaymentMethods,
   '3259_checkout_guest_email': checkoutGuestEmail,
+  '3260_messaging_csat_and_nudges': messagingCsatAndNudges,
+  '3261_chat_rate_limits': chatRateLimits,
 } satisfies Record<string, Migration>;
 
 export const migrationProvider: MigrationProvider = {
@@ -218,6 +220,8 @@ import * as reviewInvitationDelivery from './3256_review_invitation_delivery.js'
 import * as manualMfsAccountsAndSoloOps from './3257_manual_mfs_accounts_and_solo_ops.js';
 import * as dynamicCheckoutPaymentMethods from './3258_dynamic_checkout_payment_methods.js';
 import * as checkoutGuestEmail from './3259_checkout_guest_email.js';
+import * as messagingCsatAndNudges from './3260_messaging_csat_and_nudges.js';
+import * as chatRateLimits from './3261_chat_rate_limits.js';
 import * as shopperProfileSecurity from './3250_shopper_profile_security.js';
 import * as pendingFinanceCommands from './3246_pending_finance_commands.js';
 import * as financialEvidence from './3245_financial_evidence.js';

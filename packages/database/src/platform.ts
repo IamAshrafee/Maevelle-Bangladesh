@@ -2,6 +2,7 @@ import { sql, type Kysely } from 'kysely';
 import { hashToken } from '@maevelle/security';
 
 import type { DatabaseSchema } from './index.js';
+export { consumeRateLimit, purgeExpiredRateLimitBuckets, type RateLimitResult } from './rate-limit.js';
 
 export type OperationalControlKey =
   | 'checkout_enabled'
