@@ -58,4 +58,16 @@ describe('invitation email adapter', () => {
       recipient: request.recipient,
     });
   });
+
+  it('renders a Maevelle HTML shell instead of a <pre> wrapper when html is omitted', async () => {
+    const send = vi.fn().mockResolvedValue({ status: 'SENT', providerReference: 'sent-id' });
+    await createInvitationEmailAdapter({
+      name: 'resend',
+      effectiveRecipient: (recipient) => recipient,
+      send,
+    }).send(request);
+    const html = send.mock.calls[0]![0].html as string;
+    expect(html.startsWith('<!DOCTYPE html>')).toBe(true);
+    expect(html).not.toContain('<pre');
+  });
 });

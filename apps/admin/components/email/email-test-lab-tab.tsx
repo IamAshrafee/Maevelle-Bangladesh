@@ -358,6 +358,9 @@ export function EmailTestLabTab({
               recipient={testRecipient || previewData.intendedRecipient}
               isSampleFixture={previewData.isSampleFixture}
               fixtureName={previewData.fixtureKey}
+              templateKey={previewData.templateKey}
+              templateVersion={previewData.templateVersion}
+              qa={previewData.qa}
               showBanner={true}
             />
           ) : (

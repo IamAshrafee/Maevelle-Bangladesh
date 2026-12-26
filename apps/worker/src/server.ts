@@ -9,6 +9,7 @@ import { createMockSmsProvider } from '@maevelle/database/notifications';
 
 import { createWorker, type WorkerRuntime } from './worker.js';
 import { createResendEmailProvider } from './resend-email-provider.js';
+import { createEmailRateLimiter } from './email-rate-limiter.js';
 
 export async function startWorker(config: RuntimeConfig = loadConfig()): Promise<WorkerRuntime> {
   const logger = createLogger({ component: 'worker', level: config.logLevel });
@@ -17,6 +18,13 @@ export async function startWorker(config: RuntimeConfig = loadConfig()): Promise
     maxConnections: config.databasePoolMax,
     onConnectionError: (code) => logger.error({ code }, 'Database connection lost'),
   });
+  const emailRateLimiter =
+    config.emailProvider === 'resend' && config.resendApiKey
+      ? createEmailRateLimiter({ maxPerSecond: config.emailResendMaxRequestsPerSecond })
+      : undefined;
+  const emailUnsubscribeBaseUrl =
+    config.emailUnsubscribeBaseUrl ??
+    (new URL(config.authBaseUrl).protocol === 'https:' ? new URL(config.authBaseUrl).origin : undefined);
   const worker = createWorker({
     database,
     heartbeatIntervalMs: config.workerHeartbeatIntervalMs,
@@ -62,6 +70,7 @@ export async function startWorker(config: RuntimeConfig = loadConfig()): Promise
             fromName: config.emailFromName,
             fromAddress: config.emailFromAddress,
             replyTo: config.emailReplyTo,
+            ...(emailRateLimiter ? { rateLimiter: emailRateLimiter } : {}),
             ...(config.emailTestRecipientOverride
               ? { testRecipientOverride: config.emailTestRecipientOverride }
               : {}),
@@ -69,6 +78,9 @@ export async function startWorker(config: RuntimeConfig = loadConfig()): Promise
         }
       : {}),
     emailStorefrontBaseUrl: config.storefrontBaseUrl,
+    ...(emailUnsubscribeBaseUrl ? { emailUnsubscribeBaseUrl } : {}),
+    emailUnsubscribeSecret: config.emailUnsubscribeSecret ?? config.betterAuthSecret,
+    onClose: () => emailRateLimiter?.dispose(),
     emailSupportAddress: config.emailReplyTo,
     emailSenderFrom: `${config.emailFromName} <${config.emailFromAddress}>`,
     emailSenderDefaults: { fromName: config.emailFromName, fromAddress: config.emailFromAddress, replyTo: config.emailReplyTo },

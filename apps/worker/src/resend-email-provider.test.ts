@@ -68,4 +68,62 @@ describe('Resend email provider', () => {
       { idempotencyKey: 'notification:test' },
     );
   });
+
+  it('forwards RFC 8058 headers, custom category tags, and Retry-After on 429', async () => {
+    send.mockClear();
+    send.mockResolvedValueOnce({
+      data: null,
+      error: { name: 'rate_limit_exceeded', message: 'Too many requests' },
+      headers: { 'retry-after': '7' },
+    });
+    const deferred: number[] = [];
+    const adapter = createResendEmailProvider({
+      apiKey: 'test-key',
+      fromName: 'Maevelle',
+      fromAddress: 'orders@example.test',
+      replyTo: 'support@example.test',
+      rateLimiter: {
+        maxPerSecond: 2,
+        minIntervalMs: 500,
+        async acquire() {},
+        deferUntilRetryAfter(seconds) {
+          deferred.push(seconds);
+        },
+        dispose() {},
+      },
+    });
+    const result = await adapter.send({
+      notificationId: 'review-1',
+      recipient: 'customer@example.test',
+      subject: 'Review',
+      html: '<p>Hi</p>',
+      text: 'Hi',
+      idempotencyKey: 'review-idem-1',
+      category: 'review',
+      headers: {
+        'List-Unsubscribe': '<https://api.example.test/public/email/unsubscribe?token=abc>',
+        'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+      },
+    });
+    expect(result).toMatchObject({
+      status: 'FAILED',
+      retryable: true,
+      errorCode: 'RESEND_RATE_LIMIT_EXCEEDED',
+      retryAfterSeconds: 7,
+    });
+    expect(deferred).toEqual([7]);
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headers: {
+          'List-Unsubscribe': '<https://api.example.test/public/email/unsubscribe?token=abc>',
+          'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+        },
+        tags: [
+          { name: 'notification_id', value: 'review-1' },
+          { name: 'category', value: 'review' },
+        ],
+      }),
+      { idempotencyKey: 'review-idem-1' },
+    );
+  });
 });

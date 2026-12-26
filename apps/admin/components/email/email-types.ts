@@ -10,6 +10,8 @@ import type {
   EmailDiagnosticsDto,
   OrderEmailEligibilityDto,
   OrderEmailEventEligibilityDto,
+  EmailPreviewQa,
+  EmailPreviewQaWarning,
 } from '@maevelle/contracts';
 import { apiRequest } from '@/lib/api';
 
@@ -25,6 +27,8 @@ export type {
   EmailDiagnosticsDto,
   OrderEmailEligibilityDto,
   OrderEmailEventEligibilityDto,
+  EmailPreviewQa,
+  EmailPreviewQaWarning,
 };
 
 export type EmailTabKey =
@@ -60,6 +64,7 @@ export interface EmailPreviewResponse {
   readonly isSampleFixture: boolean;
   readonly fixtureKey?: string;
   readonly availableFixtures?: readonly SampleFixtureOption[];
+  readonly qa?: EmailPreviewQa;
 }
 
 export const templateKeyToEventMap: Record<string, string> = {

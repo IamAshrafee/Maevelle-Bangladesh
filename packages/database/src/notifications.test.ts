@@ -607,7 +607,7 @@ describe('notifications and integrations', () => {
     const data = await fixture('preview-test');
     const options = {
       storefrontBaseUrl: 'https://shop.maevelle.local',
-      supportEmail: 'maevelleBangladesh@gmail.com',
+      supportEmail: 'support@example.test',
     };
 
     // 1. Preview with sample fixture (no orderId)
@@ -658,7 +658,7 @@ describe('notifications and integrations', () => {
     const actorId = user.rows[0]!.id;
     const options = {
       storefrontBaseUrl: 'https://shop.maevelle.local',
-      supportEmail: 'maevelleBangladesh@gmail.com',
+      supportEmail: 'support@example.test',
     };
 
     // 1. Manual send
@@ -803,7 +803,7 @@ describe('notifications and integrations', () => {
     const data = await fixture('preview');
     const options = {
       storefrontBaseUrl: 'http://localhost:3000',
-      supportEmail: 'maevelleBangladesh@gmail.com',
+      supportEmail: 'support@example.test',
       senderFrom: 'Maevelle <orders@maevelle.com>',
     };
 
@@ -853,7 +853,7 @@ describe('notifications and integrations', () => {
     const data = await fixture('test-send');
     const options = {
       storefrontBaseUrl: 'http://localhost:3000',
-      supportEmail: 'maevelleBangladesh@gmail.com',
+      supportEmail: 'support@example.test',
       senderFrom: 'Maevelle <orders@maevelle.com>',
     };
     const testRecipient = 'qa-dev@example.test';

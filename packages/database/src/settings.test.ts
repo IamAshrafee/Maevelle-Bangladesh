@@ -94,7 +94,7 @@ describe('Typed Module Setting Resolution & Precedence', () => {
     expect(settings.provider).toBe('local');
     expect(settings.fromName).toBe('Maevelle');
     expect(settings.fromAddress).toBe('orders@example.invalid');
-    expect(settings.replyTo).toBe('maevellebangladesh@gmail.com');
+    expect(settings.replyTo).toBe('support@example.invalid');
     expect(settings.testRecipientOverride).toBeNull();
     expect(readiness.status).toBe('disabled');
   });

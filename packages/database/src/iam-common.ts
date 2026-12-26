@@ -215,7 +215,13 @@ export async function enqueueMemberSecurityNotification(
   },
 ): Promise<void> {
   const version = await securityEmailVersion(db, input.organizationId, 'staff-security-notice');
-  const email = renderStaffSecurityNotice(input.subject, input.body, version.copy);
+  const orgRow = await sql<{ display_name: string }>`
+    select display_name from platform.organizations where id = ${input.organizationId}::uuid
+  `.execute(db);
+  const email = renderStaffSecurityNotice(input.subject, input.body, version.copy, {
+    organizationName: orgRow.rows[0]?.display_name ?? null,
+    occurredAt: new Date(),
+  });
   await sql`
     insert into notifications.notifications (
       organization_id, notification_type, recipient_type, membership_id, channel,

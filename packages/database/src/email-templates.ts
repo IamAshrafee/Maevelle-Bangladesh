@@ -1,3 +1,33 @@
+import {
+  emailAddressCard,
+  emailButtonRow,
+  emailCallout,
+  emailDivider,
+  emailEyebrow,
+  emailHeading,
+  emailMetaGrid,
+  emailOrderItems,
+  emailParagraph,
+  emailSpacer,
+  emailStack,
+  emailTotalsTable,
+  formatEmailDateTime,
+  formatEmailMoney,
+  renderEmailDocument,
+  renderEmailText,
+  sanitizeEmailUrl,
+  stripUnsafeControlChars,
+  textButton,
+  textCallout,
+  textKeyValue,
+  textLineItemList,
+  textSection,
+  textTotals,
+  type EmailMetaEntry,
+  type EmailSemanticTone,
+  type PlainTextTotalLine,
+} from './email-ui/index.js';
+
 export type TransactionalEmailTemplateKey =
   | 'order-received'
   | 'order-confirmed'
@@ -7,21 +37,40 @@ export type TransactionalEmailTemplateKey =
   | 'order-cancelled'
   | 'refund-completed';
 
+export interface TransactionalEmailItem {
+  readonly title: string;
+  readonly variant?: string | null;
+  readonly quantity: string;
+  readonly amount: string;
+  readonly unitPrice?: string | null;
+  readonly imageUrl?: string | null;
+}
+
 export interface TransactionalEmailModel {
   readonly customerName: string;
   readonly orderNumber: string;
   readonly currencyCode: string;
   readonly totalAmount: string;
-  readonly deliveryAddress?: string;
+  readonly subtotalAmount?: string | null;
+  readonly discountAmount?: string | null;
+  readonly deliveryAmount?: string | null;
+  readonly taxAmount?: string | null;
+  readonly orderDate?: string | Date | null;
+  readonly paymentMethod?: string | null;
+  readonly paymentStatusLabel?: string | null;
+  readonly deliveryAddress?: string | null;
+  readonly deliveryRecipientName?: string | null;
+  readonly deliveryPhone?: string | null;
+  readonly courierName?: string | null;
+  readonly trackingNumber?: string | null;
+  readonly courierTrackingUrl?: string | null;
+  readonly refundNumber?: string | null;
+  readonly refundAmount?: string | null;
   readonly trackingUrl: string;
   readonly supportEmail: string;
+  readonly storefrontUrl?: string | null;
   readonly environmentLabel?: string;
-  readonly items?: readonly {
-    readonly title: string;
-    readonly variant?: string;
-    readonly quantity: string;
-    readonly amount: string;
-  }[];
+  readonly items?: readonly TransactionalEmailItem[];
 }
 
 export interface RenderedTransactionalEmail {
@@ -42,38 +91,35 @@ export interface TransactionalEmailCopy {
 
 const version = 1;
 
-const copy: Record<
-  TransactionalEmailTemplateKey,
-  TransactionalEmailCopy
-> = {
+const copy: Record<TransactionalEmailTemplateKey, TransactionalEmailCopy> = {
   'order-received': {
     subject: 'We received order {{orderNumber}}',
     heading: 'Thank you for your order',
-    message: 'We have received your order and will let you know when it is confirmed.',
+    message: 'We have received your order and will let you know as soon as it is confirmed.',
     cta: 'Track order',
   },
   'order-confirmed': {
     subject: 'Order {{orderNumber}} is confirmed',
     heading: 'Your order is confirmed',
-    message: 'We are preparing your order for delivery.',
+    message: 'We are carefully preparing your Maevelle order for delivery.',
     cta: 'View order status',
   },
   'payment-confirmed': {
     subject: 'Payment confirmed for order {{orderNumber}}',
     heading: 'Your payment is confirmed',
-    message: 'We have recorded your payment successfully.',
+    message: 'We have recorded your payment successfully and moved your order forward.',
     cta: 'View order status',
   },
   'order-shipped': {
     subject: 'Order {{orderNumber}} is on the way',
-    heading: 'Your order has been handed to delivery',
-    message: 'Your parcel is moving through the delivery network.',
+    heading: 'Your order is on its way',
+    message: 'Your parcel has been handed to our delivery partner and is moving through the network.',
     cta: 'Track delivery',
   },
   'order-delivered': {
     subject: 'Order {{orderNumber}} was delivered',
     heading: 'Your order has been delivered',
-    message: 'We hope you love your Maevelle order.',
+    message: 'We hope you love your Maevelle pieces. Thank you for shopping with us.',
     cta: 'View order',
   },
   'order-cancelled': {
@@ -90,33 +136,118 @@ const copy: Record<
   },
 };
 
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
+interface StageMeta {
+  readonly eyebrow: string;
+  readonly badgeLabel: string;
+  readonly badgeTone: EmailSemanticTone;
+  readonly preheader: (orderNumber: string, total: string, model: TransactionalEmailModel) => string;
+  readonly callout?: (model: TransactionalEmailModel) => { tone: EmailSemanticTone; title: string; body: string } | undefined;
+}
+
+const stageMeta: Record<TransactionalEmailTemplateKey, StageMeta> = {
+  'order-received': {
+    eyebrow: 'Order received',
+    badgeLabel: 'Received',
+    badgeTone: 'info',
+    preheader: (orderNumber, total) => `We received order ${orderNumber} (${total}). We will confirm it shortly.`,
+  },
+  'order-confirmed': {
+    eyebrow: 'Order confirmed',
+    badgeLabel: 'Confirmed',
+    badgeTone: 'success',
+    preheader: (orderNumber, total) => `Order ${orderNumber} (${total}) is confirmed and being prepared for dispatch.`,
+  },
+  'payment-confirmed': {
+    eyebrow: 'Payment confirmed',
+    badgeLabel: 'Paid',
+    badgeTone: 'success',
+    preheader: (orderNumber, total) => `Payment of ${total} for order ${orderNumber} has been verified.`,
+  },
+  'order-shipped': {
+    eyebrow: 'Shipped',
+    badgeLabel: 'In transit',
+    badgeTone: 'brand',
+    preheader: (orderNumber, _total, model) =>
+      model.courierName
+        ? `Order ${orderNumber} is on the way with ${model.courierName}.`
+        : `Order ${orderNumber} has been handed over for delivery.`,
+  },
+  'order-delivered': {
+    eyebrow: 'Delivered',
+    badgeLabel: 'Delivered',
+    badgeTone: 'success',
+    preheader: (orderNumber) => `Order ${orderNumber} has been delivered. We hope you love your pieces.`,
+  },
+  'order-cancelled': {
+    eyebrow: 'Order cancelled',
+    badgeLabel: 'Cancelled',
+    badgeTone: 'neutral',
+    preheader: (orderNumber) => `Order ${orderNumber} has been cancelled. Any eligible refund is processed separately.`,
+    callout: () => ({
+      tone: 'warning',
+      title: 'About refunds',
+      body: 'If you already submitted a payment for this order, our team handles the refund separately and will notify you once it is complete.',
+    }),
+  },
+  'refund-completed': {
+    eyebrow: 'Refund completed',
+    badgeLabel: 'Refunded',
+    badgeTone: 'info',
+    preheader: (orderNumber, total, model) =>
+      model.refundAmount
+        ? `Your refund of ${formatEmailMoney(model.refundAmount, { currencyCode: model.currencyCode })} for order ${orderNumber} is complete.`
+        : `Your refund for order ${orderNumber} (${total}) is complete.`,
+    callout: (model) =>
+      model.refundAmount
+        ? {
+            tone: 'success',
+            title: model.refundNumber ? `Refund ${model.refundNumber}` : 'Refund settled',
+            body: `Amount refunded: ${formatEmailMoney(model.refundAmount, { currencyCode: model.currencyCode })}. Depending on your bank or mobile wallet, it may take a short time to reflect on your statement.`,
+          }
+        : undefined,
+  },
+};
+
+function formatPaymentMethod(raw: string | null | undefined): string | null {
+  if (!raw?.trim()) return null;
+  switch (raw.trim().toUpperCase()) {
+    case 'COD':
+      return 'Cash on Delivery';
+    case 'BKASH_MANUAL':
+      return 'bKash';
+    case 'NAGAD_MANUAL':
+      return 'Nagad';
+    default:
+      return raw.trim().replaceAll('_', ' ');
+  }
 }
 
 function subject(template: string, orderNumber: string): string {
   return `Maevelle: ${template.replaceAll('{{orderNumber}}', orderNumber)}`;
 }
 
-export function getTransactionalEmailCopy(templateKey: TransactionalEmailTemplateKey): TransactionalEmailCopy {
+export function getTransactionalEmailCopy(
+  templateKey: TransactionalEmailTemplateKey,
+): TransactionalEmailCopy {
   return { ...copy[templateKey] };
 }
 
 export function validateTransactionalEmailCopy(value: TransactionalEmailCopy): void {
-  for (const [field, maxLength] of [['subject', 180], ['heading', 160], ['message', 2000], ['cta', 80]] as const) {
+  for (const [field, maxLength] of [
+    ['subject', 180],
+    ['heading', 160],
+    ['message', 2000],
+    ['cta', 80],
+  ] as const) {
     const text = value[field];
     if (typeof text !== 'string' || !text.trim() || text.length > maxLength)
       throw new Error(`${field} must contain between 1 and ${maxLength} characters.`);
-    if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text))
+    if (stripUnsafeControlChars(text) !== text)
       throw new Error(`${field} contains an unsupported control character.`);
     if (/[\r\n]/.test(text) && field !== 'message')
       throw new Error(`${field} must be a single line.`);
-    const withoutAllowedVariables = field === 'subject' ? text.replaceAll('{{orderNumber}}', '') : text;
+    const withoutAllowedVariables =
+      field === 'subject' ? text.replaceAll('{{orderNumber}}', '') : text;
     if (/[{}]/.test(withoutAllowedVariables))
       throw new Error(`${field} contains an unsupported variable.`);
   }
@@ -131,7 +262,9 @@ export function listTransactionalEmailTemplates() {
   }));
 }
 
-export function isTransactionalEmailTemplateKey(value: string): value is TransactionalEmailTemplateKey {
+export function isTransactionalEmailTemplateKey(
+  value: string,
+): value is TransactionalEmailTemplateKey {
   return Object.hasOwn(copy, value);
 }
 
@@ -142,46 +275,218 @@ export function renderTransactionalEmail(
 ): RenderedTransactionalEmail {
   const template = published?.copy ?? copy[templateKey];
   if (published) validateTransactionalEmailCopy(template);
-  const safeName = escapeHtml(model.customerName || 'Customer');
-  const safeOrder = escapeHtml(model.orderNumber);
-  const safeTotal = escapeHtml(`${model.currencyCode} ${model.totalAmount}`);
-  const safeTrackingUrl = escapeHtml(model.trackingUrl);
-  const safeSupport = escapeHtml(model.supportEmail);
-  const environmentBanner = model.environmentLabel
-    ? `<tr><td style="padding:10px 24px;background:#fff3cd;color:#664d03;font:600 13px Arial,sans-serif">${escapeHtml(model.environmentLabel)} EMAIL · Intended for testing only</td></tr>`
-    : '';
-  const itemRows = (model.items ?? [])
-    .map(
-      (item) => `<tr><td style="padding:10px 0;border-bottom:1px solid #eee"><strong>${escapeHtml(item.title)}</strong>${item.variant ? `<br><span style="color:#666">${escapeHtml(item.variant)}</span>` : ''}</td><td style="padding:10px 0;border-bottom:1px solid #eee;text-align:center">${escapeHtml(item.quantity)}</td><td style="padding:10px 0;border-bottom:1px solid #eee;text-align:right">${escapeHtml(`${model.currencyCode} ${item.amount}`)}</td></tr>`,
-    )
-    .join('');
-  const address = model.deliveryAddress
-    ? `<p style="margin:20px 0 0;color:#444"><strong>Delivery address</strong><br>${escapeHtml(model.deliveryAddress)}</p>`
-    : '';
-  const html = `<!DOCTYPE html><html><body style="margin:0;background:#f6f3ee;color:#25211d"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:24px 12px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;background:#fff;border:1px solid #e8e1d8;border-radius:12px;overflow:hidden">${environmentBanner}<tr><td style="padding:28px 32px 12px;font:700 22px Georgia,serif;color:#6d1f36">Maevelle</td></tr><tr><td style="padding:8px 32px 32px;font:16px/1.55 Arial,sans-serif"><p>Hello ${safeName},</p><h1 style="font:700 28px/1.2 Georgia,serif;margin:18px 0">${escapeHtml(template.heading)}</h1><p>${escapeHtml(template.message).replace(/\r\n|\r|\n/g, '<br>')}</p><table role="presentation" width="100%" style="margin:24px 0;border-collapse:collapse"><tr><td><strong>Order</strong><br>${safeOrder}</td><td style="text-align:right"><strong>Total</strong><br>${safeTotal}</td></tr>${itemRows ? `<tr><td colspan="2"><table role="presentation" width="100%" style="margin-top:16px;border-collapse:collapse">${itemRows}</table></td></tr>` : ''}</table>${address}<p style="margin:28px 0"><a href="${safeTrackingUrl}" style="display:inline-block;background:#6d1f36;color:#fff;text-decoration:none;padding:13px 20px;border-radius:8px;font-weight:700">${escapeHtml(template.cta)}</a></p><p style="color:#555">Need help with your order? Reply to this email or contact <a href="mailto:${safeSupport}">${safeSupport}</a>.</p></td></tr><tr><td style="padding:20px 32px;background:#f8f5f1;color:#706860;font:13px/1.5 Arial,sans-serif">This is a transactional message about order ${safeOrder}.</td></tr></table></td></tr></table></body></html>`;
-  const itemText = (model.items ?? [])
-    .map((item) => `- ${item.title}${item.variant ? ` (${item.variant})` : ''} × ${item.quantity}: ${model.currencyCode} ${item.amount}`)
-    .join('\n');
-  const text = [
-    model.environmentLabel ? `${model.environmentLabel} EMAIL - Intended for testing only` : '',
-    'Maevelle',
-    `Hello ${model.customerName || 'Customer'},`,
-    template.heading,
-    template.message,
-    `Order: ${model.orderNumber}`,
-    `Total: ${model.currencyCode} ${model.totalAmount}`,
-    itemText,
-    model.deliveryAddress ? `Delivery address: ${model.deliveryAddress}` : '',
-    `${template.cta}: ${model.trackingUrl}`,
-    `Need help? Reply to this email or contact ${model.supportEmail}.`,
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+
+  const stage = stageMeta[templateKey];
+  const customerName = model.customerName.trim() || 'Customer';
+  const formattedTotal = formatEmailMoney(model.totalAmount, { currencyCode: model.currencyCode });
+  const renderedSubject = subject(template.subject, model.orderNumber);
+  const paymentMethodLabel = formatPaymentMethod(model.paymentMethod);
+  const formattedOrderDate = model.orderDate
+    ? formatEmailDateTime(model.orderDate, { style: 'datetime' })
+    : null;
+  const effectivePaymentBadge =
+    templateKey === 'payment-confirmed'
+      ? { label: 'Paid', tone: 'success' as const }
+      : templateKey === 'refund-completed'
+        ? { label: 'Refunded', tone: 'info' as const }
+        : model.paymentStatusLabel?.trim()
+          ? { label: model.paymentStatusLabel.trim(), tone: 'neutral' as const }
+          : undefined;
+
+  const metaEntries: EmailMetaEntry[] = [
+    {
+      label: 'Order number',
+      value: model.orderNumber,
+      monospace: true,
+      badge: { label: stage.badgeLabel, tone: stage.badgeTone },
+    },
+    ...(formattedOrderDate
+      ? [{ label: 'Placed on', value: formattedOrderDate }]
+      : [{ label: 'Order total', value: formattedTotal }]),
+  ];
+  if (paymentMethodLabel) {
+    metaEntries.push({
+      label: 'Payment method',
+      value: paymentMethodLabel,
+      ...(effectivePaymentBadge && !formattedOrderDate ? { badge: effectivePaymentBadge } : {}),
+    });
+  }
+  if (model.courierName?.trim() || model.trackingNumber?.trim()) {
+    metaEntries.push({
+      label: 'Delivery partner',
+      value: [model.courierName?.trim(), model.trackingNumber?.trim()].filter(Boolean).join(' · '),
+      monospace: Boolean(model.trackingNumber?.trim() && !model.courierName?.trim()),
+    });
+  }
+  if (templateKey === 'refund-completed' && model.refundNumber?.trim()) {
+    metaEntries.push({
+      label: 'Refund reference',
+      value: model.refundNumber.trim(),
+      monospace: true,
+    });
+  }
+
+  const stageCallout = stage.callout?.(model);
+  const safeCourierUrl = sanitizeEmailUrl(model.courierTrackingUrl);
+  const ctaButtons = [
+    { label: template.cta, href: model.trackingUrl, variant: 'primary' as const },
+    ...(templateKey === 'order-shipped' && safeCourierUrl
+      ? [{ label: 'Courier tracking', href: safeCourierUrl, variant: 'outline' as const }]
+      : []),
+  ];
+
+  const hasFinancialBreakdown =
+    model.subtotalAmount != null ||
+    model.deliveryAmount != null ||
+    model.discountAmount != null ||
+    model.taxAmount != null;
+
+  const items = model.items ?? [];
+  const body = emailStack([
+    emailEyebrow(stage.eyebrow),
+    emailHeading(template.heading),
+    emailParagraph(`Hello ${customerName},`, { marginBottomPx: 10 }),
+    emailParagraph(template.message, { tone: 'muted', marginBottomPx: 20 }),
+    stageCallout
+      ? emailStack([
+          emailCallout({
+            tone: stageCallout.tone,
+            title: stageCallout.title,
+            body: stageCallout.body,
+          }),
+          emailSpacer(20),
+        ])
+      : null,
+    emailMetaGrid(metaEntries),
+    items.length > 0
+      ? emailStack([
+          emailDivider({ marginY: 22 }),
+          emailOrderItems(items, {
+            sectionTitle: items.length === 1 ? 'Item in your order' : 'Items in your order',
+            currencyCode: model.currencyCode,
+          }),
+        ])
+      : emailSpacer(18),
+    hasFinancialBreakdown || items.length > 0
+      ? emailStack([
+          emailSpacer(items.length > 0 ? 12 : 0),
+          emailTotalsTable({
+            currencyCode: model.currencyCode,
+            ...(model.subtotalAmount != null ? { subtotal: model.subtotalAmount } : {}),
+            ...(model.deliveryAmount != null ? { shipping: model.deliveryAmount } : {}),
+            ...(model.discountAmount != null ? { discount: model.discountAmount } : {}),
+            ...(model.taxAmount != null ? { tax: model.taxAmount } : {}),
+            total: model.totalAmount,
+            ...(paymentMethodLabel ? { paymentMethod: paymentMethodLabel } : {}),
+            ...(effectivePaymentBadge ? { paymentStatusBadge: effectivePaymentBadge } : {}),
+          }),
+        ])
+      : null,
+    model.deliveryAddress?.trim()
+      ? emailStack([
+          emailSpacer(20),
+          emailAddressCard({
+            title: 'Delivery address',
+            ...(model.deliveryRecipientName?.trim()
+              ? { recipientName: model.deliveryRecipientName }
+              : {}),
+            address: model.deliveryAddress,
+            ...(model.deliveryPhone?.trim() ? { phone: model.deliveryPhone } : {}),
+          }),
+        ])
+      : null,
+    emailButtonRow(ctaButtons, { marginY: 26 }),
+  ]);
+
+  const textTotalsLines: PlainTextTotalLine[] = [];
+  if (model.subtotalAmount != null) {
+    textTotalsLines.push({
+      label: 'Subtotal',
+      amount: model.subtotalAmount,
+      currencyCode: model.currencyCode,
+    });
+  }
+  if (model.deliveryAmount != null) {
+    textTotalsLines.push({
+      label: 'Delivery fee',
+      amount: model.deliveryAmount,
+      currencyCode: model.currencyCode,
+    });
+  }
+  if (model.discountAmount != null && Number(model.discountAmount) !== 0) {
+    textTotalsLines.push({
+      label: 'Discount',
+      amount: model.discountAmount,
+      currencyCode: model.currencyCode,
+      negate: true,
+    });
+  }
+  if (model.taxAmount != null && Number(model.taxAmount) !== 0) {
+    textTotalsLines.push({
+      label: 'Tax',
+      amount: model.taxAmount,
+      currencyCode: model.currencyCode,
+    });
+  }
+  textTotalsLines.push({
+    label: 'Total',
+    amount: model.totalAmount,
+    currencyCode: model.currencyCode,
+    emphasis: 'total',
+  });
+
+  const text = renderEmailText({
+    ...(model.environmentLabel ? { environmentLabel: model.environmentLabel } : {}),
+    eyebrow: stage.eyebrow,
+    body: [
+      `Hello ${customerName},`,
+      template.heading,
+      template.message,
+      stageCallout ? textCallout(stageCallout.title, stageCallout.body) : null,
+      textKeyValue([
+        { label: 'Order', value: model.orderNumber },
+        { label: 'Placed on', value: formattedOrderDate },
+        { label: 'Payment', value: paymentMethodLabel },
+        { label: 'Courier', value: model.courierName },
+        { label: 'Tracking number', value: model.trackingNumber },
+        { label: 'Refund reference', value: model.refundNumber },
+      ]),
+      items.length > 0 ? textSection('Items', [textLineItemList(items, model.currencyCode)]) : null,
+      textTotals(textTotalsLines),
+      model.deliveryAddress?.trim()
+        ? textSection('Delivery address', [
+            model.deliveryRecipientName,
+            model.deliveryAddress,
+            model.deliveryPhone,
+          ])
+        : null,
+      textButton(template.cta, model.trackingUrl),
+      templateKey === 'order-shipped' && safeCourierUrl
+        ? textButton('Courier tracking', safeCourierUrl)
+        : null,
+    ],
+    footerNote: `This is a transactional message about order ${model.orderNumber}.`,
+    supportEmail: model.supportEmail,
+    ...(model.storefrontUrl ? { storefrontUrl: model.storefrontUrl } : {}),
+  });
+
+  const doc = renderEmailDocument({
+    title: renderedSubject,
+    preheader: stage.preheader(model.orderNumber, formattedTotal, model),
+    headerTag: stage.eyebrow,
+    ...(model.environmentLabel ? { environmentLabel: model.environmentLabel } : {}),
+    body,
+    text,
+    footerNote: `This is a transactional message about order ${model.orderNumber}.`,
+    supportEmail: model.supportEmail,
+    ...(model.storefrontUrl ? { storefrontUrl: model.storefrontUrl } : {}),
+  });
+
   return {
     templateKey,
     templateVersion: published?.version ?? version,
-    subject: subject(template.subject, model.orderNumber),
-    html,
-    text,
+    subject: renderedSubject,
+    html: doc.html,
+    text: doc.text,
   };
 }

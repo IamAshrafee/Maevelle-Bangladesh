@@ -284,6 +284,9 @@ export function EmailTemplateEditor({
                     subject={preview.subject}
                     html={preview.html}
                     text={preview.text}
+                    templateKey={preview.templateKey}
+                    templateVersion={preview.templateVersion}
+                    qa={preview.qa}
                     isSampleFixture
                   />
                 )}

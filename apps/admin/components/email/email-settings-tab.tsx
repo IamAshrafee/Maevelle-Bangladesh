@@ -68,7 +68,7 @@ export function EmailSettingsTab({
     provider: 'local',
     fromName: 'Maevelle',
     fromAddress: 'orders@example.invalid',
-    replyTo: 'maevelleBangladesh@gmail.com',
+    replyTo: '',
     testRecipientOverride: '',
     allowedTestRecipients: [],
   });
@@ -115,7 +115,7 @@ export function EmailSettingsTab({
           provider: (res.settings.provider as 'local' | 'resend') ?? 'local',
           fromName: res.settings.fromName ?? 'Maevelle',
           fromAddress: res.settings.fromAddress ?? 'orders@example.invalid',
-          replyTo: res.settings.replyTo ?? 'maevelleBangladesh@gmail.com',
+          replyTo: res.settings.replyTo ?? '',
           testRecipientOverride: res.settings.testRecipientOverride ?? '',
           allowedTestRecipients: [...(res.settings.allowedTestRecipients ?? [])],
         });
@@ -631,7 +631,7 @@ export function EmailSettingsTab({
                   value={form.replyTo}
                   onChange={(e) => setForm((prev) => ({ ...prev, replyTo: e.target.value }))}
                   className="text-xs h-9 font-mono max-w-md"
-                  placeholder="maevelleBangladesh@gmail.com"
+                  placeholder="support@maevelle.bd"
                 />
               </SettingField>
             </div>

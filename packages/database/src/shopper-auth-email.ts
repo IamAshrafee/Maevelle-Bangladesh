@@ -1,5 +1,23 @@
 import { sql, type Kysely } from 'kysely';
 import { encryptSecret, hmacSha256, type EncryptionKey } from '@maevelle/security';
+import {
+  emailButton,
+  emailCallout,
+  emailEyebrow,
+  emailFallbackUrl,
+  emailHeading,
+  emailInlineLink,
+  emailParagraph,
+  emailSpacer,
+  emailStack,
+  renderEmailDocument,
+  renderEmailText,
+  sanitizeEmailAddress,
+  sanitizeEmailUrl,
+  textButton,
+  textCallout,
+  toSafeHtml,
+} from './email-ui/index.js';
 import type { DatabaseSchema } from './index.js';
 import { securityEmailCopy, type SecurityEmailKey } from './security-email-copy.js';
 import { securityEmailVersion } from './email-template-versions.js';
@@ -10,25 +28,37 @@ const templates = {
     key: 'shopper-account-verification',
     subject: 'Verify your Maevelle account',
     action: 'Verify email',
+    eyebrow: 'Verify email',
+    preheader: 'Confirm your email address to activate your Maevelle account.',
+    expiryMinutes: 14,
     message: 'Confirm your email address to finish creating your account.',
   },
   SHOPPER_EMAIL_CHANGE_VERIFICATION: {
     key: 'shopper-email-change-verification',
     subject: 'Confirm your new Maevelle sign-in email',
     action: 'Confirm email change',
+    eyebrow: 'Account security',
+    preheader: 'Confirm your new email address to update your Maevelle sign-in.',
+    expiryMinutes: 15,
     message: 'Confirm this email address to change how you sign in to Maevelle.',
   },
   SHOPPER_EMAIL_CHANGED_NOTICE: {
     key: 'shopper-email-changed-notice',
     subject: 'Your Maevelle sign-in email changed',
     action: '',
+    eyebrow: 'Security notice',
+    preheader: 'Your Maevelle sign-in email address was updated.',
+    expiryMinutes: 0,
     message:
-      'Your sign-in email was changed. If you did not make this change, contact Maevelle Support through the Storefront immediately.',
+      'Your sign-in email was changed. If you did not make this change, contact Maevelle Support immediately.',
   },
   SHOPPER_PASSWORD_RESET: {
     key: 'shopper-password-reset',
     subject: 'Reset your Maevelle password',
     action: 'Reset password',
+    eyebrow: 'Password reset',
+    preheader: 'Use this secure link to choose a new password for your Maevelle account.',
+    expiryMinutes: 14,
     message: 'Choose a new password for your Maevelle account.',
   },
 } as const;
@@ -37,7 +67,9 @@ export type ShopperEmailType = keyof typeof templates;
 export function isShopperEmailType(value: string): value is ShopperEmailType {
   return Object.hasOwn(templates, value);
 }
-export function shopperEmailTemplateKey(type: ShopperEmailType): string { return templates[type].key; }
+export function shopperEmailTemplateKey(type: ShopperEmailType): string {
+  return templates[type].key;
+}
 
 export const shopperEmailTemplates = Object.values(templates).map((template) => ({
   key: template.key,
@@ -46,35 +78,165 @@ export const shopperEmailTemplates = Object.values(templates).map((template) => 
   description: template.message,
 }));
 
-export function renderShopperAuthEmail(type: ShopperEmailType, link?: string, custom?: TransactionalEmailCopy) {
+export interface ShopperAuthEmailContext {
+  readonly supportEmail?: string | null;
+  readonly storefrontUrl?: string | null;
+}
+
+export function renderShopperAuthEmail(
+  type: ShopperEmailType,
+  link?: string,
+  custom?: TransactionalEmailCopy,
+  context?: ShopperAuthEmailContext,
+) {
   const definition = templates[type];
   const template = custom ?? securityEmailCopy(definition.key as SecurityEmailKey);
-  const escape = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
-  if (type === 'SHOPPER_EMAIL_CHANGED_NOTICE')
+  const safeSupport = sanitizeEmailAddress(context?.supportEmail);
+  const safeStorefront = sanitizeEmailUrl(context?.storefrontUrl);
+  const safeActionUrl = link ? sanitizeEmailUrl(link) : null;
+
+  if (type === 'SHOPPER_EMAIL_CHANGED_NOTICE') {
+    const supportInstruction = safeSupport
+      ? emailStack([
+          toSafeHtml('If you did not make this change, please contact Maevelle Support immediately at '),
+          emailInlineLink(safeSupport, `mailto:${safeSupport}`),
+          toSafeHtml('.'),
+        ])
+      : safeStorefront
+        ? emailStack([
+            toSafeHtml('If you did not make this change, please visit '),
+            emailInlineLink('Maevelle Support', safeStorefront),
+            toSafeHtml(' immediately to secure your account.'),
+          ])
+        : 'If you did not make this change, please contact Maevelle Support immediately.';
+
+    const supportTextLine = safeSupport
+      ? `If you did not make this change, contact Maevelle Support immediately at ${safeSupport}.`
+      : safeStorefront
+        ? `If you did not make this change, visit Maevelle Support immediately: ${safeStorefront}`
+        : 'If you did not make this change, contact Maevelle Support through the Storefront immediately.';
+
+    const body = emailStack([
+      emailEyebrow(definition.eyebrow),
+      emailHeading(template.heading),
+      emailParagraph(template.message, { tone: 'muted' }),
+      emailCallout({
+        tone: 'warning',
+        title: 'Did you make this change?',
+        body: supportInstruction,
+      }),
+      safeStorefront
+        ? emailStack([
+            emailSpacer(22),
+            emailButton({
+              label: template.cta || 'View account',
+              href: `${safeStorefront.replace(/\/+$/, '')}/account`,
+              variant: 'outline',
+            }),
+          ])
+        : safeSupport
+          ? emailStack([
+              emailSpacer(22),
+              emailButton({
+                label: 'Contact support',
+                href: `mailto:${safeSupport}`,
+                variant: 'outline',
+              }),
+            ])
+          : null,
+    ]);
+
+    const text = renderEmailText({
+      eyebrow: definition.eyebrow,
+      body: [
+        template.heading,
+        template.message,
+        textCallout('Did you make this change?', supportTextLine),
+        safeStorefront
+          ? textButton(template.cta || 'View account', `${safeStorefront.replace(/\/+$/, '')}/account`)
+          : safeSupport
+            ? textButton('Contact support', `mailto:${safeSupport}`)
+            : null,
+      ],
+      footerNote: 'You received this security alert because your Maevelle sign-in email changed.',
+      ...(safeSupport ? { supportEmail: safeSupport } : {}),
+      ...(safeStorefront ? { storefrontUrl: safeStorefront } : {}),
+    });
+
+    const doc = renderEmailDocument({
+      title: template.subject,
+      preheader: definition.preheader,
+      headerTag: definition.eyebrow,
+      body,
+      text,
+      footerNote: 'You received this security alert because your Maevelle sign-in email changed.',
+      ...(safeSupport ? { supportEmail: safeSupport } : {}),
+      ...(safeStorefront ? { storefrontUrl: safeStorefront } : {}),
+    });
+
     return {
       templateKey: definition.key,
       templateVersion: 1,
       subject: template.subject,
-      text: `${template.message}\n\nIf you did not make this change, contact Maevelle Support through the Storefront immediately.`,
-      html: `<h1>${escape(template.heading)}</h1><p>${escape(template.message)}</p><p>If you did not make this change, contact Maevelle Support through the Storefront immediately.</p>`,
+      text: doc.text,
+      html: doc.html,
     };
-  const safeLink = link?.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
-  const action = safeLink
-    ? `<a href="${safeLink}">${escape(template.cta)}</a>`
-    : `${escape(template.cta)} (secure link omitted)`;
-  const footer =
-    'This link expires in 15 minutes. If you did not request this email, you can ignore it.';
+  }
+
+  const expiryText = `This link expires in ${definition.expiryMinutes} minutes. If you did not request this email, you can safely ignore it.`;
+  const body = emailStack([
+    emailEyebrow(definition.eyebrow),
+    emailHeading(template.heading),
+    emailParagraph(template.message, { tone: 'muted', marginBottomPx: 22 }),
+    safeActionUrl
+      ? emailStack([
+          emailButton({ label: template.cta, href: safeActionUrl, variant: 'primary' }),
+          emailSpacer(20),
+          emailFallbackUrl(safeActionUrl),
+        ])
+      : emailCallout({
+          tone: 'info',
+          title: template.cta,
+          body: `${template.cta} (secure link omitted from stored history)`,
+        }),
+    emailSpacer(20),
+    emailCallout({
+      tone: 'neutral',
+      title: 'Security reminder',
+      body: expiryText,
+    }),
+  ]);
+
+  const text = renderEmailText({
+    eyebrow: definition.eyebrow,
+    body: [
+      template.heading,
+      template.message,
+      safeActionUrl ? textButton(template.cta, safeActionUrl) : `${template.cta} (secure link omitted)`,
+      expiryText,
+    ],
+    footerNote: 'This is a transactional security email from Maevelle.',
+    ...(safeSupport ? { supportEmail: safeSupport } : {}),
+    ...(safeStorefront ? { storefrontUrl: safeStorefront } : {}),
+  });
+
+  const doc = renderEmailDocument({
+    title: template.subject,
+    preheader: definition.preheader,
+    headerTag: definition.eyebrow,
+    body,
+    text,
+    footerNote: 'This is a transactional security email from Maevelle.',
+    ...(safeSupport ? { supportEmail: safeSupport } : {}),
+    ...(safeStorefront ? { storefrontUrl: safeStorefront } : {}),
+  });
+
   return {
     templateKey: definition.key,
     templateVersion: 1,
     subject: template.subject,
-    text: [
-      'Maevelle',
-      template.message,
-      link ?? `${template.cta} (secure link omitted)`,
-      footer,
-    ].join('\n\n'),
-    html: `<!doctype html><html><body style="font:16px/1.5 Arial,sans-serif;color:#25211d"><main style="max-width:560px;margin:auto;padding:24px"><h1>${escape(template.heading)}</h1><p>${escape(template.message).replace(/\r\n|\r|\n/g, '<br>')}</p><p>${action}</p><p>${footer}</p></main></body></html>`,
+    text: doc.text,
+    html: doc.html,
   };
 }
 

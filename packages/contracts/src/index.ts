@@ -1,4 +1,5 @@
 export * from './checkout-delivery.js';
+export * from './email-qa.js';
 export * from './mfs-accounts.js';
 export * from './checkout.js';
 export * from './finance-safety.js';

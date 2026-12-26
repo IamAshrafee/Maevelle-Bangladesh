@@ -1,6 +1,12 @@
 import { maskCustomerEmail, maskCustomerPhone } from './customer-contact-visibility.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { Type } from 'typebox';
+import {
+  EMAIL_GMAIL_CLIP_LIMIT_BYTES,
+  evaluateEmailPreviewQaWarnings,
+  extractPreheaderFromHtml,
+  measureEmailHtmlBytes,
+} from '@maevelle/contracts';
 import type { RuntimeConfig } from '@maevelle/config';
 import type { DatabaseClient } from '@maevelle/database';
 import * as notifications from '@maevelle/database/notifications';
@@ -925,6 +931,59 @@ export function registerNotificationRoutes(
     try { return { data: await notifications.publishOrderEmailTemplateVersion(database.db, { organizationId: a.organizationId, actorId: a.actorId, ...(req.params as { key: string; versionId: string }), ...(req.body as { reason: string }) }) }; }
     catch (error) { return failure(reply, error); }
   });
+  const buildPreviewQa = (
+    notificationType: string,
+    payload: { readonly subject: string; readonly html: string; readonly text: string },
+  ) => {
+    const htmlByteLength = measureEmailHtmlBytes(payload.html);
+    const gmailClipLimitBytes = EMAIL_GMAIL_CLIP_LIMIT_BYTES;
+    const preheader = extractPreheaderFromHtml(payload.html);
+    const isSecurity =
+      notificationType.startsWith('IAM_') ||
+      notificationType.startsWith('SHOPPER_') ||
+      notificationType === 'STAFF_SECURITY_NOTICE_PREVIEW';
+    const isOptionalPolicy =
+      notificationType === 'REVIEW_REQUEST' ||
+      notificationType === 'REVIEW_RESPONSE' ||
+      notificationType === 'ORDER_CANCELLED' ||
+      notificationType === 'DELIVERY_ATTEMPT_FAILED';
+    const unsubscribeEligible = notifications.isUnsubscribableNotificationPolicy({
+      notificationType,
+      deliveryRequirement: isOptionalPolicy ? 'OPTIONAL' : 'REQUIRED_OPERATIONAL',
+      category: isSecurity ? 'SECURITY' : 'TRANSACTIONAL',
+    });
+    const category = notifications.emailCategoryTagForNotification({
+      notificationType,
+      category: isSecurity ? 'SECURITY' : 'TRANSACTIONAL',
+    });
+    const unsubscribeBase =
+      config.emailUnsubscribeBaseUrl ??
+      (new URL(config.authBaseUrl).protocol === 'https:'
+        ? new URL(config.authBaseUrl).origin
+        : 'https://api.example.invalid');
+    const headersPreview: Record<string, string> = unsubscribeEligible
+      ? {
+          'List-Unsubscribe': `<${new URL('/public/email/unsubscribe?token=<signed-token>', unsubscribeBase).toString()}>`,
+          'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+        }
+      : {};
+    const warnings = evaluateEmailPreviewQaWarnings({
+      subject: payload.subject,
+      preheader,
+      htmlByteLength,
+      text: payload.text,
+    });
+    return {
+      preheader,
+      htmlByteLength,
+      gmailClipLimitBytes,
+      category,
+      unsubscribeEligible,
+      headersPreview,
+      warnings,
+    };
+  };
+
   app.post(
     '/admin/email/templates/:notificationType/preview',
     {
@@ -947,35 +1006,107 @@ export function registerNotificationRoutes(
       try {
         if (notificationType === 'REVIEW_RESPONSE') {
           const version = await notifications.securityEmailVersion(database.db, a.organizationId, 'review-response', body.previewVersionId);
-          return { data: { ...notifications.renderReviewResponseEmail('https://example.test/products/sample-product', version.copy), templateKey: 'review-response', templateVersion: version.version, intendedRecipient: null, isSampleFixture: true } };
+          const renderOpts = await getRenderOptions(a.organizationId);
+          const rendered = notifications.renderReviewResponseEmail('https://example.test/products/sample-product', version.copy, {
+            productTitle: 'Embroidered Silk Kurti',
+            responseBody: 'Thank you so much for sharing your experience! We are delighted the fit and embroidery met your expectations.',
+            supportEmail: renderOpts.supportEmail,
+            unsubscribeUrl: 'https://api.example.invalid/public/email/unsubscribe?token=preview',
+          });
+          return {
+            data: {
+              ...rendered,
+              templateKey: 'review-response',
+              templateVersion: version.version,
+              intendedRecipient: null,
+              isSampleFixture: true,
+              qa: buildPreviewQa(notificationType, rendered),
+            },
+          };
         }
         if (notificationType === 'STAFF_SECURITY_NOTICE_PREVIEW') {
           const version = await notifications.securityEmailVersion(database.db, a.organizationId, 'staff-security-notice', body.previewVersionId);
-          return { data: { ...notifications.renderStaffSecurityNotice('Security Alert: Password updated', 'Your account password was updated. Other active sessions were signed out.', version.copy), templateKey: 'staff-security-notice', templateVersion: version.version, intendedRecipient: null, isSampleFixture: true } };
+          const rendered = notifications.renderStaffSecurityNotice(
+            'Security Alert: Password updated',
+            'Your account password was updated. Other active sessions were signed out.',
+            version.copy,
+            { organizationName: 'Maevelle', occurredAt: new Date().toISOString() },
+          );
+          return {
+            data: {
+              ...rendered,
+              templateKey: 'staff-security-notice',
+              templateVersion: version.version,
+              intendedRecipient: null,
+              isSampleFixture: true,
+              qa: buildPreviewQa(notificationType, rendered),
+            },
+          };
         }
         if (notificationType === 'REVIEW_REQUEST') {
           const version = await notifications.securityEmailVersion(database.db, a.organizationId, 'review-invitation', body.previewVersionId);
-          return { data: { ...notifications.renderReviewInvitationEmail(undefined, version.copy), templateKey: 'review-invitation', templateVersion: version.version, intendedRecipient: null, isSampleFixture: true } };
+          const renderOpts = await getRenderOptions(a.organizationId);
+          const rendered = notifications.renderReviewInvitationEmail(undefined, version.copy, {
+            supportEmail: renderOpts.supportEmail,
+            unsubscribeUrl: 'https://api.example.invalid/public/email/unsubscribe?token=preview',
+          });
+          return {
+            data: {
+              ...rendered,
+              templateKey: 'review-invitation',
+              templateVersion: version.version,
+              intendedRecipient: null,
+              isSampleFixture: true,
+              qa: buildPreviewQa(notificationType, rendered),
+            },
+          };
         }
         if (notifications.isStaffVerificationEmailType(notificationType)) {
           const key = notifications.staffVerificationTemplateKey(notificationType);
           const version = await notifications.securityEmailVersion(database.db, a.organizationId, key, body.previewVersionId);
-          return { data: { ...notifications.renderStaffVerificationEmail(notificationType, undefined, version.copy), templateKey: key, templateVersion: version.version, intendedRecipient: null, isSampleFixture: true } };
+          const rendered = notifications.renderStaffVerificationEmail(notificationType, undefined, version.copy);
+          return {
+            data: {
+              ...rendered,
+              templateKey: key,
+              templateVersion: version.version,
+              intendedRecipient: null,
+              isSampleFixture: true,
+              qa: buildPreviewQa(notificationType, rendered),
+            },
+          };
         }
         if (notifications.isShopperEmailType(notificationType)) {
           const key = notifications.shopperEmailTemplateKey(notificationType);
           const version = await notifications.securityEmailVersion(database.db, a.organizationId, key, body.previewVersionId);
-          return { data: { ...notifications.renderShopperAuthEmail(notificationType, undefined, version.copy), templateVersion: version.version, intendedRecipient: null, isSampleFixture: true } };
+          const renderOpts = await getRenderOptions(a.organizationId);
+          const rendered = notifications.renderShopperAuthEmail(notificationType, undefined, version.copy, {
+            supportEmail: renderOpts.supportEmail,
+            storefrontUrl: renderOpts.storefrontBaseUrl,
+          });
+          return {
+            data: {
+              ...rendered,
+              templateVersion: version.version,
+              intendedRecipient: null,
+              isSampleFixture: true,
+              qa: buildPreviewQa(notificationType, rendered),
+            },
+          };
         }
+        const previewData = await notifications.previewOrderEmail(database.db, {
+          organizationId: a.organizationId,
+          ...(reqOrderId ? { orderId: reqOrderId } : {}),
+          ...(reqFixtureKey ? { fixtureKey: reqFixtureKey } : {}),
+          ...(body.previewVersionId ? { previewVersionId: body.previewVersionId } : {}),
+          notificationType: (req.params as { notificationType: string }).notificationType,
+          options: await getRenderOptions(a.organizationId),
+        });
         return {
-          data: await notifications.previewOrderEmail(database.db, {
-            organizationId: a.organizationId,
-            ...(reqOrderId ? { orderId: reqOrderId } : {}),
-            ...(reqFixtureKey ? { fixtureKey: reqFixtureKey } : {}),
-            ...(body.previewVersionId ? { previewVersionId: body.previewVersionId } : {}),
-            notificationType: (req.params as { notificationType: string }).notificationType,
-            options: await getRenderOptions(a.organizationId),
-          }),
+          data: {
+            ...previewData,
+            qa: buildPreviewQa(notificationType, previewData),
+          },
         };
       } catch (error) {
         return failure(reply, error);
@@ -1842,5 +1973,110 @@ export function registerNotificationRoutes(
         error: { code: 'WEBHOOK_PROCESSING_FAILED', message: 'Webhook could not be processed.' },
       });
     }
+  });
+
+  const unsubscribeSecret = config.emailUnsubscribeSecret ?? config.betterAuthSecret;
+  const extractUnsubscribeToken = (req: FastifyRequest): string | undefined => {
+    const query = (req.query ?? {}) as { token?: unknown };
+    if (typeof query.token === 'string' && query.token.trim()) return query.token.trim();
+    const body = req.body;
+    if (Buffer.isBuffer(body)) {
+      const params = new URLSearchParams(body.toString('utf8'));
+      const candidate = params.get('token')?.trim();
+      if (candidate) return candidate;
+    } else if (body && typeof body === 'object' && typeof (body as { token?: unknown }).token === 'string') {
+      const candidate = (body as { token: string }).token.trim();
+      if (candidate) return candidate;
+    }
+    return undefined;
+  };
+  const wantsHtmlResponse = (req: FastifyRequest): boolean => {
+    const accept = typeof req.headers.accept === 'string' ? req.headers.accept : '';
+    return accept.includes('text/html');
+  };
+  const sendUnsubscribeHtml = (reply: FastifyReply, statusCode: number, html: string) =>
+    reply
+      .code(statusCode)
+      .header('cache-control', 'private, no-store')
+      .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'")
+      .type('text/html; charset=utf-8')
+      .send(html);
+
+  // Scanner-safe GET: never mutates state on prefetch/link-scanner crawl.
+  app.get('/public/email/unsubscribe', async (req, reply) => {
+    const token = extractUnsubscribeToken(req);
+    const verified = notifications.verifyEmailUnsubscribeToken(token, unsubscribeSecret);
+    if (!verified || !token) {
+      return sendUnsubscribeHtml(
+        reply,
+        400,
+        notifications.renderUnsubscribePageHtml({
+          state: 'invalid',
+          supportEmail: config.emailReplyTo,
+          storefrontUrl: config.storefrontBaseUrl,
+        }),
+      );
+    }
+    const base =
+      config.emailUnsubscribeBaseUrl ??
+      (new URL(config.authBaseUrl).protocol === 'https:'
+        ? new URL(config.authBaseUrl).origin
+        : config.authBaseUrl);
+    const actionUrl = `${new URL('/public/email/unsubscribe', base).toString()}?token=${encodeURIComponent(token)}`;
+    return sendUnsubscribeHtml(
+      reply,
+      200,
+      notifications.renderUnsubscribePageHtml({
+        state: 'confirm',
+        notificationType: verified.notificationType,
+        actionUrl,
+        supportEmail: config.emailReplyTo,
+        storefrontUrl: config.storefrontBaseUrl,
+      }),
+    );
+  });
+
+  // RFC 8058 One-Click POST (unauthenticated, idempotent, accepts form-urlencoded or JSON).
+  app.post('/public/email/unsubscribe', async (req, reply) => {
+    const token = extractUnsubscribeToken(req);
+    const verified = notifications.verifyEmailUnsubscribeToken(token, unsubscribeSecret);
+    if (!verified) {
+      if (wantsHtmlResponse(req)) {
+        return sendUnsubscribeHtml(
+          reply,
+          400,
+          notifications.renderUnsubscribePageHtml({
+            state: 'invalid',
+            supportEmail: config.emailReplyTo,
+            storefrontUrl: config.storefrontBaseUrl,
+          }),
+        );
+      }
+      return reply
+        .code(400)
+        .header('cache-control', 'private, no-store')
+        .send({ error: { code: 'INVALID_TOKEN', message: 'Unsubscribe token is invalid or expired.' } });
+    }
+    await notifications.unsubscribeCustomerFromEmailNotification(database.db, {
+      organizationId: verified.organizationId,
+      customerId: verified.customerId,
+      notificationType: verified.notificationType,
+    });
+    if (wantsHtmlResponse(req)) {
+      return sendUnsubscribeHtml(
+        reply,
+        200,
+        notifications.renderUnsubscribePageHtml({
+          state: 'unsubscribed',
+          notificationType: verified.notificationType,
+          supportEmail: config.emailReplyTo,
+          storefrontUrl: config.storefrontBaseUrl,
+        }),
+      );
+    }
+    return reply
+      .code(200)
+      .header('cache-control', 'private, no-store')
+      .send({ ok: true, unsubscribed: true, notificationType: verified.notificationType });
   });
 }

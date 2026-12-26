@@ -213,6 +213,45 @@ in all frontend work across `apps/admin`:
   buttons, tables, and dark theme behavior at the development-only lab route:
   `/admin/design-system`.
 
+## Email system engineering rules
+
+All transactional, auth, security, review, and team-invitation emails must follow
+these invariants (enforced automatically by
+`packages/database/src/email-architecture-guardrails.test.ts`):
+
+- **Design System & Rendering:** Render every email through
+  `@maevelle/database/email-ui` (`renderEmailDocument`). Zero bare HTML
+  fragments, zero `<pre>` email wrappers, and zero hardcoded off-palette hex
+  colors outside `packages/database/src/email-ui/tokens.ts`. Keep light-mode
+  tokens locked to `apps/storefront/styles/theme.css`. Every email must ship
+  dark-mode CSS (`@media (prefers-color-scheme:dark)` + `[data-ogsc]`/`[data-ogsb]`),
+  responsive mobile rules, a hidden preheader, plain-text parity, and stay well
+  under Gmail's 102 KB clipping cap (target `< 55 KB`).
+- **Localization & Escaping:** Format all currency via `formatEmailMoney`
+  (`@maevelle/contracts#presentMoney`) and all timestamps via
+  `formatEmailDateTime` (`Asia/Dhaka` default). Pass untrusted/operator strings
+  only through `SafeHtml`-escaping primitives and sanitize all URLs with
+  `sanitizeEmailUrl` / `sanitizeEmailImageUrl`.
+- **Security & Secret Hygiene:** Keep auth links, OTP/verification codes,
+  review tokens, and invitation tokens encrypted at rest, redacted in persisted
+  `rendered_html`/`rendered_body` snapshots, decrypted strictly at send time,
+  and deleted on send or expiry. Keep the Admin preview iframe strictly
+  `sandbox=""` (never `allow-scripts` or `allow-same-origin`). Never hardcode
+  personal email addresses as code, config, or UI fallbacks.
+- **Deliverability & Reliability:** Never send email synchronously inside
+  checkout or API mutations; enqueue via transactional outbox / DB queue with
+  `FOR UPDATE SKIP LOCKED`, deterministic idempotency keys, Resend
+  `idempotencyKey`, and `UNKNOWN_PROVIDER_OUTCOME` protection. Route all Resend
+  sends through the shared rate limiter (`EMAIL_RESEND_MAX_REQUESTS_PER_SECOND`)
+  respecting `Retry-After`. Attach RFC 8058 `List-Unsubscribe` /
+  `List-Unsubscribe-Post` headers and scanner-safe `GET` + `POST` confirmation
+  only to optional/retention/marketing customer emails—never to mandatory
+  order, auth, or security mail. Keep `notifications.provider_events` cleanup
+  bounded per worker tick.
+- **Shared QA Helpers:** Keep preheader extraction, UTF-8 byte measurement,
+  Gmail 102 KB thresholds, and QA warnings centralized in `@maevelle/contracts`
+  (`packages/contracts/src/email-qa.ts`) so API and Admin never drift.
+
 ## Dependencies and framework changes
 
 - Before installing, replacing, upgrading, or configuring a dependency or

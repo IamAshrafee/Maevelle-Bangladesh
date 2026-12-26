@@ -375,7 +375,7 @@ export const SETTING_DEFINITIONS: Readonly<Record<string, SettingDefinition<unkn
     label: 'Reply-To Email Address',
     description: 'Human support mailbox where customer email replies are routed.',
     type: 'string',
-    defaultValue: 'maevelleBangladesh@gmail.com',
+    defaultValue: 'support@example.invalid',
     sensitive: false,
     runtimeMutable: true,
     requiresRestart: false,
@@ -959,7 +959,7 @@ export async function resolveEmailSettings(
     provider: (get('email.provider') as 'local' | 'resend') || 'local',
     fromName: String(get('email.fromName') || 'Maevelle'),
     fromAddress: String(get('email.fromAddress') || 'orders@example.invalid'),
-    replyTo: String(get('email.replyTo') || 'maevelleBangladesh@gmail.com'),
+    replyTo: String(get('email.replyTo') || 'support@example.invalid'),
     testRecipientOverride: (get('email.testRecipientOverride') as string | null) ?? null,
     allowedTestRecipients: (get('email.allowedTestRecipients') as readonly string[]) || [],
   };
@@ -1651,7 +1651,7 @@ export async function listIntegrationSummaries(
     docsUrl: 'https://resend.com/docs',
     details: {
       sendingDomain: (deployment?.emailFromAddress ?? deployment?.emailDefaultFromAddress)?.split('@')[1] ?? '',
-      replyTo: deployment?.emailReplyTo ?? deployment?.emailDefaultReplyTo ?? 'maevelleBangladesh@gmail.com',
+      replyTo: deployment?.emailReplyTo ?? deployment?.emailDefaultReplyTo ?? '',
     },
   };
 

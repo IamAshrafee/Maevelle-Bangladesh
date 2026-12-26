@@ -1,6 +1,20 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
 import { decryptSecret, encryptSecret, type EncryptionKey } from '@maevelle/security';
+import {
+  emailCallout,
+  emailCodeSpotlight,
+  emailEyebrow,
+  emailHeading,
+  emailParagraph,
+  emailSpacer,
+  emailStack,
+  formatEmailDateTime,
+  renderEmailDocument,
+  renderEmailText,
+  textCallout,
+  textCodeBlock,
+} from './email-ui/index.js';
 import type { DatabaseSchema } from './index.js';
 import type { TransactionalEmailCopy } from './email-templates.js';
 import { securityEmailCopy } from './security-email-copy.js';
@@ -13,22 +27,87 @@ export function isStaffVerificationEmailType(type: string): type is StaffVerific
 }
 
 export const staffVerificationEmailTemplates = [
-  { key: 'staff-email-verification-code', version: 1, subject: 'Verify your Maevelle administrator email', description: 'Verification code for a staff email address.' },
-  { key: 'staff-email-change-code', version: 1, subject: 'Confirm your new Maevelle administrator email', description: 'Verification code for a staff email change.' },
+  {
+    key: 'staff-email-verification-code',
+    version: 1,
+    subject: 'Verify your Maevelle administrator email',
+    description: 'Verification code for a staff email address.',
+  },
+  {
+    key: 'staff-email-change-code',
+    version: 1,
+    subject: 'Confirm your new Maevelle administrator email',
+    description: 'Verification code for a staff email change.',
+  },
 ];
 
 export function staffVerificationTemplateKey(type: StaffVerificationEmailType): string {
-  return type === 'IAM_EMAIL_CHANGE_CODE' ? 'staff-email-change-code' : 'staff-email-verification-code';
+  return type === 'IAM_EMAIL_CHANGE_CODE'
+    ? 'staff-email-change-code'
+    : 'staff-email-verification-code';
 }
 
-export function renderStaffVerificationEmail(type: StaffVerificationEmailType, token?: string, custom?: TransactionalEmailCopy) {
-  const template = custom ?? securityEmailCopy(type === 'IAM_EMAIL_CHANGE_CODE' ? 'staff-email-change-code' : 'staff-email-verification-code');
+export function renderStaffVerificationEmail(
+  type: StaffVerificationEmailType,
+  token?: string,
+  custom?: TransactionalEmailCopy,
+  expiresAt?: string | Date | null,
+) {
+  const template =
+    custom ??
+    securityEmailCopy(
+      type === 'IAM_EMAIL_CHANGE_CODE' ? 'staff-email-change-code' : 'staff-email-verification-code',
+    );
   const subject = template.subject;
-  const code = token ?? 'Secure code omitted';
-  const text = `${template.heading}\n\n${template.message}\n\nVerification code: ${code}\n\nIf you did not request this code, ignore this email.`;
-  const safeCode = code.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-  const escape = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
-  return { subject, text, html: `<h1>${escape(template.heading)}</h1><p>${escape(template.message).replace(/\r\n|\r|\n/g, '<br>')}</p><p>Verification code: <strong>${safeCode}</strong></p><p>If you did not request this code, ignore this email.</p>` };
+  const hasRealToken = Boolean(token?.trim());
+  const displayCode = hasRealToken ? token!.trim() : '••••••';
+  const textCode = hasRealToken ? token!.trim() : 'Secure code omitted';
+  const expiresNote = expiresAt
+    ? `Expires ${formatEmailDateTime(expiresAt, { style: 'datetime' })}.`
+    : 'Never share this verification code with anyone.';
+  const securityWarning =
+    'If you did not request this code, ignore this email and review your administrator account security.';
+
+  const body = emailStack([
+    emailEyebrow('Admin verification'),
+    emailHeading(template.heading),
+    emailParagraph(template.message, { tone: 'muted', marginBottomPx: 20 }),
+    emailCodeSpotlight({
+      label: 'Verification code',
+      code: displayCode,
+      expiresNote: hasRealToken ? expiresNote : 'Code redacted in stored delivery history.',
+    }),
+    emailSpacer(20),
+    emailCallout({
+      tone: 'warning',
+      title: 'Keep this code private',
+      body: `Maevelle staff will never ask for this code. ${securityWarning}`,
+    }),
+  ]);
+
+  const text = renderEmailText({
+    eyebrow: 'Admin verification',
+    body: [
+      template.heading,
+      template.message,
+      textCodeBlock('Verification code', textCode, hasRealToken ? expiresNote : undefined),
+      textCallout('Keep this code private', securityWarning),
+    ],
+    footerNote: 'This is a security email for a Maevelle administrator account.',
+  });
+
+  const doc = renderEmailDocument({
+    title: subject,
+    preheader: hasRealToken
+      ? `Your Maevelle administrator verification code is ${displayCode}.`
+      : 'Use this verification code to confirm your Maevelle administrator email.',
+    headerTag: 'Admin verification',
+    body,
+    text,
+    footerNote: 'This is a security email for a Maevelle administrator account.',
+  });
+
+  return { subject, text: doc.text, html: doc.html };
 }
 
 export async function purgeExpiredStaffVerificationEmail(
@@ -64,15 +143,19 @@ export async function enqueueStaffVerificationEmail(
     encryptionKey: EncryptionKey;
   },
 ) {
-  const version = await securityEmailVersion(db, input.organizationId, staffVerificationTemplateKey(input.type));
-  const snapshot = renderStaffVerificationEmail(input.type, undefined, version.copy);
+  const version = await securityEmailVersion(
+    db,
+    input.organizationId,
+    staffVerificationTemplateKey(input.type),
+  );
+  const snapshot = renderStaffVerificationEmail(input.type, undefined, version.copy, input.expiresAt);
   const result = await sql<{ id: string }>`
     insert into notifications.notifications
       (organization_id,notification_type,recipient_type,membership_id,channel,
-       template_key,template_version,email_template_version_id,rendered_subject,rendered_body,intended_recipient,category,priority,status,
+       template_key,template_version,email_template_version_id,rendered_subject,rendered_body,rendered_html,intended_recipient,category,priority,status,
        queued_at,expires_at,source_domain,source_id)
     select ${input.organizationId}::uuid,${input.type},'MEMBERSHIP',membership.id,'EMAIL',
-      ${staffVerificationTemplateKey(input.type)},${version.version},${version.id}::uuid,${snapshot.subject},${snapshot.text},${input.recipient},
+      ${staffVerificationTemplateKey(input.type)},${version.version},${version.id}::uuid,${snapshot.subject},${snapshot.text},${snapshot.html},${input.recipient},
       'SECURITY','HIGH','QUEUED',now(),${input.expiresAt}::timestamptz,'iam_auth',${input.userId}::uuid
     from iam.organization_memberships membership
     where membership.id=${input.membershipId}::uuid
@@ -108,8 +191,9 @@ export async function readStaffVerificationEmail(
     value: string;
     email_normalized: string;
     email_verified: boolean;
+    expires_at: string;
   }>`
-    select payload.encrypted_token,verification.value,staff.email_normalized,staff.email_verified
+    select payload.encrypted_token,verification.value,staff.email_normalized,staff.email_verified,payload.expires_at::text
     from notifications.staff_verification_email_payloads payload
     join notifications.notifications notification on notification.id=payload.notification_id
     join iam.organization_memberships membership on membership.id=notification.membership_id
@@ -146,5 +230,5 @@ export async function readStaffVerificationEmail(
     )
       return undefined;
   }
-  return renderStaffVerificationEmail(input.type, token, input.copy);
+  return renderStaffVerificationEmail(input.type, token, input.copy, match.expires_at);
 }

@@ -6,6 +6,7 @@ import {
   pollSmsDeliveryStatuses,
   createWebhookEventsFromOutbox,
   deliverPendingEmails,
+  purgeExpiredEmailProviderEvents,
   purgeExpiredNotificationHistory,
   reconcileUnmatchedEmailProviderEvents,
   purgeExpiredShopperAuthEmail,
@@ -86,11 +87,14 @@ export interface WorkerOptions {
   readonly emailEnabled?: boolean;
   readonly emailAdapter?: EmailAdapter;
   readonly emailStorefrontBaseUrl?: string;
+  readonly emailUnsubscribeBaseUrl?: string;
+  readonly emailUnsubscribeSecret?: string;
   readonly emailSupportAddress?: string;
   readonly emailSenderFrom?: string;
   readonly emailSenderDefaults?: { readonly fromName: string; readonly fromAddress: string; readonly replyTo: string };
   readonly emailEnvironmentLabel?: string;
   readonly allowEmailTestRecipientOverride?: boolean;
+  readonly onClose?: () => void;
   readonly smsProvider?: SmsProvider;
   readonly smsRuntime?: SmsRuntimeOptions;
   readonly smsMaxPerTick?: number;
@@ -238,6 +242,17 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
                 options.encryptionKey,
                 options.allowEmailTestRecipientOverride,
                 options.emailSenderDefaults,
+                {
+                  ...(options.emailStorefrontBaseUrl
+                    ? { storefrontBaseUrl: options.emailStorefrontBaseUrl }
+                    : {}),
+                  ...(options.emailUnsubscribeBaseUrl
+                    ? { unsubscribeBaseUrl: options.emailUnsubscribeBaseUrl }
+                    : {}),
+                  ...(options.emailUnsubscribeSecret
+                    ? { unsubscribeSecret: options.emailUnsubscribeSecret }
+                    : {}),
+                },
               ),
             )
           : runJob(async () => {
@@ -363,7 +378,11 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
               smsRecipientAllowed: (recipient) => smsRuntime?.environment === 'production' || Boolean(smsRuntime?.allowedTestRecipients?.includes(recipient)),
             }))
           : Promise.resolve(0),
-        runJob(() => purgeExpiredNotificationHistory(options.database.db)),
+        runJob(async () => {
+          const purged = await purgeExpiredNotificationHistory(options.database.db);
+          await purgeExpiredEmailProviderEvents(options.database.db);
+          return purged;
+        }),
         runJob(() => scheduleDueIntegrityRuns(options.database.db)),
         runJob(() => processIntegrityRuns(options.database.db, `worker:${process.pid}`, 1)),
         runJob(() =>
@@ -543,6 +562,7 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
           clearInterval(heartbeat);
           heartbeat = undefined;
         }
+        options.onClose?.();
 
         await options.database.close();
         logger?.info({}, 'Worker stopped.');

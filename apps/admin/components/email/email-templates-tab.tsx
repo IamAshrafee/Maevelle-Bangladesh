@@ -302,6 +302,9 @@ export function EmailTemplatesTab({ templates, policies, diagnostic, onTemplates
                 isSampleFixture={previewData.isSampleFixture}
                 fixtureName={previewData.fixtureKey}
                 recipient={previewData.intendedRecipient}
+                templateKey={previewData.templateKey}
+                templateVersion={previewData.templateVersion}
+                qa={previewData.qa}
                 showBanner={true}
               />
             ) : null}

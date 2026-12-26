@@ -61,6 +61,9 @@ export interface RuntimeConfig {
   readonly emailAllowedTestRecipients: readonly string[];
   readonly resendApiKey?: string;
   readonly resendWebhookSecret?: string;
+  readonly emailResendMaxRequestsPerSecond: number;
+  readonly emailUnsubscribeSecret?: string;
+  readonly emailUnsubscribeBaseUrl?: string;
   readonly smsEnabled: boolean;
   readonly smsProvider: 'none' | 'mock';
   readonly smsEnvironment: 'development' | 'test' | 'production';
@@ -366,6 +369,18 @@ export function parseConfig(environment: Environment): RuntimeConfig {
   }
   const resendApiKey = environment.RESEND_API_KEY?.trim();
   const resendWebhookSecret = environment.RESEND_WEBHOOK_SECRET?.trim();
+  const emailResendMaxRequestsPerSecond = integer(
+    environment,
+    'EMAIL_RESEND_MAX_REQUESTS_PER_SECOND',
+    2,
+    1,
+    100,
+  );
+  const emailUnsubscribeSecret = environment.EMAIL_UNSUBSCRIBE_SECRET?.trim();
+  const emailUnsubscribeBaseUrlRaw = environment.EMAIL_UNSUBSCRIBE_BASE_URL?.trim();
+  const emailUnsubscribeBaseUrl = emailUnsubscribeBaseUrlRaw
+    ? httpUrl(emailUnsubscribeBaseUrlRaw, 'EMAIL_UNSUBSCRIBE_BASE_URL')
+    : undefined;
   if (emailEnabled && emailProvider === 'resend' && !resendApiKey)
     throw new ConfigurationError('RESEND_API_KEY is required when Resend email is enabled.');
   if (nodeEnv === 'production' && emailEnabled && emailProvider === 'resend') {
@@ -380,8 +395,14 @@ export function parseConfig(environment: Environment): RuntimeConfig {
     environment.EMAIL_FROM_ADDRESS ?? 'orders@example.invalid',
     'EMAIL_FROM_ADDRESS',
   );
+  const configuredReplyTo = emailAddress(
+    environment.EMAIL_REPLY_TO ?? 'support@example.invalid',
+    'EMAIL_REPLY_TO',
+  );
   if (nodeEnv === 'production' && emailEnabled && configuredFromAddress.endsWith('.invalid'))
     throw new ConfigurationError('EMAIL_FROM_ADDRESS must use a verified production domain.');
+  if (nodeEnv === 'production' && emailEnabled && configuredReplyTo.endsWith('.invalid'))
+    throw new ConfigurationError('EMAIL_REPLY_TO must use a verified production domain.');
 
   const smsProvider = environment.SMS_PROVIDER?.trim().toLowerCase() || 'none';
   if (smsProvider !== 'none' && smsProvider !== 'mock')
@@ -579,10 +600,7 @@ export function parseConfig(environment: Environment): RuntimeConfig {
     emailEnvironment,
     emailFromName: environment.EMAIL_FROM_NAME?.trim() || 'Maevelle',
     emailFromAddress: configuredFromAddress,
-    emailReplyTo: emailAddress(
-      environment.EMAIL_REPLY_TO ?? 'maevelleBangladesh@gmail.com',
-      'EMAIL_REPLY_TO',
-    ),
+    emailReplyTo: configuredReplyTo,
     ...(emailTestRecipientOverride
       ? {
           emailTestRecipientOverride: emailAddress(
@@ -592,6 +610,9 @@ export function parseConfig(environment: Environment): RuntimeConfig {
         }
       : {}),
     emailAllowedTestRecipients,
+    emailResendMaxRequestsPerSecond,
+    ...(emailUnsubscribeSecret ? { emailUnsubscribeSecret } : {}),
+    ...(emailUnsubscribeBaseUrl ? { emailUnsubscribeBaseUrl } : {}),
     ...(resendApiKey ? { resendApiKey } : {}),
     ...(resendWebhookSecret ? { resendWebhookSecret } : {}),
     smsEnabled,

@@ -12,10 +12,22 @@ import {
 } from '@maevelle/security';
 import type { DatabaseSchema } from './index.js';
 import { appendAuditEvent } from './platform.js';
+import {
+  emailHeading,
+  emailParagraph,
+  emailStack,
+  renderEmailDocument,
+} from './email-ui/index.js';
 import { isTransactionalEmailTemplateKey } from './email-templates.js';
 import { renderPublishedOrderEmail, securityEmailVersion } from './email-template-versions.js';
 import { finishReviewInvitationChannel, purgeExpiredReviewInvitationPayloads, readReviewInvitationEmail, renderReviewInvitationEmail, renderReviewInvitationSms } from './review-invitation-email.js';
 import { renderReviewResponseEmail } from './review-response-email.js';
+import {
+  buildEmailUnsubscribeUrl,
+  createEmailUnsubscribeToken,
+  emailCategoryTagForNotification,
+  isUnsubscribableNotificationPolicy,
+} from './email-unsubscribe.js';
 import { reconcileUnmatchedEmailProviderEvents } from './notification-email-operations.js';
 import { readShopperEmailChangeDelivery } from './shopper-change-mail.js';
 import { resolveOrganizationEmailSender, type EmailSenderDefaults } from './email-sender.js';
@@ -53,6 +65,7 @@ export { purgeExpiredReviewInvitationPayloads, renderReviewInvitationEmail, rend
 export * from './shopper-auth-email.js';
 export { purgeExpiredStaffVerificationEmail, isStaffVerificationEmailType, staffVerificationEmailTemplates, renderStaffVerificationEmail, staffVerificationTemplateKey } from './staff-verification-email.js';
 export * from './notification-sms-operations.js';
+export * from './email-unsubscribe.js';
 
 export class NotificationDomainError extends Error {
   public constructor(
@@ -63,13 +76,24 @@ export class NotificationDomainError extends Error {
   }
 }
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
-const escapeHtml = (value: string) =>
-  value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
+function renderFallbackGenericEmail(
+  subject: string | null,
+  body: string,
+  supportEmail?: string | null,
+): string {
+  const title = subject?.trim() || 'Maevelle notification';
+  return renderEmailDocument({
+    title,
+    preheader: body.replace(/\s+/g, ' ').trim().slice(0, 110),
+    headerTag: 'Notification',
+    body: emailStack([
+      subject?.trim() ? emailHeading(subject.trim()) : null,
+      emailParagraph(body),
+    ]),
+    footerNote: 'You received this message from Maevelle.',
+    ...(supportEmail?.trim() ? { supportEmail: supportEmail.trim() } : {}),
+  }).html;
+}
 const retryAt = (attempt: number) => {
   const baseDelay = Math.min(60 * 60_000, 1_000 * 2 ** attempt);
   const jitterLimit = Math.max(1, Math.min(30_000, Math.floor(baseDelay * 0.2)));
@@ -92,6 +116,8 @@ export interface EmailDeliveryRequest {
   readonly senderFrom?: string;
   readonly replyTo?: string;
   readonly securityMessage?: boolean;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly category?: string;
 }
 export type DeliveryResult =
   | { readonly status: 'SENT'; readonly providerReference?: string; readonly metadata?: object }
@@ -99,6 +125,7 @@ export type DeliveryResult =
       readonly status: 'FAILED';
       readonly retryable: boolean;
       readonly errorCode: string;
+      readonly retryAfterSeconds?: number;
       readonly metadata?: object;
     }
   | {
@@ -625,8 +652,10 @@ export async function createNotificationFromOutbox(
       return { created: createdCount > 0, createdCount };
     }
     let reviewProductUrl: string | undefined;
+    let reviewProductTitle: string | undefined;
+    let reviewResponseBody: string | undefined;
     if (rule.notificationType === 'REVIEW_RESPONSE') {
-      const review = await sql<{ handle: string }>`select product.handle from reviews.reviews review
+      const review = await sql<{ handle: string; title: string; response_body: string }>`select product.handle, product.title, response.body response_body from reviews.reviews review
         join reviews.review_revisions revision on revision.id=review.published_revision_id and revision.organization_id=review.organization_id
         join reviews.merchant_responses response on response.review_id=review.id and response.organization_id=review.organization_id and response.status='VISIBLE'
         join catalog.products product on product.id=review.product_id and product.organization_id=review.organization_id
@@ -639,6 +668,8 @@ export async function createNotificationFromOutbox(
         return { created: createdCount > 0, createdCount };
       }
       reviewProductUrl = `${options.storefrontBaseUrl ?? 'http://localhost:3000'}/products/${encodeURIComponent(review.rows[0].handle)}`;
+      reviewProductTitle = review.rows[0].title;
+      reviewResponseBody = review.rows[0].response_body;
     }
     if (options.emailSenderDefaults) {
       try {
@@ -647,8 +678,10 @@ export async function createNotificationFromOutbox(
       } catch {
         // Leave the email without a sender snapshot so dispatch can report the
         // configuration failure without blocking in-app and SMS notifications.
-        const { senderFrom: _senderFrom, supportEmail: _supportEmail, ...otherOptions } = options;
-        options = otherOptions;
+        const nextOptions = { ...options };
+        delete (nextOptions as { senderFrom?: string }).senderFrom;
+        delete (nextOptions as { supportEmail?: string }).supportEmail;
+        options = nextOptions;
       }
     }
     // Commerce events own different aggregate IDs. Resolve the Order through
@@ -662,8 +695,21 @@ export async function createNotificationFromOutbox(
       phone: string | null;
       normalized_phone: string | null;
       currency_code: string;
+      payment_method: string;
+      subtotal_amount: string;
+      discount_amount: string;
+      delivery_amount: string;
+      tax_amount: string;
       total_amount: string;
+      created_at: string;
       delivery_address: string | null;
+      delivery_recipient_name: string | null;
+      delivery_phone: string | null;
+      courier_name: string | null;
+      tracking_number: string | null;
+      courier_tracking_url: string | null;
+      refund_number: string | null;
+      refund_amount: string | null;
     }>`
       with candidate_orders(order_id) as (
         select (${JSON.stringify(event.payload)}::jsonb->>'orderId')::uuid
@@ -697,8 +743,17 @@ export async function createNotificationFromOutbox(
         case when snapshot.order_id is not null then snapshot.email else customer_email.normalized_value end as email,
         case when snapshot.order_id is not null then snapshot.phone else customer_phone.raw_value end as phone,
         case when snapshot.order_id is not null then snapshot.normalized_phone else customer_phone.normalized_value end as normalized_phone,
-        orders.currency_code, orders.total_amount::text,
-        concat_ws(', ', address.address_line_1, address.address_line_2, address.area, address.city, address.district, address.postal_code) delivery_address
+        orders.currency_code, orders.payment_method,
+        orders.subtotal_amount::text, orders.discount_amount::text, orders.delivery_amount::text, orders.tax_amount::text, orders.total_amount::text,
+        orders.created_at::text,
+        concat_ws(', ', address.address_line_1, address.address_line_2, address.area, address.city, address.district, address.postal_code) delivery_address,
+        address.recipient_name delivery_recipient_name,
+        address.phone delivery_phone,
+        booking.provider_code courier_name,
+        booking.tracking_number,
+        booking.tracking_url courier_tracking_url,
+        latest_refund.refund_number,
+        latest_refund.amount::text refund_amount
       from candidate_orders candidate
       join orders.orders orders
         on orders.id = candidate.order_id and orders.organization_id = ${event.organization_id}
@@ -707,6 +762,23 @@ export async function createNotificationFromOutbox(
       left join customers.customer_emails customer_email on customer_email.customer_id = orders.customer_id and customer_email.is_primary
       left join customers.customer_phones customer_phone on customer_phone.customer_id = orders.customer_id and customer_phone.is_primary
       left join orders.order_addresses address on address.order_id = orders.id and address.address_type = 'DELIVERY'
+      left join lateral (
+        select cb.provider_code, cb.tracking_number, cb.tracking_url
+        from delivery.deliveries d
+        join delivery.courier_bookings cb on cb.delivery_id = d.id and cb.organization_id = d.organization_id
+        where d.order_id = orders.id and d.organization_id = orders.organization_id
+          and cb.status in ('BOOKED', 'PENDING')
+        order by cb.booked_at desc nulls last, cb.created_at desc
+        limit 1
+      ) booking on true
+      left join lateral (
+        select r.refund_number, r.amount
+        from payments.refunds r
+        where r.order_id = orders.id and r.organization_id = orders.organization_id
+          and r.status = 'COMPLETED'
+        order by r.completed_at desc nulls last, r.created_at desc
+        limit 1
+      ) latest_refund on true
       where orders.customer_id is not null
       limit 1
     `.execute(tx);
@@ -747,7 +819,9 @@ export async function createNotificationFromOutbox(
       variant: string | null;
       quantity: string;
       amount: string;
-    }>`select product_title_snapshot title,variant_title_snapshot variant,quantity::text,net_amount::text amount from orders.order_lines where order_id=${context.order_id}::uuid and line_status='ACTIVE' order by id`.execute(
+      unit_price: string;
+      image_url: string | null;
+    }>`select product_title_snapshot title,variant_title_snapshot variant,quantity::text,net_amount::text amount,unit_price::text unit_price,image_url_snapshot image_url from orders.order_lines where order_id=${context.order_id}::uuid and line_status='ACTIVE' order by id`.execute(
       tx,
     );
     const normalizedEmail = context.email?.trim().toLowerCase() ?? null;
@@ -849,7 +923,11 @@ export async function createNotificationFromOutbox(
         : undefined;
       if (reviewProductUrl && channel === 'EMAIL') {
         const version = await securityEmailVersion(tx, event.organization_id, 'review-response');
-        const rendered = renderReviewResponseEmail(reviewProductUrl, version.copy);
+        const rendered = renderReviewResponseEmail(reviewProductUrl, version.copy, {
+          responseBody: reviewResponseBody ?? null,
+          productTitle: reviewProductTitle ?? null,
+          supportEmail: options.supportEmail ?? null,
+        });
         templateKey = 'review-response'; templateVersion = version.version; emailTemplateVersionId = version.id;
         renderedSubject = rendered.subject; renderedBody = rendered.text; renderedHtml = rendered.html;
       } else if (reviewPayload && channel === 'SMS') {
@@ -882,18 +960,34 @@ export async function createNotificationFromOutbox(
           orderNumber: context.order_number,
           currencyCode: context.currency_code,
           totalAmount: context.total_amount,
+          subtotalAmount: context.subtotal_amount,
+          discountAmount: context.discount_amount,
+          deliveryAmount: context.delivery_amount,
+          taxAmount: context.tax_amount,
+          orderDate: context.created_at,
+          paymentMethod: context.payment_method,
           ...(context.delivery_address ? { deliveryAddress: context.delivery_address } : {}),
+          deliveryRecipientName: context.delivery_recipient_name,
+          deliveryPhone: context.delivery_phone,
+          courierName: context.courier_name,
+          trackingNumber: context.tracking_number,
+          courierTrackingUrl: context.courier_tracking_url,
+          refundNumber: context.refund_number,
+          refundAmount: context.refund_amount,
           trackingUrl: buildOrderTrackingUrl(
             options.storefrontBaseUrl ?? 'http://localhost:3000',
             context.order_number,
           ),
-          supportEmail: options.supportEmail ?? 'maevelleBangladesh@gmail.com',
+          supportEmail: options.supportEmail ?? '',
+          storefrontUrl: options.storefrontBaseUrl ?? 'http://localhost:3000',
           ...(options.environmentLabel ? { environmentLabel: options.environmentLabel } : {}),
           items: items.rows.map((item) => ({
             title: item.title,
             ...(item.variant ? { variant: item.variant } : {}),
             quantity: item.quantity,
             amount: item.amount,
+            unitPrice: item.unit_price,
+            imageUrl: item.image_url,
           })),
         });
         templateKey = rendered.templateKey;
@@ -1103,6 +1197,7 @@ export async function recordNotificationAttempt(
     outcome: 'SENT' | 'FAILED' | 'UNKNOWN';
     errorCode?: string;
     retryable?: boolean;
+    retryAfterSeconds?: number;
     providerReference?: string;
     responseMetadata?: object;
   },
@@ -1122,7 +1217,16 @@ export async function recordNotificationAttempt(
     );
     const attempt = next.rows[0]?.n ?? 1;
     const retryable = input.outcome === 'FAILED' && (input.retryable ?? true) && attempt < 5;
-    const retry = retryable ? retryAt(attempt) : undefined;
+    let retry: Date | undefined;
+    if (retryable) {
+      const baseRetry = retryAt(attempt);
+      if (input.retryAfterSeconds && Number.isFinite(input.retryAfterSeconds) && input.retryAfterSeconds > 0) {
+        const providerRetryMs = Date.now() + Math.min(3_600_000, Math.ceil(input.retryAfterSeconds * 1000));
+        retry = providerRetryMs > baseRetry.getTime() ? new Date(providerRetryMs) : baseRetry;
+      } else {
+        retry = baseRetry;
+      }
+    }
     const attemptStatus =
       input.outcome === 'SENT'
         ? 'SENT'
@@ -1412,7 +1516,8 @@ export async function getNotificationDetail(
   const canCancel =
     ['QUEUED', 'PENDING_MANUAL', 'FAILED'].includes(status) && item.intent_id !== null;
   const canSchedule = ['QUEUED', 'PENDING_MANUAL', 'FAILED'].includes(status);
-  const { email_retryable: _emailRetryable, ...detail } = item;
+  const { ...detail } = item;
+  Reflect.deleteProperty(detail, 'email_retryable');
   return {
     ...detail,
     canRetry,
@@ -1591,6 +1696,90 @@ export async function markNotificationRead(
   if (!row.rows[0]) throw new NotificationDomainError('NOT_FOUND', 'Notification was not found.');
 }
 
+export interface PurgeProviderEventsOptions {
+  /** Retention window for processed/ignored/matched webhook events. Defaults to 90 days. */
+  readonly retentionDays?: number;
+  /** Retention window for `UNMATCHED_MESSAGE` events (must stay > 30d reconciliation lookback). Defaults to 45 days. */
+  readonly unmatchedRetentionDays?: number;
+  /** Maximum rows deleted per call to avoid long table locks. Defaults to 500. */
+  readonly limit?: number;
+}
+
+/**
+ * Bounded retention cleanup for raw Resend webhook events (`notifications.provider_events`)
+ * so recipient email PII and JSON payloads do not grow indefinitely.
+ */
+export async function purgeExpiredEmailProviderEvents(
+  db: Kysely<DatabaseSchema>,
+  options: PurgeProviderEventsOptions = {},
+): Promise<number> {
+  const retentionDays = Math.max(31, Math.floor(options.retentionDays ?? 90));
+  const unmatchedRetentionDays = Math.max(31, Math.floor(options.unmatchedRetentionDays ?? 45));
+  const limit = Math.max(1, Math.min(2000, Math.floor(options.limit ?? 500)));
+  const deleted = await sql<{ id: string }>`
+    delete from notifications.provider_events
+    where id in (
+      select id from notifications.provider_events
+      where (
+          coalesce(processing_result, '') <> 'UNMATCHED_MESSAGE'
+          and received_at < now() - (${retentionDays} * interval '1 day')
+        )
+        or (
+          processing_result = 'UNMATCHED_MESSAGE'
+          and received_at < now() - (${unmatchedRetentionDays} * interval '1 day')
+        )
+      order by received_at, id
+      limit ${limit}
+    )
+    returning id::text
+  `.execute(db);
+  return deleted.rows.length;
+}
+
+/** Idempotently records a customer email opt-out for an optional notification type. */
+export async function unsubscribeCustomerFromEmailNotification(
+  db: Kysely<DatabaseSchema>,
+  input: {
+    readonly organizationId: string;
+    readonly customerId: string;
+    readonly notificationType: string;
+  },
+): Promise<{ readonly updated: boolean }> {
+  const policy = await sql<{ delivery_requirement: string; category: string }>`
+    select delivery_requirement, category
+    from notifications.notification_policies
+    where notification_type = ${input.notificationType}
+  `.execute(db);
+  const policyRow = policy.rows[0];
+  if (
+    !policyRow ||
+    !isUnsubscribableNotificationPolicy({
+      notificationType: input.notificationType,
+      deliveryRequirement: policyRow.delivery_requirement,
+      category: policyRow.category,
+    })
+  ) {
+    return { updated: false };
+  }
+  await sql`
+    insert into notifications.preferences (
+      organization_id, recipient_type, recipient_id, notification_type, channel, enabled
+    ) values (
+      ${input.organizationId}::uuid, 'CUSTOMER', ${input.customerId}::uuid,
+      ${input.notificationType}, 'EMAIL', false
+    )
+    on conflict (organization_id, recipient_type, recipient_id, notification_type, channel)
+    do update set enabled = false, updated_at = now()
+  `.execute(db);
+  return { updated: true };
+}
+
+export interface EmailDeliveryRuntimeOptions {
+  readonly storefrontBaseUrl?: string;
+  readonly unsubscribeBaseUrl?: string;
+  readonly unsubscribeSecret?: string;
+}
+
 export async function deliverPendingEmails(
   db: Kysely<DatabaseSchema>,
   adapter: EmailAdapter,
@@ -1599,6 +1788,7 @@ export async function deliverPendingEmails(
   shopperEmailKey?: EncryptionKey,
   allowTestRecipientOverride = false,
   senderDefaults?: EmailSenderDefaults,
+  runtime?: EmailDeliveryRuntimeOptions,
 ) {
   await purgeExpiredShopperAuthEmail(db);
   await purgeExpiredStaffVerificationEmail(db);
@@ -1667,12 +1857,15 @@ export async function deliverPendingEmails(
     idempotency_key: string;
     recipient: string;
     notification_type: string;
+    category: string;
+    customer_id: string | null;
     source_id: string;
     shopper_email_change_id: string | null;
     sender_from: string | null;
     reply_to: string | null;
     email_template_version_id: string | null;
     template_key: string | null;
+    delivery_requirement: string | null;
   }>`with candidates as (
       select n.id from notifications.notifications n
       where n.channel='EMAIL' and (
@@ -1723,7 +1916,8 @@ export async function deliverPendingEmails(
     )
     update notifications.notifications n set status='PROCESSING',processing_started_at=now(),updated_at=now()
     from candidates where n.id=candidates.id
-    returning n.id,n.organization_id,n.rendered_subject,n.rendered_body,n.rendered_html,n.idempotency_key,n.intended_recipient recipient,n.notification_type,n.source_id,n.shopper_email_change_id,n.sender_from,n.reply_to,n.email_template_version_id,n.template_key`.execute(
+    returning n.id,n.organization_id,n.rendered_subject,n.rendered_body,n.rendered_html,n.idempotency_key,n.intended_recipient recipient,n.notification_type,n.category,n.customer_id::text,n.source_id,n.shopper_email_change_id,n.sender_from,n.reply_to,n.email_template_version_id,n.template_key,
+      (select p.delivery_requirement from notifications.notification_policies p where p.notification_type=n.notification_type) delivery_requirement`.execute(
     db,
   );
   let processed = 0;
@@ -1773,6 +1967,37 @@ export async function deliverPendingEmails(
     const staffType: StaffVerificationEmailType | undefined = item.notification_type === 'IAM_EMAIL_VERIFICATION_CODE' || item.notification_type === 'IAM_EMAIL_CHANGE_CODE' ? item.notification_type : undefined;
     const reviewInvitation = item.notification_type === 'REVIEW_REQUEST';
     const staffSecurityNotice = item.template_key === 'staff-security-notice' || item.notification_type.startsWith('IAM_');
+    const canUnsubscribe =
+      Boolean(item.customer_id) &&
+      isUnsubscribableNotificationPolicy({
+        notificationType: item.notification_type,
+        deliveryRequirement: item.delivery_requirement,
+        category: item.category,
+      });
+    const unsubscribeUrl =
+      canUnsubscribe && runtime?.unsubscribeBaseUrl && runtime?.unsubscribeSecret
+        ? buildEmailUnsubscribeUrl(
+            runtime.unsubscribeBaseUrl,
+            createEmailUnsubscribeToken(
+              {
+                organizationId: item.organization_id,
+                customerId: item.customer_id!,
+                notificationType: item.notification_type,
+              },
+              runtime.unsubscribeSecret,
+            ),
+          )
+        : null;
+    const outboundHeaders: Record<string, string> | undefined = unsubscribeUrl
+      ? {
+          'List-Unsubscribe': `<${unsubscribeUrl}>`,
+          'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+        }
+      : undefined;
+    const emailCategory = emailCategoryTagForNotification({
+      notificationType: item.notification_type,
+      category: item.category,
+    });
     let rendered: { subject: string; html: string; text: string } | undefined;
     if (shopperType) {
       const changeNotice = shopperType === 'SHOPPER_EMAIL_CHANGED_NOTICE';
@@ -1799,12 +2024,17 @@ export async function deliverPendingEmails(
       if (payload && adapter.name === 'resend' && effectiveRecipient === item.recipient) {
         try {
           const version = await securityEmailVersion(db, item.organization_id, shopperEmailTemplateKey(shopperType), item.email_template_version_id);
-          if (changeNotice) rendered = renderShopperAuthEmail(shopperType, undefined, version.copy);
+          const shopperContext = {
+            ...(item.reply_to ? { supportEmail: item.reply_to } : {}),
+            ...(runtime?.storefrontBaseUrl ? { storefrontUrl: runtime.storefrontBaseUrl } : {}),
+          };
+          if (changeNotice) rendered = renderShopperAuthEmail(shopperType, undefined, version.copy, shopperContext);
           else if (payload.encrypted_link && shopperEmailKey)
             rendered = renderShopperAuthEmail(
               shopperType,
               decryptSecret(payload.encrypted_link, shopperEmailKey),
               version.copy,
+              shopperContext,
             );
         } catch {
           // Encryption errors are recorded without including the payload.
@@ -1844,7 +2074,15 @@ export async function deliverPendingEmails(
       try {
         if (shopperEmailKey && adapter.name === 'resend' && effectiveRecipient === item.recipient) {
           const version = await securityEmailVersion(db, item.organization_id, 'review-invitation', item.email_template_version_id);
-          rendered = await readReviewInvitationEmail(db, { notificationId: item.id, organizationId: item.organization_id, recipient: item.recipient, encryptionKey: shopperEmailKey, copy: version.copy });
+          rendered = await readReviewInvitationEmail(db, {
+            notificationId: item.id,
+            organizationId: item.organization_id,
+            recipient: item.recipient,
+            encryptionKey: shopperEmailKey,
+            copy: version.copy,
+            ...(unsubscribeUrl ? { unsubscribeUrl } : {}),
+            ...(item.reply_to ? { supportEmail: item.reply_to } : {}),
+          });
         }
       } catch {
         // Never include the protected review link in an error or delivery history.
@@ -1853,6 +2091,30 @@ export async function deliverPendingEmails(
         await recordNotificationAttempt(db, { organizationId: item.organization_id, notificationId: item.id, provider: adapter.name, outcome: 'FAILED', retryable: false, errorCode: 'REVIEW_INVITATION_DELIVERY_UNAVAILABLE' });
         processed++;
         continue;
+      }
+    }
+    if (item.notification_type === 'REVIEW_RESPONSE' && unsubscribeUrl) {
+      const reviewRow = await sql<{ handle: string; title: string; response_body: string }>`
+        select product.handle, product.title, response.body response_body
+        from reviews.reviews review
+        join reviews.merchant_responses response on response.review_id=review.id and response.organization_id=review.organization_id and response.status='VISIBLE'
+        join catalog.products product on product.id=review.product_id and product.organization_id=review.organization_id
+        where review.organization_id=${item.organization_id}::uuid and review.id=${item.source_id}::uuid
+          and review.lifecycle_status='ACTIVE' and review.visibility_status='VISIBLE'
+          and product.status='ACTIVE' and product.publication_status='PUBLISHED'
+      `.execute(db);
+      const match = reviewRow.rows[0];
+      if (match) {
+        const version = await securityEmailVersion(db, item.organization_id, 'review-response', item.email_template_version_id);
+        const productUrl = runtime?.storefrontBaseUrl
+          ? `${runtime.storefrontBaseUrl.replace(/\/+$/, '')}/products/${encodeURIComponent(match.handle)}`
+          : undefined;
+        rendered = renderReviewResponseEmail(productUrl, version.copy, {
+          responseBody: match.response_body,
+          productTitle: match.title,
+          supportEmail: item.reply_to ?? null,
+          unsubscribeUrl,
+        });
       }
     }
     if (staffSecurityNotice && effectiveRecipient !== item.recipient) {
@@ -1873,11 +2135,15 @@ export async function deliverPendingEmails(
         recipient: effectiveRecipient,
         subject: rendered?.subject ?? item.rendered_subject ?? '',
         html:
-          rendered?.html ?? item.rendered_html ?? `<pre>${escapeHtml(item.rendered_body)}</pre>`,
+          rendered?.html ??
+          item.rendered_html ??
+          renderFallbackGenericEmail(item.rendered_subject, item.rendered_body, item.reply_to),
         text: rendered?.text ?? item.rendered_body,
         idempotencyKey: item.idempotency_key,
         ...(item.sender_from ? { senderFrom: item.sender_from } : {}),
         ...(item.reply_to ? { replyTo: item.reply_to } : {}),
+        ...(outboundHeaders ? { headers: outboundHeaders } : {}),
+        category: emailCategory,
         ...(shopperType || staffType || reviewInvitation || staffSecurityNotice ? { securityMessage: true } : {}),
       });
     } catch {
@@ -1897,6 +2163,7 @@ export async function deliverPendingEmails(
           ? {
               errorCode: result.errorCode,
               retryable: result.retryable,
+              ...(result.retryAfterSeconds !== undefined ? { retryAfterSeconds: result.retryAfterSeconds } : {}),
               ...(!shopperType && !staffType && !reviewInvitation && !staffSecurityNotice && result.metadata ? { responseMetadata: result.metadata } : {}),
             }
           : {

@@ -1,3 +1,10 @@
+import {
+  emailEyebrow,
+  emailHeading,
+  emailParagraph,
+  emailStack,
+  renderEmailDocument,
+} from '@maevelle/database/email-ui';
 import type { EmailAdapter } from '@maevelle/database/notifications';
 import type { InvitationEmailAdapter } from '@maevelle/database/iam';
 
@@ -15,15 +22,30 @@ export function createInvitationEmailAdapter(emailAdapter: EmailAdapter): Invita
           errorCode: 'INVITATION_RECIPIENT_UNAVAILABLE',
         };
       }
+      const html =
+        request.html ??
+        renderEmailDocument({
+          title: request.subject,
+          preheader: request.body.replace(/\s+/g, ' ').trim().slice(0, 110),
+          headerTag: 'Team invitation',
+          body: emailStack([
+            emailEyebrow('Team invitation'),
+            emailHeading(request.subject),
+            emailParagraph(request.body),
+          ]),
+          footerNote: 'This invitation was sent by Maevelle.',
+          ...(request.replyTo ? { supportEmail: request.replyTo } : {}),
+        }).html;
       const result = await emailAdapter.send({
         notificationId: request.notificationId,
         recipient: request.recipient,
         subject: request.subject,
-        html: `<pre>${request.body.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</pre>`,
+        html,
         text: request.body,
         idempotencyKey: request.idempotencyKey,
         ...(request.senderFrom ? { senderFrom: request.senderFrom } : {}),
         ...(request.replyTo ? { replyTo: request.replyTo } : {}),
+        category: 'team_invitation',
         securityMessage: true,
       });
       if (result.status === 'UNKNOWN') {

@@ -132,9 +132,9 @@ export function EmailDiagnosticsTab({ diagnostic, onRefresh }: EmailDiagnosticsT
                   </Badge>
                 </div>
                 <p className="text-muted-foreground text-[11px]">
-                  Replies from customers route to human Gmail mailbox:{' '}
+                  Replies from customers route to support mailbox:{' '}
                   <code className="font-mono text-primary font-medium">
-                    {diagnostic?.replyTo || 'maevelleBangladesh@gmail.com'}
+                    {diagnostic?.replyTo || 'Not configured'}
                   </code>
                 </p>
               </div>

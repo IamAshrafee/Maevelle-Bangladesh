@@ -38,7 +38,8 @@ describe('parseConfig', () => {
       storefrontOrganizationCode: 'maevelle',
       emailEnabled: false,
       emailProvider: 'local',
-      emailReplyTo: 'maevellebangladesh@gmail.com',
+      emailReplyTo: 'support@example.invalid',
+      emailResendMaxRequestsPerSecond: 2,
       smsEnabled: false,
       smsProvider: 'none',
       smsTestMode: true,
@@ -68,6 +69,35 @@ describe('parseConfig', () => {
         EMAIL_FROM_ADDRESS: 'orders@maevelle.example',
       }),
     ).toThrow(/RESEND_API_KEY/);
+  });
+
+  it('rejects .invalid EMAIL_REPLY_TO when production Resend email is enabled', () => {
+    expect(() =>
+      parseConfig({
+        ...validEnvironment,
+        NODE_ENV: 'production',
+        EMAIL_ENVIRONMENT: 'production',
+        EMAIL_ENABLED: 'true',
+        EMAIL_PROVIDER: 'resend',
+        RESEND_API_KEY: 're_test_key',
+        RESEND_WEBHOOK_SECRET: 'whsec_test',
+        EMAIL_FROM_ADDRESS: 'orders@maevelle.example',
+      }),
+    ).toThrow(/EMAIL_REPLY_TO/);
+  });
+
+  it('parses EMAIL_RESEND_MAX_REQUESTS_PER_SECOND within bounds', () => {
+    const config = parseConfig({
+      ...validEnvironment,
+      EMAIL_RESEND_MAX_REQUESTS_PER_SECOND: '5',
+    });
+    expect(config.emailResendMaxRequestsPerSecond).toBe(5);
+    expect(() =>
+      parseConfig({
+        ...validEnvironment,
+        EMAIL_RESEND_MAX_REQUESTS_PER_SECOND: '500',
+      }),
+    ).toThrow(/EMAIL_RESEND_MAX_REQUESTS_PER_SECOND/);
   });
 
   it('rejects unsafe production SMS test configuration', () => {

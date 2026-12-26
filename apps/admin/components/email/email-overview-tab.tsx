@@ -230,7 +230,7 @@ export function EmailOverviewTab({
               <Mail className="size-3.5 text-muted-foreground" aria-hidden="true" />
             </CardDescription>
             <CardTitle className="text-xs font-semibold truncate text-primary font-mono">
-              {diagnostic?.replyTo ?? 'maevelleBangladesh@gmail.com'}
+              {diagnostic?.replyTo ?? 'Not configured'}
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">Human support mailbox</CardContent>

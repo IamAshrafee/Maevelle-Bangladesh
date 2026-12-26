@@ -51,19 +51,58 @@ async function orderEmailModel(
     display_name: string;
     email: string | null;
     currency_code: string;
+    payment_method: string;
+    subtotal_amount: string;
+    discount_amount: string;
+    delivery_amount: string;
+    tax_amount: string;
     total_amount: string;
+    created_at: string;
     order_status: string;
     delivery_address: string | null;
+    delivery_recipient_name: string | null;
+    delivery_phone: string | null;
+    courier_name: string | null;
+    tracking_number: string | null;
+    courier_tracking_url: string | null;
+    refund_number: string | null;
+    refund_amount: string | null;
   }>`select order_row.id,order_row.customer_id,order_row.order_number,
       coalesce(snapshot.display_name, customer.display_name, 'Customer') display_name,
       case when snapshot.order_id is not null then snapshot.email else customer_email.normalized_value end email,
-      order_row.currency_code,order_row.total_amount::text,order_row.order_status,
-      concat_ws(', ',address.address_line_1,address.address_line_2,address.area,address.city,address.district,address.postal_code) delivery_address
+      order_row.currency_code,order_row.payment_method,
+      order_row.subtotal_amount::text,order_row.discount_amount::text,order_row.delivery_amount::text,order_row.tax_amount::text,order_row.total_amount::text,
+      order_row.created_at::text,order_row.order_status,
+      concat_ws(', ',address.address_line_1,address.address_line_2,address.area,address.city,address.district,address.postal_code) delivery_address,
+      address.recipient_name delivery_recipient_name,
+      address.phone delivery_phone,
+      booking.provider_code courier_name,
+      booking.tracking_number,
+      booking.tracking_url courier_tracking_url,
+      latest_refund.refund_number,
+      latest_refund.amount::text refund_amount
     from orders.orders order_row
     left join orders.order_customer_snapshots snapshot on snapshot.order_id=order_row.id
     left join customers.customers customer on customer.id=order_row.customer_id
     left join customers.customer_emails customer_email on customer_email.customer_id=order_row.customer_id and customer_email.is_primary
     left join orders.order_addresses address on address.order_id=order_row.id and address.address_type='DELIVERY'
+    left join lateral (
+      select cb.provider_code, cb.tracking_number, cb.tracking_url
+      from delivery.deliveries d
+      join delivery.courier_bookings cb on cb.delivery_id=d.id and cb.organization_id=d.organization_id
+      where d.order_id=order_row.id and d.organization_id=order_row.organization_id
+        and cb.status in ('BOOKED','PENDING')
+      order by cb.booked_at desc nulls last, cb.created_at desc
+      limit 1
+    ) booking on true
+    left join lateral (
+      select r.refund_number, r.amount
+      from payments.refunds r
+      where r.order_id=order_row.id and r.organization_id=order_row.organization_id
+        and r.status='COMPLETED'
+      order by r.completed_at desc nulls last, r.created_at desc
+      limit 1
+    ) latest_refund on true
     where order_row.organization_id=${organizationId} and (${isUuid ? sql`order_row.id=${trimmed}::uuid` : sql`false`} or order_row.order_number=${trimmed})`.execute(
     db,
   );
@@ -74,8 +113,10 @@ async function orderEmailModel(
     variant: string | null;
     quantity: string;
     amount: string;
+    unit_price: string;
+    image_url: string | null;
   }>`
-    select product_title_snapshot title,variant_title_snapshot variant,quantity::text,net_amount::text amount
+    select product_title_snapshot title,variant_title_snapshot variant,quantity::text,net_amount::text amount,unit_price::text unit_price,image_url_snapshot image_url
     from orders.order_lines where order_id=${row.id}::uuid and line_status='ACTIVE' order by id
   `.execute(db);
   return { ...row, items: items.rows };
@@ -209,14 +250,29 @@ export interface SampleFixture {
     readonly display_name: string;
     readonly order_number: string;
     readonly currency_code: string;
+    readonly payment_method?: string | null;
+    readonly subtotal_amount?: string | null;
+    readonly discount_amount?: string | null;
+    readonly delivery_amount?: string | null;
+    readonly tax_amount?: string | null;
     readonly total_amount: string;
+    readonly created_at?: string | null;
     readonly delivery_address: string | null;
+    readonly delivery_recipient_name?: string | null;
+    readonly delivery_phone?: string | null;
+    readonly courier_name?: string | null;
+    readonly tracking_number?: string | null;
+    readonly courier_tracking_url?: string | null;
+    readonly refund_number?: string | null;
+    readonly refund_amount?: string | null;
     readonly email: string;
     readonly items: readonly {
       readonly title: string;
       readonly variant?: string | null;
       readonly quantity: string;
       readonly amount: string;
+      readonly unit_price?: string | null;
+      readonly image_url?: string | null;
     }[];
   };
 }
@@ -230,12 +286,22 @@ export const sampleFixtures: Record<string, SampleFixture> = {
       display_name: 'Ayesha Rahman',
       order_number: 'MV-10248',
       currency_code: 'BDT',
-      total_amount: '4250.00',
+      payment_method: 'BKASH_MANUAL',
+      subtotal_amount: '4250.00',
+      discount_amount: '250.00',
+      delivery_amount: '80.00',
+      tax_amount: '0.00',
+      total_amount: '4080.00',
+      created_at: '2026-12-26T05:40:00.000Z',
       delivery_address: 'House 12, Road 4, Dhanmondi, Dhaka 1205',
+      delivery_recipient_name: 'Ayesha Rahman',
+      delivery_phone: '+8801711000001',
+      courier_name: 'Pathao',
+      tracking_number: 'PTH-2026-88421',
       email: 'ayesha.rahman@example.com',
       items: [
-        { title: 'Embroidered Silk Kurti', variant: 'Plum / M', quantity: '1', amount: '2850.00' },
-        { title: 'Matching Organza Dupatta', variant: 'Plum', quantity: '1', amount: '1400.00' },
+        { title: 'Embroidered Silk Kurti', variant: 'Plum / M', quantity: '1', unit_price: '2850.00', amount: '2850.00' },
+        { title: 'Matching Organza Dupatta', variant: 'Plum', quantity: '1', unit_price: '1400.00', amount: '1400.00' },
       ],
     },
   },
@@ -247,14 +313,23 @@ export const sampleFixtures: Record<string, SampleFixture> = {
       display_name: 'Tanvir Hasan',
       order_number: 'MV-10249',
       currency_code: 'BDT',
-      total_amount: '1450.00',
+      payment_method: 'COD',
+      subtotal_amount: '1450.00',
+      discount_amount: '0.00',
+      delivery_amount: '80.00',
+      tax_amount: '0.00',
+      total_amount: '1530.00',
+      created_at: '2026-12-26T05:40:00.000Z',
       delivery_address: 'Flat 4B, Plot 18, Block D, Banani, Dhaka 1213',
+      delivery_recipient_name: 'Tanvir Hasan',
+      delivery_phone: '+8801711000002',
       email: 'tanvir.hasan@example.com',
       items: [
         {
           title: 'Classic Leather Minimalist Wallet',
           variant: 'Cognac Brown',
           quantity: '1',
+          unit_price: '1450.00',
           amount: '1450.00',
         },
       ],
@@ -268,20 +343,30 @@ export const sampleFixtures: Record<string, SampleFixture> = {
       display_name: 'Sabrina Karim',
       order_number: 'MV-10250',
       currency_code: 'BDT',
+      payment_method: 'NAGAD_MANUAL',
+      subtotal_amount: '3680.00',
+      discount_amount: '500.00',
+      delivery_amount: '0.00',
+      tax_amount: '0.00',
       total_amount: '3180.00',
+      created_at: '2026-12-26T05:40:00.000Z',
       delivery_address: 'House 55, Road 9/A, Dhanmondi, Dhaka 1209',
+      delivery_recipient_name: 'Sabrina Karim',
+      delivery_phone: '+8801711000003',
       email: 'sabrina.karim@example.com',
       items: [
         {
           title: 'Pearl Cluster Hair Clip Set',
           variant: 'Gold / Pack of 2',
           quantity: '2',
+          unit_price: '680.00',
           amount: '1360.00',
         },
         {
           title: 'Zirconia Teardrop Earrings',
           variant: 'Rose Gold',
           quantity: '1',
+          unit_price: '1820.00',
           amount: '1820.00',
         },
       ],
@@ -295,32 +380,44 @@ export const sampleFixtures: Record<string, SampleFixture> = {
       display_name: 'Dr. Nusrat Jahan',
       order_number: 'MV-10251',
       currency_code: 'BDT',
+      payment_method: 'BKASH_MANUAL',
+      subtotal_amount: '8900.00',
+      discount_amount: '0.00',
+      delivery_amount: '0.00',
+      tax_amount: '0.00',
       total_amount: '8900.00',
+      created_at: '2026-12-26T05:40:00.000Z',
       delivery_address: 'Apartment 7A, Green Tower, GEC Circle, Chattogram 4000',
+      delivery_recipient_name: 'Dr. Nusrat Jahan',
+      delivery_phone: '+8801711000004',
       email: 'dr.nusrat@example.com',
       items: [
         {
           title: 'Handwoven Muslin Saree',
           variant: 'Lilac Dusk',
           quantity: '1',
+          unit_price: '5200.00',
           amount: '5200.00',
         },
         {
           title: 'Embroidered Velvet Blouse Piece',
           variant: 'Deep Plum / L',
           quantity: '1',
+          unit_price: '1850.00',
           amount: '1850.00',
         },
         {
           title: 'Silver Filigree Jhumka',
           variant: 'Oxidized Silver',
           quantity: '1',
+          unit_price: '1250.00',
           amount: '1250.00',
         },
         {
           title: 'Gift Wrap & Premium Box',
           variant: 'Signature Burgundy',
           quantity: '1',
+          unit_price: '600.00',
           amount: '600.00',
         },
       ],
@@ -334,14 +431,23 @@ export const sampleFixtures: Record<string, SampleFixture> = {
       display_name: 'Rafiqul Islam',
       order_number: 'MV-10252',
       currency_code: 'BDT',
-      total_amount: '2200.00',
+      payment_method: 'COD',
+      subtotal_amount: '2200.00',
+      discount_amount: '0.00',
+      delivery_amount: '120.00',
+      tax_amount: '0.00',
+      total_amount: '2320.00',
+      created_at: '2026-12-26T05:40:00.000Z',
       delivery_address: 'Holding 34, Shahid Minar Road, Sylhet 3100',
+      delivery_recipient_name: 'Rafiqul Islam',
+      delivery_phone: '+8801711000005',
       email: 'rafiq.islam@example.com',
       items: [
         {
           title: 'Pure Cotton Panjabi',
           variant: 'Sky Blue / XL',
           quantity: '1',
+          unit_price: '2200.00',
           amount: '2200.00',
         },
       ],
@@ -355,14 +461,25 @@ export const sampleFixtures: Record<string, SampleFixture> = {
       display_name: 'Mehzabin Chowdhury',
       order_number: 'MV-10253',
       currency_code: 'BDT',
+      payment_method: 'BKASH_MANUAL',
+      subtotal_amount: '3450.00',
+      discount_amount: '0.00',
+      delivery_amount: '0.00',
+      tax_amount: '0.00',
       total_amount: '3450.00',
+      created_at: '2026-12-26T05:40:00.000Z',
+      refund_number: 'RF-2026-00419',
+      refund_amount: '3450.00',
       delivery_address: 'House 8, Road 11, Uttara Sector 4, Dhaka 1230',
+      delivery_recipient_name: 'Mehzabin Chowdhury',
+      delivery_phone: '+8801711000006',
       email: 'mehzabin.c@example.com',
       items: [
         {
           title: 'Georgette Anarkali Gown',
           variant: 'Emerald / S',
           quantity: '1',
+          unit_price: '3450.00',
           amount: '3450.00',
         },
       ],
@@ -388,15 +505,7 @@ export async function previewOrderEmail(
       'This event has no transactional email template.',
     );
 
-  let orderData: {
-    display_name: string;
-    order_number: string;
-    currency_code: string;
-    total_amount: string;
-    delivery_address: string | null;
-    email: string | null;
-    items: readonly { title: string; variant?: string | null; quantity: string; amount: string }[];
-  };
+  let orderData: Omit<SampleFixture['data'], 'email'> & { email: string | null };
 
   if (input.fixtureKey && !Object.hasOwn(sampleFixtures, input.fixtureKey))
     throw new EmailNotificationError('VALIDATION_FAILED', 'The selected sample does not exist.');
@@ -404,15 +513,7 @@ export async function previewOrderEmail(
 
   if (input.orderId && input.orderId.trim()) {
     const order = await orderEmailModel(db, input.organizationId, input.orderId.trim());
-    orderData = {
-      display_name: order.display_name,
-      order_number: order.order_number,
-      currency_code: order.currency_code,
-      total_amount: order.total_amount,
-      delivery_address: order.delivery_address,
-      email: order.email,
-      items: order.items,
-    };
+    orderData = order;
   } else {
     const fixture = sampleFixtures[activeFixtureKey] ?? sampleFixtures['multi-item']!;
     orderData = fixture.data;
@@ -423,15 +524,31 @@ export async function previewOrderEmail(
     orderNumber: orderData.order_number,
     currencyCode: orderData.currency_code,
     totalAmount: orderData.total_amount,
+    subtotalAmount: orderData.subtotal_amount ?? null,
+    discountAmount: orderData.discount_amount ?? null,
+    deliveryAmount: orderData.delivery_amount ?? null,
+    taxAmount: orderData.tax_amount ?? null,
+    orderDate: orderData.created_at ?? null,
+    paymentMethod: orderData.payment_method ?? null,
     ...(orderData.delivery_address ? { deliveryAddress: orderData.delivery_address } : {}),
+    deliveryRecipientName: orderData.delivery_recipient_name ?? null,
+    deliveryPhone: orderData.delivery_phone ?? null,
+    courierName: orderData.courier_name ?? null,
+    trackingNumber: orderData.tracking_number ?? null,
+    courierTrackingUrl: orderData.courier_tracking_url ?? null,
+    refundNumber: orderData.refund_number ?? null,
+    refundAmount: orderData.refund_amount ?? null,
     trackingUrl: buildOrderTrackingUrl(input.options.storefrontBaseUrl, orderData.order_number),
     supportEmail: input.options.supportEmail,
+    storefrontUrl: input.options.storefrontBaseUrl,
     ...(input.options.environmentLabel ? { environmentLabel: input.options.environmentLabel } : {}),
     items: orderData.items.map((item) => ({
       title: item.title,
       ...(item.variant ? { variant: item.variant } : {}),
       quantity: item.quantity,
       amount: item.amount,
+      unitPrice: item.unit_price ?? null,
+      imageUrl: item.image_url ?? null,
     })),
   }, input.previewVersionId);
 
@@ -506,9 +623,23 @@ export async function createManualOrderEmail(
       orderNumber: order.order_number,
       currencyCode: order.currency_code,
       totalAmount: order.total_amount,
+      subtotalAmount: order.subtotal_amount,
+      discountAmount: order.discount_amount,
+      deliveryAmount: order.delivery_amount,
+      taxAmount: order.tax_amount,
+      orderDate: order.created_at,
+      paymentMethod: order.payment_method,
       ...(order.delivery_address ? { deliveryAddress: order.delivery_address } : {}),
+      deliveryRecipientName: order.delivery_recipient_name,
+      deliveryPhone: order.delivery_phone,
+      courierName: order.courier_name,
+      trackingNumber: order.tracking_number,
+      courierTrackingUrl: order.courier_tracking_url,
+      refundNumber: order.refund_number,
+      refundAmount: order.refund_amount,
       trackingUrl: buildOrderTrackingUrl(input.options.storefrontBaseUrl, order.order_number),
       supportEmail: input.options.supportEmail,
+      storefrontUrl: input.options.storefrontBaseUrl,
       ...(input.options.environmentLabel
         ? { environmentLabel: input.options.environmentLabel }
         : {}),
@@ -517,6 +648,8 @@ export async function createManualOrderEmail(
         ...(item.variant ? { variant: item.variant } : {}),
         quantity: item.quantity,
         amount: item.amount,
+        unitPrice: item.unit_price,
+        imageUrl: item.image_url,
       })),
     });
     const logicalKey = `notification:manual:v1:${input.organizationId}:${input.notificationType}:${order.id}:${input.idempotencyKey}`;
@@ -602,13 +735,7 @@ export async function sendTestEmail(
       'This event has no transactional email template.',
     );
 
-  let orderData: {
-    display_name: string;
-    order_number: string;
-    currency_code: string;
-    total_amount: string;
-    delivery_address: string | null;
-    items: readonly { title: string; variant?: string | null; quantity: string; amount: string }[];
+  let orderData: Omit<SampleFixture['data'], 'email'> & {
     customerId?: string;
     orderId?: string;
   };
@@ -616,12 +743,7 @@ export async function sendTestEmail(
   if (input.orderId?.trim()) {
     const order = await orderEmailModel(db, input.organizationId, input.orderId.trim());
     orderData = {
-      display_name: order.display_name,
-      order_number: order.order_number,
-      currency_code: order.currency_code,
-      total_amount: order.total_amount,
-      delivery_address: order.delivery_address,
-      items: order.items,
+      ...order,
       customerId: order.customer_id,
       orderId: order.id,
     };
@@ -638,9 +760,23 @@ export async function sendTestEmail(
     orderNumber: orderData.order_number,
     currencyCode: orderData.currency_code,
     totalAmount: orderData.total_amount,
+    subtotalAmount: orderData.subtotal_amount ?? null,
+    discountAmount: orderData.discount_amount ?? null,
+    deliveryAmount: orderData.delivery_amount ?? null,
+    taxAmount: orderData.tax_amount ?? null,
+    orderDate: orderData.created_at ?? null,
+    paymentMethod: orderData.payment_method ?? null,
     ...(orderData.delivery_address ? { deliveryAddress: orderData.delivery_address } : {}),
+    deliveryRecipientName: orderData.delivery_recipient_name ?? null,
+    deliveryPhone: orderData.delivery_phone ?? null,
+    courierName: orderData.courier_name ?? null,
+    trackingNumber: orderData.tracking_number ?? null,
+    courierTrackingUrl: orderData.courier_tracking_url ?? null,
+    refundNumber: orderData.refund_number ?? null,
+    refundAmount: orderData.refund_amount ?? null,
     trackingUrl: buildOrderTrackingUrl(input.options.storefrontBaseUrl, orderData.order_number),
     supportEmail: input.options.supportEmail,
+    storefrontUrl: input.options.storefrontBaseUrl,
     ...(input.options.environmentLabel
       ? { environmentLabel: input.options.environmentLabel }
       : { environmentLabel: 'TEST' }),
@@ -649,6 +785,8 @@ export async function sendTestEmail(
       ...(item.variant ? { variant: item.variant } : {}),
       quantity: item.quantity,
       amount: item.amount,
+      unitPrice: item.unit_price ?? null,
+      imageUrl: item.image_url ?? null,
     })),
   });
 

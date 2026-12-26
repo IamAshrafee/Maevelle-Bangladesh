@@ -1,4 +1,21 @@
 import { sql } from 'kysely';
+import {
+  emailButton,
+  emailCallout,
+  emailEyebrow,
+  emailFallbackUrl,
+  emailHeading,
+  emailMetaGrid,
+  emailParagraph,
+  emailSpacer,
+  emailStack,
+  formatEmailDateTime,
+  renderEmailDocument,
+  renderEmailText,
+  textButton,
+  textCallout,
+  textKeyValue,
+} from './email-ui/index.js';
 import { resolveOrganizationEmailSender, type EmailSenderDefaults } from './email-sender.js';
 
 import {
@@ -548,6 +565,7 @@ export interface InvitationEmailAdapter {
     readonly recipient: string;
     readonly subject: string;
     readonly body: string;
+    readonly html?: string;
     readonly idempotencyKey: string;
     readonly senderFrom?: string;
     readonly replyTo?: string;
@@ -560,6 +578,89 @@ export interface InvitationEmailAdapter {
         readonly metadata?: object;
       }
   >;
+}
+
+export interface TeamInvitationEmailInput {
+  readonly displayName: string;
+  readonly inviteUrl: string;
+  readonly expiresAt: string | Date;
+  readonly organizationName?: string | null;
+  readonly invitedByName?: string | null;
+  readonly capabilityCount?: number | null;
+  readonly supportEmail?: string | null;
+}
+
+/**
+ * Renders the luxury, inbox-resilient Maevelle team invitation email in both
+ * HTML and plain text with `Asia/Dhaka` expiry formatting.
+ */
+export function renderTeamInvitationEmail(input: TeamInvitationEmailInput) {
+  const orgName = input.organizationName?.trim() || 'Maevelle';
+  const formattedExpiry = formatEmailDateTime(input.expiresAt, { style: 'datetime' });
+  const subject = `Your ${orgName} team invitation`;
+  const greeting = `Hello ${input.displayName.trim() || 'there'},`;
+  const intro = input.invitedByName?.trim()
+    ? `${input.invitedByName.trim()} invited you to join ${orgName} on the Maevelle Admin Portal.`
+    : `You have been invited to join ${orgName} on the Maevelle Admin Portal.`;
+  const accessSummary =
+    typeof input.capabilityCount === 'number' && input.capabilityCount > 0
+      ? `${input.capabilityCount} ${input.capabilityCount === 1 ? 'permission' : 'permissions'} assigned`
+      : null;
+
+  const metaEntries = [
+    { label: 'Organization', value: orgName },
+    { label: 'Expires', value: formattedExpiry },
+    ...(input.invitedByName?.trim()
+      ? [{ label: 'Invited by', value: input.invitedByName.trim() }]
+      : []),
+    ...(accessSummary ? [{ label: 'Access', value: accessSummary }] : []),
+  ];
+
+  const body = emailStack([
+    emailEyebrow('Team invitation'),
+    emailHeading(`Join ${orgName}`),
+    emailParagraph(greeting, { marginBottomPx: 10 }),
+    emailParagraph(intro, { tone: 'muted', marginBottomPx: 20 }),
+    emailMetaGrid(metaEntries),
+    emailSpacer(22),
+    emailButton({ label: 'Accept invitation', href: input.inviteUrl, variant: 'primary' }),
+    emailSpacer(20),
+    emailFallbackUrl(input.inviteUrl),
+    emailSpacer(18),
+    emailCallout({
+      tone: 'neutral',
+      title: 'Did not expect this invitation?',
+      body: 'You can safely ignore this email. No account changes will be made unless you accept the invitation before it expires.',
+    }),
+  ]);
+
+  const text = renderEmailText({
+    eyebrow: 'Team invitation',
+    body: [
+      greeting,
+      intro,
+      textKeyValue(metaEntries.map((entry) => ({ label: entry.label, value: entry.value }))),
+      textButton('Accept invitation', input.inviteUrl),
+      textCallout(
+        'Did not expect this invitation?',
+        'You can safely ignore this email. No account changes will be made unless you accept before it expires.',
+      ),
+    ],
+    footerNote: `This invitation was sent for the ${orgName} workspace on Maevelle.`,
+    ...(input.supportEmail?.trim() ? { supportEmail: input.supportEmail.trim() } : {}),
+  });
+
+  const doc = renderEmailDocument({
+    title: subject,
+    preheader: `Accept your invitation to join ${orgName}. Link expires ${formattedExpiry}.`,
+    headerTag: 'Team invitation',
+    body,
+    text,
+    footerNote: `This invitation was sent for the ${orgName} workspace on Maevelle.`,
+    ...(input.supportEmail?.trim() ? { supportEmail: input.supportEmail.trim() } : {}),
+  });
+
+  return { subject, html: doc.html, text: doc.text };
 }
 
 export async function deliverPendingInvitationEmails(
@@ -589,6 +690,9 @@ export async function deliverPendingInvitationEmails(
     version: string;
     delivery_attempt_count: number;
     organization_id: string;
+    organization_name: string | null;
+    invited_by_name: string | null;
+    capability_count: number;
     delivery_sender_from: string | null;
     delivery_reply_to: string | null;
   }>`
@@ -608,8 +712,11 @@ export async function deliverPendingInvitationEmails(
     ) candidate
     where invitation.id = candidate.id
     returning invitation.id::text, invitation.email, invitation.display_name,
-      invitation.encrypted_delivery_token, invitation.expires_at::text, invitation.version::text
-      , invitation.delivery_attempt_count, invitation.organization_id::text,
+      invitation.encrypted_delivery_token, invitation.expires_at::text, invitation.version::text,
+      invitation.delivery_attempt_count, invitation.organization_id::text,
+      (select org.display_name from platform.organizations org where org.id = invitation.organization_id) organization_name,
+      (select inviter.display_name from iam.organization_memberships inviter where inviter.id = invitation.invited_by_membership_id) invited_by_name,
+      (select count(*)::int from iam.membership_invitation_capabilities cap where cap.invitation_id = invitation.id) capability_count,
       invitation.delivery_sender_from, invitation.delivery_reply_to
   `.execute(db);
   let processed = 0;
@@ -633,11 +740,21 @@ export async function deliverPendingInvitationEmails(
       const token = decryptSecret(invitation.encrypted_delivery_token, encryptionKey);
       const url = new URL('/accept-invitation', adminBaseUrl);
       url.searchParams.set('token', token);
+      const rendered = renderTeamInvitationEmail({
+        displayName: invitation.display_name,
+        inviteUrl: url.toString(),
+        expiresAt: invitation.expires_at,
+        organizationName: invitation.organization_name,
+        invitedByName: invitation.invited_by_name,
+        capabilityCount: invitation.capability_count,
+        supportEmail: replyTo,
+      });
       outcome = await adapter.send({
         notificationId: invitation.id,
         recipient: invitation.email,
-        subject: 'Your Maevelle team invitation',
-        body: `Hello ${invitation.display_name},\n\nAccept your Maevelle team invitation: ${url.toString()}\n\nThis link expires at ${invitation.expires_at}.`,
+        subject: rendered.subject,
+        body: rendered.text,
+        html: rendered.html,
         idempotencyKey: `iam-invitation:${invitation.id}:v${invitation.version}`,
         ...(senderFrom ? { senderFrom } : {}),
         ...(replyTo ? { replyTo } : {}),
