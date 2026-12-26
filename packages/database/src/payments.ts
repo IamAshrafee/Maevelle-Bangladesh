@@ -646,6 +646,191 @@ export async function getOrderPaymentSummary(
   };
 }
 
+export interface OrderPaymentSummaryInput {
+  readonly orderId: string;
+  readonly paymentMethod: PaymentMethodCode;
+  readonly expectedAmount: string;
+  readonly intentId?: string;
+}
+
+/**
+ * Batched single-query equivalent of `getOrderPaymentSummary` for order list pages.
+ * Eliminates per-row N+1 round trips while preserving exact settlement and status rules.
+ */
+export async function getOrderPaymentSummaries(
+  db: Kysely<DatabaseSchema>,
+  input: {
+    organizationId: string;
+    items: readonly OrderPaymentSummaryInput[];
+  },
+): Promise<Map<string, PaymentSummary>> {
+  const results = new Map<string, PaymentSummary>();
+  if (!input.items.length) return results;
+
+  const orderIds = input.items.map((item) => item.orderId);
+  const payload = JSON.stringify(
+    input.items.map((item) => ({
+      orderId: item.orderId,
+      paymentMethod: item.paymentMethod,
+      expectedAmount: item.expectedAmount,
+      intentId: item.intentId ?? null,
+    })),
+  );
+
+  const rows = await sql<{
+    order_id: string;
+    payment_method: PaymentMethodCode;
+    expected: string;
+    intent_status: string | null;
+    collected: string;
+    refunded: string;
+    waived: string;
+    outstanding: string;
+    net: string;
+    status: PaymentSummary['status'];
+  }>`
+    with targets as (
+      select t."orderId"::uuid as order_id,
+        t."paymentMethod"::text as payment_method,
+        t."expectedAmount"::numeric(20,4) as fallback_expected,
+        t."intentId"::uuid as intent_id
+      from jsonb_to_recordset(${payload}::jsonb) as t(
+        "orderId" text,
+        "paymentMethod" text,
+        "expectedAmount" text,
+        "intentId" text
+      )
+    ),
+    intents as (
+      select distinct on (target.order_id)
+        target.order_id,
+        intent.id as intent_id,
+        intent.expected_amount,
+        intent.status as intent_status
+      from targets target
+      join payments.payment_intents intent
+        on intent.organization_id = ${input.organizationId}::uuid
+        and intent.order_id = target.order_id
+        and (target.intent_id is null or intent.id = target.intent_id)
+      order by target.order_id, intent.created_at desc, intent.id desc
+    ),
+    collected as (
+      select allocation.order_id,
+        coalesce(sum(allocation.amount), 0)::numeric(20,4) as amount
+      from payments.payment_allocations allocation
+      join payments.payments payment
+        on payment.organization_id = allocation.organization_id
+        and payment.id = allocation.payment_id
+        and payment.status = 'CONFIRMED'
+      where allocation.organization_id = ${input.organizationId}::uuid
+        and allocation.order_id = any(${orderIds}::uuid[])
+      group by allocation.order_id
+    ),
+    refunded as (
+      select refund.order_id,
+        coalesce(sum(refund_allocation.amount), 0)::numeric(20,4) as amount
+      from payments.refunds refund
+      join payments.refund_allocations refund_allocation
+        on refund_allocation.organization_id = refund.organization_id
+        and refund_allocation.refund_id = refund.id
+        and refund_allocation.component_type <> 'UNALLOCATED_RECEIPT'
+      where refund.organization_id = ${input.organizationId}::uuid
+        and refund.order_id = any(${orderIds}::uuid[])
+        and refund.status = 'COMPLETED'
+      group by refund.order_id
+    ),
+    waived as (
+      select req.order_id,
+        coalesce(sum(req.amount), 0)::numeric(20,4) as amount
+      from payments.cash_shortfall_requests req
+      join payments.cash_shortfall_adjustments adj
+        on adj.organization_id = req.organization_id
+        and adj.id = req.id
+      join payments.payments payment
+        on payment.organization_id = req.organization_id
+        and payment.id = req.payment_id
+        and payment.status = 'CONFIRMED'
+      where req.organization_id = ${input.organizationId}::uuid
+        and req.order_id = any(${orderIds}::uuid[])
+        and not exists (
+          select 1 from payments.cash_shortfall_reversals rev
+          where rev.organization_id = adj.organization_id
+            and rev.adjustment_id = adj.id
+        )
+      group by req.order_id
+    ),
+    pending_attempts as (
+      select distinct intent.order_id
+      from targets target
+      join payments.payment_intents intent
+        on intent.organization_id = ${input.organizationId}::uuid
+        and intent.order_id = target.order_id
+        and (target.intent_id is null or intent.id = target.intent_id)
+      join payments.payment_attempts attempt
+        on attempt.organization_id = intent.organization_id
+        and attempt.payment_intent_id = intent.id
+        and attempt.status = 'PENDING_VERIFICATION'
+    ),
+    computed as (
+      select target.order_id,
+        target.payment_method,
+        coalesce(intent.expected_amount, target.fallback_expected) as expected,
+        intent.intent_status,
+        coalesce(c.amount, 0)::numeric(20,4) as collected,
+        coalesce(r.amount, 0)::numeric(20,4) as refunded,
+        coalesce(w.amount, 0)::numeric(20,4) as waived,
+        (pa.order_id is not null) as has_pending
+      from targets target
+      left join intents intent on intent.order_id = target.order_id
+      left join collected c on c.order_id = target.order_id
+      left join refunded r on r.order_id = target.order_id
+      left join waived w on w.order_id = target.order_id
+      left join pending_attempts pa on pa.order_id = target.order_id
+    )
+    select order_id::text,
+      payment_method,
+      expected::text,
+      intent_status,
+      collected::text,
+      refunded::text,
+      waived::text,
+      greatest(expected - collected - waived, 0)::numeric(20,4)::text as outstanding,
+      greatest(collected - refunded, 0)::text as net,
+      case
+        when refunded >= collected and refunded > 0 then 'REFUNDED'
+        when refunded > 0 then 'PARTIALLY_REFUNDED'
+        when collected >= expected and expected > 0 then 'PAID'
+        when collected > 0 then 'PARTIALLY_PAID'
+        when has_pending then 'PAYMENT_PENDING'
+        when intent_status = 'EXPIRED' then 'EXPIRED'
+        when intent_status = 'CANCELLED' then 'CANCELLED'
+        else 'UNPAID'
+      end as status
+    from computed
+  `.execute(db);
+
+  for (const row of rows.rows) {
+    results.set(row.order_id, {
+      method: row.payment_method,
+      authorizedWaiver: row.waived,
+      settlementStatus:
+        parseMoney(row.outstanding) > 0n
+          ? 'OPEN'
+          : parseMoney(row.waived) > 0n
+            ? 'SETTLED_WITH_ADJUSTMENT'
+            : 'SETTLED_BY_RECEIPTS',
+      status: row.status,
+      expected: row.expected,
+      collected: row.collected,
+      refunded: row.refunded,
+      netCollected: row.net,
+      outstanding: row.outstanding,
+      intentStatus: row.intent_status,
+    });
+  }
+  return results;
+}
+
 /**
  * A small reconciliation probe for operational checks and tests. It relies on
  * immutable allocation facts rather than maintaining a mutable payment total.

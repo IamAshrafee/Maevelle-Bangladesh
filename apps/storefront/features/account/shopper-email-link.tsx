@@ -1,15 +1,16 @@
 'use client';
 
-import { AccountSupportButton } from './account-support-button';
-
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
+import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { Notice } from '@/components/ui/notice';
 import { cartStore } from '@/features/cart/browser-runtime';
-import { shopperAuthRequest } from '@/lib/auth/shopper-auth-request';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
+import { shopperAuthRequest } from '@/lib/auth/shopper-auth-request';
 import { advanceFocusOnEnter } from '@/lib/forms/mobile-form-utils';
+import { AccountSupportButton } from './account-support-button';
 
 export function ShopperEmailLink({
   mode,
@@ -60,27 +61,31 @@ export function ShopperEmailLink({
   }
 
   return (
-    <main className="mx-auto min-h-[65vh] max-w-xl px-4 py-10 sm:px-6 sm:py-16">
-      <section className="rounded-2xl border border-border bg-surface-container-lowest p-5 sm:p-8">
-        <h1 className="text-3xl font-semibold text-on-surface">
+    <main className="mx-auto min-h-[65svh] max-w-md px-4 py-10 sm:px-6 sm:py-16">
+      <section className="rounded-3xl border border-border-subtle bg-surface-container-lowest p-6 sm:p-8">
+        <h1 className="font-serif text-headline-lg-mobile font-semibold text-on-surface sm:text-headline-lg">
           {reset ? 'Reset your password' : 'Verify your email'}
         </h1>
         {complete ? (
-          <p role="status" className="mt-4 text-on-surface-variant">
+          <Notice className="mt-5" variant="success">
             {reset
               ? 'Password changed. Sign in with your new password.'
               : 'Email verified. You can now sign in.'}
-          </p>
+          </Notice>
         ) : invalidLink ? (
-          <p role="alert" className="mt-4 text-on-surface-variant">
-            This link is invalid or expired.
-          </p>
+          <Notice className="mt-5" variant="warning">
+            This link is invalid or expired. Request a fresh link to continue.
+          </Notice>
         ) : (
-          <form className="mt-6 space-y-5" onSubmit={(event) => void submit(event)}>
+          <form className="mt-6 space-y-4" onSubmit={(event) => void submit(event)}>
             {reset ? (
               <>
-                <div className="space-y-2">
-                  <label htmlFor="new-shopper-password">New password</label>
+                <Field
+                  id="new-shopper-password"
+                  label="New password"
+                  required
+                  description="Minimum 12 characters."
+                >
                   <Input
                     id="new-shopper-password"
                     type="password"
@@ -91,16 +96,11 @@ export function ShopperEmailLink({
                     maxLength={128}
                     value={password}
                     showPasswordToggle
-                    aria-describedby="shopper-password-help"
                     onChange={(event) => setPassword(event.target.value)}
                     onKeyDown={(event) => advanceFocusOnEnter(event, 'confirm-shopper-password')}
                   />
-                  <p id="shopper-password-help" className="text-sm text-on-surface-variant">
-                    Use at least 12 characters.
-                  </p>
-                </div>
-                <div className="space-y-2">
-                  <label htmlFor="confirm-shopper-password">Confirm new password</label>
+                </Field>
+                <Field id="confirm-shopper-password" label="Confirm new password" required>
                   <Input
                     id="confirm-shopper-password"
                     type="password"
@@ -113,43 +113,40 @@ export function ShopperEmailLink({
                     showPasswordToggle
                     onChange={(event) => setConfirmation(event.target.value)}
                   />
-                </div>
+                </Field>
               </>
             ) : (
-              <p className="text-on-surface-variant">
-                Confirm your email to finish setting up your Maevelle account.
+              <p className="text-body-sm text-on-surface-variant">
+                Confirm your email address to finish setting up your Maevelle account.
               </p>
             )}
-            <Button fullWidth loading={busy} type="submit">
+            <Button fullWidth className="mt-2 rounded-full" loading={busy} type="submit">
               {reset ? 'Change password' : 'Verify email'}
             </Button>
           </form>
         )}
         {error && (
-          <p
-            role="alert"
-            className="mt-4 rounded-lg bg-error-container p-3 text-on-error-container"
-          >
+          <Notice className="mt-4" variant="danger">
             {error}
-          </p>
+          </Notice>
         )}
-        <div className="mt-4 flex flex-wrap gap-4">
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-body-sm font-semibold">
           {invalidLink && (
             <Link
-              className="inline-flex min-h-12 items-center text-primary underline"
+              className="inline-flex min-h-11 items-center text-primary underline underline-offset-4 press-link"
               href={reset ? '/account?view=forgot' : '/account?view=verification'}
             >
               Request a new link
             </Link>
           )}
           <Link
-            className="inline-flex min-h-12 items-center text-primary underline"
+            className="inline-flex min-h-11 items-center text-primary underline underline-offset-4 press-link"
             href="/account"
           >
             Go to sign in
           </Link>
         </div>
-        <div className="mt-5">
+        <div className="mt-5 flex justify-center border-t border-border-subtle pt-5">
           <AccountSupportButton />
         </div>
       </section>

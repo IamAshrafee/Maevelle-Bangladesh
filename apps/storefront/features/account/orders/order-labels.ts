@@ -1,4 +1,6 @@
-import type { ShopperOrderSummary } from '@maevelle/contracts';
+import type { OrderPaymentStatusDto, OrderStatusDto, ShopperOrderSummary } from '@maevelle/contracts';
+import type { BadgeVariant } from '@/components/ui/badge';
+
 export const deliveryLabels: Record<ShopperOrderSummary['deliveryStatus'], string> = {
   PREPARING: 'Preparing for delivery',
   SHIPPING: 'On the way',
@@ -6,6 +8,43 @@ export const deliveryLabels: Record<ShopperOrderSummary['deliveryStatus'], strin
   DELIVERED: 'Delivered',
   ISSUE: 'Delivery needs attention',
   CANCELLED: 'Delivery cancelled',
+};
+
+export const orderStatusBadgeVariant: Record<OrderStatusDto, BadgeVariant> = {
+  PENDING: 'warning',
+  CONFIRMED: 'info',
+  ON_HOLD: 'warning',
+  COMPLETED: 'success',
+  CANCELLED: 'danger',
+};
+
+const paymentStatusVariants: Record<OrderPaymentStatusDto, BadgeVariant> = {
+  UNPAID: 'neutral',
+  PAYMENT_PENDING: 'warning',
+  PARTIALLY_PAID: 'info',
+  PAID: 'success',
+  PARTIALLY_REFUNDED: 'info',
+  REFUNDED: 'neutral',
+  EXPIRED: 'danger',
+  CANCELLED: 'danger',
+};
+
+export function paymentStatusBadgeVariant(value: string): BadgeVariant {
+  return Object.hasOwn(paymentStatusVariants, value)
+    ? paymentStatusVariants[value as OrderPaymentStatusDto]
+    : 'neutral';
+}
+
+export const deliveryStatusBadgeVariant: Record<
+  ShopperOrderSummary['deliveryStatus'],
+  BadgeVariant
+> = {
+  PREPARING: 'neutral',
+  SHIPPING: 'info',
+  PARTIALLY_DELIVERED: 'info',
+  DELIVERED: 'success',
+  ISSUE: 'danger',
+  CANCELLED: 'neutral',
 };
 
 export const shipmentLabels: Record<string, string> = {

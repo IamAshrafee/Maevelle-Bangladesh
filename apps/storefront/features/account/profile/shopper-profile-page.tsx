@@ -2,19 +2,18 @@
 
 import { useEffect, useState } from 'react';
 import type { ShopperProfile } from '@maevelle/contracts';
-import { AccountSupportButton } from '../account-support-button';
-import { AccountLoading } from '../account-loading';
-import { accountReadCache } from '../account-read-cache';
+import { TopProgressActivity } from '@/components/navigation/navigation-progress-store';
 import { Button } from '@/components/ui/button';
+import { Notice } from '@/components/ui/notice';
+import { ProfileSkeleton } from '../account-loading';
+import { accountReadCache } from '../account-read-cache';
+import { profilePath } from '../account-routes';
+import { AccountSupportButton } from '../account-support-button';
 import { isOrderSessionError } from '../orders/order-api';
 import { ShopperAccountAccess } from '../shopper-account-access';
-import { profilePath } from '../account-routes';
+import { profileRequest } from './profile-api';
 import { EmailSettings, PasswordSettings, ProfileDetails } from './profile-forms';
 import { ProfileSessions } from './profile-sessions';
-import { profileRequest } from './profile-api';
-
-export const profileCard =
-  'min-w-0 rounded-2xl border border-border bg-surface-container-lowest p-5 sm:p-6';
 
 export function ShopperProfilePage({ passwordUpdated }: { passwordUpdated: boolean }) {
   return (
@@ -46,6 +45,7 @@ function ProfileContent({
   const [refreshing, setRefreshing] = useState(true);
   const [failure, setFailure] = useState('');
   const [retry, setRetry] = useState(0);
+
   useEffect(() => {
     const abort = new AbortController();
     const ticket = accountReadCache().ticket();
@@ -69,42 +69,27 @@ function ProfileContent({
 
   return (
     <>
-      <h1 className="mb-5 font-serif text-4xl font-semibold">Profile &amp; Security</h1>
+      <TopProgressActivity
+        active={refreshing && Boolean(profile)}
+        activeLabel="Checking your profile…"
+      />
+      <h1 className="mb-6 hidden font-serif text-headline-lg font-semibold text-on-surface lg:block">
+        Profile &amp; Security
+      </h1>
       {passwordUpdated && (
-        <p className="mb-4 rounded-lg bg-primary-subtle p-3" role="status">
+        <Notice className="mb-5" variant="success">
           Password changed. Your other sessions were signed out.
-        </p>
+        </Notice>
       )}
       {!profile &&
         (failure ? (
-          <div role="alert" className={profileCard}>
-            <p>{failure}</p>
-            <Button
-              className="mt-3"
-              onClick={() => {
-                setFailure('');
-                setRefreshing(true);
-                setRetry((value) => value + 1);
-              }}
-            >
-              Try again
-            </Button>
-          </div>
-        ) : (
-          <AccountLoading label="Loading your profile…" />
-        ))}
-      {profile && (
-        <>
-          {refreshing && (
-            <p role="status" className="mb-4 text-sm">
-              Checking your profile…
-            </p>
-          )}
-          {failure && (
-            <div role="alert" className="mb-4">
-              <p>{failure}</p>
+          <Notice
+            variant="danger"
+            action={
               <Button
+                size="sm"
                 variant="outline"
+                className="rounded-full"
                 onClick={() => {
                   setFailure('');
                   setRefreshing(true);
@@ -113,34 +98,60 @@ function ProfileContent({
               >
                 Try again
               </Button>
-            </div>
+            }
+          >
+            {failure}
+          </Notice>
+        ) : (
+          <ProfileSkeleton label="Loading your profile…" />
+        ))}
+      {profile && (
+        <div className="grid min-w-0 gap-8">
+          {failure && (
+            <Notice
+              variant="danger"
+              action={
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="rounded-full"
+                  onClick={() => {
+                    setFailure('');
+                    setRefreshing(true);
+                    setRetry((value) => value + 1);
+                  }}
+                >
+                  Try again
+                </Button>
+              }
+            >
+              {failure}
+            </Notice>
           )}
-          <fieldset disabled={refreshing || Boolean(failure)} className="grid min-w-0 gap-4">
-            <ProfileDetails
-              key={profile.revision}
-              partition={partition}
-              profile={profile}
-              onUpdated={(value) => {
-                accountReadCache().invalidate();
-                setProfile(value);
-              }}
-            />
-            <EmailSettings
-              key={profile.revision}
-              partition={partition}
-              profile={profile}
-              onUpdated={(value) => {
-                accountReadCache().invalidate();
-                setProfile(value);
-              }}
-            />
-            <PasswordSettings partition={partition} />
-          </fieldset>
-        </>
+          <ProfileDetails
+            key={`details-${profile.revision}`}
+            partition={partition}
+            profile={profile}
+            onUpdated={(value) => {
+              accountReadCache().invalidate();
+              setProfile(value);
+            }}
+          />
+          <EmailSettings
+            key={`email-${profile.revision}`}
+            partition={partition}
+            profile={profile}
+            onUpdated={(value) => {
+              accountReadCache().invalidate();
+              setProfile(value);
+            }}
+          />
+          <PasswordSettings partition={partition} />
+        </div>
       )}
-      <div className="mt-4">
+      <div className="mt-8 border-t border-border-subtle pt-8">
         <ProfileSessions partition={partition} />
-        <div className="mt-4">
+        <div className="mt-6 lg:hidden">
           <AccountSupportButton />
         </div>
       </div>

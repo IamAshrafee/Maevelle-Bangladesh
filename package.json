@@ -34,6 +34,7 @@
     "db:migrate:status": "pnpm --filter @maevelle/database migrate:status",
     "db:seed": "pnpm --filter @maevelle/database seed",
     "bootstrap:owner": "pnpm --filter @maevelle/api bootstrap:owner",
+    "dev:shopper": "pnpm --filter @maevelle/api dev:shopper",
     "dev:admin": "pnpm --filter @maevelle/admin dev",
     "dev:storefront": "pnpm --filter @maevelle/storefront dev",
     "dev:api": "pnpm --filter @maevelle/api dev",

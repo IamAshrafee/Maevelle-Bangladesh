@@ -284,3 +284,19 @@
     opacity 160ms cubic-bezier(0.22, 1, 0.36, 1),
     transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
+
+@media print {
+  body {
+    background: #ffffff;
+    color: #1e1b19;
+  }
+
+  header,
+  footer,
+  nav[aria-label='Your account'],
+  nav[aria-label='Mobile navigation'],
+  [data-storefront-bottom-controls],
+  [data-storefront-chat] {
+    display: none;
+  }
+}

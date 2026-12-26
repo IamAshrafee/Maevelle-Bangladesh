@@ -11,22 +11,85 @@ import { latestShopperOrder, ownedShopperOrders } from './shopper-order-history.
 import type { CheckoutAuthority } from './types.js';
 
 type Owner = Extract<CheckoutAuthority, { kind: 'ACCOUNT' }>;
-type AddressSummary = ShopperAccountOverview['addresses'];
 type PaymentAction = ShopperAccountOverview['paymentAction'];
 
-async function addressSummary(
+type OverviewSummaryRow = {
+  displayName: string;
+  email: string;
+  ordersCount: number;
+  activeOrdersCount: number;
+  addressesCount: number;
+  defaultLabel: string | null;
+  hasDefaultAddress: boolean;
+};
+
+/**
+ * Fetches authenticated shopper identity, lightweight order/address counts,
+ * and default address summary in a single round trip scoped strictly to the
+ * verified shopper realm account.
+ */
+async function readOverviewSnapshot(
   tx: Transaction<DatabaseSchema>,
   owner: Owner,
-): Promise<AddressSummary> {
+): Promise<{
+  shopper: ShopperAccountOverview['shopper'];
+  ordersCount: number;
+  activeOrdersCount: number;
+  addressesCount: number;
+  addresses: ShopperAccountOverview['addresses'];
+}> {
   const row = (
-    await sql<{ isDefault: boolean; label: string | null }>`
-    select is_default "isDefault", label from customers.customer_addresses
-    where organization_id=${owner.organizationId} and customer_id=${owner.customerId} and status='ACTIVE'
-    order by is_default desc, id limit 1`.execute(tx)
+    await sql<OverviewSummaryRow>`
+      with identity as (
+        select u.name as "displayName", u.email
+        from customers.customer_accounts a
+        join iam.users u on u.id = a.user_id
+        where a.organization_id = ${owner.organizationId}::uuid
+          and a.id = ${owner.accountId}::uuid
+          and a.customer_id = ${owner.customerId}::uuid
+          and a.user_id = ${owner.userId}::uuid
+          and u.auth_realm = 'SHOPPER'
+      ),
+      order_counts as (
+        select count(*)::integer as "ordersCount",
+          count(*) filter (where o.order_status in ('PENDING', 'CONFIRMED', 'ON_HOLD'))::integer as "activeOrdersCount"
+        ${ownedShopperOrders(owner)}
+      ),
+      address_stats as (
+        select count(*)::integer as "addressesCount",
+          coalesce(bool_or(is_default), false) as "hasDefaultAddress",
+          max(label) filter (where is_default) as "defaultLabel"
+        from customers.customer_addresses
+        where organization_id = ${owner.organizationId}::uuid
+          and customer_id = ${owner.customerId}::uuid
+          and status = 'ACTIVE'
+      )
+      select identity."displayName",
+        identity.email,
+        order_counts."ordersCount",
+        order_counts."activeOrdersCount",
+        address_stats."addressesCount",
+        address_stats."hasDefaultAddress",
+        address_stats."defaultLabel"
+      from order_counts
+      cross join address_stats
+      left join identity on true
+    `.execute(tx)
   ).rows[0];
+
+  const addressesCount = row?.addressesCount ?? 0;
   return {
-    hasAddresses: Boolean(row),
-    defaultAddress: row?.isDefault ? { label: row.label } : null,
+    shopper: {
+      displayName: row?.displayName ?? '',
+      email: row?.email ?? '',
+    },
+    ordersCount: row?.ordersCount ?? 0,
+    activeOrdersCount: row?.activeOrdersCount ?? 0,
+    addressesCount,
+    addresses: {
+      hasAddresses: addressesCount > 0,
+      defaultAddress: row?.hasDefaultAddress ? { label: row.defaultLabel } : null,
+    },
   };
 }
 
@@ -45,8 +108,10 @@ async function paymentAction(
   if (collection === false) return null;
   const batchSize = 8;
   let cursor: Pick<Candidate, 'id' | 'placedAt'> | undefined;
-  // Search the still-open wallet window in small batches. The order payment
-  // reader makes the authoritative decision after checking current policy.
+  // Pre-filter in SQL to open, non-expired wallet intents that still reference
+  // an active MOBILE_WALLET method and APPROVED receiving destination so dead
+  // intents never invoke readCheckoutOrderPayment(). Surviving candidates still
+  // pass through the full authoritative Tier D payment reader.
   for (;;) {
     const { rows } = await sql<Candidate>`
       select o.id, to_char(o.created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') "placedAt",
@@ -54,9 +119,23 @@ async function paymentAction(
       ${ownedShopperOrders(
         owner,
         sql`join payments.payment_intents intent
-        on intent.organization_id=p.organization_id and intent.order_id=p.order_id and intent.id=p.intent_id`,
+          on intent.organization_id=p.organization_id and intent.order_id=p.order_id and intent.id=p.intent_id
+        join payments.payment_methods method
+          on method.organization_id=intent.organization_id
+          and method.id=intent.payment_method_id
+          and method.code=o.payment_method
+          and method.status='ACTIVE'
+          and method.method_type='MOBILE_WALLET'
+        join payments.receiving_destinations dest
+          on dest.organization_id=intent.organization_id
+          and dest.id=intent.destination_id
+          and dest.revision=intent.destination_revision
+          and dest.state='APPROVED'`,
       )}
       and o.order_status='PENDING' and o.payment_method in ('BKASH_MANUAL','NAGAD_MANUAL')
+      and intent.operating_policy_id is not null
+      and intent.destination_id is not null
+      and intent.currency_code='BDT'
       and intent.expires_at>statement_timestamp() and intent.review_expires_at is not null
       and intent.status not in ('CANCELLED','SATISFIED','EXPIRED')
       and not exists (select 1 from payments.payment_attempts attempt
@@ -101,9 +180,20 @@ export function getShopperAccountOverview(
     async (tx) => {
       await sql`set local transaction_timeout='8s'`.execute(tx);
       await lockCheckoutAuthority(tx, owner, { accountRead: true });
-      const latestOrder = await latestShopperOrder(tx, owner);
-      const addresses = await addressSummary(tx, owner);
-      return { latestOrder, addresses, paymentAction: await paymentAction(tx, owner, collection) };
+      const snapshot = await readOverviewSnapshot(tx, owner);
+      const latestOrder =
+        snapshot.ordersCount > 0 ? await latestShopperOrder(tx, owner) : null;
+      const action =
+        snapshot.activeOrdersCount > 0 ? await paymentAction(tx, owner, collection) : null;
+      return {
+        shopper: snapshot.shopper,
+        ordersCount: snapshot.ordersCount,
+        activeOrdersCount: snapshot.activeOrdersCount,
+        addressesCount: snapshot.addressesCount,
+        latestOrder,
+        addresses: snapshot.addresses,
+        paymentAction: action,
+      };
     },
     'repeatable read',
   );

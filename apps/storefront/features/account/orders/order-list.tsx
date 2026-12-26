@@ -1,19 +1,38 @@
 'use client';
 
-import { AccountSupportButton } from '../account-support-button';
-import { OrderListSkeleton } from '../account-loading';
-import { accountReadCache } from '../account-read-cache';
-
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { ShopperOrderPage } from '@maevelle/contracts';
 import { Money } from '@/components/commerce/price';
+import { IntentPrefetchLink } from '@/components/navigation/intent-prefetch-link';
+import { TopProgressActivity } from '@/components/navigation/navigation-progress-store';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Select } from '@/components/ui/select';
+import { CategoryPill } from '@/components/ui/chip';
+import {
+  ChevronRightIcon,
+  CloseIcon,
+  ReceiptIcon,
+  SearchIcon,
+  ShoppingBagIcon,
+} from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
+import { Notice } from '@/components/ui/notice';
+import { ScrollRailFades, useScrollRailEdges } from '@/components/ui/scroll-rail-fades';
+import { StorefrontImage } from '@/components/ui/storefront-image';
 import { orderStatusLabel, paymentStatusLabel } from '@/features/checkout/placement-labels';
+import { readCurrentViewState, saveCurrentViewState } from '@/lib/navigation/scroll-memory';
+import {
+  extractAttributionParams,
+  formatNormalizedHref,
+  mergeSearchParams,
+  replaceUrlInPlace,
+} from '@/lib/navigation/url-state';
+import { AccountEmptyState } from '../account-empty-state';
+import { OrderListSkeleton } from '../account-loading';
+import { accountReadCache } from '../account-read-cache';
 import { orderDetailHref, orderHistoryHref } from '../account-routes';
+import { AccountSupportButton } from '../account-support-button';
 import { ShopperAccountAccess } from '../shopper-account-access';
 import {
   formatOrderDate,
@@ -22,14 +41,21 @@ import {
   ordersPath,
   readShopperOrders,
 } from './order-api';
-import { deliveryLabels } from './order-labels';
-import { readCurrentViewState, saveCurrentViewState } from '@/lib/navigation/scroll-memory';
 import {
-  extractAttributionParams,
-  formatNormalizedHref,
-  mergeSearchParams,
-  replaceUrlInPlace,
-} from '@/lib/navigation/url-state';
+  deliveryLabels,
+  deliveryStatusBadgeVariant,
+  orderStatusBadgeVariant,
+  paymentStatusBadgeVariant,
+} from './order-labels';
+
+const statusChips = [
+  { value: '', label: 'All' },
+  { value: 'PENDING', label: 'Pending' },
+  { value: 'CONFIRMED', label: 'Confirmed' },
+  { value: 'ON_HOLD', label: 'On hold' },
+  { value: 'COMPLETED', label: 'Completed' },
+  { value: 'CANCELLED', label: 'Cancelled' },
+] as const;
 
 export function OrderList({ reference, status }: { reference: string; status: string }) {
   const params = new URLSearchParams();
@@ -81,11 +107,15 @@ function Orders({
   const [page, setPage] = useState<ShopperOrderPage | undefined>(() =>
     accountReadCache().read<ShopperOrderPage>(partition, cacheKey),
   );
+  const [searchValue, setSearchValue] = useState(reference);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(true);
   const controller = useRef<AbortController | null>(null);
   const recheckRef = useRef(recheck);
+  const railRef = useRef<HTMLDivElement>(null);
+  const { overflow: railOverflow } = useScrollRailEdges(railRef, status);
   const loadedPagesRef = useRef<number | null>(null);
+
   if (loadedPagesRef.current === null) {
     const saved = readCurrentViewState<{ orderPages?: number; orderQuery?: string }>();
     loadedPagesRef.current =
@@ -97,6 +127,11 @@ function Orders({
   useEffect(() => {
     recheckRef.current = recheck;
   }, [recheck]);
+
+  useEffect(() => {
+    setSearchValue(reference);
+  }, [reference]);
+
   useEffect(() => {
     const abort = new AbortController();
     const ticket = accountReadCache().ticket();
@@ -118,8 +153,6 @@ function Orders({
         );
         if (abort.signal.aborted) return;
 
-        // If the cache already holds additional loaded pages for this query,
-        // refresh page 1 metadata/statuses without collapsing the user's scroll height.
         let merged: ShopperOrderPage = firstPage;
         const cached = accountReadCache().read<ShopperOrderPage>(partition, cacheKey);
         if (cached && cached.orders.length > firstPage.orders.length) {
@@ -160,7 +193,7 @@ function Orders({
         }
 
         if (!abort.signal.aborted) {
-          accountReadCache().write(partition, cacheKey, merged, ticket);
+          accountReadCache().write(partition, 'orders:' + query, merged, ticket);
           setPage(merged);
         }
       } catch (failure: unknown) {
@@ -226,132 +259,232 @@ function Orders({
     }
   }
 
-  function filter(event: FormEvent<HTMLFormElement>) {
+  function applyFilters(nextReference: string, nextStatus: string) {
+    router.replace(orderHistoryHref(nextReference, nextStatus), { scroll: false });
+  }
+
+  function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    router.push(orderHistoryHref(form.get('reference'), form.get('status')));
+    applyFilters(searchValue, status);
   }
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-serif text-4xl font-semibold">My Orders</h1>
-        <AccountSupportButton />
+      <TopProgressActivity active={busy && Boolean(page)} activeLabel="Checking your orders…" />
+
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="hidden font-serif text-headline-lg font-semibold text-on-surface lg:block">
+          My Orders
+        </h1>
+        <div className="hidden" aria-hidden="true" />
       </div>
-      <form
-        className="mt-6 grid gap-3 sm:grid-cols-[1fr_13rem_auto] sm:items-end"
-        onSubmit={filter}
-      >
-        <label className="grid gap-1 text-sm font-medium">
-          Order reference
-          <Input
-            autoCapitalize="characters"
-            autoComplete="off"
-            autoCorrect="off"
-            defaultValue={reference}
-            enterKeyHint="search"
-            inputMode="search"
-            maxLength={64}
-            name="reference"
-            spellCheck={false}
-            type="search"
-          />
-        </label>
-        <label className="grid gap-1 text-sm font-medium">
-          Order status
-          <Select name="status" defaultValue={status} sizeVariant="lg">
-            <option value="">All statuses</option>
-            {Object.entries(orderStatusLabel).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <Button type="submit" variant="outline">
-          Search orders
-        </Button>
-      </form>
-      <div className="mt-6 grid gap-3">
+
+      {/* Low-profile editorial filter bar: segmented status chips + compact inline search */}
+      <div className="mb-5 space-y-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative min-w-0 flex-1">
+            <div
+              ref={railRef}
+              role="group"
+              aria-label="Filter orders by status"
+              data-scroll-rail=""
+              className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+            >
+              {statusChips.map((chip) => (
+                <CategoryPill
+                  key={chip.value || 'all'}
+                  active={status === chip.value}
+                  onClick={() => applyFilters(searchValue, chip.value)}
+                >
+                  {chip.label}
+                </CategoryPill>
+              ))}
+            </div>
+            <ScrollRailFades overflow={railOverflow} />
+          </div>
+
+          <form
+            role="search"
+            className="relative w-full shrink-0 sm:w-56"
+            onSubmit={handleSearchSubmit}
+          >
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant"
+            >
+              <SearchIcon size={15} />
+            </span>
+            <Input
+              aria-label="Search by order number"
+              autoCapitalize="characters"
+              autoComplete="off"
+              autoCorrect="off"
+              className="h-10 rounded-full pl-9 pr-9 text-base lg:text-body-sm tabular-nums"
+              enterKeyHint="search"
+              inputMode="search"
+              maxLength={64}
+              name="reference"
+              onChange={(event) => setSearchValue(event.target.value)}
+              placeholder="Order number…"
+              spellCheck={false}
+              type="search"
+              value={searchValue}
+            />
+            {searchValue && (
+              <button
+                aria-label="Clear search"
+                type="button"
+                onClick={() => {
+                  setSearchValue('');
+                  if (reference) applyFilters('', status);
+                }}
+                className="absolute right-2 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface press-icon"
+              >
+                <CloseIcon size={13} />
+              </button>
+            )}
+          </form>
+        </div>
+      </div>
+
+      {/* Order Cards List */}
+      <div className="grid gap-3">
         {page?.orders.map((order) => (
-          <article
+          <IntentPrefetchLink
             key={order.id}
             data-scroll-anchor={`order:${order.id}`}
-            className="grid min-w-0 gap-3 rounded-xl border border-border bg-surface-container-lowest p-4 sm:grid-cols-[1.2fr_1fr_auto] sm:items-center sm:gap-5"
+            href={orderDetailHref(order.id, { history: orderHistoryHref(reference, status) })}
+            className="group block rounded-2xl border border-border-subtle bg-surface-container-lowest p-4 transition-colors duration-150 press-card hover:border-border focus-visible:outline-2 focus-visible:outline-focus sm:p-5"
           >
-            <div className="min-w-0">
-              <h2 className="break-words font-semibold">Order {order.number}</h2>
-              <p className="text-sm text-on-surface-variant">
-                {formatOrderDate(order.placedAt)} · {order.itemCount}{' '}
-                {order.itemCount === 1 ? 'item' : 'items'}
-              </p>
-            </div>
-            <div className="text-sm">
-              <p className="font-medium">{orderStatusLabel[order.status]}</p>
-              <p className="text-on-surface-variant">
-                {paymentStatusLabel(order.paymentStatus)} · {deliveryLabels[order.deliveryStatus]}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
-              <Money amount={order.total} currency={order.currency} className="font-semibold" />
-              <Link
-                href={orderDetailHref(order.id, { history: orderHistoryHref(reference, status) })}
-                prefetch={false}
-                className="inline-flex min-h-12 items-center font-semibold text-primary underline"
-                aria-label={`View order ${order.number}`}
+            <div className="flex items-start gap-3.5 sm:items-center sm:gap-4">
+              {/* Product Thumbnail Stack */}
+              <div
+                data-press-media=""
+                className="flex shrink-0 -space-x-2.5"
+                aria-hidden="true"
               >
-                View order
-              </Link>
+                {(order.previewItems?.length ? order.previewItems.slice(0, 3) : [null]).map(
+                  (item, idx) => (
+                    <div
+                      key={`${order.id}-thumb-${idx}`}
+                      className="size-12 overflow-hidden rounded-xl border-2 border-surface-container-lowest bg-surface-container-low sm:size-13"
+                    >
+                      {item?.thumbnailUrl ? (
+                        <StorefrontImage
+                          alt={item.title}
+                          className="size-full object-cover"
+                          height={52}
+                          src={item.thumbnailUrl}
+                          width={52}
+                        />
+                      ) : (
+                        <div className="flex size-full items-center justify-center text-on-surface-variant/60">
+                          <ShoppingBagIcon size={16} />
+                        </div>
+                      )}
+                    </div>
+                  ),
+                )}
+              </div>
+
+              {/* Order Meta & Status Badges */}
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <h2 className="min-w-0 break-words text-body-md font-semibold tabular-nums text-on-surface">
+                    Order {order.number}
+                  </h2>
+                  <Money
+                    amount={order.total}
+                    currency={order.currency}
+                    className="shrink-0 text-body-md font-semibold tabular-nums text-on-surface"
+                  />
+                </div>
+                <p className="mt-0.5 text-caption text-on-surface-variant tabular-nums">
+                  {formatOrderDate(order.placedAt)} · {order.itemCount}{' '}
+                  {order.itemCount === 1 ? 'item' : 'items'}
+                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <Badge variant={orderStatusBadgeVariant[order.status]}>
+                    {orderStatusLabel[order.status]}
+                  </Badge>
+                  {order.status !== 'CANCELLED' && (
+                    <Badge variant={deliveryStatusBadgeVariant[order.deliveryStatus]}>
+                      {deliveryLabels[order.deliveryStatus]}
+                    </Badge>
+                  )}
+                  <Badge variant={paymentStatusBadgeVariant(order.paymentStatus)}>
+                    {paymentStatusLabel(order.paymentStatus)}
+                  </Badge>
+                </div>
+              </div>
+
+              {/* Chevron */}
+              <ChevronRightIcon
+                size={18}
+                className="mt-1 shrink-0 text-on-surface-variant/60 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-primary sm:mt-0"
+              />
             </div>
-          </article>
+          </IntentPrefetchLink>
         ))}
-        {busy &&
-          (page ? (
-            <p role="status">Checking your orders…</p>
-          ) : (
-            <OrderListSkeleton label="Loading your orders…" />
-          ))}
+
+        {busy && !page && <OrderListSkeleton label="Loading your orders…" />}
+
         {error && (
-          <div role="alert" className="space-y-2">
-            <p>{error}</p>
-            <Button variant="outline" onClick={() => void load(page?.nextCursor ?? undefined)}>
-              Try again
-            </Button>
-          </div>
+          <Notice
+            variant="danger"
+            action={
+              <Button variant="outline" size="sm" onClick={() => void load(page?.nextCursor ?? undefined)}>
+                Try again
+              </Button>
+            }
+          >
+            {error}
+          </Notice>
         )}
+
         {page?.orders.length === 0 && !busy && !error && (
-          <div className="rounded-xl border border-border p-6">
-            <h2 className="font-semibold">
-              {query ? 'No orders match your search' : 'No orders yet'}
-            </h2>
-            {query ? (
-              <Link
-                href={ordersPath}
-                className="inline-flex min-h-12 items-center text-primary underline"
-              >
-                Clear filters
-              </Link>
-            ) : (
-              <Link
-                href="/shop"
-                className="inline-flex min-h-12 items-center text-primary underline"
-              >
-                Browse the shop
-              </Link>
-            )}
-          </div>
+          <AccountEmptyState
+            icon={<ReceiptIcon size={22} />}
+            title={query ? 'No matching orders' : 'No orders yet'}
+            description={
+              query
+                ? 'Try clearing your status filter or checking the order number.'
+                : 'When you place an order with Maevelle, it will appear here with live delivery tracking and receipts.'
+            }
+            actions={
+              query ? (
+                <Button variant="outline" onClick={() => router.replace(ordersPath)}>
+                  Clear filters
+                </Button>
+              ) : (
+                <IntentPrefetchLink
+                  href="/shop"
+                  className="inline-flex min-h-11 items-center rounded-full bg-primary px-6 text-body-sm font-semibold text-on-primary press-cta focus-visible:outline-2 focus-visible:outline-focus"
+                >
+                  Explore collection
+                </IntentPrefetchLink>
+              )
+            }
+          />
         )}
+
         {page?.nextCursor && !error && (
-          <div>
+          <div className="mt-2 flex justify-center">
             <Button
               disabled={busy}
+              loading={busy}
               variant="outline"
+              className="rounded-full"
               onClick={() => void load(page.nextCursor ?? undefined)}
             >
-              Load more
+              Load more orders
             </Button>
           </div>
         )}
+      </div>
+
+      <div className="mt-6 lg:hidden">
+        <AccountSupportButton />
       </div>
     </>
   );

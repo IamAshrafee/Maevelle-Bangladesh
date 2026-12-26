@@ -95,9 +95,20 @@ export function registerShopperOrders(
           (request.params as { id: string }).id,
         );
         const settings = await resolveStorefrontSettings(database.db, owner.organizationId);
-        return /^[^\s?&#@\\%/:]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(settings.supportEmail)
-          ? { ...order, supportEmail: settings.supportEmail }
-          : order;
+        const supportEmail = /^[^\s?&#@\\%/:]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(settings.supportEmail)
+          ? settings.supportEmail
+          : null;
+        const supportPhone = settings.supportPhone?.trim() || null;
+        const merchant = {
+          name: settings.storeName,
+          supportEmail,
+          supportPhone,
+        };
+        return {
+          ...order,
+          merchant,
+          ...(supportEmail ? { supportEmail } : {}),
+        };
       }),
   );
 }

@@ -2956,8 +2956,13 @@ export interface FinanceOverviewDto {
 }
 
 export type {
+  ShopperOrderAddressSnapshot,
   ShopperOrderDetail,
+  ShopperOrderLineAvailability,
+  ShopperOrderLineDto,
+  ShopperOrderMerchantSummary,
   ShopperOrderPage,
+  ShopperOrderPreviewItem,
   ShopperOrderSummary,
 } from './shopper-orders.js';
 export type {

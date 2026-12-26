@@ -43,7 +43,7 @@ import {
   revokeShopperStorageValue,
 } from '../shopper-session-fence.js';
 import { createCouponCode, createPromotion } from '../promotions.js';
-import { configurePaymentMethod } from '../payments.js';
+import { configurePaymentMethod, getOrderPaymentSummaries, getOrderPaymentSummary } from '../payments.js';
 import { adjustInventory } from '../inventory.js';
 import { processExpiredPaymentOrders } from '../orders/lifecycle.js';
 import { setCurrentVariantPrice } from '../pricing.js';
@@ -1117,9 +1117,17 @@ describe('Checkout atomic placement on disposable PostgreSQL', () => {
       addresses: { hasAddresses: false, defaultAddress: null },
     });
     expect(JSON.stringify(overview)).not.toContain('01700000000');
-    expect(await getShopperAccountOverview(db(), other, true)).toEqual({
-      latestOrder: null, paymentAction: null, addresses: { hasAddresses: false, defaultAddress: null },
+    expect(await getShopperAccountOverview(db(), other, true)).toMatchObject({
+      ordersCount: 0,
+      activeOrdersCount: 0,
+      addressesCount: 0,
+      latestOrder: null,
+      paymentAction: null,
+      addresses: { hasAddresses: false, defaultAddress: null },
     });
+    expect(overview.ordersCount).toBe(2);
+    expect(overview.activeOrdersCount).toBe(2);
+    expect(overview.addressesCount).toBe(0);
     expect((await getShopperAccountOverview(db(), owner, false)).paymentAction).toBeNull();
     const second = await draft(owner, undefined, undefined, 'BKASH_MANUAL');
     const terms = await w.engine.review(db(), second.cmd, second.review);
@@ -1139,6 +1147,124 @@ describe('Checkout atomic placement on disposable PostgreSQL', () => {
     });
     await revokeShopperStorageValue(db(), owner.sessionKeyHash);
     await expect(getShopperAccountOverview(db(), owner, true)).rejects.toMatchObject({ code: 'SESSION_EXPIRED' });
+  });
+
+  it('enriches overview counts/identity, order preview thumbnails, and live reorder availability with graceful degradation', async () => {
+    const owner = await account();
+    const other = await account();
+    await sql`update iam.users set auth_realm='SHOPPER', shopper_organization_id=${owner.organizationId}::uuid where id in (${owner.userId}::uuid, ${other.userId}::uuid)`.execute(db());
+    const placed = await place(await ready(owner, undefined, undefined, '1'));
+    if (placed.kind !== 'COMMITTED') throw new Error('Expected account order');
+    const orderId = placed.receipt.orderId;
+
+    // Add a default active address and confirm overview reflects identity & counts without cross-account leakage.
+    await sql`insert into customers.customer_addresses(
+      organization_id, customer_id, label, recipient_name, phone, address_line_1, country_code, is_default, status
+    ) values(
+      ${owner.organizationId}, ${owner.customerId}, 'Home', 'Account Buyer', '01711111111', 'Road 1', 'BD', true, 'ACTIVE'
+    )`.execute(db());
+
+    const ownerOverview = await getShopperAccountOverview(db(), owner, true);
+    expect(ownerOverview).toMatchObject({
+      ordersCount: 1,
+      activeOrdersCount: 1,
+      addressesCount: 1,
+      addresses: { hasAddresses: true, defaultAddress: { label: 'Home' } },
+      latestOrder: {
+        id: orderId,
+        previewItems: [{ quantity: '1.000000', thumbnailUrl: null }],
+      },
+    });
+    expect(ownerOverview.shopper.email).toContain('@');
+    const otherOverview = await getShopperAccountOverview(db(), other, true);
+    expect(otherOverview.shopper.email).not.toBe(ownerOverview.shopper.email);
+    expect(otherOverview.ordersCount).toBe(0);
+    expect(otherOverview.addressesCount).toBe(0);
+
+    // Attach a public READY image asset + verified webp thumbnail rendition to the product.
+    const assetId = key();
+    const objectId = key();
+    const checksum = 'a'.repeat(64);
+    await sql`insert into media.media_assets(
+      id, organization_id, asset_type, status, visibility_class, original_filename, normalized_extension
+    ) values(
+      ${assetId}::uuid, ${owner.organizationId}, 'IMAGE', 'READY', 'PUBLIC', 'hero.webp', 'webp'
+    )`.execute(db());
+    await sql`insert into media.media_objects(
+      id, organization_id, asset_id, object_role, storage_provider, bucket_name, object_key, mime_type, byte_size, checksum_sha256
+    ) values(
+      ${objectId}::uuid, ${owner.organizationId}, ${assetId}::uuid, 'ORIGINAL', 'local', 'test-bucket', ${'test/' + objectId}, 'image/webp', 120, ${checksum}
+    )`.execute(db());
+    await sql`update media.media_assets set current_object_id=${objectId}::uuid where id=${assetId}::uuid`.execute(db());
+    await sql`insert into media.media_renditions(
+      organization_id, asset_id, source_object_id, rendition_key, storage_provider, bucket_name, object_key, mime_type, byte_size, checksum_sha256, width_px, height_px, processor_version
+    ) values(
+      ${owner.organizationId}, ${assetId}::uuid, ${objectId}::uuid, 'thumbnail', 'local', 'test-bucket', ${'test/thumb-' + objectId}, 'image/webp', 40, ${checksum}, 240, 320, 'v1'
+    )`.execute(db());
+    await sql`insert into catalog.product_media(
+      organization_id, product_id, asset_id, role, is_primary, position
+    ) values(
+      ${owner.organizationId}, ${fixture.productId}, ${assetId}::uuid, 'THUMBNAIL', true, 0
+    )`.execute(db());
+
+    // Confirm batched getOrderPaymentSummaries matches single getOrderPaymentSummary exactly.
+    const singlePay = await getOrderPaymentSummary(db(), {
+      organizationId: owner.organizationId,
+      orderId,
+      paymentMethod: 'COD',
+      expectedAmount: placed.receipt.terms.payable,
+    });
+    const batchPay = await getOrderPaymentSummaries(db(), {
+      organizationId: owner.organizationId,
+      items: [
+        {
+          orderId,
+          paymentMethod: 'COD',
+          expectedAmount: placed.receipt.terms.payable,
+        },
+      ],
+    });
+    expect(batchPay.get(orderId)).toEqual(singlePay);
+
+    // Live published + in-stock product resolves thumbnail URL, handle, SKU, billingAddress=null, and canReorder=true.
+    const detailLive = await getShopperOrder(db(), owner, orderId);
+    expect(detailLive.billingAddress).toBeNull();
+    expect(detailLive.lines[0]).toMatchObject({
+      productId: fixture.productId,
+      variantId: fixture.variantId,
+      thumbnailUrl: `/api/media/public/${assetId}?rendition=thumbnail&v=${checksum}`,
+      canReorder: true,
+      availabilityStatus: 'AVAILABLE',
+    });
+    expect(detailLive.lines[0]!.productHandle).toBeTruthy();
+    expect(detailLive.lines[0]!.sku).toBeTruthy();
+    expect(detailLive.lines[0]!.availableQuantity).toBeGreaterThan(0);
+
+    const listLive = await listShopperOrders(db(), owner, {});
+    expect(listLive.orders[0]?.previewItems).toHaveLength(1);
+    expect(listLive.orders[0]?.previewItems[0]?.thumbnailUrl).toBe(
+      `/api/media/public/${assetId}?rendition=thumbnail&v=${checksum}`,
+    );
+
+    // Unpublish product -> degrades gracefully while preserving historical order title & price snapshots.
+    await sql`update catalog.products set publication_status='UNPUBLISHED' where id=${fixture.productId}`.execute(db());
+    try {
+      const detailHidden = await getShopperOrder(db(), owner, orderId);
+      expect(detailHidden.lines[0]).toMatchObject({
+        title: detailLive.lines[0]!.title,
+        unitPrice: detailLive.lines[0]!.unitPrice,
+        sku: detailLive.lines[0]!.sku,
+        productHandle: null,
+        thumbnailUrl: null,
+        canReorder: false,
+        availabilityStatus: 'UNAVAILABLE',
+        availableQuantity: 0,
+      });
+      const listHidden = await listShopperOrders(db(), owner, {});
+      expect(listHidden.orders[0]?.previewItems[0]?.thumbnailUrl).toBeNull();
+    } finally {
+      await sql`update catalog.products set publication_status='PUBLISHED' where id=${fixture.productId}`.execute(db());
+    }
   });
 
   it('shows actual Admin review, partial receipt and excess settlement to the account owner', async () => {

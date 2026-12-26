@@ -12,12 +12,20 @@ export function ShopperAccountAccess({
   purpose,
   path,
   section,
+  checkingVariant,
+  mobileBackHref,
+  mobileBackLabel,
+  mobileAction,
   children,
 }: {
   title: string;
   purpose: string;
   path: string;
   section: AccountSection;
+  checkingVariant?: 'order-detail' | undefined;
+  mobileBackHref?: string | undefined;
+  mobileBackLabel?: string | undefined;
+  mobileAction?: ReactNode;
   children: (partition: string, recheck: () => void) => ReactNode;
 }) {
   const { scope, check } = useShopperAuthority();
@@ -26,18 +34,29 @@ export function ShopperAccountAccess({
   }, [check]);
   if (scope.status === 'account')
     return (
-      <AccountLayout section={section} key={scope.partition}>
+      <AccountLayout
+        section={section}
+        partition={scope.partition}
+        mobileTitle={title}
+        mobileBackHref={mobileBackHref}
+        mobileBackLabel={mobileBackLabel}
+        mobileAction={mobileAction}
+        key={scope.partition}
+      >
         {children(scope.partition, recheck)}
       </AccountLayout>
     );
-  if (scope.status === 'checking') return <AccountChecking section={section} title={title} />;
+  if (scope.status === 'checking')
+    return <AccountChecking section={section} title={title} variant={checkingVariant} />;
   return (
-    <main className="mx-auto min-h-[65vh] max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
+    <main className="mx-auto min-h-[65svh] max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
       <>
         <Link href="/account" className="inline-flex min-h-12 items-center text-primary underline">
           Your account
         </Link>
-        <h1 className="mt-4 font-serif text-3xl font-semibold">{title}</h1>
+        <h1 className="mt-4 font-serif text-headline-lg-mobile font-semibold sm:text-headline-lg">
+          {title}
+        </h1>
         {scope.status === 'unavailable' ? (
           <div className="mt-5 space-y-3">
             <p role="alert">Your account could not be checked.</p>

@@ -2,16 +2,44 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import type { ShopperOrderDetail } from '@maevelle/contracts';
+import type { ShopperOrderDetail, ShopperOrderLineDto } from '@maevelle/contracts';
 import { Money } from '@/components/commerce/price';
+import { IntentPrefetchLink } from '@/components/navigation/intent-prefetch-link';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { cx } from '@/components/ui/classnames';
+import {
+  ArrowLeftIcon,
+  CopyIcon,
+  DownloadIcon,
+  ShoppingBagIcon,
+  TruckIcon,
+} from '@/components/ui/icons';
+import { Notice } from '@/components/ui/notice';
+import { StorefrontImage } from '@/components/ui/storefront-image';
+import {
+  ACTION_TOAST_DURATION_MS,
+  showStorefrontToast,
+  tryOpenBagDrawer,
+} from '@/components/ui/storefront-toast';
+import { cartStore } from '@/features/cart/browser-runtime';
+import { orderStatusLabel, paymentMethodLabel, paymentStatusLabel } from '@/features/checkout/placement-labels';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
-import { orderStatusLabel, paymentStatusLabel } from '@/features/checkout/placement-labels';
+import { copyTextToClipboard } from '@/lib/browser/clipboard';
+import { OrderDetailSkeleton } from '../account-loading';
 import { orderDetailHref } from '../account-routes';
 import { AccountSupportButton } from '../account-support-button';
 import { ShopperAccountAccess } from '../shopper-account-access';
 import { formatOrderDate, isOrderSessionError, ordersApi, readShopperOrders } from './order-api';
-import { deliveryLabels, shipmentLabels } from './order-labels';
+import { OrderInvoicePrint } from './order-invoice-print';
+import {
+  deliveryLabels,
+  deliveryStatusBadgeVariant,
+  orderStatusBadgeVariant,
+  paymentStatusBadgeVariant,
+  shipmentLabels,
+} from './order-labels';
+import { OrderMilestoneStepper } from './order-milestone-stepper';
 import { OrderPaymentActions } from './order-payment-actions';
 
 const hasAmount = (amount: string) => !/^0(?:\.0+)?$/.test(amount);
@@ -36,6 +64,9 @@ export function OrderDetail({
       purpose="see your orders"
       path={orderDetailHref(id, { history, payment: showPayment })}
       section="orders"
+      checkingVariant="order-detail"
+      mobileBackHref={history}
+      mobileBackLabel="My Orders"
     >
       {(partition, recheck) => (
         <Details key={id} {...{ id, partition, recheck, history, showPayment }} />
@@ -87,53 +118,71 @@ function Details({
 
   return (
     <>
-      <Link href={history} className="inline-flex min-h-12 items-center text-primary underline">
+      <Link
+        href={history}
+        className="mb-3 hidden min-h-10 items-center gap-1.5 text-body-sm font-semibold text-primary press-link lg:inline-flex"
+      >
+        <ArrowLeftIcon size={16} />
         Back to My Orders
       </Link>
       {!order ? (
-        <>
-          <h1 className="mt-4 font-serif text-3xl font-semibold">Order details</h1>
-          {issue ? (
-            <div role="alert" className="mt-5 space-y-3">
-              <p>
-                {issue === 'missing'
-                  ? 'This order could not be found.'
-                  : 'Order details could not be loaded.'}
-              </p>
-              {issue === 'retry' && (
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setIssue(undefined);
-                    setAttempt((v) => v + 1);
-                  }}
-                >
-                  Try again
-                </Button>
-              )}
-            </div>
-          ) : (
-            <p role="status" className="mt-5">
-              Loading order details…
-            </p>
-          )}
-        </>
+        issue ? (
+          <>
+            <h1 className="mt-2 font-serif text-headline-lg-mobile font-semibold sm:mt-3 sm:text-headline-lg">
+              Order details
+            </h1>
+            <Notice
+              className="mt-5"
+              variant={issue === 'missing' ? 'info' : 'danger'}
+              action={
+                issue === 'retry' ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setIssue(undefined);
+                      setAttempt((v) => v + 1);
+                    }}
+                  >
+                    Try again
+                  </Button>
+                ) : undefined
+              }
+            >
+              {issue === 'missing'
+                ? 'This order could not be found.'
+                : 'Order details could not be loaded.'}
+            </Notice>
+          </>
+        ) : (
+          <div className="mt-2">
+            <OrderDetailSkeleton label="Loading order details…" />
+          </div>
+        )
       ) : (
-        <OrderContent order={order} partition={partition} recheck={recheck} />
+        <>
+          <div className="print:hidden">
+            <OrderContent order={order} partition={partition} recheck={recheck} />
+          </div>
+          <OrderInvoicePrint order={order} />
+        </>
       )}
     </>
   );
 }
 
-function Section({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
+function Section({ title, children, id, action }: { title: string; children: ReactNode; id?: string; action?: ReactNode }) {
   return (
     <section
       id={id}
       tabIndex={id ? -1 : undefined}
       aria-label={id ? title : undefined}
-      className="min-w-0 scroll-mt-36 rounded-xl border border-border bg-surface-container-lowest p-4 sm:p-5"
+      className="min-w-0 scroll-mt-36 rounded-2xl border border-border-subtle bg-surface-container-lowest p-4 sm:p-5"
     >
-      <h2 className="mb-3 font-serif text-xl font-semibold">{title}</h2>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-serif text-headline-md font-semibold text-on-surface">{title}</h2>
+        {action}
+      </div>
       {children}
     </section>
   );
@@ -152,67 +201,273 @@ function OrderContent({
   const pay = order.payment;
   const cancelled = order.status === 'CANCELLED';
   const lineById = new Map(order.lines.map((line) => [line.id, line.title]));
+  const [addingKey, setAddingKey] = useState<string | null>(null);
+
+  const reorderableLines = order.lines.filter(
+    (line) => !line.cancelledAt && line.canReorder && line.variantId,
+  );
+
+  async function addLineToBag(line: ShopperOrderLineDto) {
+    if (!line.variantId || addingKey) return;
+    setAddingKey(line.id);
+    try {
+      const requested = Math.max(1, Math.min(Math.floor(Number(line.quantity)) || 1, line.availableQuantity || 1));
+      await cartStore.addItemOptimistic(line.variantId, requested);
+      showStorefrontToast({
+        message: `${line.title} added to bag.`,
+        icon: 'bag',
+        durationMs: ACTION_TOAST_DURATION_MS,
+        action: {
+          label: 'View bag',
+          onClick: () => {
+            if (!tryOpenBagDrawer()) window.location.assign('/cart');
+          },
+        },
+      });
+    } catch (cause) {
+      showStorefrontToast({
+        message: cause instanceof Error ? cause.message : 'Could not add this item to your bag.',
+        icon: 'alert',
+        tone: 'danger',
+        durationMs: ACTION_TOAST_DURATION_MS,
+      });
+    } finally {
+      setAddingKey(null);
+    }
+  }
+
+  async function buyAgainAll() {
+    if (!reorderableLines.length || addingKey) return;
+    setAddingKey('all');
+    let added = 0;
+    let skipped = order.lines.length - reorderableLines.length;
+    try {
+      for (const line of reorderableLines) {
+        if (!line.variantId) continue;
+        const requested = Math.max(1, Math.min(Math.floor(Number(line.quantity)) || 1, line.availableQuantity || 1));
+        try {
+          await cartStore.addItemOptimistic(line.variantId, requested);
+          added += 1;
+        } catch {
+          skipped += 1;
+        }
+      }
+      if (added > 0) {
+        showStorefrontToast({
+          message:
+            skipped > 0
+              ? `Added ${added} available ${added === 1 ? 'piece' : 'pieces'}. ${skipped} unavailable.`
+              : `Added ${added} ${added === 1 ? 'piece' : 'pieces'} to your bag.`,
+          icon: 'bag',
+          durationMs: ACTION_TOAST_DURATION_MS,
+          action: {
+            label: 'View bag',
+            onClick: () => {
+              if (!tryOpenBagDrawer()) window.location.assign('/cart');
+            },
+          },
+        });
+      } else {
+        showStorefrontToast({
+          message: 'These pieces are currently unavailable to reorder.',
+          icon: 'alert',
+          tone: 'danger',
+          durationMs: ACTION_TOAST_DURATION_MS,
+        });
+      }
+    } finally {
+      setAddingKey(null);
+    }
+  }
+
+  async function copyTracking(trackingNumber: string) {
+    const ok = await copyTextToClipboard(trackingNumber);
+    showStorefrontToast({
+      message: ok ? `Tracking number ${trackingNumber} copied.` : 'Could not copy tracking number.',
+      icon: ok ? 'check' : 'alert',
+      tone: ok ? 'neutral' : 'danger',
+    });
+  }
+
   const steps = [
     { label: 'Order placed', time: order.placedAt },
     { label: 'Order confirmed', time: order.confirmedAt },
     { label: 'Order completed', time: order.completedAt },
     { label: 'Order cancelled', time: order.cancelledAt },
   ].filter((entry) => entry.time);
+
   return (
     <>
-      <header className="my-5 flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
-        <div className="min-w-0">
-          <h1 className="break-words font-serif text-3xl font-semibold sm:text-4xl">
-            Order {order.number}
-          </h1>
-          <p className="mt-2 text-sm text-on-surface-variant">
-            Placed {formatOrderDate(order.placedAt)}
-          </p>
+      <header className="mb-5 border-b border-border-subtle pb-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="break-words font-serif text-headline-lg-mobile font-semibold tabular-nums text-on-surface sm:text-headline-lg">
+              Order {order.number}
+            </h1>
+            <p className="mt-1 text-body-sm tabular-nums text-on-surface-variant">
+              Placed <time dateTime={order.placedAt}>{formatOrderDate(order.placedAt)}</time>
+            </p>
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              <Badge variant={orderStatusBadgeVariant[order.status]}>
+                {orderStatusLabel[order.status]}
+              </Badge>
+              {!cancelled && (
+                <Badge variant={deliveryStatusBadgeVariant[order.deliveryStatus]}>
+                  {deliveryLabels[order.deliveryStatus]}
+                </Badge>
+              )}
+              <Badge variant={paymentStatusBadgeVariant(order.paymentStatus)}>
+                {paymentStatusLabel(order.paymentStatus)}
+              </Badge>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="rounded-full"
+              onClick={() => window.print()}
+            >
+              <DownloadIcon size={15} />
+              Print / Invoice
+            </Button>
+            {reorderableLines.length > 0 && (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                className="rounded-full"
+                loading={addingKey === 'all'}
+                disabled={Boolean(addingKey)}
+                onClick={() => void buyAgainAll()}
+              >
+                <ShoppingBagIcon size={15} />
+                Buy again
+              </Button>
+            )}
+          </div>
         </div>
-        <div className="text-sm">
-          <p className="font-semibold">{orderStatusLabel[order.status]}</p>
-          <p>{deliveryLabels[order.deliveryStatus]}</p>
+
+        {/* Visual Order & Delivery Milestone Stepper */}
+        <div className="mt-6">
+          <OrderMilestoneStepper order={order} />
         </div>
       </header>
-      <div className="my-4">
+
+      <div className="mb-4 flex flex-wrap items-center gap-3">
         <AccountSupportButton orderId={order.id} />
+        {order.supportEmail && (
+          <Link
+            className="inline-flex min-h-10 items-center text-body-sm font-semibold text-primary underline decoration-primary/40 underline-offset-4 press-link"
+            href={`mailto:${order.supportEmail}?subject=${encodeURIComponent(`Help with order ${order.number}`)}`}
+          >
+            Email concierge
+          </Link>
+        )}
       </div>
-      {order.supportEmail && (
-        <Link
-          className="mb-4 inline-flex min-h-12 items-center font-semibold text-primary underline"
-          href={`mailto:${order.supportEmail}?subject=${encodeURIComponent(`Help with order ${order.number}`)}`}
-        >
-          Get help with this order
-        </Link>
-      )}
+
       <div className="grid items-start gap-4 lg:grid-cols-[1.45fr_1fr]">
         <div className="grid gap-4">
-          <Section title="Items">
-            <ul className="divide-y divide-border">
-              {order.lines.map((line) => (
-                <li key={line.id} className="flex flex-wrap justify-between gap-3 py-3 first:pt-0">
-                  <div className="min-w-0">
-                    <p className="break-words font-medium">{line.title}</p>
-                    {line.variant && (
-                      <p className="text-sm text-on-surface-variant">{line.variant}</p>
-                    )}
-                    <p className="text-sm">
-                      {quantity(line.quantity)} ×{' '}
-                      <Money amount={line.unitPrice} currency={currency} />
-                    </p>
-                    {line.cancelledAt && (
-                      <p className="text-sm">Cancelled {formatOrderDate(line.cancelledAt)}</p>
-                    )}
-                  </div>
-                  <Money amount={line.total} currency={currency} className="font-semibold" />
-                </li>
-              ))}
+          <Section
+            title="Items"
+            action={
+              <span className="text-caption font-medium tabular-nums text-on-surface-variant">
+                {order.itemCount} {order.itemCount === 1 ? 'piece' : 'pieces'}
+              </span>
+            }
+          >
+            <ul className="divide-y divide-border-subtle">
+              {order.lines.map((line) => {
+                const isUnavailable = !line.canReorder && !line.cancelledAt;
+                return (
+                  <li key={line.id} className="py-3.5 first:pt-0 last:pb-0">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-start gap-3">
+                        <div className="size-15 shrink-0 overflow-hidden rounded-xl border border-border-subtle bg-surface-container-low">
+                          {line.thumbnailUrl ? (
+                            <StorefrontImage
+                              alt={line.title}
+                              className="size-full object-cover"
+                              height={60}
+                              src={line.thumbnailUrl}
+                              width={60}
+                            />
+                          ) : (
+                            <div className="flex size-full items-center justify-center text-on-surface-variant/60">
+                              <ShoppingBagIcon size={18} />
+                            </div>
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          {line.productHandle ? (
+                            <IntentPrefetchLink
+                              href={`/products/${encodeURIComponent(line.productHandle)}`}
+                              className="break-words text-body-md font-medium text-on-surface hover:text-primary hover:underline press-link"
+                            >
+                              {line.title}
+                            </IntentPrefetchLink>
+                          ) : (
+                            <p className="break-words text-body-md font-medium text-on-surface">
+                              {line.title}
+                            </p>
+                          )}
+                          {line.variant && (
+                            <p className="text-caption text-on-surface-variant">{line.variant}</p>
+                          )}
+                          <p className="mt-0.5 text-caption tabular-nums text-on-surface-variant">
+                            {quantity(line.quantity)} ×{' '}
+                            <Money amount={line.unitPrice} currency={currency} />
+                          </p>
+                          {line.cancelledAt && (
+                            <Badge variant="danger" className="mt-1.5">
+                              Cancelled {formatOrderDate(line.cancelledAt)}
+                            </Badge>
+                          )}
+                          {isUnavailable && (
+                            <p className="mt-1 text-caption text-on-surface-variant">
+                              {line.availabilityStatus === 'OUT_OF_STOCK'
+                                ? 'Currently sold out'
+                                : 'No longer available'}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 flex-col items-end gap-2">
+                        <Money
+                          amount={line.total}
+                          currency={currency}
+                          className="text-body-md font-semibold tabular-nums text-on-surface"
+                        />
+                        {line.canReorder && line.variantId && !line.cancelledAt && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-8 rounded-full px-3 text-caption"
+                            loading={addingKey === line.id}
+                            disabled={Boolean(addingKey)}
+                            onClick={() => void addLineToBag(line)}
+                          >
+                            Buy again
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           </Section>
+
           <Section title="Delivery">
             {order.deliveryAddress && (
-              <address className="not-italic text-sm">
-                <p className="font-medium">{order.deliveryAddress.recipient}</p>
+              <address className="not-italic text-body-sm text-on-surface-variant">
+                <p className="font-semibold text-on-surface">{order.deliveryAddress.recipient}</p>
+                {order.deliveryAddress.phone && (
+                  <p className="tabular-nums">{order.deliveryAddress.phone}</p>
+                )}
                 <p>{order.deliveryAddress.line1}</p>
                 {order.deliveryAddress.line2 && <p>{order.deliveryAddress.line2}</p>}
                 <p>
@@ -230,33 +485,62 @@ function OrderContent({
             {order.shipments.length > 0 ? (
               <ol className="mt-4 grid gap-3">
                 {order.shipments.map((shipment, index) => (
-                  <li key={shipment.id} className="rounded-lg border border-border p-3 text-sm">
-                    <h3 className="font-semibold">Shipment {index + 1}</h3>
-                    <p>{shipmentLabels[shipment.status] ?? 'Status pending'}</p>
-                    {shipment.carrier && <p>{shipment.carrier}</p>}
+                  <li
+                    key={shipment.id}
+                    className="rounded-xl border border-border-subtle bg-surface-container-low/50 p-3.5 text-body-sm"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="flex items-center gap-2 font-semibold text-on-surface">
+                        <TruckIcon size={16} className="text-on-surface-variant" />
+                        Shipment {index + 1}
+                        {shipment.carrier ? ` · ${shipment.carrier}` : ''}
+                      </span>
+                      <Badge variant={shipment.status === 'DELIVERED' ? 'success' : 'info'}>
+                        {shipmentLabels[shipment.status] ?? 'Status pending'}
+                      </Badge>
+                    </div>
                     {shipment.deliveredAt ? (
-                      <p>Delivered {formatOrderDate(shipment.deliveredAt)}</p>
+                      <p className="mt-1 text-caption tabular-nums text-on-surface-variant">
+                        Delivered {formatOrderDate(shipment.deliveredAt)}
+                      </p>
                     ) : (
                       shipment.handedOverAt && (
-                        <p>Shipped {formatOrderDate(shipment.handedOverAt)}</p>
+                        <p className="mt-1 text-caption tabular-nums text-on-surface-variant">
+                          Shipped {formatOrderDate(shipment.handedOverAt)}
+                        </p>
                       )
                     )}
                     {shipment.trackingNumber && (
-                      <p className="break-words">Tracking number {shipment.trackingNumber}</p>
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-lg border border-border-subtle bg-surface-container-lowest px-3 py-2">
+                        <span className="min-w-0 flex-1 break-all font-mono text-caption font-medium tabular-nums text-on-surface">
+                          {shipment.trackingNumber}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 rounded-full px-2.5 text-caption"
+                          aria-label={`Copy tracking number ${shipment.trackingNumber}`}
+                          onClick={() => void copyTracking(shipment.trackingNumber!)}
+                        >
+                          <CopyIcon size={14} />
+                          Copy
+                        </Button>
+                      </div>
                     )}
                     {shipment.trackingUrl && (
                       <a
-                        className="inline-flex min-h-12 items-center text-primary underline"
+                        className="mt-2 inline-flex min-h-10 items-center text-body-sm font-semibold text-primary underline press-link"
                         target="_blank"
                         rel="noopener noreferrer"
                         href={shipment.trackingUrl}
                       >
-                        Track shipment (new tab)
+                        Track with courier (new tab)
                       </a>
                     )}
-                    <ul className="mt-2 space-y-1">
+                    <ul className="mt-2 space-y-1 text-caption text-on-surface-variant">
                       {shipment.items.map((item, i) => (
-                        <li key={`${item.lineId}-${i}`}>
+                        <li key={`${item.lineId}-${i}`} className="tabular-nums">
                           {lineById.get(item.lineId) ?? 'Order item'} × {quantity(item.quantity)}
                           {hasAmount(item.deliveredQuantity) &&
                             ` · ${quantity(item.deliveredQuantity)} delivered`}
@@ -267,28 +551,30 @@ function OrderContent({
                 ))}
               </ol>
             ) : (
-              <p className="mt-3 text-sm text-on-surface-variant">
+              <p className="mt-3 text-body-sm text-on-surface-variant">
                 {cancelled
                   ? 'The order was cancelled before shipping.'
-                  : 'Tracking details will appear once the order ships.'}
+                  : 'Tracking details will appear once your parcel is handed to the courier.'}
               </p>
             )}
           </Section>
+
           {(order.returns.length > 0 || order.refunds.length > 0) && (
             <Section title="Returns and refunds">
-              <ul className="grid gap-3 text-sm">
+              <ul className="grid gap-2.5 text-body-sm">
                 {order.returns.map((entry) => (
-                  <li key={entry.id}>
-                    Return {entry.number} · {words(entry.status)} · {words(entry.authorization)}
+                  <li key={entry.id} className="rounded-xl border border-border-subtle p-3">
+                    <span className="font-semibold tabular-nums">Return {entry.number}</span> ·{' '}
+                    {words(entry.status)} · {words(entry.authorization)}
                     {entry.resolution !== 'PENDING' && ` · ${words(entry.resolution)}`}
                   </li>
                 ))}
                 {order.refunds.map((entry) => (
-                  <li key={entry.id}>
-                    <Money amount={entry.amount} currency={currency} /> ·
+                  <li key={entry.id} className="rounded-xl border border-border-subtle p-3 tabular-nums">
+                    <Money amount={entry.amount} currency={currency} className="font-semibold" /> ·{' '}
                     {entry.status === 'UNKNOWN_EXTERNAL_OUTCOME'
-                      ? ' Under review'
-                      : ` ${words(entry.status)}`}{' '}
+                      ? 'Under review'
+                      : words(entry.status)}{' '}
                     · {formatOrderDate(entry.requestedAt)}
                   </li>
                 ))}
@@ -296,49 +582,66 @@ function OrderContent({
             </Section>
           )}
         </div>
+
         <div className="grid gap-4">
-          <Section title="Payment summary" id="order-payment">
-            <p className="text-sm font-semibold">{paymentStatusLabel(order.paymentStatus)}</p>
-            <p className="mb-3 text-sm text-on-surface-variant">
-              {pay.method === 'COD'
-                ? 'Cash on delivery'
-                : pay.method === 'BKASH_MANUAL'
-                  ? 'bKash'
-                  : 'Nagad'}
+          <Section
+            title="Payment summary"
+            id="order-payment"
+            action={
+              <Badge variant={paymentStatusBadgeVariant(order.paymentStatus)}>
+                {paymentStatusLabel(order.paymentStatus)}
+              </Badge>
+            }
+          >
+            <p className="mb-3 text-body-sm text-on-surface-variant">
+              {paymentMethodLabel[pay.method]}
             </p>
-            <dl className="grid grid-cols-[1fr_auto] gap-2 text-sm">
+            <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 text-body-sm">
               {[
-                ['Subtotal', order.subtotal],
-                ['Discount', order.discount],
-                ['Delivery', order.deliveryCharge],
-                ...(hasAmount(order.tax) ? [['Tax', order.tax]] : []),
-                ...(hasAmount(order.paymentFee) ? [['Payment fee', order.paymentFee]] : []),
+                { label: 'Subtotal', amount: order.subtotal, emphasis: false },
+                { label: 'Discount', amount: order.discount, emphasis: false },
+                { label: 'Delivery', amount: order.deliveryCharge, emphasis: false },
+                ...(hasAmount(order.tax) ? [{ label: 'Tax', amount: order.tax, emphasis: false }] : []),
+                ...(hasAmount(order.paymentFee)
+                  ? [{ label: 'Payment fee', amount: order.paymentFee, emphasis: false }]
+                  : []),
                 ...(hasAmount(order.roundingAdjustment)
-                  ? [['Rounding adjustment', order.roundingAdjustment]]
+                  ? [{ label: 'Rounding adjustment', amount: order.roundingAdjustment, emphasis: false }]
                   : []),
                 ...(order.originalTotal !== order.total
-                  ? [['Original order total', order.originalTotal]]
+                  ? [{ label: 'Original order total', amount: order.originalTotal, emphasis: false }]
                   : []),
-                ['Order total', order.total],
-                ['Amount received', pay.allocated],
+                { label: 'Order total', amount: order.total, emphasis: true },
+                { label: 'Amount received', amount: pay.allocated, emphasis: false },
                 ...(pay.authorizedWaiver && hasAmount(pay.authorizedWaiver)
-                  ? [['Authorized cash adjustment', pay.authorizedWaiver]]
+                  ? [{ label: 'Authorized cash adjustment', amount: pay.authorizedWaiver, emphasis: false }]
                   : []),
                 ...(hasAmount(pay.refundedFromAllocation)
-                  ? [['Refunded from payment', pay.refundedFromAllocation]]
+                  ? [{ label: 'Refunded from payment', amount: pay.refundedFromAllocation, emphasis: false }]
                   : []),
-                ...(!cancelled ? [['Outstanding balance', pay.outstanding]] : []),
-              ].map(([label, amount]) => (
+                ...(!cancelled ? [{ label: 'Outstanding balance', amount: pay.outstanding, emphasis: true }] : []),
+              ].map(({ label, amount, emphasis }) => (
                 <div key={label} className="contents">
-                  <dt>{label}</dt>
-                  <dd className="text-right">
+                  <dt
+                    className={cx(
+                      emphasis ? 'border-t border-border-subtle pt-2 font-semibold text-on-surface' : 'text-on-surface-variant',
+                    )}
+                  >
+                    {label}
+                  </dt>
+                  <dd
+                    className={cx(
+                      'text-right tabular-nums',
+                      emphasis ? 'border-t border-border-subtle pt-2 font-semibold text-on-surface' : 'text-on-surface',
+                    )}
+                  >
                     <Money amount={amount} currency={currency} />
                   </dd>
                 </div>
               ))}
             </dl>
             {pay.settlementStatus === 'SETTLED_WITH_ADJUSTMENT' && (
-              <p className="mt-2 text-sm">Settled with adjustment</p>
+              <p className="mt-2.5 text-caption text-on-surface-variant">Settled with adjustment</p>
             )}
             {pay.method !== 'COD' && !cancelled && (
               <OrderPaymentActions
@@ -348,14 +651,17 @@ function OrderContent({
               />
             )}
           </Section>
+
           <Section title="Order updates">
-            <ol className="grid gap-2 text-sm">
+            <ol className="grid gap-2 text-body-sm">
               {steps.map(
                 (entry) =>
                   entry.time && (
                     <li key={entry.label} className="flex flex-wrap justify-between gap-2">
-                      <span>{entry.label}</span>
-                      <time dateTime={entry.time}>{formatOrderDate(entry.time)}</time>
+                      <span className="text-on-surface">{entry.label}</span>
+                      <time className="tabular-nums text-on-surface-variant" dateTime={entry.time}>
+                        {formatOrderDate(entry.time)}
+                      </time>
                     </li>
                   ),
               )}

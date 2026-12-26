@@ -1,41 +1,45 @@
 'use client';
 
-import { AccountSupportButton } from './account-support-button';
-
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { AccountLayout } from './account-layout';
-import { AccountChecking } from './account-checking';
-import { AccountOverview } from './account-overview';
+import { LayoutGroup, m } from 'motion/react';
+import { MAEVELLE_INDICATOR_SPRING } from '@/components/motion/storefront-motion';
 import { Button } from '@/components/ui/button';
+import { cx } from '@/components/ui/classnames';
+import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { Notice } from '@/components/ui/notice';
 import { cartStore } from '@/features/cart/browser-runtime';
 import { wishlistStore } from '@/features/wishlist/wishlist-store';
+import { StorefrontClientApiError } from '@/lib/api/client/http';
 import { shopperAuthRequest } from '@/lib/auth/shopper-auth-request';
 import { useShopperAuthority } from '@/lib/auth/use-shopper-authority';
-import { StorefrontClientApiError } from '@/lib/api/client/http';
 import { advanceFocusOnEnter, normalizeEmailInput } from '@/lib/forms/mobile-form-utils';
+import { AccountChecking } from './account-checking';
+import { AccountLayout } from './account-layout';
+import { AccountOverview } from './account-overview';
+import { AccountSupportButton } from './account-support-button';
 
 type Mode = 'sign-in' | 'register' | 'forgot' | 'verification';
 const copy = {
   'sign-in': {
-    title: 'Sign in',
-    hint: 'Access your saved products and shopping bag.',
+    title: 'Welcome back',
+    hint: 'Sign in to view your orders, saved addresses, and wishlist.',
     submit: 'Sign in',
   },
   register: {
-    title: 'Create account',
-    hint: 'Keep your favorites across devices.',
+    title: 'Create your account',
+    hint: 'Save your favorites, track deliveries, and check out effortlessly.',
     submit: 'Create account',
   },
   forgot: {
     title: 'Forgot password?',
-    hint: 'Enter your email to request a password reset link.',
+    hint: 'Enter your email address to receive a secure password reset link.',
     submit: 'Send reset link',
   },
   verification: {
     title: 'Verify your email',
-    hint: 'Enter the email address you used to create your account.',
+    hint: 'Enter the email address you used to create your Maevelle account.',
     submit: 'Send verification link',
   },
 };
@@ -133,7 +137,7 @@ export function ShopperAccount({
 
   if (scope.status === 'account') {
     return (
-      <AccountLayout section="overview" key={scope.partition}>
+      <AccountLayout section="overview" partition={scope.partition} key={scope.partition}>
         <AccountOverview
           partition={scope.partition}
           recheck={check}
@@ -150,28 +154,81 @@ export function ShopperAccount({
   if (scope.status === 'checking' && accountLayoutKnown)
     return <AccountChecking section="overview" title="Your account" />;
 
+  const showPrimaryTabs = mode === 'sign-in' || mode === 'register';
+
   return (
-    <main className="mx-auto min-h-[65vh] max-w-xl px-4 py-10 sm:px-6 sm:py-16">
-      <section className="rounded-2xl border border-border bg-surface-container-lowest p-5 sm:p-8">
-        <h1 className="text-3xl font-semibold text-on-surface">{copy[mode].title}</h1>
+    <main className="mx-auto min-h-[65svh] max-w-md px-4 py-10 sm:px-6 sm:py-16">
+      <section className="rounded-3xl border border-border-subtle bg-surface-container-lowest p-6 sm:p-8">
+        {/* Segmented Sign in / Create account switcher with damped layoutId pill */}
+        {showPrimaryTabs && (
+          <LayoutGroup id="account-auth-tabs">
+            <div
+              role="tablist"
+              aria-label="Account access"
+              className="mb-6 grid grid-cols-2 rounded-full bg-surface-container-low p-1"
+            >
+              {(['sign-in', 'register'] as const).map((tab) => {
+                const selected = mode === tab;
+                return (
+                  <button
+                    key={tab}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    disabled={busy}
+                    onClick={() => changeMode(tab)}
+                    className={cx(
+                      'relative min-h-10 rounded-full text-body-sm font-semibold transition-colors duration-150 press-chip focus-visible:outline-2 focus-visible:outline-focus',
+                      selected
+                        ? 'text-on-surface'
+                        : 'text-on-surface-variant hover:text-on-surface',
+                    )}
+                  >
+                    {selected && (
+                      <m.span
+                        layoutId="account-auth-tab-pill"
+                        transition={MAEVELLE_INDICATOR_SPRING}
+                        className="absolute inset-0 rounded-full bg-surface-container-lowest shadow-xs"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="relative z-10">
+                      {tab === 'sign-in' ? 'Sign in' : 'Create account'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </LayoutGroup>
+        )}
+
+        <h1 className="font-serif text-headline-lg-mobile font-semibold text-on-surface sm:text-headline-lg">
+          {copy[mode].title}
+        </h1>
+
         {scope.status === 'checking' ? (
-          <p role="status" className="mt-6 text-on-surface-variant">
+          <p role="status" className="mt-6 text-body-sm text-on-surface-variant">
             Checking your session…
           </p>
         ) : scope.status === 'unavailable' ? (
-          <div className="mt-6 space-y-3">
-            <p role="status">Your account session could not be checked.</p>
-            <Button variant="outline" onClick={() => void check()}>
-              Retry session check
-            </Button>
-          </div>
+          <Notice
+            className="mt-6"
+            variant="danger"
+            action={
+              <Button variant="outline" size="sm" className="rounded-full" onClick={() => void check()}>
+                Retry session check
+              </Button>
+            }
+          >
+            Your account session could not be checked.
+          </Notice>
         ) : (
           <>
-            <p className="mt-3 text-on-surface-variant">{copy[mode].hint}</p>
-            <form method="post" className="mt-6 space-y-5" onSubmit={(event) => void submit(event)}>
+            <p className="mt-2 text-body-sm text-on-surface-variant">{copy[mode].hint}</p>
+
+            <form method="post" className="mt-6 space-y-4" onSubmit={(event) => void submit(event)}>
               {mode === 'register' && (
-                <label className="block space-y-2 text-sm font-medium">
-                  Name
+                <Field id="shopper-account-name" label="Full name" required>
                   <Input
                     autoCapitalize="words"
                     autoComplete="name"
@@ -183,10 +240,9 @@ export function ShopperAccount({
                     onChange={(event) => setName(event.target.value)}
                     onKeyDown={(event) => advanceFocusOnEnter(event, 'shopper-account-email')}
                   />
-                </label>
+                </Field>
               )}
-              <label className="block space-y-2 text-sm font-medium">
-                Email
+              <Field id="shopper-account-email" label="Email address" required>
                 <Input
                   autoCapitalize="none"
                   autoComplete="email"
@@ -210,10 +266,14 @@ export function ShopperAccount({
                     }
                   }}
                 />
-              </label>
+              </Field>
               {(mode === 'sign-in' || mode === 'register') && (
-                <label className="block space-y-2 text-sm font-medium">
-                  Password
+                <Field
+                  id="shopper-account-password"
+                  label="Password"
+                  required
+                  description={mode === 'register' ? 'Minimum 12 characters.' : undefined}
+                >
                   <Input
                     autoComplete={mode === 'sign-in' ? 'current-password' : 'new-password'}
                     enterKeyHint="done"
@@ -226,39 +286,30 @@ export function ShopperAccount({
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
                   />
-                  {mode === 'register' && (
-                    <span className="text-on-surface-variant">Use at least 12 characters.</span>
-                  )}
-                </label>
+                </Field>
               )}
-              <Button fullWidth loading={busy} type="submit">
+
+              <Button fullWidth className="mt-2 rounded-full" loading={busy} type="submit">
                 {copy[mode].submit}
               </Button>
             </form>
-            <div className="mt-4 flex flex-wrap gap-x-5 text-sm">
-              {mode !== 'sign-in' && (
+
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-caption font-medium">
+              {!showPrimaryTabs && (
                 <button
                   disabled={busy}
-                  className="min-h-12 text-primary underline"
+                  className="min-h-10 text-primary underline underline-offset-4 press-link"
                   type="button"
                   onClick={() => changeMode('sign-in')}
                 >
-                  Sign in
+                  Back to sign in
                 </button>
               )}
               {mode === 'sign-in' && (
                 <>
                   <button
                     disabled={busy}
-                    className="min-h-12 text-primary underline"
-                    type="button"
-                    onClick={() => changeMode('register')}
-                  >
-                    Create account
-                  </button>
-                  <button
-                    disabled={busy}
-                    className="min-h-12 text-primary underline"
+                    className="min-h-10 text-on-surface-variant hover:text-primary underline underline-offset-4 press-link"
                     type="button"
                     onClick={() => changeMode('forgot')}
                   >
@@ -266,7 +317,7 @@ export function ShopperAccount({
                   </button>
                   <button
                     disabled={busy}
-                    className="min-h-12 text-primary underline"
+                    className="min-h-10 text-on-surface-variant hover:text-primary underline underline-offset-4 press-link"
                     type="button"
                     onClick={() => changeMode('verification')}
                   >
@@ -277,25 +328,24 @@ export function ShopperAccount({
             </div>
           </>
         )}
+
         {message && (
-          <p role="status" className="mt-5 rounded-lg bg-primary-subtle p-3 text-sm">
+          <Notice className="mt-5" variant="brand">
             {message}
-          </p>
+          </Notice>
         )}
         {scope.status === 'expired' && !error && !message && (
-          <p role="status" className="mt-5 text-sm text-on-surface-variant">
+          <Notice className="mt-5" variant="info">
             Your session expired. Sign in to continue.
-          </p>
+          </Notice>
         )}
         {error && (
-          <p
-            role="alert"
-            className="mt-5 rounded-lg bg-error-container p-3 text-sm text-on-error-container"
-          >
+          <Notice className="mt-5" variant="danger">
             {error}
-          </p>
+          </Notice>
         )}
-        <div className="mt-5">
+
+        <div className="mt-6 flex justify-center border-t border-border-subtle pt-5">
           <AccountSupportButton />
         </div>
       </section>

@@ -76,6 +76,7 @@ export function StorefrontChat() {
 
   useEffect(() => subscribeToChatContext(() => setContextVersion((value) => value + 1)), []);
   const context = currentChatPageContext(pathname);
+  const hideMobileLauncherOnAccount = Boolean(pathname?.startsWith('/account'));
   void contextVersion;
 
   return (
@@ -94,7 +95,7 @@ export function StorefrontChat() {
       {isDragging && launcher.bounds ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed right-[env(safe-area-inset-right,0px)] z-[29] flex w-10 justify-end pr-0.5"
+          className="pointer-events-none fixed right-[env(safe-area-inset-right,0px)] z-[29] flex w-10 justify-end pr-0.5 print:hidden"
           style={{
             top: `${launcher.bounds.minY}px`,
             height: `${launcher.bounds.trackHeight}px`,
@@ -104,11 +105,14 @@ export function StorefrontChat() {
         </div>
       ) : null}
 
-      {/* Default position sits in easy peripheral reach without blocking center content or the bottom dock. */}
+      {/* Default position sits in easy peripheral reach without blocking center content or the bottom dock.
+          On mobile Account routes, the redundant floating tab yields to explicit in-page Help triggers
+          so order cards, copy buttons, and address actions stay completely unobstructed. */}
       <div
         aria-hidden={open || undefined}
         className={cx(
-          'group fixed right-[env(safe-area-inset-right,0px)] z-30 origin-right',
+          'group fixed right-[env(safe-area-inset-right,0px)] z-30 origin-right print:hidden',
+          hideMobileLauncherOnAccount && 'hidden lg:block',
           launcher.y === null &&
             'top-[clamp(max(0.75rem,env(safe-area-inset-top)),56dvh,calc(100dvh-var(--storefront-bottom-clearance,0px)-7rem))] sm:top-[max(4rem,min(58dvh,calc(100dvh-9rem)),env(safe-area-inset-top))]',
           open
@@ -116,6 +120,7 @@ export function StorefrontChat() {
             : 'visible translate-x-0 opacity-100',
         )}
         data-chat-launcher-anchor
+        data-storefront-chat=""
         data-drag-state={open ? 'hidden' : launcher.phase}
         style={{
           ...(launcher.y !== null ? { top: `${launcher.y}px` } : {}),

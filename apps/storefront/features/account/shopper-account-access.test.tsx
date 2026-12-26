@@ -5,6 +5,9 @@ const authority = vi.hoisted(() => ({ status: 'checking', partition: 'private-ow
 vi.mock('@/lib/auth/use-shopper-authority', () => ({
   useShopperAuthority: () => ({ scope: authority, check: vi.fn() }),
 }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ prefetch: vi.fn(), push: vi.fn(), replace: vi.fn() }),
+}));
 
 import { ShopperAccountAccess } from './shopper-account-access';
 

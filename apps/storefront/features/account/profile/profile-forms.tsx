@@ -2,24 +2,44 @@
 
 import { useState, type FormEvent } from 'react';
 import type { ShopperProfile } from '@maevelle/contracts';
+import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { StorefrontClientApiError } from '@/lib/api/client/http';
+import { Notice } from '@/components/ui/notice';
+import { PhoneInput } from '@/components/ui/phone-input';
+import { showStorefrontToast } from '@/components/ui/storefront-toast';
 import { cartStore } from '@/features/cart/browser-runtime';
-import { profilePath } from '../account-routes';
-import { profileDate, profileRequest } from './profile-api';
+import { StorefrontClientApiError } from '@/lib/api/client/http';
 import {
   advanceFocusOnEnter,
   canonicalizeBdMobileForDisplay,
+  normalizeBdMobileInput,
   normalizeEmailInput,
 } from '@/lib/forms/mobile-form-utils';
+import { profilePath } from '../account-routes';
+import { profileDate, profileRequest } from './profile-api';
 
-const card = 'min-w-0 rounded-2xl border border-border bg-surface-container-lowest p-5 sm:p-6';
-const heading = 'mb-3 font-serif text-2xl font-semibold';
-const formClass = 'grid max-w-lg gap-4';
+const card = 'min-w-0 rounded-2xl border border-border-subtle bg-surface-container-lowest p-5 sm:p-6';
+const sectionGrid = 'grid gap-4 lg:grid-cols-[13.5rem_minmax(0,1fr)] lg:gap-8';
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : 'Try again in a moment.';
+
+export function stripBdCountryCode(value: string): string {
+  const cleaned = normalizeBdMobileInput(value);
+  if (cleaned.startsWith('+880')) return cleaned.slice(4);
+  if (cleaned.startsWith('880')) return cleaned.slice(3);
+  if (/^01[3-9]\d{8}$/.test(cleaned)) return cleaned.slice(1);
+  return value.trim().replace(/^\+?880\s*/, '');
+}
+
+export function normalizeProfileMobileInput(raw: string): string {
+  const compact = normalizeBdMobileInput(raw);
+  if (!compact) return '';
+  if (/^1[3-9]\d{8}$/.test(compact)) return `0${compact}`;
+  return canonicalizeBdMobileForDisplay(raw);
+}
+
 type Props = {
   partition: string;
   profile: ShopperProfile;
@@ -28,29 +48,28 @@ type Props = {
 
 export function ProfileDetails({ partition, profile, onUpdated }: Props) {
   const [name, setName] = useState(profile.name);
-  const [mobile, setMobile] = useState(profile.contactMobile ?? '');
+  const [mobile, setMobile] = useState(() => stripBdCountryCode(profile.contactMobile ?? ''));
   const [revision, setRevision] = useState(profile.revision);
   const [current, setCurrent] = useState<ShopperProfile>();
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
   const [issue, setIssue] = useState('');
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || current) return;
     setBusy(true);
     setIssue('');
-    setMessage('');
     try {
-      const normalizedMobile = canonicalizeBdMobileForDisplay(mobile);
+      const normalizedMobile = normalizeProfileMobileInput(mobile);
       const updated = await profileRequest<ShopperProfile>(partition, '', {
         method: 'PATCH',
         data: { name: name.trim(), contactMobile: normalizedMobile || null, revision },
       });
       setName(updated.name);
-      setMobile(updated.contactMobile ?? '');
+      setMobile(stripBdCountryCode(updated.contactMobile ?? ''));
       setRevision(updated.revision);
       onUpdated(updated);
-      setMessage('Profile saved.');
+      showStorefrontToast({ message: 'Profile saved.', icon: 'check' });
     } catch (error) {
       setIssue(errorText(error));
       if (error instanceof StorefrontClientApiError && error.code === 'STALE_REVISION') {
@@ -64,157 +83,244 @@ export function ProfileDetails({ partition, profile, onUpdated }: Props) {
       setBusy(false);
     }
   }
+
   return (
-    <section className={card} aria-labelledby="shopper-profile-heading">
-      <h2 id="shopper-profile-heading" className={heading}>
-        Profile
-      </h2>
-      <form method="post" onSubmit={(event) => void save(event)} className={formClass}>
-        <Field id="profile-name" label="Display name" required>
-          <Input
-            required
-            value={name}
-            maxLength={120}
-            autoCapitalize="words"
-            autoComplete="name"
-            enterKeyHint="next"
-            onChange={(event) => setName(event.target.value)}
-            onKeyDown={(event) => advanceFocusOnEnter(event, 'profile-mobile')}
-          />
-        </Field>
-        <Field
-          id="profile-mobile"
-          label="Contact mobile"
-          optional
-          description="Use a Bangladesh mobile number. This is for account contact."
-        >
-          <Input
-            type="tel"
-            inputMode="tel"
+    <section className={sectionGrid} aria-labelledby="shopper-profile-heading">
+      <div className="pt-1">
+        <h2 id="shopper-profile-heading" className="font-serif text-headline-md font-semibold text-on-surface">
+          Personal details
+        </h2>
+        <p className="mt-1 text-body-sm text-on-surface-variant">
+          Your display name and optional Bangladesh contact number for account updates.
+        </p>
+      </div>
+      <div className={card}>
+        <form method="post" onSubmit={(event) => void save(event)} className="grid max-w-lg gap-4">
+          <Field id="profile-name" label="Display name" required>
+            <Input
+              id="profile-name"
+              required
+              disabled={busy}
+              value={name}
+              maxLength={120}
+              autoCapitalize="words"
+              autoComplete="name"
+              enterKeyHint="next"
+              onChange={(event) => setName(event.target.value)}
+              onKeyDown={(event) => advanceFocusOnEnter(event, 'profile-mobile')}
+            />
+          </Field>
+          <PhoneInput
+            id="profile-mobile"
+            label="Contact mobile"
+            requiredBadge="Optional"
+            helperText="Used for account contact only. Delivery addresses keep their own rider number."
             value={mobile}
-            maxLength={40}
-            autoComplete="tel"
+            maxLength={20}
+            disabled={busy}
+            autoComplete="tel-national"
             enterKeyHint="done"
             onChange={(event) => setMobile(event.target.value)}
             onBlur={() => {
-              const formatted = canonicalizeBdMobileForDisplay(mobile);
-              if (formatted !== mobile) setMobile(formatted);
+              const cleaned = stripBdCountryCode(mobile);
+              if (cleaned !== mobile) setMobile(cleaned);
             }}
           />
-        </Field>
-        {message && <p role="status">{message}</p>}
-        {issue && (
-          <p role="alert" className="text-error">
-            {issue}
-          </p>
-        )}
-        {current && (
-          <div className="rounded-lg border border-border p-3">
-            <p>
-              Current profile: {current.name}
-              {current.contactMobile ? ' · ' + current.contactMobile : ''}
-            </p>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setRevision(current.revision);
-                setCurrent(undefined);
-                setIssue('');
-              }}
+          {issue && <Notice variant="danger">{issue}</Notice>}
+          {current && (
+            <Notice
+              variant="warning"
+              title="Profile updated elsewhere"
+              action={
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="rounded-full"
+                  onClick={() => {
+                    setRevision(current.revision);
+                    setCurrent(undefined);
+                    setIssue('');
+                  }}
+                >
+                  Keep my edits and review
+                </Button>
+              }
             >
-              Keep my edits and review
+              Current saved profile: {current.name}
+              {current.contactMobile ? ` · ${current.contactMobile}` : ''}
+            </Notice>
+          )}
+          <div className="pt-1">
+            <Button type="submit" className="rounded-full" loading={busy} disabled={Boolean(current)}>
+              Save profile
             </Button>
           </div>
-        )}
-        <div>
-          <Button type="submit" loading={busy} disabled={Boolean(current)}>
-            Save profile
-          </Button>
-        </div>
-      </form>
+        </form>
+      </div>
     </section>
   );
 }
+
+const EMAIL_FORM_ID = 'account-email-change-form';
 
 export function EmailSettings({ partition, profile, onUpdated }: Props) {
   const pending = profile.pendingEmailChange;
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
   const [issue, setIssue] = useState('');
-  async function change(event?: FormEvent<HTMLFormElement>) {
-    event?.preventDefault();
+
+  async function submitChange(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     if (busy) return;
-    const form = event ? new FormData(event.currentTarget) : null;
-    if (event) {
-      const password = event.currentTarget.elements.namedItem('currentPassword');
-      if (password instanceof HTMLInputElement) password.value = '';
-    }
+    const form = new FormData(event.currentTarget);
+    const passwordInput = event.currentTarget.elements.namedItem('currentPassword');
+    if (passwordInput instanceof HTMLInputElement) passwordInput.value = '';
     setBusy(true);
     setIssue('');
-    setMessage('');
     try {
-      if (form) {
-        const result = await profileRequest<NonNullable<ShopperProfile['pendingEmailChange']>>(
-          partition,
-          '/email-change',
-          {
-            method: 'POST',
-            data: {
-              email: normalizeEmailInput(String(form.get('email') ?? '')),
-              currentPassword: form.get('currentPassword'),
-            },
+      const result = await profileRequest<NonNullable<ShopperProfile['pendingEmailChange']>>(
+        partition,
+        '/email-change',
+        {
+          method: 'POST',
+          data: {
+            email: normalizeEmailInput(String(form.get('email') ?? '')),
+            currentPassword: form.get('currentPassword'),
           },
-        );
-        onUpdated({ ...profile, pendingEmailChange: result });
-      } else {
-        await profileRequest(partition, '/email-change', { method: 'DELETE' });
-        onUpdated({ ...profile, pendingEmailChange: null });
-      }
-      setEditing(false);
-      setMessage(
-        form ? 'Check your new inbox for the confirmation link.' : 'Email change cancelled.',
+        },
       );
+      onUpdated({ ...profile, pendingEmailChange: result });
+      setEditing(false);
+      showStorefrontToast({
+        message: 'Check your new inbox for the confirmation link.',
+        icon: 'check',
+      });
     } catch (error) {
       setIssue(errorText(error));
     } finally {
       setBusy(false);
     }
   }
+
+  async function cancelPending() {
+    if (busy) return;
+    setBusy(true);
+    setIssue('');
+    try {
+      await profileRequest(partition, '/email-change', { method: 'DELETE' });
+      onUpdated({ ...profile, pendingEmailChange: null });
+      showStorefrontToast({ message: 'Email change cancelled.', icon: 'check' });
+    } catch (error) {
+      setIssue(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <section className={card} aria-labelledby="shopper-email-heading">
-      <h2 id="shopper-email-heading" className={heading}>
-        Sign-in email
-      </h2>
-      <p className="break-all">{profile.email}</p>
-      {pending && (
-        <div className="mt-3 rounded-lg bg-primary-subtle p-3">
-          <p className="break-words">
-            Waiting for confirmation at <strong>{pending.email}</strong>.
-          </p>
-          <p className="text-sm">
-            Link expires {profileDate(pending.expiresAt)}. Keep signing in with your current email
-            until you confirm.
-          </p>
-          <Button className="mt-2" variant="outline" disabled={busy} onClick={() => void change()}>
-            Cancel email change
-          </Button>
+    <section className={sectionGrid} aria-labelledby="shopper-email-heading">
+      <div className="pt-1">
+        <h2 id="shopper-email-heading" className="font-serif text-headline-md font-semibold text-on-surface">
+          Sign-in email
+        </h2>
+        <p className="mt-1 text-body-sm text-on-surface-variant">
+          We send verification and order receipts to this address.
+        </p>
+      </div>
+      <div className={card}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="break-all text-body-md font-medium text-on-surface">{profile.email}</p>
+          {profile.emailChangeAvailable ? (
+            <Button
+              variant="outline"
+              size="sm"
+              className="rounded-full"
+              onClick={() => {
+                setIssue('');
+                setEditing(true);
+              }}
+            >
+              {pending ? 'Resend or change' : 'Change email'}
+            </Button>
+          ) : (
+            <span className="text-caption text-on-surface-variant">Temporarily unavailable</span>
+          )}
         </div>
-      )}
-      {!profile.emailChangeAvailable ? (
-        <p className="mt-3 text-on-surface-variant">Email changes are temporarily unavailable.</p>
-      ) : !editing ? (
-        <Button className="mt-3" variant="outline" onClick={() => setEditing(true)}>
-          {pending ? 'Resend or change address' : 'Change email'}
-        </Button>
-      ) : (
-        <form
-          method="post"
-          className={formClass + ' mt-4'}
-          onSubmit={(event) => void change(event)}
-        >
+        {pending && (
+          <Notice
+            className="mt-4"
+            variant="brand"
+            title={`Waiting for confirmation at ${pending.email}`}
+            action={
+              <Button
+                variant="outline"
+                size="sm"
+                className="rounded-full"
+                loading={busy}
+                disabled={busy}
+                onClick={() => void cancelPending()}
+              >
+                Cancel email change
+              </Button>
+            }
+          >
+            Link expires <time className="tabular-nums">{profileDate(pending.expiresAt)}</time>.
+            Keep signing in with your current email until confirmed.
+          </Notice>
+        )}
+        {issue && !editing && (
+          <Notice className="mt-3" variant="danger">
+            {issue}
+          </Notice>
+        )}
+      </div>
+
+      <BottomSheet
+        isOpen={editing}
+        onClose={() => {
+          if (!busy) {
+            setEditing(false);
+            setIssue('');
+          }
+        }}
+        desktopVariant="center"
+        size="sm"
+        dismissDisabled={busy}
+        ariaBusy={busy}
+        title="Change sign-in email"
+        subtitle="Confirm with your current password. We'll email a verification link to the new address."
+        contentClassName="px-4 py-4 sm:px-6"
+        footer={
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              className="rounded-full"
+              disabled={busy}
+              onClick={() => {
+                setEditing(false);
+                setIssue('');
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form={EMAIL_FORM_ID}
+              className="rounded-full"
+              loading={busy}
+              loadingLabel="Sending…"
+            >
+              Send verification link
+            </Button>
+          </div>
+        }
+      >
+        <form id={EMAIL_FORM_ID} method="post" className="grid gap-4" onSubmit={(e) => void submitChange(e)}>
+          {issue && <Notice variant="danger">{issue}</Notice>}
           <Field id="profile-new-email" label="New email address" required>
             <Input
+              id="profile-new-email"
               type="email"
               inputMode="email"
               name="email"
@@ -231,6 +337,7 @@ export function EmailSettings({ partition, profile, onUpdated }: Props) {
           </Field>
           <Field id="email-current-password" label="Current password" required>
             <Input
+              id="email-current-password"
               name="currentPassword"
               type="password"
               autoComplete="current-password"
@@ -240,41 +347,19 @@ export function EmailSettings({ partition, profile, onUpdated }: Props) {
               showPasswordToggle
             />
           </Field>
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" loading={busy}>
-              Send verification link
-            </Button>
-            <Button
-              variant="ghost"
-              disabled={busy}
-              onClick={() => {
-                setEditing(false);
-                setIssue('');
-              }}
-            >
-              Close form
-            </Button>
-          </div>
         </form>
-      )}
-      {message && (
-        <p className="mt-3" role="status">
-          {message}
-        </p>
-      )}
-      {issue && (
-        <p className="mt-3 text-error" role="alert">
-          {issue}
-        </p>
-      )}
+      </BottomSheet>
     </section>
   );
 }
+
+const PASSWORD_FORM_ID = 'account-password-change-form';
 
 export function PasswordSettings({ partition }: { partition: string }) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState('');
+
   async function change(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -303,26 +388,82 @@ export function PasswordSettings({ partition }: { partition: string }) {
       setBusy(false);
     }
   }
+
   return (
-    <section className={card} aria-labelledby="shopper-password-heading">
-      <h2 id="shopper-password-heading" className={heading}>
-        Password
-      </h2>
-      <p className="text-on-surface-variant">
-        Changing your password signs out your other sessions.
-      </p>
-      {!editing ? (
-        <Button className="mt-3" variant="outline" onClick={() => setEditing(true)}>
-          Change password
-        </Button>
-      ) : (
-        <form
-          method="post"
-          className={formClass + ' mt-4'}
-          onSubmit={(event) => void change(event)}
-        >
+    <section className={sectionGrid} aria-labelledby="shopper-password-heading">
+      <div className="pt-1">
+        <h2 id="shopper-password-heading" className="font-serif text-headline-md font-semibold text-on-surface">
+          Password
+        </h2>
+        <p className="mt-1 text-body-sm text-on-surface-variant">
+          Changing your password automatically signs out all other active sessions.
+        </p>
+      </div>
+      <div className={card}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-body-sm text-on-surface-variant">
+            Use at least 12 characters for strong protection.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            className="rounded-full"
+            onClick={() => {
+              setIssue('');
+              setEditing(true);
+            }}
+          >
+            Change password
+          </Button>
+        </div>
+      </div>
+
+      <BottomSheet
+        isOpen={editing}
+        onClose={() => {
+          if (!busy) {
+            setEditing(false);
+            setIssue('');
+          }
+        }}
+        desktopVariant="center"
+        size="sm"
+        dismissDisabled={busy}
+        ariaBusy={busy}
+        title="Change password"
+        subtitle="Other browsers signed into your account will be signed out."
+        contentClassName="px-4 py-4 sm:px-6"
+        footer={
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              className="rounded-full"
+              disabled={busy}
+              onClick={() => {
+                setEditing(false);
+                setIssue('');
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form={PASSWORD_FORM_ID}
+              className="rounded-full"
+              loading={busy}
+              loadingLabel="Saving…"
+            >
+              Save password
+            </Button>
+          </div>
+        }
+      >
+        <form id={PASSWORD_FORM_ID} method="post" className="grid gap-4" onSubmit={(e) => void change(e)}>
+          {issue && <Notice variant="danger">{issue}</Notice>}
           <Field id="profile-current-password" label="Current password" required>
             <Input
+              id="profile-current-password"
               name="currentPassword"
               type="password"
               autoComplete="current-password"
@@ -337,9 +478,10 @@ export function PasswordSettings({ partition }: { partition: string }) {
             id="profile-new-password"
             label="New password"
             required
-            description="Use at least 12 characters."
+            description="Minimum 12 characters."
           >
             <Input
+              id="profile-new-password"
               name="newPassword"
               type="password"
               autoComplete="new-password"
@@ -353,6 +495,7 @@ export function PasswordSettings({ partition }: { partition: string }) {
           </Field>
           <Field id="profile-confirm-password" label="Confirm new password" required>
             <Input
+              id="profile-confirm-password"
               name="confirmPassword"
               type="password"
               autoComplete="new-password"
@@ -361,28 +504,8 @@ export function PasswordSettings({ partition }: { partition: string }) {
               showPasswordToggle
             />
           </Field>
-          {issue && (
-            <p role="alert" className="text-error">
-              {issue}
-            </p>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" loading={busy}>
-              Save password
-            </Button>
-            <Button
-              variant="ghost"
-              disabled={busy}
-              onClick={() => {
-                setEditing(false);
-                setIssue('');
-              }}
-            >
-              Cancel
-            </Button>
-          </div>
         </form>
-      )}
+      </BottomSheet>
     </section>
   );
 }

@@ -1,6 +1,13 @@
 import type { ShopperOrderSummary } from './shopper-orders.js';
 
 export interface ShopperAccountOverview {
+  readonly shopper: {
+    readonly displayName: string;
+    readonly email: string;
+  };
+  readonly ordersCount: number;
+  readonly activeOrdersCount: number;
+  readonly addressesCount: number;
   readonly latestOrder: ShopperOrderSummary | null;
   readonly paymentAction: {
     readonly orderId: string;

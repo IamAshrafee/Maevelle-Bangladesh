@@ -1,20 +1,24 @@
 'use client';
 
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { ShopperAddressDto } from '@maevelle/contracts';
+import { TopProgressActivity } from '@/components/navigation/navigation-progress-store';
+import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { MapPinIcon, PlusIcon } from '@/components/ui/icons';
+import { Notice } from '@/components/ui/notice';
 import {
   ACTION_TOAST_DURATION_MS,
   showStorefrontToast,
 } from '@/components/ui/storefront-toast';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
-import { ShopperAccountAccess } from '../shopper-account-access';
+import { AccountEmptyState } from '../account-empty-state';
 import { AddressListSkeleton } from '../account-loading';
 import { accountReadCache } from '../account-read-cache';
-import { AddressCard, addressHasDeliveryDetails } from './address-card';
-import { AddressEditor } from './address-editor';
+import { AccountSupportButton } from '../account-support-button';
+import { ShopperAccountAccess } from '../shopper-account-access';
 import {
   addressActionIntent,
   addressEditIntent,
@@ -25,6 +29,10 @@ import {
   writeAddress,
   type AddressIntent,
 } from './account-address-api';
+import { AddressCard, addressHasDeliveryDetails } from './address-card';
+import { AddressEditor } from './address-editor';
+
+const ADDRESS_FORM_ID = 'account-address-sheet-form';
 
 export function AccountAddresses({ openEditor }: { openEditor: boolean }) {
   return (
@@ -66,7 +74,6 @@ function AddressBook({
   const [writing, setWriting] = useState(false);
   const [error, setError] = useState('');
   const [readError, setReadError] = useState('');
-  const [notice, setNotice] = useState('');
   const [sessionInvalid, setSessionInvalid] = useState(false);
   const lifecycle = useRef<AbortController | null>(null);
   const writeLock = useRef(false);
@@ -135,12 +142,11 @@ function AddressBook({
     accountReadCache().invalidate();
     setWriting(true);
     setError('');
-    setNotice('');
     try {
       await writeAddress(partition, intent, signal);
       if (signal.aborted) return;
       setPending(null);
-      setNotice(intent.success);
+      showStorefrontToast({ message: intent.success, icon: 'check' });
       if (intent.method !== 'DELETE') closeEditor();
       await load(0, signal);
     } catch (cause) {
@@ -198,8 +204,6 @@ function AddressBook({
     const prior = items;
     const seq = ++defaultSeqRef.current;
     setError('');
-    setNotice('');
-    // Tier A optimistic flip: move the Default badge immediately on Frame 1.
     setItems((current) =>
       current
         ? current.map((entry) => ({
@@ -212,10 +216,7 @@ function AddressBook({
     try {
       await writeAddress(partition, addressActionIntent(target, 'default'), signal);
       if (signal.aborted || seq !== defaultSeqRef.current) return;
-      showStorefrontToast({
-        message: 'Default address updated.',
-        icon: 'check',
-      });
+      showStorefrontToast({ message: 'Default address updated.', icon: 'check' });
       await load(0, signal);
     } catch (cause) {
       if (signal.aborted || seq !== defaultSeqRef.current) return;
@@ -245,102 +246,95 @@ function AddressBook({
 
   return (
     <>
-      <div className="mb-6 mt-3 flex flex-wrap items-center justify-between gap-4">
+      <TopProgressActivity active={reading && Boolean(items)} activeLabel="Updating addresses…" />
+
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <h1
           ref={heading}
           id="account-address-heading"
           tabIndex={-1}
-          className="font-serif text-3xl font-semibold sm:text-4xl"
+          className="font-serif text-headline-lg-mobile font-semibold text-on-surface sm:text-headline-lg"
         >
           Saved Addresses
         </h1>
         <Button
           disabled={locked || editing !== undefined}
+          className="rounded-full"
           onClick={() => {
             setError('');
             setEditing(null);
           }}
         >
+          <PlusIcon size={16} />
           Add address
         </Button>
       </div>
-      {notice && (
-        <p role="status" className="mb-4 text-sm">
-          {notice}
-        </p>
-      )}
+
       {error && (
-        <p role="alert" className="mb-4 text-sm text-error">
+        <Notice className="mb-4" variant="danger">
           {error}
-        </p>
+        </Notice>
       )}
       {pending && (
-        <Button
-          className="mb-4"
-          variant="outline"
-          loading={writing}
-          onClick={() => void run(pending, editing?.id).catch(() => undefined)}
-        >
-          Retry address request
-        </Button>
-      )}
-      {editing !== undefined && (
-        <div className="mb-6">
-          {latestEdit && (
-            <div className="mb-4 rounded-xl border border-border p-4">
-              <h2 className="mb-2 font-semibold">Latest saved version</h2>
-              <AddressCard address={latestEdit}>
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setEditing(latestEdit);
-                    setLatestEdit(null);
-                    setError('');
-                  }}
-                >
-                  Keep my draft and continue
-                </Button>
-              </AddressCard>
-            </div>
-          )}
-          <AddressEditor
-            key={editing?.id ?? 'new'}
-            address={editing}
-            busy={locked}
-            saveDisabled={Boolean(latestEdit)}
-            context="account"
-            onClose={closeEditor}
-            onSave={(value) => run(addressEditIntent(value, editing ?? undefined), editing?.id)}
-          />
-        </div>
-      )}
-      {reading &&
-        (items ? (
-          <p role="status" className="mb-4">
-            Updating addresses…
-          </p>
-        ) : (
-          <AddressListSkeleton label="Loading addresses…" />
-        ))}
-      {readError && (
-        <div className="mb-4 space-y-2">
-          <p role="alert">{readError}</p>
-          <Button variant="outline" disabled={locked} onClick={() => refresh()}>
-            Reload addresses
+        <div className="mb-4">
+          <Button
+            variant="outline"
+            loading={writing}
+            onClick={() => void run(pending, editing?.id).catch(() => undefined)}
+          >
+            Retry address request
           </Button>
         </div>
       )}
+
+      {reading && !items && <AddressListSkeleton label="Loading addresses…" />}
+
+      {readError && (
+        <Notice
+          className="mb-4"
+          variant="danger"
+          action={
+            <Button variant="outline" size="sm" disabled={locked} onClick={() => refresh()}>
+              Reload addresses
+            </Button>
+          }
+        >
+          {readError}
+        </Notice>
+      )}
+
       {items?.length === 0 && !reading && !readError && (
-        <p>Your address book is empty. Add an address to reuse it at checkout.</p>
+        <AccountEmptyState
+          icon={<MapPinIcon size={22} />}
+          title="No saved addresses yet"
+          description="Save a home or work delivery address once for faster, effortless checkout."
+          actions={
+            <Button
+              disabled={locked}
+              className="rounded-full"
+              onClick={() => {
+                setError('');
+                setEditing(null);
+              }}
+            >
+              <PlusIcon size={16} />
+              Add your first address
+            </Button>
+          }
+        />
       )}
+
       {!!items?.length && !items.some(({ isDefault }) => isDefault) && (
-        <p className="mb-4 text-sm text-on-surface-variant">No default address selected.</p>
+        <p className="mb-4 text-body-sm text-on-surface-variant">No default address selected.</p>
       )}
+
       <div className="grid gap-4 md:grid-cols-2">
         {items?.map((address) => (
           <AddressCard key={address.id} address={address}>
             <Button
               variant="outline"
+              size="sm"
+              className="rounded-full"
               disabled={locked || editing !== undefined}
               onClick={() => {
                 setError('');
@@ -352,6 +346,8 @@ function AddressBook({
             {!address.isDefault && addressHasDeliveryDetails(address) && (
               <Button
                 variant="ghost"
+                size="sm"
+                className="rounded-full"
                 disabled={Boolean(pending) || editing !== undefined}
                 onClick={() => void makeDefaultOptimistic(address)}
               >
@@ -360,6 +356,8 @@ function AddressBook({
             )}
             <Button
               variant="ghost"
+              size="sm"
+              className="rounded-full text-on-surface-variant hover:text-error"
               disabled={locked || editing !== undefined}
               onClick={() => setRemoving(address)}
             >
@@ -368,16 +366,100 @@ function AddressBook({
           </AddressCard>
         ))}
       </div>
+
       {nextOffset !== null && (
-        <Button
-          className="mt-5"
-          variant="outline"
-          disabled={locked}
-          onClick={() => refresh(nextOffset)}
-        >
-          Load more addresses
-        </Button>
+        <div className="mt-5 flex justify-center">
+          <Button
+            variant="outline"
+            className="rounded-full"
+            disabled={locked}
+            onClick={() => refresh(nextOffset)}
+          >
+            Load more addresses
+          </Button>
+        </div>
       )}
+
+      <div className="mt-6 lg:hidden">
+        <AccountSupportButton />
+      </div>
+
+      {/* Responsive Slide-Over Drawer (Desktop) / Gestural Bottom Sheet (Mobile) */}
+      <BottomSheet
+        isOpen={editing !== undefined}
+        onClose={() => {
+          if (!writing) closeEditor();
+        }}
+        desktopVariant="side"
+        size="md"
+        dismissDisabled={writing}
+        ariaBusy={writing}
+        title={editing ? 'Edit saved address' : 'Add a new address'}
+        subtitle="Save delivery details for future orders."
+        fallbackFocusId="account-address-heading"
+        contentClassName="px-4 py-4 sm:px-6"
+        footer={
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              className="rounded-full"
+              disabled={writing}
+              onClick={closeEditor}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form={ADDRESS_FORM_ID}
+              className="rounded-full"
+              disabled={locked || Boolean(latestEdit)}
+              loading={writing}
+              loadingLabel="Saving…"
+            >
+              {editing ? 'Save changes' : 'Save address'}
+            </Button>
+          </div>
+        }
+      >
+        {editing !== undefined && (
+          <div className="space-y-4">
+            {latestEdit && (
+              <div className="rounded-2xl border border-warning/40 bg-warning-subtle/40 p-4">
+                <h3 className="mb-2 text-body-sm font-semibold text-on-surface">
+                  Latest saved version
+                </h3>
+                <AddressCard address={latestEdit}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="rounded-full"
+                    onClick={() => {
+                      setEditing(latestEdit);
+                      setLatestEdit(null);
+                      setError('');
+                    }}
+                  >
+                    Keep my draft and continue
+                  </Button>
+                </AddressCard>
+              </div>
+            )}
+            <AddressEditor
+              key={editing?.id ?? 'new'}
+              address={editing}
+              busy={locked}
+              saveDisabled={Boolean(latestEdit)}
+              context="account"
+              mode="sheet"
+              formId={ADDRESS_FORM_ID}
+              onClose={closeEditor}
+              onSave={(value) => run(addressEditIntent(value, editing ?? undefined), editing?.id)}
+            />
+          </div>
+        )}
+      </BottomSheet>
+
       <ConfirmDialog
         open={removing !== null}
         title="Remove saved address?"

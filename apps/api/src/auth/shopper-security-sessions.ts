@@ -5,7 +5,7 @@ import {
   type ShopperSecurityOwner,
 } from '@maevelle/database/shopper';
 import { revokeShopperStorageValue } from '@maevelle/database/shopper-session-fence';
-import { setAuthStorageValue } from '@maevelle/database/platform';
+import { getAuthStorageValues, setAuthStorageValue } from '@maevelle/database/platform';
 import { decryptSecret, encryptSecret, hmacSha256 } from '@maevelle/security';
 import type { ShopperActiveSession } from '@maevelle/contracts';
 import { CheckoutError } from '@maevelle/database/checkout';
@@ -64,22 +64,40 @@ export async function readShopperSessions(
 ) {
   const storage = createAuthSecondaryStorage(options);
   const index = parse<Index>(await storage.get('active-sessions-' + owner.userId)) ?? [];
-  const active = await Promise.all(
-    index
-      .filter(({ expiresAt }) => expiresAt > Date.now())
-      .map(async ({ token }) => {
-        const session = parse<SessionPayload>(await storage.get(token))?.session;
-        if (
-          !session?.id ||
-          session.userId !== owner.userId ||
-          session.shopperSessionVersion !== owner.sessionVersion ||
-          !(Date.parse(session.expiresAt) > Date.now())
-        )
-          return null;
-        return { session, keyHash: hmacSha256(options.hmacSecret, token) };
-      }),
+  const now = Date.now();
+  const candidates = index.filter(({ expiresAt }) => expiresAt > now);
+  if (!candidates.length) return [];
+
+  const hashByToken = new Map(
+    candidates.map(({ token }) => [token, hmacSha256(options.hmacSecret, token)]),
   );
-  return active.filter((entry) => entry !== null);
+  const encryptedByHash = await getAuthStorageValues(options.database.db, [
+    ...hashByToken.values(),
+  ]);
+  const key = { id: 'v1', value: options.encryptionKey };
+
+  const active: { session: Session; keyHash: string }[] = [];
+  for (const { token } of candidates) {
+    const keyHash = hashByToken.get(token)!;
+    const encrypted = encryptedByHash.get(keyHash);
+    if (!encrypted) continue;
+    let raw: string;
+    try {
+      raw = decryptSecret(encrypted.toString('utf8'), key);
+    } catch {
+      continue;
+    }
+    const session = parse<SessionPayload>(raw)?.session;
+    if (
+      !session?.id ||
+      session.userId !== owner.userId ||
+      session.shopperSessionVersion !== owner.sessionVersion ||
+      !(Date.parse(session.expiresAt) > now)
+    )
+      continue;
+    active.push({ session, keyHash });
+  }
+  return active;
 }
 
 export function listShopperSecuritySessions(

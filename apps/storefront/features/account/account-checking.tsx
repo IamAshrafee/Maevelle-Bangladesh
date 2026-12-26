@@ -1,20 +1,40 @@
 import { AccountLayout, type AccountSection } from './account-layout';
+import {
+  AccountOverviewSkeleton,
+  AddressListSkeleton,
+  OrderDetailSkeleton,
+  OrderListSkeleton,
+  ProfileSkeleton,
+} from './account-loading';
 
-/** Keep the public account frame stable without rendering unverified private data. */
-export function AccountChecking({ section, title }: { section: AccountSection; title: string }) {
+/** Keep the public account frame stable with exact Chrome-First skeletons without rendering unverified private data. */
+export function AccountChecking({
+  section,
+  title,
+  variant,
+}: {
+  readonly section: AccountSection;
+  readonly title: string;
+  readonly variant?: 'order-detail' | undefined;
+}) {
   return (
-    <AccountLayout section={section}>
+    <AccountLayout section={section} mobileTitle={title}>
       <div aria-busy="true" role="status">
-        <h1 className="mb-5 font-serif text-4xl font-semibold">{title}</h1>
-        <p className="mb-4 text-sm text-on-surface-variant">Checking your session…</p>
-        <div aria-hidden="true" className="grid gap-4 sm:grid-cols-2">
-          {[0, 1, 2, 3].map((item) => (
-            <div
-              className="h-36 animate-pulse rounded-2xl border border-border bg-surface-container-low motion-reduce:animate-none"
-              key={item}
-            />
+        <p className="sr-only">Checking your session…</p>
+        {variant !== 'order-detail' && (
+          <h1 className="mb-5 font-serif text-headline-lg-mobile font-semibold text-on-surface sm:text-headline-lg">
+            {title}
+          </h1>
+        )}
+        {section === 'overview' && <AccountOverviewSkeleton label="Checking your session…" />}
+        {section === 'orders' &&
+          (variant === 'order-detail' ? (
+            <OrderDetailSkeleton label="Checking your session…" />
+          ) : (
+            <OrderListSkeleton label="Checking your session…" />
           ))}
-        </div>
+        {section === 'addresses' && <AddressListSkeleton label="Checking your session…" />}
+        {section === 'profile' && <ProfileSkeleton label="Checking your session…" />}
       </div>
     </AccountLayout>
   );

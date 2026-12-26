@@ -328,6 +328,18 @@ export async function getAuthStorageValue(
   return result.rows[0]?.encrypted_value;
 }
 
+export async function getAuthStorageValues(
+  db: Kysely<DatabaseSchema>,
+  keyHashes: readonly string[],
+): Promise<Map<string, Buffer>> {
+  if (!keyHashes.length) return new Map();
+  const result = await sql<{ key_hash: string; encrypted_value: Buffer }>`
+    select key_hash, encrypted_value from iam.auth_kv_store
+    where key_hash = any(${[...keyHashes]}::text[]) and (expires_at is null or expires_at > now())
+  `.execute(db);
+  return new Map(result.rows.map((row) => [row.key_hash, row.encrypted_value]));
+}
+
 export async function consumeAuthStorageValue(
   db: Kysely<DatabaseSchema>,
   keyHash: string,

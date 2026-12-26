@@ -1,6 +1,12 @@
 import type { CheckoutOrderPaymentDto } from './checkout-placement.js';
 import type { OrderStatusDto } from './index.js';
 
+export interface ShopperOrderPreviewItem {
+  readonly title: string;
+  readonly thumbnailUrl: string | null;
+  readonly quantity: string;
+}
+
 export interface ShopperOrderSummary {
   readonly id: string;
   readonly number: string;
@@ -12,14 +18,56 @@ export interface ShopperOrderSummary {
   readonly paymentStatus: CheckoutOrderPaymentDto['paymentStatus'];
   readonly deliveryStatus:
     'PREPARING' | 'SHIPPING' | 'PARTIALLY_DELIVERED' | 'DELIVERED' | 'ISSUE' | 'CANCELLED';
+  readonly previewItems: readonly ShopperOrderPreviewItem[];
 }
 export interface ShopperOrderPage {
   readonly orders: readonly ShopperOrderSummary[];
   readonly nextCursor: string | null;
 }
+
+export type ShopperOrderLineAvailability = 'AVAILABLE' | 'OUT_OF_STOCK' | 'UNAVAILABLE';
+
+export interface ShopperOrderAddressSnapshot {
+  readonly recipient: string;
+  readonly phone?: string | null;
+  readonly line1: string;
+  readonly line2: string | null;
+  readonly area: string | null;
+  readonly city: string | null;
+  readonly district: string | null;
+  readonly postalCode: string | null;
+}
+
+export interface ShopperOrderMerchantSummary {
+  readonly name: string;
+  readonly supportEmail: string | null;
+  readonly supportPhone: string | null;
+}
+
+export interface ShopperOrderLineDto {
+  readonly id: string;
+  readonly productId: string | null;
+  readonly variantId: string | null;
+  readonly productHandle: string | null;
+  readonly sku: string;
+  readonly title: string;
+  readonly variant: string | null;
+  readonly thumbnailUrl: string | null;
+  readonly quantity: string;
+  readonly unitPrice: string;
+  readonly grossAmount: string;
+  readonly discountAmount: string;
+  readonly total: string;
+  readonly cancelledAt: string | null;
+  readonly canReorder: boolean;
+  readonly availabilityStatus: ShopperOrderLineAvailability;
+  readonly availableQuantity: number;
+}
+
 export interface ShopperOrderDetail extends ShopperOrderSummary {
   readonly checkoutId: string;
   readonly supportEmail?: string;
+  readonly merchant?: ShopperOrderMerchantSummary;
   readonly originalTotal: string;
   readonly subtotal: string;
   readonly discount: string;
@@ -36,24 +84,9 @@ export interface ShopperOrderDetail extends ShopperOrderSummary {
     | 'authorizedWaiver'
     | 'settlementStatus'
   >;
-  readonly lines: readonly {
-    id: string;
-    title: string;
-    variant: string | null;
-    quantity: string;
-    unitPrice: string;
-    total: string;
-    cancelledAt: string | null;
-  }[];
-  readonly deliveryAddress: {
-    recipient: string;
-    line1: string;
-    line2: string | null;
-    area: string | null;
-    city: string | null;
-    district: string | null;
-    postalCode: string | null;
-  } | null;
+  readonly lines: readonly ShopperOrderLineDto[];
+  readonly deliveryAddress: ShopperOrderAddressSnapshot | null;
+  readonly billingAddress?: ShopperOrderAddressSnapshot | null;
   readonly shipments: readonly {
     id: string;
     status: string;
