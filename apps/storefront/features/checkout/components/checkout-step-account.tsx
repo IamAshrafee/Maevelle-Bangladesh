@@ -1,18 +1,19 @@
 'use client';
 
-import { useId, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import type { CheckoutDeliveryInput } from '@maevelle/contracts';
 import {
   AnimatePresence,
-  LayoutGroup,
   MAEVELLE_EASE,
-  MotionIndicator,
   m,
 } from '@/components/motion/storefront-motion';
 import { Button } from '@/components/ui/button';
+import { EmailInput } from '@/components/ui/email-input';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { PhoneInput } from '@/components/ui/phone-input';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import { CheckCircleIcon, CheckIcon, LockIcon, ShieldCheckIcon } from '@/components/ui/icons';
 import {
   clearChangedDeliveryErrors,
@@ -49,7 +50,6 @@ export function CheckoutStepAccount({
   readonly onEmailChange: (email: string) => void;
   readonly onContinue: () => void;
 }) {
-  const tabGroupId = useId();
   const [mode, setMode] = useState<'guest' | 'signin'>('guest');
   const [errors, setErrors] = useState<DeliveryErrors & { email?: string }>({});
 
@@ -153,42 +153,16 @@ export function CheckoutStepAccount({
           <span className="font-medium">Signed in to your Maevelle account</span>
         </div>
       ) : (
-        <LayoutGroup id={`${tabGroupId}-account-mode`}>
-          <div
-            role="tablist"
-            aria-label="Checkout account mode"
-            className="grid grid-cols-2 rounded-full border border-border-subtle bg-surface-container-low p-1"
-          >
-            {(
-              [
-                { id: 'guest', label: 'Guest checkout' },
-                { id: 'signin', label: 'Sign in' },
-              ] as const
-            ).map((tab) => {
-              const active = mode === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setMode(tab.id)}
-                  className={`relative min-h-11 rounded-full px-3 text-body-sm font-semibold transition-colors duration-150 press-chip select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
-                    active ? 'text-on-surface' : 'text-on-surface-variant hover:text-on-surface'
-                  }`}
-                >
-                  {active ? (
-                    <MotionIndicator
-                      layoutId="checkout-account-mode-pill"
-                      className="rounded-full bg-surface-container-lowest shadow-2xs"
-                    />
-                  ) : null}
-                  <span className="relative z-10">{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </LayoutGroup>
+        <SegmentedControl
+          ariaLabel="Checkout account mode"
+          onChange={(tab) => setMode(tab)}
+          options={[
+            { value: 'guest', label: 'Guest checkout' },
+            { value: 'signin', label: 'Sign in' },
+          ]}
+          size="lg"
+          value={mode}
+        />
       )}
 
       <AnimatePresence initial={false} mode="wait">
@@ -290,35 +264,18 @@ export function CheckoutStepAccount({
             </Field>
 
             <Field
+              description="Used by the courier to call before delivery (বাংলা digits welcome)."
+              error={errors.mobile}
               id="checkout-step-mobile"
               label="Mobile number"
               required
-              error={errors.mobile}
-              description="01XXXXXXXXX · Used by the courier to call before delivery (বাংলা digits welcome)"
             >
-              <Input
-                name="mobile"
-                type="tel"
-                inputMode="tel"
-                sizeVariant="lg"
-                maxLength={40}
-                enterKeyHint={isSignedIn ? 'done' : 'next'}
+              <PhoneInput
+                aria-required="true"
                 autoComplete="shipping tel"
-                placeholder="01712345678"
-                value={value.mobile}
-                onChange={(event) => {
-                  const next = { ...value, mobile: event.target.value };
-                  if (errors.mobile && !validateContactFields(next).mobile) {
-                    setErrors((prev) => {
-                      const updated = { ...prev };
-                      delete updated.mobile;
-                      return updated;
-                    });
-                  } else if (errors.mobile) {
-                    setErrors(clearChangedDeliveryErrors(value, next, errors));
-                  }
-                  onChange(next);
-                }}
+                clearable
+                enterKeyHint={isSignedIn ? 'done' : 'next'}
+                name="mobile"
                 onBlur={() => {
                   const formatted = canonicalizeBdMobileForDisplay(value.mobile);
                   const next = formatted !== value.mobile ? { ...value, mobile: formatted } : value;
@@ -330,33 +287,38 @@ export function CheckoutStepAccount({
                     advanceFocusOnEnter(event, 'checkout-step-email');
                   }
                 }}
-                aria-required="true"
+                onValueChange={(local) => {
+                  const next = { ...value, mobile: local };
+                  if (errors.mobile && !validateContactFields(next).mobile) {
+                    setErrors((prev) => {
+                      const updated = { ...prev };
+                      delete updated.mobile;
+                      return updated;
+                    });
+                  } else if (errors.mobile) {
+                    setErrors(clearChangedDeliveryErrors(value, next, errors));
+                  }
+                  onChange(next);
+                }}
+                sizeVariant="lg"
+                value={value.mobile}
               />
             </Field>
 
             {!isSignedIn && (
               <Field
+                description="Add your email to receive order confirmation and updates."
+                error={errors.email}
                 id="checkout-step-email"
                 label="Email address"
                 optional
-                error={errors.email}
-                description="Add your email to receive order confirmation and updates."
               >
-                <Input
-                  name="email"
-                  type="email"
-                  inputMode="email"
-                  sizeVariant="lg"
-                  maxLength={160}
+                <EmailInput
+                  clearable
                   enterKeyHint="done"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  autoComplete="email"
-                  placeholder="you@example.com"
-                  value={email}
-                  onChange={(event) => {
-                    const nextEmail = event.target.value;
+                  name="email"
+                  onBlur={() => handleFieldBlur('email')}
+                  onValueChange={(nextEmail) => {
                     onEmailChange(nextEmail);
                     if (errors.email && isValidOptionalEmail(nextEmail)) {
                       setErrors((prev) => {
@@ -366,7 +328,8 @@ export function CheckoutStepAccount({
                       });
                     }
                   }}
-                  onBlur={() => handleFieldBlur('email')}
+                  sizeVariant="lg"
+                  value={email}
                 />
               </Field>
             )}

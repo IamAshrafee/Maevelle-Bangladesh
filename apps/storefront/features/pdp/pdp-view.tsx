@@ -624,11 +624,19 @@ export function PdpView({
                   <>
                     <div className="flex w-full items-center gap-2.5 xl:gap-3">
                       <QuantityStepper
-                        value={quantity}
-                        onChange={setQuantity}
-                        max={maxQuantity}
-                        size="touch"
                         disabled={busy || (Boolean(selectedVariant) && !selectedVariant?.available)}
+                        editable={maxQuantity > 1}
+                        max={maxQuantity}
+                        maxMessage={
+                          maxQuantity < 99
+                            ? `Only ${maxQuantity} available right now`
+                            : 'Maximum 99 per order'
+                        }
+                        onChange={setQuantity}
+                        showLimitFeedback
+                        size="touch"
+                        value={quantity}
+                        variant="pill"
                       />
 
                       <Button

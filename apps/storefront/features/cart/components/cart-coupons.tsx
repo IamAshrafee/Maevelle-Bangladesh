@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { beginAnchoredErrorScope, showButtonBubble } from '@/components/commerce/fly-to-target';
 import {
   AnimatePresence,
@@ -10,6 +10,7 @@ import {
 } from '@/components/motion/storefront-motion';
 import { Button } from '@/components/ui/button';
 import { ChevronDownIcon } from '@/components/ui/icons';
+import { PromoCodeInput } from '@/components/ui/promo-code-input';
 import {
   ACTION_TOAST_DURATION_MS,
   showStorefrontToast,
@@ -38,6 +39,7 @@ export function CartCoupons({
   const feedbackElement = useRef<HTMLDivElement>(null);
   const actionFocus = useRef<HTMLElement | null>(null);
   const [expanded, setExpanded] = useState(() => cart.appliedCoupons.length > 0);
+  const [couponInput, setCouponInput] = useState('');
   const [feedback, setFeedback] = useState<{
     kind: 'applied' | 'removed' | 'error';
     message?: string;
@@ -86,18 +88,15 @@ export function CartCoupons({
     }
   }
 
-  async function applyCoupon(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const code = normalizePromoCodeInput(String(new FormData(form).get('couponCode') ?? ''));
+  async function applyCoupon(rawCode: string) {
+    const code = normalizePromoCodeInput(rawCode);
     if (!code || busy) return;
-    if (inputRef.current) inputRef.current.value = code;
     rememberActionFocus();
     setFeedback(null);
     const endAnchoredScope = beginAnchoredErrorScope();
     try {
       await cartStore.applyCoupon(code);
-      if (form.isConnected) form.reset();
+      setCouponInput('');
       setFeedback({ kind: 'applied' });
     } catch (error) {
       const issue = cartIssue(error, Date.now(), true);
@@ -170,43 +169,23 @@ export function CartCoupons({
       </button>
 
       <MotionCollapse id={panelId} innerClassName="space-y-3 pt-0.5" open={isOpen}>
-        <form className="space-y-2" onSubmit={applyCoupon} aria-busy={busy || undefined}>
-          <label className="sr-only" htmlFor={input}>
-            Coupon code
-          </label>
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              ref={inputRef}
-              id={input}
-              name="couponCode"
-              placeholder="Enter code"
-              aria-describedby={feedback ? feedbackId : undefined}
-              className="min-h-11 min-w-0 flex-1 basis-32 rounded-full border border-border-subtle bg-surface-container-lowest px-4 text-base text-on-surface placeholder:text-on-surface-variant/70 transition-colors focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus lg:text-body-sm pointer-coarse:text-base"
-              autoComplete="off"
-              autoCapitalize="characters"
-              autoCorrect="off"
-              enterKeyHint="go"
-              spellCheck={false}
-              minLength={2}
-              maxLength={64}
-              pattern="[A-Za-z0-9_\-]+"
-              required
-              disabled={busy}
-              onChange={() => {
-                if (feedback) setFeedback(null);
-              }}
-            />
-            <Button
-              className="min-h-11 rounded-full px-5"
-              ref={applyButtonRef}
-              variant="outline"
-              type="submit"
-              disabled={busy}
-            >
-              Apply
-            </Button>
-          </div>
-        </form>
+        <PromoCodeInput
+          applyButtonRef={applyButtonRef}
+          disabled={busy}
+          id={input}
+          label="Coupon code"
+          name="couponCode"
+          onChange={(next) => {
+            setCouponInput(next);
+            if (feedback) setFeedback(null);
+          }}
+          onSubmit={(code) => {
+            void applyCoupon(code);
+          }}
+          placeholder="Enter code"
+          ref={inputRef}
+          value={couponInput}
+        />
 
         <MotionCollapse open={Boolean(feedback)}>
           {feedback ? (

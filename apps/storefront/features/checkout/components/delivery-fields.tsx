@@ -5,11 +5,14 @@ import {
   type CheckoutDeliveryInput,
   type CheckoutDeliveryRatesDto,
 } from '@maevelle/contracts';
-import { MotionChevron, MotionCollapse } from '@/components/motion/storefront-motion';
+import { Disclosure } from '@/components/ui/accordion';
+import { cx } from '@/components/ui/classnames';
 import { Input } from '@/components/ui/input';
+import { PhoneInput } from '@/components/ui/phone-input';
+import { RadioCard } from '@/components/ui/selection-control';
 import { Textarea } from '@/components/ui/textarea';
 import { Field } from '@/components/ui/field';
-import { ChevronDownIcon, MapPinIcon, TruckIcon } from '@/components/ui/icons';
+import { MapPinIcon, TruckIcon } from '@/components/ui/icons';
 import { Select } from '@/components/ui/select';
 import { NumericValueSlot } from '@/components/ui/inline-token-skeleton';
 import { DeliveryAreaPicker } from './delivery-area-picker';
@@ -199,23 +202,18 @@ export function DeliveryFields({
             />
           </Field>
           <Field
+            description="Used by the courier (বাংলা digits welcome)."
+            error={errors.mobile}
             id={`${prefix}-mobile`}
             label="Mobile number"
             required
-            error={errors.mobile}
-            description="01XXXXXXXXX · Used by the courier (বাংলা digits welcome)"
           >
-            <Input
-              name="mobile"
-              type="tel"
-              inputMode="tel"
-              sizeVariant="lg"
-              maxLength={40}
-              enterKeyHint="next"
+            <PhoneInput
+              aria-required="true"
               autoComplete="shipping tel"
-              placeholder="01712345678"
-              value={value.mobile}
-              onChange={(e) => change('mobile', e.target.value)}
+              clearable
+              enterKeyHint="next"
+              name="mobile"
               onBlur={() => {
                 const formatted = canonicalizeBdMobileForDisplay(value.mobile);
                 const next = formatted !== value.mobile ? { ...value, mobile: formatted } : value;
@@ -223,7 +221,9 @@ export function DeliveryFields({
                 onFieldBlur?.('mobile', next);
               }}
               onKeyDown={(e) => advanceFocusOnEnter(e, `${prefix}-address`)}
-              aria-required="true"
+              onValueChange={(local) => change('mobile', local)}
+              sizeVariant="lg"
+              value={value.mobile}
             />
           </Field>
         </div>
@@ -290,55 +290,43 @@ export function DeliveryFields({
               const rate = deliveryRates?.[key];
               const selected = value.geographyNodeId === area.id;
               return (
-                <label
+                <RadioCard
+                  checked={selected}
+                  className={cx(
+                    'rounded-2xl p-3.5',
+                    errors.geographyNodeId && !selected && 'border-error/60 hover:border-error',
+                  )}
+                  description={key === 'dhaka' ? '1–2 days delivery' : '2–3 days delivery'}
+                  disabled={disabled}
+                  icon={
+                    key === 'dhaka' ? (
+                      <MapPinIcon aria-hidden="true" size={16} />
+                    ) : (
+                      <TruckIcon aria-hidden="true" size={16} />
+                    )
+                  }
                   key={area.id}
-                  className={`flex min-h-14 cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-3 transition-colors duration-150 ${
-                    selected
-                      ? 'border-primary bg-primary-fixed/20 text-on-surface'
-                      : errors.geographyNodeId
-                        ? 'border-error/60 bg-surface-container-lowest text-on-surface hover:border-error'
-                        : 'border-border-subtle bg-surface-container-lowest text-on-surface hover:border-border'
-                  } ${disabled ? 'cursor-not-allowed opacity-60' : ''}`}
-                >
-                  <span className="flex min-w-0 items-center gap-2.5">
-                    <input
-                      type="radio"
-                      name={`${prefix}-area-choice`}
-                      value={area.id}
-                      checked={selected}
-                      onChange={() => change('geographyNodeId', area.id)}
-                      className="size-4 shrink-0 accent-[var(--color-primary)]"
-                    />
-                    {key === 'dhaka' ? (
-                      <MapPinIcon aria-hidden="true" size={16} className="shrink-0 text-primary" />
-                    ) : (
-                      <TruckIcon aria-hidden="true" size={16} className="shrink-0 text-primary" />
-                    )}
-                    <span className="min-w-0">
-                      <span className="block text-body-sm font-medium leading-snug">
-                        {key === 'dhaka' ? 'Inside Dhaka City' : 'Outside Dhaka'}
-                      </span>
-                      <span className="block text-caption text-on-surface-variant">
-                        {key === 'dhaka' ? '1–2 days delivery' : '2–3 days delivery'}
-                      </span>
-                    </span>
-                  </span>
-                  {showDeliveryEstimate &&
-                    (rate ? (
-                      <span className="min-w-[6ch] shrink-0 text-right text-body-sm font-semibold tabular-nums text-on-surface">
-                        {formatMoney(rate.amount, rate.currency)}
-                      </span>
-                    ) : (
-                      <span className="shrink-0 text-body-sm font-semibold tabular-nums text-on-surface">
+                  label={key === 'dhaka' ? 'Inside Dhaka City' : 'Outside Dhaka'}
+                  name={`${prefix}-area-choice`}
+                  onChange={() => change('geographyNodeId', area.id)}
+                  price={
+                    showDeliveryEstimate ? (
+                      rate ? (
+                        <span className="min-w-[6ch] text-right text-body-sm font-semibold text-on-surface tabular-nums">
+                          {formatMoney(rate.amount, rate.currency)}
+                        </span>
+                      ) : (
                         <NumericValueSlot
                           loading
                           minWidthClassName="min-w-[6ch]"
                           preset="price-sm"
                           srLabel="Loading delivery charge"
                         />
-                      </span>
-                    ))}
-                </label>
+                      )
+                    ) : undefined
+                  }
+                  value={area.id}
+                />
               );
             })}
           </div>
@@ -375,66 +363,57 @@ export function DeliveryFields({
           aria-required="true"
         />
       </Field>
-      <div className="rounded-xl border border-border-subtle bg-surface-container-low/45">
-        <button
-          aria-controls={`${prefix}-extra-delivery`}
-          aria-expanded={expanded}
-          className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-body-sm font-medium text-on-surface transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus press-row"
-          onClick={() => setExpanded((current) => !current)}
-          type="button"
-        >
-          <span>
+      <Disclosure
+        contentClassName="space-y-4"
+        id={`${prefix}-extra-delivery`}
+        onOpenChange={setExpanded}
+        open={expanded}
+        title={
+          <>
             Apartment, floor or delivery note{' '}
             <span className="font-normal text-on-surface-variant">(optional)</span>
-          </span>
-          <MotionChevron className="text-on-surface-variant" open={expanded}>
-            <ChevronDownIcon size={16} />
-          </MotionChevron>
-        </button>
-        <MotionCollapse
-          id={`${prefix}-extra-delivery`}
-          innerClassName="space-y-4 border-t border-border-subtle px-3.5 pt-3.5 pb-4"
-          open={expanded}
+          </>
+        }
+        variant="subtle"
+      >
+        <Field
+          id={`${prefix}-address2`}
+          label="Apartment or floor"
+          optional
+          error={errors.addressLine2}
         >
-          <Field
-            id={`${prefix}-address2`}
-            label="Apartment or floor"
-            optional
-            error={errors.addressLine2}
-          >
-            <Input
-              name="addressLine2"
-              sizeVariant="lg"
-              maxLength={300}
-              enterKeyHint="next"
-              autoCapitalize="sentences"
-              autoComplete="shipping address-line2"
-              placeholder="e.g. Flat 4B, Lift 4"
-              value={value.addressLine2 ?? ''}
-              onChange={(e) => change('addressLine2', e.target.value)}
-              onKeyDown={(e) => advanceFocusOnEnter(e, `${prefix}-instructions`)}
-            />
-          </Field>
-          <Field
-            id={`${prefix}-instructions`}
-            label="Delivery note"
-            optional
-            error={errors.instructions}
-          >
-            <Textarea
-              name="instructions"
-              rows={2}
-              sizeVariant="compact"
-              maxLength={500}
-              enterKeyHint="done"
-              autoCapitalize="sentences"
-              placeholder="e.g. Call before arriving"
-              value={value.instructions ?? ''}
-              onChange={(e) => change('instructions', e.target.value)}
-            />
-          </Field>
-        </MotionCollapse>
-      </div>
+          <Input
+            name="addressLine2"
+            sizeVariant="lg"
+            maxLength={300}
+            enterKeyHint="next"
+            autoCapitalize="sentences"
+            autoComplete="shipping address-line2"
+            placeholder="e.g. Flat 4B, Lift 4"
+            value={value.addressLine2 ?? ''}
+            onChange={(e) => change('addressLine2', e.target.value)}
+            onKeyDown={(e) => advanceFocusOnEnter(e, `${prefix}-instructions`)}
+          />
+        </Field>
+        <Field
+          id={`${prefix}-instructions`}
+          label="Delivery note"
+          optional
+          error={errors.instructions}
+        >
+          <Textarea
+            name="instructions"
+            rows={2}
+            sizeVariant="compact"
+            maxLength={500}
+            enterKeyHint="done"
+            autoCapitalize="sentences"
+            placeholder="e.g. Call before arriving"
+            value={value.instructions ?? ''}
+            onChange={(e) => change('instructions', e.target.value)}
+          />
+        </Field>
+      </Disclosure>
     </fieldset>
   );
 }

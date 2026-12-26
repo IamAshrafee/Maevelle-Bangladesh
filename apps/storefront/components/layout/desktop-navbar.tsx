@@ -11,13 +11,13 @@ import { cx } from '@/components/ui/classnames';
 import {
   ArrowRightIcon,
   ChevronDownIcon,
-  CloseIcon,
   HeartIcon,
   PersonIcon,
   SearchIcon,
   ShoppingBagIcon,
   TruckIcon,
 } from '@/components/ui/icons';
+import { SearchInput } from '@/components/ui/search-input';
 import { useCartCount } from '@/features/cart/use-cart-count';
 import { useWishlistSummary } from '@/features/wishlist/use-wishlist';
 import { usePendingFlightCount } from '@/components/commerce/fly-to-target';
@@ -561,22 +561,20 @@ export function DesktopNavbar({
 
             {/* Prominent Search Bar (Center) with Live Dropdown & Backdrop */}
             <div className="relative z-40 w-full max-w-xl justify-self-center" ref={searchBoxRef}>
-              <form className="relative w-full" onSubmit={handleSearchSubmit}>
-                <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-on-surface-variant/70 transition-colors">
-                  <SearchIcon size={18} />
-                </span>
-                <input
+              <form className="w-full" onSubmit={handleSearchSubmit}>
+                <SearchInput
                   aria-label="Search catalog products"
-                  autoComplete="off"
-                  autoCorrect="off"
-                  className="h-11 w-full rounded-full border border-border/60 bg-surface-container-low/80 pl-11 pr-28 font-body-md text-sm pointer-coarse:text-base text-on-surface placeholder:text-on-surface-variant/60 shadow-2xs transition-[background-color,border-color,box-shadow] focus:border-primary/40 focus:bg-surface-container-lowest focus:ring-3 focus:ring-primary/10 focus:outline-none [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
-                  enterKeyHint="search"
-                  inputMode="search"
+                  clearLabel="Clear search query"
+                  containerClassName="bg-surface-container-low/80 focus-within:bg-surface-container-lowest"
+                  leftIcon={<SearchIcon className="text-on-surface-variant/70" size={18} />}
                   onBlur={() => {
                     // Delay slightly to let click events inside dropdown register
                     setTimeout(() => setIsSearchFocused(false), 200);
                   }}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onClear={() => {
+                    setSearchQuery('');
+                    searchInputRef.current?.focus();
+                  }}
                   onClick={() => {
                     setActiveMenu(null);
                     setIsSearchFocused(true);
@@ -585,38 +583,27 @@ export function DesktopNavbar({
                     setActiveMenu(null);
                     setIsSearchFocused(true);
                   }}
+                  onValueChange={(next) => setSearchQuery(next)}
                   placeholder={SEARCH_PLACEHOLDER}
                   ref={searchInputRef}
-                  spellCheck={false}
-                  type="search"
+                  shape="pill"
+                  sizeVariant="md"
+                  suffixAddon={
+                    <div className="flex items-center gap-1.5">
+                      <kbd className="hidden sm:inline-block rounded-md border border-border/40 bg-surface-container px-1.5 py-0.5 font-mono text-[10px] font-semibold text-on-surface-variant/70 select-none">
+                        ⌘K
+                      </kbd>
+                      <button
+                        aria-label="Submit search"
+                        className="flex h-7 items-center justify-center rounded-full bg-primary px-3 text-[11px] font-semibold text-white shadow-xs press-chip select-none hover:bg-primary-hover cursor-pointer"
+                        type="submit"
+                      >
+                        Search
+                      </button>
+                    </div>
+                  }
                   value={searchQuery}
                 />
-                <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
-                  {searchQuery && (
-                    <button
-                      aria-label="Clear search query"
-                      className="flex h-6 w-6 items-center justify-center rounded-full text-on-surface-variant hover:text-primary hover:bg-surface-container press-icon select-none cursor-pointer mr-0.5 animate-in zoom-in-75 fade-in-0"
-                      onClick={() => {
-                        setSearchQuery('');
-                        searchInputRef.current?.focus();
-                      }}
-                      onMouseDown={(e) => e.preventDefault()}
-                      type="button"
-                    >
-                      <CloseIcon size={13} />
-                    </button>
-                  )}
-                  <kbd className="hidden sm:inline-block rounded bg-surface-container px-1.5 py-0.5 font-mono text-[10px] font-semibold text-on-surface-variant/70 border border-border/40 select-none">
-                    ⌘K
-                  </kbd>
-                  <button
-                    aria-label="Submit search"
-                    className="flex h-7 items-center justify-center rounded-full bg-primary px-3 text-[11px] font-semibold text-white press-chip select-none hover:bg-primary-hover cursor-pointer shadow-xs"
-                    type="submit"
-                  >
-                    Search
-                  </button>
-                </div>
               </form>
 
               {/* Floating Quick Search Suggestions Panel */}

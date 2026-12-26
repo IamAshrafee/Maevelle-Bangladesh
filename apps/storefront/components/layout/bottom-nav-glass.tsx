@@ -72,18 +72,25 @@ export function BottomNavGlass({ children }: { children: ReactNode }) {
 
     let width = 0;
     let height = 0;
+    let frame = 0;
     const observer = new ResizeObserver(([entry]) => {
       if (!entry) return;
       const nextWidth = Math.round(entry.contentRect.width);
       const nextHeight = Math.round(entry.contentRect.height);
       if (!nextWidth || !nextHeight || (nextWidth === width && nextHeight === height)) return;
 
-      width = nextWidth;
-      height = nextHeight;
-      setMap(createDisplacementMap(width, height));
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        width = nextWidth;
+        height = nextHeight;
+        setMap(createDisplacementMap(width, height));
+      });
     });
     observer.observe(surface);
-    return () => observer.disconnect();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, []);
 
   const lensStyle = map

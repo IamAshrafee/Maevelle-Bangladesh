@@ -1,8 +1,7 @@
 'use client';
-import { useId, useRef, useState, type FormEvent } from 'react';
-import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
-import { normalizePromoCodeInput, scrollToFirstInvalidField } from '@/lib/forms/mobile-form-utils';
+import { useId, useRef, useState } from 'react';
+import { PromoCodeInput } from '@/components/ui/promo-code-input';
+import { scrollToFirstInvalidField } from '@/lib/forms/mobile-form-utils';
 
 export function QuoteCouponForm({
   initialCodes,
@@ -17,14 +16,13 @@ export function QuoteCouponForm({
   onEditing(value: boolean): void;
   onEvaluate(codes: readonly string[]): Promise<unknown>;
 }) {
-  const id = useId(),
-    field = useRef<HTMLInputElement>(null);
-  const [value, setValue] = useState(() => initialCodes.join(', ')),
-    [error, setError] = useState('');
-  async function submit(event: FormEvent) {
-    event.preventDefault();
+  const id = useId();
+  const field = useRef<HTMLInputElement>(null);
+  const [value, setValue] = useState(() => initialCodes.join(', '));
+  const [error, setError] = useState('');
+
+  async function submitNormalized(normalized: string) {
     if (disabled) return;
-    const normalized = normalizePromoCodeInput(value, { allowMultiple: true });
     const codes = normalized
       .split(',')
       .map((c) => c.trim())
@@ -36,65 +34,34 @@ export function QuoteCouponForm({
     }
     setError('');
     setValue(codes.join(', '));
-    await onEvaluate(codes);
+    await onEvaluate(codes).catch(() => undefined);
   }
+
   return (
-    <form className="space-y-2.5" onSubmit={(e) => void submit(e).catch(() => undefined)} noValidate>
-      <label className="sr-only" htmlFor={id}>
-        Promo codes
-      </label>
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <Input
-          ref={field}
-          id={id}
-          name="checkout-coupon-codes"
-          autoCapitalize="characters"
-          autoComplete="off"
-          autoCorrect="off"
-          enterKeyHint="go"
-          spellCheck={false}
-          maxLength={700}
-          placeholder="Enter promo code"
-          className="flex-1 rounded-full"
-          value={value}
-          disabled={disabled}
-          aria-invalid={Boolean(error)}
-          aria-describedby={`${id}-hint${error ? ` ${id}-error` : ''}`}
-          onChange={(event) => {
-            const next = event.target.value;
-            setValue(next);
-            setError('');
-            onEditing(next !== initialCodes.join(', '));
-          }}
-          onBlur={() => {
-            const normalized = normalizePromoCodeInput(value, { allowMultiple: true });
-            if (normalized !== value) setValue(normalized);
-          }}
-        />
-        <Button
-          className="min-h-11 shrink-0 rounded-full px-5"
-          type="submit"
-          variant="outline"
-          disabled={disabled}
-          loading={loading}
-          loadingLabel="Applying"
-        >
-          Apply
-        </Button>
-      </div>
-      <p id={`${id}-hint`} className="text-caption text-on-surface-variant">
-        Separate multiple codes with commas.
-      </p>
-      {value !== initialCodes.join(', ') && (
-        <p role="status" className="text-caption text-on-surface-variant">
-          Click Apply to update your total.
-        </p>
-      )}
-      {error && (
-        <p id={`${id}-error`} role="alert" className="text-caption font-medium text-error">
-          {error}
-        </p>
-      )}
-    </form>
+    <PromoCodeInput
+      allowMultiple
+      disabled={disabled}
+      error={error || undefined}
+      hint="Separate multiple codes with commas."
+      id={id}
+      label="Promo codes"
+      loading={loading}
+      loadingLabel="Applying"
+      name="checkout-coupon-codes"
+      onChange={(next) => {
+        setValue(next);
+        setError('');
+        onEditing(next !== initialCodes.join(', '));
+      }}
+      onSubmit={(normalized) => {
+        void submitNormalized(normalized);
+      }}
+      placeholder="Enter promo code"
+      ref={field}
+      statusMessage={
+        value !== initialCodes.join(', ') ? 'Click Apply to update your total.' : undefined
+      }
+      value={value}
+    />
   );
 }

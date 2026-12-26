@@ -3,11 +3,16 @@
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { EmailInput } from '@/components/ui/email-input';
+import { Field } from '@/components/ui/field';
 import { CheckCircleIcon, ChevronDownIcon, PersonIcon } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
+import { Notice } from '@/components/ui/notice';
+import { PhoneInput } from '@/components/ui/phone-input';
+import { Checkbox } from '@/components/ui/selection-control';
+import { isValidBdMobile, isValidEmail, normalizeEmailInput } from '@/lib/forms/mobile-form-utils';
 
 import type { ContactDetails } from './types';
-import { normalizeBanglaPhone } from './chat-helpers';
 
 const EMPTY: ContactDetails = {
   name: '',
@@ -71,25 +76,25 @@ export function ContactForm({
 
   return (
     <form
-      className="space-y-3 rounded-2xl border border-border-subtle bg-surface-container-lowest p-4 shadow-raised"
+      className="space-y-3.5 rounded-2xl border border-border-subtle bg-surface-container-lowest p-4 shadow-raised"
       onSubmit={(event) => {
         event.preventDefault();
         const trimmedName = details.name.trim();
-        const trimmedEmail = details.email.trim();
-        const normalizedPhone = normalizeBanglaPhone(details.phone);
+        const trimmedEmail = normalizeEmailInput(details.email);
+        const normalizedPhone = details.phone.trim();
 
         if (!trimmedName && !trimmedEmail && !normalizedPhone) {
           setError('Please add at least one contact detail.');
           return;
         }
 
-        if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+        if (trimmedEmail && !isValidEmail(trimmedEmail)) {
           setError('Please enter a valid email address.');
           return;
         }
 
-        if (normalizedPhone && !/^\+?[0-9]{7,15}$/.test(normalizedPhone)) {
-          setError('Please enter a valid phone number (e.g. 01712345678 or +8801712345678).');
+        if (normalizedPhone && !isValidBdMobile(normalizedPhone)) {
+          setError('Please enter a valid Bangladesh phone number (e.g. 01712-345678).');
           return;
         }
 
@@ -117,91 +122,66 @@ export function ContactForm({
         </p>
       </div>
 
-      <label className="block font-sans text-body-sm font-medium text-on-surface">
-        Name
+      <Field id="chat-contact-name" label="Name" optional>
         <Input
           autoCapitalize="words"
           autoComplete="name"
-          className="mt-1 text-base lg:text-body-md pointer-coarse:text-base"
           enterKeyHint="next"
           maxLength={160}
           onChange={(event) => setDetails({ ...details, name: event.target.value })}
           placeholder="Your name"
           value={details.name}
         />
-      </label>
+      </Field>
 
-      <label className="block font-sans text-body-sm font-medium text-on-surface">
-        Email
-        <Input
-          autoCapitalize="none"
-          autoComplete="email"
-          autoCorrect="off"
-          className="mt-1 text-base lg:text-body-md pointer-coarse:text-base"
+      <Field id="chat-contact-email" label="Email" optional>
+        <EmailInput
+          clearable
           enterKeyHint="next"
-          inputMode="email"
-          maxLength={254}
-          onChange={(event) => setDetails({ ...details, email: event.target.value })}
-          placeholder="you@example.com"
-          spellCheck={false}
-          type="email"
+          onValueChange={(email) => setDetails({ ...details, email })}
           value={details.email}
         />
-      </label>
+      </Field>
 
-      <label className="block font-sans text-body-sm font-medium text-on-surface">
-        Phone
-        <Input
-          autoComplete="tel"
-          className="mt-1 text-base lg:text-body-md pointer-coarse:text-base"
+      <Field
+        description="Supports English or Bangla digits."
+        id="chat-contact-phone"
+        label="Phone"
+        optional
+      >
+        <PhoneInput
+          clearable
           enterKeyHint="done"
-          inputMode="tel"
-          maxLength={24}
-          onChange={(event) => setDetails({ ...details, phone: event.target.value })}
-          placeholder="017… or ০১৭…"
-          type="tel"
+          onValueChange={(phone) => setDetails({ ...details, phone })}
           value={details.phone}
         />
-        <span className="mt-1 block text-label-sm font-normal text-on-surface-variant">
-          Supports English or Bangla digits (spaces/dashes allowed).
-        </span>
-      </label>
+      </Field>
 
       {details.email.trim() ? (
-        <label className="flex min-h-10 cursor-pointer items-center gap-2 text-body-sm text-on-surface">
-          <input
-            checked={details.emailConsent}
-            className="size-4 accent-primary"
-            onChange={(event) => setDetails({ ...details, emailConsent: event.target.checked })}
-            type="checkbox"
-          />
-          You may follow up by email
-        </label>
+        <Checkbox
+          checked={details.emailConsent}
+          className="py-1"
+          label="You may follow up by email"
+          onChange={(event) => setDetails({ ...details, emailConsent: event.target.checked })}
+        />
       ) : null}
 
       {details.phone.trim() ? (
-        <label className="flex min-h-10 cursor-pointer items-center gap-2 text-body-sm text-on-surface">
-          <input
-            checked={details.phoneConsent}
-            className="size-4 accent-primary"
-            onChange={(event) => setDetails({ ...details, phoneConsent: event.target.checked })}
-            type="checkbox"
-          />
-          You may follow up by phone / SMS
-        </label>
+        <Checkbox
+          checked={details.phoneConsent}
+          className="py-1"
+          label="You may follow up by phone / SMS"
+          onChange={(event) => setDetails({ ...details, phoneConsent: event.target.checked })}
+        />
       ) : null}
 
-      {error ? (
-        <p className="text-body-sm font-medium text-danger" role="alert">
-          {error}
-        </p>
-      ) : null}
+      {error ? <Notice variant="danger">{error}</Notice> : null}
 
       <div className="flex gap-2 pt-1">
-        <Button loading={saving} size="sm" type="submit">
+        <Button loading={saving} loadingText="Saving…" shape="pill" size="sm" type="submit">
           Save details
         </Button>
-        <Button onClick={() => setOpen(false)} size="sm" variant="ghost">
+        <Button onClick={() => setOpen(false)} shape="pill" size="sm" variant="ghost">
           Not now
         </Button>
       </div>

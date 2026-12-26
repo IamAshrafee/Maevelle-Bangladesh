@@ -2,6 +2,13 @@
 
 import { useState } from 'react';
 import type { ReviewEligibilityDto } from '@maevelle/contracts';
+import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Field } from '@/components/ui/field';
+import { CheckIcon } from '@/components/ui/icons';
+import { Input } from '@/components/ui/input';
+import { Notice } from '@/components/ui/notice';
+import { Textarea } from '@/components/ui/textarea';
 import { StarRating } from './star-rating';
 import { ReviewMediaUploader, type UploadedMediaItem } from './review-media-uploader';
 
@@ -39,10 +46,12 @@ export function ReviewForm({
   const [mediaItems, setMediaItems] = useState<readonly UploadedMediaItem[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
+  const [confirmWithdrawOpen, setConfirmWithdrawOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
 
   const isEditing = mode === 'edit';
+  const resolvedReviewId = existingReviewId || eligibility.existingReviewId;
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -75,7 +84,6 @@ export function ReviewForm({
 
     try {
       if (isEditing) {
-        // Revision flow
         const response = await fetch('/api/reviews/revisions', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -101,7 +109,6 @@ export function ReviewForm({
           'Thank you! Your updated review has been submitted for moderation. Your previous review will remain visible until the changes are approved.',
         );
       } else {
-        // Create flow
         const idempotencyKey = crypto.randomUUID();
         const response = await fetch('/api/reviews', {
           method: 'POST',
@@ -120,9 +127,7 @@ export function ReviewForm({
 
         if (!response.ok) {
           const payload = await response.json().catch(() => undefined);
-          throw new Error(
-            payload?.error?.message ?? 'Your review could not be submitted.',
-          );
+          throw new Error(payload?.error?.message ?? 'Your review could not be submitted.');
         }
 
         setSuccessMessage(
@@ -140,21 +145,13 @@ export function ReviewForm({
     }
   }
 
-  async function handleWithdraw() {
-    if (!existingReviewId && !eligibility.existingReviewId) return;
-    const reviewId = existingReviewId || eligibility.existingReviewId;
-    if (!reviewId) return;
-
-    const confirmed = window.confirm(
-      'Are you sure you want to remove your review? It will no longer appear on the Storefront and will stop contributing to the product rating.',
-    );
-    if (!confirmed) return;
-
+  async function handleConfirmWithdraw() {
+    if (!resolvedReviewId) return;
     setWithdrawing(true);
     setErrorMessage('');
 
     try {
-      const response = await fetch(`/api/reviews/${encodeURIComponent(reviewId)}/withdraw`, {
+      const response = await fetch(`/api/reviews/${encodeURIComponent(resolvedReviewId)}/withdraw`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -172,9 +169,7 @@ export function ReviewForm({
       setSuccessMessage('Your review has been successfully removed.');
       onWithdrawn?.();
     } catch (err) {
-      setErrorMessage(
-        err instanceof Error ? err.message : 'Unable to remove your review.',
-      );
+      setErrorMessage(err instanceof Error ? err.message : 'Unable to remove your review.');
     } finally {
       setWithdrawing(false);
     }
@@ -182,189 +177,193 @@ export function ReviewForm({
 
   if (successMessage) {
     return (
-      <div className="review-form-success-card" role="status">
-        <div className="success-icon-badge">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-            <polyline points="20 6 9 17 4 12" />
-          </svg>
+      <div
+        className="flex flex-col items-center rounded-3xl border border-success/25 bg-surface-container-lowest px-6 py-10 text-center shadow-xs sm:px-10"
+        role="status"
+      >
+        <div
+          aria-hidden="true"
+          className="mb-4 flex size-14 items-center justify-center rounded-full bg-success-subtle text-success"
+        >
+          <CheckIcon size={24} strokeWidth="2.5" />
         </div>
-        <h3 className="success-title">
-          {isEditing ? 'Changes Submitted' : 'Review Submitted'}
+        <h3 className="m-0 font-serif text-headline-md font-semibold text-on-surface">
+          {isEditing ? 'Changes submitted' : 'Review submitted'}
         </h3>
-        <p className="success-message">{successMessage}</p>
-        <p className="success-hint">
-          Maevelle values authentic customer feedback. All submitted reviews are reviewed according to our honest community standards.
+        <p className="m-0 mt-2 max-w-md text-body-sm leading-relaxed text-on-surface-variant">
+          {successMessage}
+        </p>
+        <p className="m-0 mt-3 max-w-md text-caption text-on-surface-variant/80">
+          Maevelle values authentic customer feedback. All submitted reviews are reviewed according
+          to our honest community standards.
         </p>
       </div>
     );
   }
 
   return (
-    <form className="storefront-review-form" onSubmit={handleSubmit} noValidate>
-      {/* Product & Variant Context Banner */}
-      <div className="review-context-banner">
-        <div className="context-copy">
-          <span className="context-eyebrow">Verified purchase review</span>
-          <h2 className="context-product-title">
+    <>
+      <form
+        className="space-y-6 rounded-3xl border border-border-subtle bg-surface-container-lowest p-5 shadow-xs sm:p-7"
+        noValidate
+        onSubmit={(event) => void handleSubmit(event)}
+      >
+        {/* Product & Variant Context Banner */}
+        <div className="rounded-2xl border border-border-subtle bg-surface-container-low/65 p-4">
+          <span className="block text-[11px] font-semibold uppercase tracking-wider text-primary">
+            Verified purchase review
+          </span>
+          <h2 className="mt-1 font-serif text-headline-md font-semibold text-on-surface">
             {eligibility.productTitle ?? 'Product Review'}
           </h2>
-          {eligibility.variantLabel ? (
-            <p className="context-variant-pill">
-              Purchased: <strong>{eligibility.variantLabel}</strong>
-            </p>
-          ) : null}
-          {eligibility.orderNumber ? (
-            <span className="context-order-meta font-mono">
-              Order #{eligibility.orderNumber}
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-on-surface-variant">
+            {eligibility.variantLabel ? (
+              <span>
+                Purchased: <strong className="text-on-surface">{eligibility.variantLabel}</strong>
+              </span>
+            ) : null}
+            {eligibility.orderNumber ? (
+              <span className="font-mono tabular-nums">Order #{eligibility.orderNumber}</span>
+            ) : null}
+          </div>
+        </div>
+
+        {isEditing ? (
+          <Notice variant="info">
+            You are editing your existing review. Your changes will be reviewed by moderation before
+            replacing your current published feedback.
+          </Notice>
+        ) : null}
+
+        {errorMessage ? <Notice variant="danger">{errorMessage}</Notice> : null}
+
+        {/* Step 1: Overall Rating */}
+        <div className="space-y-2">
+          <span className="block text-body-sm font-medium text-on-surface">
+            Overall rating
+            <span aria-hidden="true" className="ml-0.5 text-primary">
+              *
             </span>
-          ) : null}
+          </span>
+          <div className="rounded-2xl border border-border-subtle bg-surface-container-low/40 px-4 py-3">
+            <StarRating
+              ariaLabel="Select overall rating from 1 to 5 stars"
+              interactive
+              onRate={(r) => setRating(r)}
+              showValueText
+              size="xl"
+              value={rating}
+            />
+          </div>
         </div>
-      </div>
 
-      {isEditing ? (
-        <div className="review-notice-banner">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <circle cx="12" cy="12" r="10" />
-            <line x1="12" y1="16" x2="12" y2="12" />
-            <line x1="12" y1="8" x2="12.01" y2="8" />
-          </svg>
-          <p>
-            You are editing your existing review. Your changes will be reviewed by moderation before replacing your current published feedback.
-          </p>
-        </div>
-      ) : null}
+        {/* Step 2: Headline / Title */}
+        <Field id="review-title-input" label="Review headline" optional>
+          <Input
+            autoCapitalize="sentences"
+            disabled={submitting}
+            enterKeyHint="next"
+            maxLength={160}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="e.g. Beautiful fabric and perfect fit"
+            sizeVariant="lg"
+            value={title}
+          />
+        </Field>
 
-      {/* Error Alert */}
-      {errorMessage ? (
-        <div className="form-error-alert" role="alert">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <circle cx="12" cy="12" r="10" />
-            <line x1="12" y1="8" x2="12" y2="12" />
-            <line x1="12" y1="16" x2="12.01" y2="16" />
-          </svg>
-          <span>{errorMessage}</span>
-        </div>
-      ) : null}
+        {/* Step 3: Written Review */}
+        <Field id="review-body-input" label="Your review" optional>
+          <Textarea
+            autoCapitalize="sentences"
+            autoGrow
+            disabled={submitting}
+            maxCharacters={5000}
+            maxRows={12}
+            onChange={(e) => setBody(e.target.value)}
+            placeholder="What did you like or dislike about this product? How did the size and material feel in real life?"
+            rows={5}
+            showCharacterCount
+            value={body}
+          />
+        </Field>
 
-      {/* Step 1: Overall Rating */}
-      <div className="form-field-group">
-        <label className="field-label required">
-          Overall rating
-        </label>
-        <div className="rating-selector-container">
-          <StarRating
-            value={rating}
-            size="xl"
-            interactive
-            onRate={(r) => setRating(r)}
-            showValueText
-            ariaLabel="Select overall rating from 1 to 5 stars"
+        {/* Step 4: Photo Attachments */}
+        <div>
+          <ReviewMediaUploader
+            accessToken={accessToken}
+            disabled={submitting}
+            maxItems={5}
+            mediaItems={mediaItems}
+            onMediaItemsChange={setMediaItems}
+            organizationId={organizationId}
           />
         </div>
-      </div>
 
-      {/* Step 2: Headline / Title */}
-      <div className="form-field-group">
-        <label htmlFor="review-title-input" className="field-label">
-          Review headline <span className="field-optional">(Optional)</span>
-        </label>
-        <input
-          id="review-title-input"
-          type="text"
-          autoCapitalize="sentences"
-          enterKeyHint="next"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="e.g. Beautiful fabric and perfect fit"
-          maxLength={160}
-          disabled={submitting}
-          className="form-input"
-        />
-      </div>
-
-      {/* Step 3: Written Review */}
-      <div className="form-field-group">
-        <div className="field-label-row">
-          <label htmlFor="review-body-input" className="field-label">
-            Your review <span className="field-optional">(Optional)</span>
-          </label>
-          <span className="char-count tabular-nums">
-            {body.length} / 5000
-          </span>
-        </div>
-        <textarea
-          id="review-body-input"
-          autoCapitalize="sentences"
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-          placeholder="What did you like or dislike about this product? How did the size and material feel in real life?"
-          maxLength={5000}
-          rows={5}
-          disabled={submitting}
-          className="form-textarea"
-        />
-      </div>
-
-      {/* Step 4: Photo Attachments */}
-      <div className="form-field-group">
-        <ReviewMediaUploader
-          organizationId={organizationId}
-          accessToken={accessToken}
-          mediaItems={mediaItems}
-          onMediaItemsChange={setMediaItems}
-          maxItems={5}
-          disabled={submitting}
-        />
-      </div>
-
-      {/* Step 5: Public Display Name */}
-      <div className="form-field-group">
-        <label htmlFor="review-author-input" className="field-label">
-          Public author name <span className="field-optional">(Optional)</span>
-        </label>
-        <input
+        {/* Step 5: Public Display Name */}
+        <Field
+          description="To protect your privacy, we suggest using your first name and last initial. We never display your phone number, email, or address."
           id="review-author-input"
-          type="text"
-          autoCapitalize="words"
-          autoComplete="nickname"
-          enterKeyHint="done"
-          value={displayName}
-          onChange={(e) => setDisplayName(e.target.value)}
-          placeholder="e.g. Nusrat J."
-          maxLength={50}
-          disabled={submitting}
-          className="form-input"
-        />
-        <p className="field-help-text">
-          To protect your privacy, we suggest using your first name and last initial. We never display your phone number, email, or address.
-        </p>
-      </div>
-
-      {/* Actions */}
-      <div className="form-actions-row">
-        <button
-          type="submit"
-          disabled={submitting || withdrawing}
-          className="review-submit-primary-btn"
+          label="Public author name"
+          optional
         >
-          {submitting
-            ? 'Submitting review…'
-            : isEditing
-              ? 'Update review'
-              : 'Submit review'}
-        </button>
+          <Input
+            autoCapitalize="words"
+            autoComplete="nickname"
+            disabled={submitting}
+            enterKeyHint="done"
+            maxLength={50}
+            onChange={(e) => setDisplayName(e.target.value)}
+            placeholder="e.g. Nusrat J."
+            sizeVariant="lg"
+            value={displayName}
+          />
+        </Field>
 
-        {isEditing && (existingReviewId || eligibility.existingReviewId) ? (
-          <button
-            type="button"
+        {/* Actions */}
+        <div className="flex flex-col-reverse gap-2.5 border-t border-border-subtle pt-5 sm:flex-row sm:items-center sm:justify-between">
+          {isEditing && resolvedReviewId ? (
+            <Button
+              disabled={submitting || withdrawing}
+              loading={withdrawing}
+              loadingText="Removing…"
+              onClick={() => setConfirmWithdrawOpen(true)}
+              shape="pill"
+              variant="danger"
+            >
+              Remove review
+            </Button>
+          ) : (
+            <span />
+          )}
+
+          <Button
+            className="w-full sm:w-auto sm:px-8"
             disabled={submitting || withdrawing}
-            onClick={handleWithdraw}
-            className="review-withdraw-btn"
+            loading={submitting}
+            loadingText="Submitting review…"
+            shape="pill"
+            size="lg"
+            type="submit"
+            variant="primary"
           >
-            {withdrawing ? 'Removing…' : 'Remove review'}
-          </button>
-        ) : null}
-      </div>
-    </form>
+            {isEditing ? 'Update review' : 'Submit review'}
+          </Button>
+        </div>
+      </form>
+
+      <ConfirmDialog
+        confirmLabel="Remove review"
+        onClose={() => setConfirmWithdrawOpen(false)}
+        onConfirm={handleConfirmWithdraw}
+        open={confirmWithdrawOpen}
+        title="Remove your review?"
+        variant="danger"
+      >
+        <p>
+          Your review will no longer appear on the Storefront and will stop contributing to the
+          product rating.
+        </p>
+      </ConfirmDialog>
+    </>
   );
 }

@@ -1,10 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  bdNationalToLocal,
   canonicalizeBdMobileE164,
   canonicalizeBdMobileForDisplay,
   computeKeyboardViewportState,
+  detectBdOperator,
+  evaluatePasswordStrength,
+  extractBdNationalDigits,
+  formatBdNationalMobile,
   isEditableTextElement,
   isValidBdMobile,
+  isValidEmail,
   isValidOptionalEmail,
   KEYBOARD_OPEN_THRESHOLD_PX,
   normalizeBdMobileInput,
@@ -12,6 +18,7 @@ import {
   normalizeEmailInput,
   normalizePromoCodeInput,
   scrollToFirstInvalidField,
+  suggestEmailCorrection,
 } from './mobile-form-utils';
 
 afterEach(() => {
@@ -51,9 +58,46 @@ describe('mobile-form-utils', () => {
       expect(canonicalizeBdMobileE164('8801712345678')).toBe('+8801712345678');
       expect(canonicalizeBdMobileE164('+880 1712 345678')).toBe('+8801712345678');
     });
+
+    it('extracts and formats national digits cleanly for +880 PhoneInput', () => {
+      expect(extractBdNationalDigits('+880 1712-345678')).toBe('1712345678');
+      expect(extractBdNationalDigits('01712345678')).toBe('1712345678');
+      expect(extractBdNationalDigits('০১৮১২-৩৪৫৬৭৮')).toBe('1812345678');
+      expect(extractBdNationalDigits('8801912345678')).toBe('1912345678');
+      expect(formatBdNationalMobile('01712345678')).toBe('1712-345678');
+      expect(formatBdNationalMobile('0171')).toBe('171');
+      expect(bdNationalToLocal('1712-345678')).toBe('01712345678');
+      expect(bdNationalToLocal('')).toBe('');
+    });
+
+    it('detects Bangladesh mobile operator prefixes', () => {
+      expect(detectBdOperator('01712345678')?.shortLabel).toBe('GP');
+      expect(detectBdOperator('01312345678')?.shortLabel).toBe('GP');
+      expect(detectBdOperator('01812345678')?.shortLabel).toBe('Robi');
+      expect(detectBdOperator('01912345678')?.shortLabel).toBe('BL');
+      expect(detectBdOperator('01612345678')?.shortLabel).toBe('Airtel');
+      expect(detectBdOperator('01512345678')?.shortLabel).toBe('TT');
+      expect(detectBdOperator('01212345678')).toBeNull();
+    });
   });
 
-  describe('email & promo normalization', () => {
+  describe('email, password & promo helpers', () => {
+    it('validates required emails and suggests common domain typo fixes', () => {
+      expect(isValidEmail('amina@example.com')).toBe(true);
+      expect(isValidEmail('')).toBe(false);
+      expect(suggestEmailCorrection('amina@gmial.com')).toBe('amina@gmail.com');
+      expect(suggestEmailCorrection('amina@yaho.com')).toBe('amina@yahoo.com');
+      expect(suggestEmailCorrection('amina@outlook.con')).toBe('amina@outlook.com');
+      expect(suggestEmailCorrection('amina@gmail.com')).toBeNull();
+    });
+
+    it('evaluates password strength calmly with 12-character minimum', () => {
+      expect(evaluatePasswordStrength('').score).toBe(0);
+      expect(evaluatePasswordStrength('short').score).toBe(1);
+      expect(evaluatePasswordStrength('alllowercase12').checks.minLength).toBe(true);
+      expect(evaluatePasswordStrength('Maevelle2026!Secure').score).toBe(4);
+      expect(evaluatePasswordStrength('Maevelle2026!Secure').label).toBe('Strong');
+    });
     it('trims stray whitespace on emails and validates optionally', () => {
       expect(normalizeEmailInput('  shopper@maevelle.bd  ')).toBe('shopper@maevelle.bd');
       expect(isValidOptionalEmail('')).toBe(true);

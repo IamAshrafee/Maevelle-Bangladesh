@@ -8,6 +8,7 @@ import type { StorefrontCategoryDto } from '@maevelle/contracts';
 import { CountBadge } from '@/components/ui/badge';
 import { cx } from '@/components/ui/classnames';
 import { CloseIcon, SearchIcon, ShoppingBagIcon } from '@/components/ui/icons';
+import { SearchInput } from '@/components/ui/search-input';
 import { useCartCount } from '@/features/cart/use-cart-count';
 import { usePendingFlightCount } from '@/components/commerce/fly-to-target';
 import { SCROLL_RESTORED_EVENT } from '@/lib/navigation/scroll-memory';
@@ -263,54 +264,41 @@ export function MobileNavbar({
             className="relative hidden sm:flex min-w-48 flex-1 max-w-xs md:max-w-md mx-4 z-40"
             ref={tabletSearchBoxRef}
           >
-            <form className="relative w-full" onSubmit={handleSearchSubmit}>
-              <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant/70">
-                <SearchIcon size={16} />
-              </span>
-              <input
+            <form className="w-full" onSubmit={handleSearchSubmit}>
+              <SearchInput
                 aria-label="Search catalog"
-                autoComplete="off"
-                autoCorrect="off"
-                className="h-10 w-full rounded-full border border-border/60 bg-surface-container-low/70 pl-9 pr-24 font-body-md text-base lg:text-xs pointer-coarse:text-base text-on-surface placeholder:text-on-surface-variant/60 shadow-2xs transition-[background-color,border-color,box-shadow] focus:border-primary/40 focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary/10 focus:outline-none [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
-                enterKeyHint="search"
-                inputMode="search"
+                clearLabel="Clear search input"
+                containerClassName="bg-surface-container-low/75 focus-within:bg-surface-container-lowest"
+                leftIcon={<SearchIcon className="text-on-surface-variant/70" size={16} />}
                 onBlur={() => {
                   setTimeout(() => setIsTabletSearchFocused(false), 200);
                 }}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onClear={() => {
+                  setSearchQuery('');
+                  tabletSearchInputRef.current?.focus();
+                }}
                 onFocus={() => setIsTabletSearchFocused(true)}
+                onValueChange={(next) => setSearchQuery(next)}
                 placeholder={SEARCH_PLACEHOLDER}
                 ref={tabletSearchInputRef}
-                spellCheck={false}
-                type="search"
+                shape="pill"
+                sizeVariant="sm"
+                suffixAddon={
+                  <div className="flex items-center gap-1">
+                    <kbd className="rounded-md border border-border/40 bg-surface-container px-1 py-0.5 font-mono text-[9px] font-semibold text-on-surface-variant/70 select-none">
+                      ⌘K
+                    </kbd>
+                    <button
+                      aria-label="Submit search"
+                      className="flex h-6 items-center justify-center rounded-full bg-primary px-2.5 text-[10px] font-semibold text-white shadow-xs press-chip select-none hover:bg-primary-hover cursor-pointer"
+                      type="submit"
+                    >
+                      Search
+                    </button>
+                  </div>
+                }
                 value={searchQuery}
               />
-              <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
-                {searchQuery && (
-                  <button
-                    aria-label="Clear search input"
-                    className="flex h-5 w-5 items-center justify-center rounded-full text-on-surface-variant hover:text-primary press-icon select-none cursor-pointer mr-0.5 animate-in zoom-in-75 fade-in-0"
-                    onClick={() => {
-                      setSearchQuery('');
-                      tabletSearchInputRef.current?.focus();
-                    }}
-                    onMouseDown={(e) => e.preventDefault()}
-                    type="button"
-                  >
-                    <CloseIcon size={12} />
-                  </button>
-                )}
-                <kbd className="rounded bg-surface-container px-1 py-0.5 font-mono text-[9px] font-semibold text-on-surface-variant/70 border border-border/40 select-none">
-                  ⌘K
-                </kbd>
-                <button
-                  aria-label="Submit search"
-                  className="flex h-6 items-center justify-center rounded-full bg-primary px-2.5 text-[10px] font-semibold text-white press-chip select-none hover:bg-primary-hover cursor-pointer shadow-xs"
-                  type="submit"
-                >
-                  Search
-                </button>
-              </div>
             </form>
 
             {/* Floating Tablet Dropdown */}
@@ -389,42 +377,28 @@ export function MobileNavbar({
         {/* Expandable Mobile Search Drawer Panel (Mobile phones only) */}
         {isMobileSearchOpen && (
           <div className="border-t border-border/40 bg-surface-container-lowest/98 px-4 pt-3 pb-4 backdrop-blur-2xl shadow-lg transition-opacity duration-200 animate-in fade-in-0 slide-in-from-top-3 sm:hidden">
-            <form className="relative flex items-center gap-2" onSubmit={handleSearchSubmit}>
-              <div className="relative flex-1">
-                <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant/70">
-                  <SearchIcon size={18} />
-                </span>
-                <input
+            <form className="flex items-center gap-2" onSubmit={handleSearchSubmit}>
+              <div className="min-w-0 flex-1">
+                <SearchInput
                   aria-label="Search catalog products"
-                  autoComplete="off"
-                  autoCorrect="off"
-                  className="h-11 w-full rounded-xl bg-surface-container-low pl-10 pr-10 font-body-md text-base text-on-surface placeholder:text-on-surface-variant/60 focus:bg-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-primary/20 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
-                  enterKeyHint="search"
-                  inputMode="search"
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  clearLabel="Clear search input"
+                  containerClassName="bg-surface-container-low focus-within:bg-surface-container-lowest"
+                  leftIcon={<SearchIcon className="text-on-surface-variant/70" size={18} />}
+                  onClear={() => {
+                    setSearchQuery('');
+                    searchInputRef.current?.focus();
+                  }}
+                  onValueChange={(next) => setSearchQuery(next)}
                   placeholder={SEARCH_PLACEHOLDER}
                   ref={searchInputRef}
-                  spellCheck={false}
-                  type="search"
+                  shape="pill"
+                  sizeVariant="md"
                   value={searchQuery}
                 />
-                {searchQuery && (
-                  <button
-                    aria-label="Clear search input"
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 flex size-8 pointer-coarse:size-9 items-center justify-center rounded-full text-on-surface-variant hover:text-primary press-icon select-none cursor-pointer animate-in zoom-in-75 fade-in-0"
-                    onClick={() => {
-                      setSearchQuery('');
-                      searchInputRef.current?.focus();
-                    }}
-                    type="button"
-                  >
-                    <CloseIcon size={14} />
-                  </button>
-                )}
               </div>
 
               <button
-                className="flex h-11 items-center justify-center rounded-xl bg-primary px-4 font-label-md text-xs font-semibold text-white shadow-xs press-cta select-none hover:bg-primary-hover cursor-pointer"
+                className="flex h-11 shrink-0 items-center justify-center rounded-full bg-primary px-4 font-label-md text-xs font-semibold text-white shadow-xs press-cta select-none hover:bg-primary-hover cursor-pointer"
                 type="submit"
               >
                 Search

@@ -4,9 +4,11 @@ import { useState, type FormEvent } from 'react';
 import type { ShopperProfile } from '@maevelle/contracts';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { Button } from '@/components/ui/button';
+import { EmailInput } from '@/components/ui/email-input';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Notice } from '@/components/ui/notice';
+import { PasswordInput } from '@/components/ui/password-input';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { showStorefrontToast } from '@/components/ui/storefront-toast';
 import { cartStore } from '@/features/cart/browser-runtime';
@@ -110,22 +112,21 @@ export function ProfileDetails({ partition, profile, onUpdated }: Props) {
               onKeyDown={(event) => advanceFocusOnEnter(event, 'profile-mobile')}
             />
           </Field>
-          <PhoneInput
+          <Field
+            description="Used for account contact only. Delivery addresses keep their own rider number."
             id="profile-mobile"
             label="Contact mobile"
-            requiredBadge="Optional"
-            helperText="Used for account contact only. Delivery addresses keep their own rider number."
-            value={mobile}
-            maxLength={20}
-            disabled={busy}
-            autoComplete="tel-national"
-            enterKeyHint="done"
-            onChange={(event) => setMobile(event.target.value)}
-            onBlur={() => {
-              const cleaned = stripBdCountryCode(mobile);
-              if (cleaned !== mobile) setMobile(cleaned);
-            }}
-          />
+            optional
+          >
+            <PhoneInput
+              clearable
+              disabled={busy}
+              enterKeyHint="done"
+              onValueChange={(local) => setMobile(local)}
+              sizeVariant="lg"
+              value={mobile}
+            />
+          </Field>
           {issue && <Notice variant="danger">{issue}</Notice>}
           {current && (
             <Notice
@@ -319,32 +320,25 @@ export function EmailSettings({ partition, profile, onUpdated }: Props) {
         <form id={EMAIL_FORM_ID} method="post" className="grid gap-4" onSubmit={(e) => void submitChange(e)}>
           {issue && <Notice variant="danger">{issue}</Notice>}
           <Field id="profile-new-email" label="New email address" required>
-            <Input
-              id="profile-new-email"
-              type="email"
-              inputMode="email"
-              name="email"
-              autoCapitalize="none"
-              autoComplete="email"
-              autoCorrect="off"
-              enterKeyHint="next"
-              spellCheck={false}
-              maxLength={254}
-              required
+            <EmailInput
               defaultValue={pending?.email}
+              enterKeyHint="next"
+              id="profile-new-email"
+              name="email"
               onKeyDown={(event) => advanceFocusOnEnter(event, 'email-current-password')}
+              required
+              sizeVariant="lg"
             />
           </Field>
           <Field id="email-current-password" label="Current password" required>
-            <Input
-              id="email-current-password"
-              name="currentPassword"
-              type="password"
+            <PasswordInput
               autoComplete="current-password"
               enterKeyHint="done"
+              id="email-current-password"
               maxLength={128}
+              name="currentPassword"
               required
-              showPasswordToggle
+              sizeVariant="lg"
             />
           </Field>
         </form>
@@ -359,6 +353,8 @@ export function PasswordSettings({ partition }: { partition: string }) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
 
   async function change(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -368,6 +364,8 @@ export function PasswordSettings({ partition }: { partition: string }) {
       return;
     }
     event.currentTarget.reset();
+    setNewPassword('');
+    setConfirmPassword('');
     setBusy(true);
     setIssue('');
     try {
@@ -462,46 +460,50 @@ export function PasswordSettings({ partition }: { partition: string }) {
         <form id={PASSWORD_FORM_ID} method="post" className="grid gap-4" onSubmit={(e) => void change(e)}>
           {issue && <Notice variant="danger">{issue}</Notice>}
           <Field id="profile-current-password" label="Current password" required>
-            <Input
-              id="profile-current-password"
-              name="currentPassword"
-              type="password"
+            <PasswordInput
               autoComplete="current-password"
               enterKeyHint="next"
+              id="profile-current-password"
               maxLength={128}
-              required
-              showPasswordToggle
+              name="currentPassword"
               onKeyDown={(event) => advanceFocusOnEnter(event, 'profile-new-password')}
+              required
+              sizeVariant="lg"
             />
           </Field>
           <Field
+            description="Minimum 12 characters."
             id="profile-new-password"
             label="New password"
             required
-            description="Minimum 12 characters."
           >
-            <Input
-              id="profile-new-password"
-              name="newPassword"
-              type="password"
+            <PasswordInput
               autoComplete="new-password"
               enterKeyHint="next"
-              minLength={12}
+              id="profile-new-password"
               maxLength={128}
-              required
-              showPasswordToggle
+              minLength={12}
+              name="newPassword"
+              onChange={(event) => setNewPassword(event.target.value)}
               onKeyDown={(event) => advanceFocusOnEnter(event, 'profile-confirm-password')}
+              required
+              showRequirements
+              showStrength
+              sizeVariant="lg"
+              value={newPassword}
             />
           </Field>
           <Field id="profile-confirm-password" label="Confirm new password" required>
-            <Input
-              id="profile-confirm-password"
-              name="confirmPassword"
-              type="password"
+            <PasswordInput
               autoComplete="new-password"
               enterKeyHint="done"
+              id="profile-confirm-password"
+              matchValue={newPassword}
+              name="confirmPassword"
+              onChange={(event) => setConfirmPassword(event.target.value)}
               required
-              showPasswordToggle
+              sizeVariant="lg"
+              value={confirmPassword}
             />
           </Field>
         </form>

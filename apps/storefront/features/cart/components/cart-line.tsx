@@ -317,14 +317,17 @@ export function CartLine({
             code === 'INSUFFICIENT_CURRENT_STOCK') && (
             <div className="inline-flex" ref={stepperRef}>
               <QuantityStepper
+                allowRemoveAtMin
                 label={`Quantity for ${selection}`}
+                max={code === 'AVAILABLE' ? 99 : quantity}
+                min={0}
+                onChange={(next) => updateQuantity(next)}
+                onRemove={() => removeWithUndo()}
+                pending={busy}
+                showLimitFeedback
                 size={isSheet ? 'md' : 'lg'}
                 value={quantity}
                 variant="pill"
-                min={0}
-                max={code === 'AVAILABLE' ? 99 : quantity}
-                disabled={busy}
-                onChange={(next) => updateQuantity(next)}
               />
             </div>
           )}

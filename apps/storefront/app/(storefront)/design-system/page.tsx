@@ -32,6 +32,7 @@ import { Field } from '@/components/ui/field';
 import { IconButton } from '@/components/ui/icon-button';
 import { Input } from '@/components/ui/input';
 import { MobileFormErgonomicsSpecimen } from '@/components/ui/mobile-form-ergonomics-specimen';
+import { StorefrontPrimitivesSpecimen } from '@/components/ui/storefront-primitives-specimen';
 import { Notice } from '@/components/ui/notice';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { Select } from '@/components/ui/select';
@@ -1108,6 +1109,7 @@ export default function StorefrontDesignSystemPage() {
             </div>
 
             {/* CARD 2B: MOBILE FORM & VALIDATION ERGONOMICS QA */}
+            <StorefrontPrimitivesSpecimen />
             <MobileFormErgonomicsSpecimen />
 
             {/* CARD 3: SELECTION CONTROLS & CHECKOUT TILES */}

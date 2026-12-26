@@ -1,5 +1,9 @@
 'use client';
 
+import { CategoryPill } from '@/components/ui/chip';
+import { CheckIcon, ImageIcon } from '@/components/ui/icons';
+import { Select } from '@/components/ui/select';
+
 export interface ReviewFiltersProps {
   readonly selectedRating?: number | null;
   readonly onSelectRating: (rating: number | null) => void;
@@ -28,97 +32,88 @@ export function ReviewFilters({
   const hasActiveFilters = Boolean(selectedRating || withMedia || verifiedOnly);
 
   return (
-    <div className="review-filters-bar" aria-label="Review filters and sorting">
-      {/* Horizontal filter chips */}
-      <div className="filter-chips-scroll">
-        <button
-          type="button"
-          className={`filter-chip ${!selectedRating && !withMedia && !verifiedOnly ? 'is-active' : ''}`}
-          onClick={onResetFilters}
-        >
+    <div
+      aria-label="Review filters and sorting"
+      className="flex flex-col gap-3 rounded-2xl border border-border-subtle bg-surface-container-low/45 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-3.5"
+    >
+      {/* Horizontal filter pills */}
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+        <CategoryPill active={!hasActiveFilters} onClick={onResetFilters} variant="tonal">
           All Reviews
-        </button>
+        </CategoryPill>
 
         {[5, 4, 3, 2, 1].map((rating) => {
           const isActive = selectedRating === rating;
           return (
-            <button
-              type="button"
+            <CategoryPill
+              active={isActive}
               key={rating}
-              className={`filter-chip ${isActive ? 'is-active' : ''}`}
               onClick={() => onSelectRating(isActive ? null : rating)}
-              aria-pressed={isActive}
+              variant="tonal"
             >
-              <span>{rating}★</span>
-            </button>
+              {rating}★
+            </CategoryPill>
           );
         })}
 
-        <button
-          type="button"
-          className={`filter-chip ${withMedia ? 'is-active' : ''}`}
+        <CategoryPill
+          active={withMedia}
           onClick={() => onToggleWithMedia(!withMedia)}
-          aria-pressed={withMedia}
+          variant="tonal"
         >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-            <circle cx="8.5" cy="8.5" r="1.5" />
-            <polyline points="21 15 16 10 5 21" />
-          </svg>
+          <ImageIcon aria-hidden="true" size={13} />
           <span>With Photos</span>
-        </button>
+        </CategoryPill>
 
-        <button
-          type="button"
-          className={`filter-chip ${verifiedOnly ? 'is-active' : ''}`}
+        <CategoryPill
+          active={verifiedOnly}
           onClick={() => onToggleVerifiedOnly(!verifiedOnly)}
-          aria-pressed={verifiedOnly}
+          variant="tonal"
         >
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-            <polyline points="20 6 9 17 4 12" />
-          </svg>
-          <span>Verified Buyer</span>
-        </button>
+          <CheckIcon aria-hidden="true" size={13} strokeWidth="2.5" />
+          <span>Verified</span>
+        </CategoryPill>
 
         {hasActiveFilters ? (
           <button
-            type="button"
-            className="filter-reset-link"
-            onClick={onResetFilters}
             aria-label="Clear all applied review filters"
+            className="shrink-0 cursor-pointer px-2.5 text-caption font-semibold text-primary underline underline-offset-4 press-link hover:text-primary-hover"
+            onClick={onResetFilters}
+            type="button"
           >
-            Clear filters
+            Clear
           </button>
         ) : null}
       </div>
 
       {/* Sort Selector & Count */}
-      <div className="filters-sort-group">
+      <div className="flex shrink-0 items-center justify-between gap-2.5 sm:justify-end">
         {totalMatching !== undefined ? (
-          <span className="matching-count-badge tabular-nums">
+          <span className="text-caption font-medium tabular-nums text-on-surface-variant">
             {totalMatching} {totalMatching === 1 ? 'review' : 'reviews'}
           </span>
         ) : null}
 
-        <div className="sort-select-wrapper">
-          <label htmlFor="review-sort-select" className="visually-hidden">
-            Sort reviews by
-          </label>
-          <select
+        <label className="sr-only" htmlFor="review-sort-select">
+          Sort reviews by
+        </label>
+        <div className="min-w-44">
+          <Select
+            className="rounded-full"
             id="review-sort-select"
-            value={sort}
             onChange={(e) =>
               onSelectSort(
                 e.target.value as 'NEWEST' | 'RATING_DESC' | 'RATING_ASC' | 'WITH_PHOTOS',
               )
             }
-            className="review-sort-dropdown"
+            sizeVariant="sm"
+            value={sort}
           >
             <option value="NEWEST">Sort: Newest first</option>
             <option value="RATING_DESC">Sort: Highest rating</option>
             <option value="RATING_ASC">Sort: Lowest rating</option>
             <option value="WITH_PHOTOS">Sort: Customer photos</option>
-          </select>
+          </Select>
         </div>
       </div>
     </div>

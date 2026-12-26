@@ -7,10 +7,10 @@ import { Container } from '@/components/layout/container';
 import { Button } from '@/components/ui/button';
 import { CategoryPill } from '@/components/ui/chip';
 import { cx } from '@/components/ui/classnames';
+import { CopyButton } from '@/components/ui/copy-button';
 import {
   ArrowLeftIcon,
   CheckIcon,
-  CopyIcon,
   GridIcon,
   HeartIcon,
   ShareIcon,
@@ -23,7 +23,6 @@ import type { WishlistItem } from '../types';
 import {
   accountPendingKey,
   buildShareRequest,
-  copyPublicLink,
   createAccountShare,
   expiresIn,
   GUEST_PENDING_KEY,
@@ -69,12 +68,10 @@ export function WishlistSharingPanel({
   const [days, setDays] = useState<number>(30);
   const [pending, setPending] = useState<PendingShare | null>(null);
   const [result, setResult] = useState<WishlistShareCreatedDto | null>(null);
-  const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [revision, setRevision] = useState(0);
   const epoch = useRef(0);
-  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const backButtonRef = useRef<HTMLButtonElement>(null);
   const shareAllControl = useRef<HTMLInputElement>(null);
   const selectedDetails = useRef(
@@ -91,20 +88,12 @@ export function WishlistSharingPanel({
     backButtonRef.current?.focus({ preventScroll: true });
   }, [mode]);
 
-  useEffect(
-    () => () => {
-      if (copiedTimer.current) clearTimeout(copiedTimer.current);
-    },
-    [],
-  );
-
   useEffect(() => {
     epoch.current++;
     selectedDetails.current.clear();
     setSelected([]);
     setSelection('all');
     setResult(null);
-    setCopied(false);
     setMessage('');
     setDays(30);
     try {
@@ -197,7 +186,6 @@ export function WishlistSharingPanel({
     setSelected(ids);
     setDays(nextDays);
     setResult(null);
-    setCopied(false);
     for (const item of items)
       if (ids.includes(item.id))
         selectedDetails.current.set(item.id, {
@@ -299,26 +287,6 @@ export function WishlistSharingPanel({
     }
   }
 
-  const handleCopyResult = () => {
-    if (!result) return;
-    void emitWishlistObservation({
-      name: 'WISHLIST_COPY_ATTEMPTED',
-      mode: mode === 'account' ? 'ACCOUNT' : 'GUEST',
-    });
-    void copyPublicLink(result.viewToken)
-      .then(() => {
-        setCopied(true);
-        setMessage('Link copied to clipboard.');
-        if (copiedTimer.current) clearTimeout(copiedTimer.current);
-        copiedTimer.current = setTimeout(() => setCopied(false), 2500);
-        void emitWishlistObservation({
-          name: 'WISHLIST_COPY_SUCCEEDED',
-          mode: mode === 'account' ? 'ACCOUNT' : 'GUEST',
-        });
-      })
-      .catch(() => setMessage('Could not copy the link. Try device sharing.'));
-  };
-
   const maxSelect = Math.min(items.length, 100);
   const allLoadedSelected = maxSelect > 0 && selected.length >= maxSelect;
 
@@ -370,20 +338,26 @@ export function WishlistSharingPanel({
               <span className="min-w-0 flex-1 truncate text-body-sm text-on-surface-variant">
                 {shareUrl(result.viewToken)}
               </span>
-              <Button
-                autoFocus
-                className="shrink-0 rounded-full px-5"
-                onClick={handleCopyResult}
+              <CopyButton
+                className="shrink-0 px-5"
+                label="Copy"
+                onCopied={() => {
+                  void emitWishlistObservation({
+                    name: 'WISHLIST_COPY_ATTEMPTED',
+                    mode: mode === 'account' ? 'ACCOUNT' : 'GUEST',
+                  });
+                  setMessage('Link copied to clipboard.');
+                  void emitWishlistObservation({
+                    name: 'WISHLIST_COPY_SUCCEEDED',
+                    mode: mode === 'account' ? 'ACCOUNT' : 'GUEST',
+                  });
+                }}
+                onCopyError={() => setMessage('Could not copy the link. Try device sharing.')}
+                shape="pill"
                 size="sm"
+                value={shareUrl(result.viewToken)}
                 variant="primary"
-              >
-                {copied ? (
-                  <CheckIcon aria-hidden="true" size={15} />
-                ) : (
-                  <CopyIcon aria-hidden="true" size={15} />
-                )}
-                <span>{copied ? 'Copied' : 'Copy'}</span>
-              </Button>
+              />
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
@@ -426,7 +400,6 @@ export function WishlistSharingPanel({
                 className="cursor-pointer font-semibold text-primary underline underline-offset-4 transition-colors hover:text-primary-hover"
                 onClick={() => {
                   setResult(null);
-                  setCopied(false);
                   setMessage('');
                   window.requestAnimationFrame(() =>
                     shareAllControl.current?.focus({ preventScroll: true }),

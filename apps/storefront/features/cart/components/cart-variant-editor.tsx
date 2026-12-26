@@ -201,12 +201,13 @@ export function CartVariantEditor({
               <p className="text-label-md font-semibold text-on-surface">Replacement quantity</p>
               <QuantityStepper
                 label="Replacement quantity"
+                max={maxQuantity}
+                onChange={setReplacementQuantity}
+                showLimitFeedback
                 size="lg"
                 value={replacementQuantity}
                 variant="pill"
-                max={maxQuantity}
                 disabled={busy || saving || stale || selectionChanged}
-                onChange={setReplacementQuantity}
               />
               <p role="status" className="text-caption text-on-surface-variant">
                 {existingQuantity > 0

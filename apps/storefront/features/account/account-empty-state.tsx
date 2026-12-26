@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { EmptyState } from '@/components/ui/state-panel';
 
 export function AccountEmptyState({
   icon,
@@ -12,20 +13,13 @@ export function AccountEmptyState({
   readonly actions?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-surface-container-lowest px-6 py-12 text-center">
-      <div
-        aria-hidden="true"
-        className="mb-4 flex size-12 items-center justify-center rounded-full bg-surface-container-low text-on-surface-variant"
-      >
-        {icon}
-      </div>
-      <h2 className="font-serif text-headline-md font-semibold text-on-surface">{title}</h2>
-      <p className="mt-1.5 max-w-sm text-body-sm text-on-surface-variant text-pretty">
-        {description}
-      </p>
-      {actions && (
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-3">{actions}</div>
-      )}
-    </div>
+    <EmptyState
+      action={actions}
+      className="border-dashed border-border"
+      description={description}
+      icon={icon}
+      title={title}
+      tone="neutral"
+    />
   );
 }

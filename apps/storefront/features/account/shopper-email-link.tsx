@@ -4,8 +4,8 @@ import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
 import { Notice } from '@/components/ui/notice';
+import { PasswordInput } from '@/components/ui/password-input';
 import { cartStore } from '@/features/cart/browser-runtime';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
 import { shopperAuthRequest } from '@/lib/auth/shopper-auth-request';
@@ -81,37 +81,38 @@ export function ShopperEmailLink({
             {reset ? (
               <>
                 <Field
+                  description="Minimum 12 characters."
                   id="new-shopper-password"
                   label="New password"
                   required
-                  description="Minimum 12 characters."
                 >
-                  <Input
-                    id="new-shopper-password"
-                    type="password"
+                  <PasswordInput
                     autoComplete="new-password"
                     enterKeyHint="next"
-                    required
-                    minLength={12}
+                    id="new-shopper-password"
                     maxLength={128}
-                    value={password}
-                    showPasswordToggle
+                    minLength={12}
                     onChange={(event) => setPassword(event.target.value)}
                     onKeyDown={(event) => advanceFocusOnEnter(event, 'confirm-shopper-password')}
+                    required
+                    showRequirements
+                    showStrength
+                    sizeVariant="lg"
+                    value={password}
                   />
                 </Field>
                 <Field id="confirm-shopper-password" label="Confirm new password" required>
-                  <Input
-                    id="confirm-shopper-password"
-                    type="password"
+                  <PasswordInput
                     autoComplete="new-password"
                     enterKeyHint="done"
-                    required
-                    minLength={12}
+                    id="confirm-shopper-password"
+                    matchValue={password}
                     maxLength={128}
-                    value={confirmation}
-                    showPasswordToggle
+                    minLength={12}
                     onChange={(event) => setConfirmation(event.target.value)}
+                    required
+                    sizeVariant="lg"
+                    value={confirmation}
                   />
                 </Field>
               </>

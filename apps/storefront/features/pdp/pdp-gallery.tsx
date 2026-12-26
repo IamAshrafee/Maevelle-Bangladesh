@@ -389,7 +389,7 @@ export function PdpGallery({
         {total > 1 && total <= 8 ? (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-3.5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-inverse-surface/55 px-2.5 py-1.5 backdrop-blur-md"
+            className="pointer-events-none absolute bottom-3.5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-inverse-surface/65 px-2.5 py-1.5"
           >
             {media.map((asset, idx) => (
               <span
@@ -407,7 +407,7 @@ export function PdpGallery({
         {total > 1 ? (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute right-3.5 bottom-3.5 z-10 inline-flex items-center gap-0.5 rounded-full bg-inverse-surface/75 px-2.5 py-1 text-label-sm font-semibold tracking-wide text-inverse-on-surface tabular-nums backdrop-blur-sm"
+            className="pointer-events-none absolute right-3.5 bottom-3.5 z-10 inline-flex items-center gap-0.5 rounded-full bg-inverse-surface/80 px-2.5 py-1 text-label-sm font-semibold tracking-wide text-inverse-on-surface tabular-nums"
           >
             <MotionCount value={safeIndex + 1} />
             <span> / {total}</span>
@@ -567,14 +567,14 @@ export function PdpGallery({
         <div className="pointer-events-none absolute right-4 bottom-4 left-4 z-10 flex items-center justify-between gap-2">
           <span
             className={cx(
-              'rounded-full bg-surface-container-lowest/90 px-2.5 py-1 font-label-sm text-label-sm font-medium text-on-surface-variant backdrop-blur-md transition-opacity duration-200',
+              'rounded-full bg-surface-container-lowest/94 px-2.5 py-1 font-label-sm text-label-sm font-medium text-on-surface-variant shadow-2xs transition-opacity duration-200',
               inlineZoomed ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
             )}
           >
             {inlineZoomed ? 'Move to pan · Click to exit' : 'Click to zoom'}
           </span>
           {total > 1 ? (
-            <span className="inline-flex items-center gap-0.5 rounded-full bg-inverse-surface/75 px-2.5 py-1 text-label-sm font-semibold tracking-wide text-inverse-on-surface tabular-nums backdrop-blur-sm">
+            <span className="inline-flex items-center gap-0.5 rounded-full bg-inverse-surface/80 px-2.5 py-1 text-label-sm font-semibold tracking-wide text-inverse-on-surface tabular-nums">
               <MotionCount value={safeIndex + 1} />
               <span> / {total}</span>
             </span>

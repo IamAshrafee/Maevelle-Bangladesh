@@ -10,11 +10,10 @@ import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Notice } from '@/components/ui/notice';
+import { PhoneInput } from '@/components/ui/phone-input';
 import { Spinner } from '@/components/ui/spinner';
 import {
   advanceFocusOnEnter,
-  canonicalizeBdMobileForDisplay,
-  normalizeDigitsToAscii,
   scrollToFirstInvalidField,
 } from '@/lib/forms/mobile-form-utils';
 import { reviewActions } from '../foundation-runtime';
@@ -261,29 +260,19 @@ export function ManualClaimForm({
         </Field>
 
         <Field
+          description={isBn ? '১১ ডিজিট (1712-345678)' : '11-digit bKash/Nagad number'}
+          error={fieldErrors.sendingMobile}
           id="checkout-claim-mobile"
           label={isBn ? 'পাঠানো মোবাইল নাম্বার (অথবা)' : 'Sending mobile number (or)'}
           optional
-          error={fieldErrors.sendingMobile}
-          description={isBn ? '১১ ডিজিট (01712345678)' : '11-digit bKash/Nagad number'}
         >
-          <Input
-            name="sendingMobile"
-            type="tel"
-            inputMode="numeric"
-            autoComplete="tel-national"
-            enterKeyHint="done"
-            sizeVariant="lg"
+          <PhoneInput
+            clearable
             disabled={isSubmitting}
-            placeholder="e.g. 01712345678"
-            value={sendingMobile}
-            onChange={(e) => {
-              const cleaned = canonicalizeBdMobileForDisplay(
-                normalizeDigitsToAscii(e.target.value).replace(/[^\d+]/g, ''),
-              )
-                .replace(/[^\d]/g, '')
-                .slice(0, 11);
-              setSendingMobile(cleaned);
+            enterKeyHint="done"
+            name="sendingMobile"
+            onValueChange={(local) => {
+              setSendingMobile(local);
               if (fieldErrors.sendingMobile || fieldErrors.form) {
                 setFieldErrors((prev) => {
                   const next = { ...prev };
@@ -293,7 +282,8 @@ export function ManualClaimForm({
                 });
               }
             }}
-            className="font-mono"
+            sizeVariant="lg"
+            value={sendingMobile}
           />
         </Field>
       </div>

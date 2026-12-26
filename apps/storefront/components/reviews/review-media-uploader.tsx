@@ -1,6 +1,10 @@
 'use client';
 
 import { useState, useRef, type DragEvent, type ChangeEvent } from 'react';
+import { cx } from '@/components/ui/classnames';
+import { CheckIcon, CloseIcon, ImageIcon } from '@/components/ui/icons';
+import { Notice } from '@/components/ui/notice';
+import { Spinner } from '@/components/ui/spinner';
 
 export interface UploadedMediaItem {
   readonly id: string;
@@ -45,7 +49,6 @@ export function ReviewMediaUploader({
   const canAddMore = mediaItems.length < maxItems && !disabled;
 
   async function processAndUploadFile(file: File, itemId: string) {
-    // 1. Validation
     if (!ACCEPTED_TYPES.includes(file.type)) {
       updateItem(itemId, {
         status: 'error',
@@ -65,7 +68,6 @@ export function ReviewMediaUploader({
     try {
       updateItem(itemId, { status: 'uploading', progress: 20 });
 
-      // Step 1: Authorize upload session
       const sessionResponse = await fetch('/api/reviews/media/uploads', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -102,7 +104,6 @@ export function ReviewMediaUploader({
         assetId: session.data.assetId,
       });
 
-      // Step 2: Upload binary content
       const uploadHeaders = new Headers(session.data.upload.headers);
       if (session.data.upload.strategy === 'API_PROXY') {
         uploadHeaders.set('x-review-access-token', accessToken);
@@ -120,7 +121,6 @@ export function ReviewMediaUploader({
 
       updateItem(itemId, { status: 'processing', progress: 85 });
 
-      // Step 3: Complete upload session
       const completionResponse = await fetch(
         `/api/reviews/media/uploads/${session.data.sessionId}/complete`,
         {
@@ -134,7 +134,6 @@ export function ReviewMediaUploader({
         throw new Error('Upload verification failed.');
       }
 
-      // Step 4: Poll asset readiness
       const timeoutAt = Date.now() + 60_000;
       let ready = false;
 
@@ -154,9 +153,7 @@ export function ReviewMediaUploader({
             break;
           }
           if (['FAILED', 'QUARANTINED'].includes(statusResult.data.status)) {
-            throw new Error(
-              statusResult.data.errorMessage ?? 'Photo failed safety inspection.',
-            );
+            throw new Error(statusResult.data.errorMessage ?? 'Photo failed safety inspection.');
           }
         }
 
@@ -181,9 +178,7 @@ export function ReviewMediaUploader({
   }
 
   function updateItem(id: string, patch: Partial<UploadedMediaItem>) {
-    onMediaItemsChange(
-      mediaItems.map((item) => (item.id === id ? { ...item, ...patch } : item)),
-    );
+    onMediaItemsChange(mediaItems.map((item) => (item.id === id ? { ...item, ...patch } : item)));
   }
 
   function handleFiles(files: FileList | File[]) {
@@ -205,7 +200,6 @@ export function ReviewMediaUploader({
 
     onMediaItemsChange([...mediaItems, ...newItems]);
 
-    // Start uploads concurrently
     for (const item of newItems) {
       void processAndUploadFile(item.file, item.id);
     }
@@ -241,75 +235,85 @@ export function ReviewMediaUploader({
   }
 
   return (
-    <div className="review-media-uploader-root">
-      <div className="uploader-header">
-        <label className="uploader-title">
-          Customer Photos <span className="uploader-optional">(Optional)</span>
-        </label>
-        <span className="uploader-count-indicator">
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-body-sm font-medium text-on-surface">
+          Customer photos{' '}
+          <span className="text-caption font-normal text-on-surface-variant/75">(Optional)</span>
+        </span>
+        <span className="text-caption tabular-nums text-on-surface-variant">
           {mediaItems.length} of {maxItems} photos
         </span>
       </div>
 
-      <p className="uploader-guidelines">
+      <p className="m-0 text-caption text-on-surface-variant">
         Attach up to {maxItems} real photos (JPEG, PNG, WebP up to 5 MB each).
       </p>
 
-      {generalError ? (
-        <p className="uploader-error-alert" role="alert">
-          {generalError}
-        </p>
-      ) : null}
+      {generalError ? <Notice variant="danger">{generalError}</Notice> : null}
 
-      {/* Uploaded Items Grid */}
       {mediaItems.length > 0 ? (
-        <div className="uploaded-media-grid">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {mediaItems.map((item) => (
             <div
+              className={cx(
+                'overflow-hidden rounded-2xl border bg-surface-container-lowest p-2',
+                item.status === 'error' ? 'border-error/60' : 'border-border-subtle',
+              )}
               key={item.id}
-              className={`uploaded-item-card ${item.status === 'error' ? 'has-error' : ''}`}
             >
-              <div className="uploaded-thumb-wrapper">
-                <img src={item.previewUrl} alt={item.file.name} className="uploaded-thumb-img" />
+              <div className="relative aspect-square overflow-hidden rounded-xl bg-surface-container-low">
+                <img
+                  alt={item.file.name}
+                  className="size-full object-cover"
+                  src={item.previewUrl}
+                />
 
                 {item.status === 'uploading' || item.status === 'processing' ? (
-                  <div className="item-overlay-status">
-                    <div className="mini-spinner" aria-hidden="true" />
-                    <span>{item.status === 'uploading' ? 'Uploading…' : 'Processing…'}</span>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-inverse-surface/55 text-white">
+                    <Spinner label="Uploading photo…" size="sm" variant="white" />
+                    <span className="text-[11px] font-medium">
+                      {item.status === 'uploading' ? 'Uploading…' : 'Processing…'}
+                    </span>
                   </div>
                 ) : null}
 
                 {item.status === 'ready' ? (
-                  <span className="item-ready-check" title="Photo verified and ready">
-                    ✓
+                  <span
+                    className="absolute bottom-2 left-2 flex size-6 items-center justify-center rounded-full bg-success text-white shadow-xs"
+                    title="Photo verified and ready"
+                  >
+                    <CheckIcon aria-hidden="true" size={13} strokeWidth="2.5" />
                   </span>
                 ) : null}
 
                 <button
-                  type="button"
-                  className="item-remove-btn"
-                  onClick={() => removeItem(item.id)}
                   aria-label={`Remove photo ${item.file.name}`}
+                  className="absolute top-1.5 right-1.5 flex size-7 cursor-pointer items-center justify-center rounded-full bg-inverse-surface/75 text-white transition-colors press-icon hover:bg-inverse-surface disabled:cursor-not-allowed disabled:opacity-50"
                   disabled={disabled}
+                  onClick={() => removeItem(item.id)}
+                  type="button"
                 >
-                  ✕
+                  <CloseIcon aria-hidden="true" size={13} />
                 </button>
               </div>
 
-              <div className="uploaded-item-meta">
-                <span className="item-filename truncate" title={item.file.name}>
+              <div className="mt-1.5 flex items-center justify-between gap-1 px-0.5 text-[11px]">
+                <span className="truncate text-on-surface" title={item.file.name}>
                   {item.file.name}
                 </span>
-                <span className="item-filesize">{formatBytes(item.file.size)}</span>
+                <span className="shrink-0 tabular-nums text-on-surface-variant">
+                  {formatBytes(item.file.size)}
+                </span>
               </div>
 
               {item.errorMessage ? (
-                <div className="item-error-row">
-                  <span className="item-error-text">{item.errorMessage}</span>
+                <div className="mt-1 flex flex-wrap items-center justify-between gap-1 px-0.5">
+                  <span className="text-[11px] text-error">{item.errorMessage}</span>
                   <button
-                    type="button"
-                    className="item-retry-btn"
+                    className="cursor-pointer text-[11px] font-semibold text-primary underline underline-offset-4"
                     onClick={() => retryItem(item)}
+                    type="button"
                   >
                     Retry
                   </button>
@@ -320,54 +324,51 @@ export function ReviewMediaUploader({
         </div>
       ) : null}
 
-      {/* Drag & Drop Target Area */}
       {canAddMore ? (
         <div
-          className={`uploader-dropzone ${isDragging ? 'is-dragging' : ''}`}
+          aria-label="Upload photos. Click or drag and drop files here."
+          className={cx(
+            'flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed px-5 py-7 text-center transition-colors duration-150',
+            'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
+            isDragging
+              ? 'border-primary bg-primary-fixed/20'
+              : 'border-border-strong/60 bg-surface-container-low/40 hover:border-primary/60 hover:bg-surface-container-low/80',
+          )}
+          onClick={() => fileInputRef.current?.click()}
+          onDragLeave={() => setIsDragging(false)}
           onDragOver={(e) => {
             e.preventDefault();
             setIsDragging(true);
           }}
-          onDragLeave={() => setIsDragging(false)}
           onDrop={handleDrop}
-          onClick={() => fileInputRef.current?.click()}
-          role="button"
-          tabIndex={0}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
               fileInputRef.current?.click();
             }
           }}
-          aria-label="Upload photos. Click or drag and drop files here."
+          role="button"
+          tabIndex={0}
         >
           <input
-            type="file"
-            ref={fileInputRef}
-            onChange={handleInputChange}
             accept="image/jpeg,image/png,image/webp"
+            className="hidden"
             multiple
-            style={{ display: 'none' }}
+            onChange={handleInputChange}
+            ref={fileInputRef}
+            type="file"
           />
 
-          <div className="dropzone-content">
-            <svg
-              width="28"
-              height="28"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              className="dropzone-icon"
-            >
-              <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-              <circle cx="8.5" cy="8.5" r="1.5" />
-              <polyline points="21 15 16 10 5 21" />
-            </svg>
-            <div className="dropzone-text">
-              <span className="dropzone-action">Click to upload photos</span> or drag and drop
-            </div>
-            <span className="dropzone-hint">JPEG, PNG, WebP up to 5 MB</span>
+          <div className="flex size-11 items-center justify-center rounded-full bg-surface-container-lowest text-primary shadow-2xs">
+            <ImageIcon aria-hidden="true" size={21} />
           </div>
+          <p className="m-0 mt-3 text-body-sm text-on-surface-variant">
+            <span className="font-semibold text-primary">Click to upload photos</span> or drag and
+            drop
+          </p>
+          <span className="mt-1 text-caption text-on-surface-variant/80">
+            JPEG, PNG, WebP up to 5 MB
+          </span>
         </div>
       ) : null}
     </div>

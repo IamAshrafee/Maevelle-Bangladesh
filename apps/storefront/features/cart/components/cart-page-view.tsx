@@ -9,6 +9,7 @@ import {
   useResolvedFromSkeleton,
 } from '@/components/motion/storefront-motion';
 import { Container } from '@/components/layout/container';
+import { StickyActionBar } from '@/components/ui/sticky-action-bar';
 import { TopProgressActivity } from '@/components/navigation/navigation-progress-store';
 import { ArrowLeftIcon, HeartIcon, ShoppingBagIcon } from '@/components/ui/icons';
 import { InlineTokenSkeleton } from '@/components/ui/inline-token-skeleton';
@@ -311,55 +312,54 @@ export function CartPageView() {
       </Container>
 
       {hasLines && cart && (
-        <div
-          className="fixed inset-x-0 bottom-0 z-30 border-t border-border-subtle bg-surface/95 pt-2.5 pr-[max(0.75rem,env(safe-area-inset-right,0px))] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] pl-[max(0.75rem,env(safe-area-inset-left,0px))] shadow-floating backdrop-blur-md sm:px-gutter-desktop lg:hidden"
-          data-storefront-bottom-controls
+        <StickyActionBar
+          className="lg:hidden"
+          maxWidthClassName="max-w-storefront"
           ref={mobileBarRef}
+          topSlot={<CartCheckoutMobileNotice onReviewIssue={reviewMessage} />}
+          zIndexClassName="z-30"
         >
-          <div className="mx-auto max-w-storefront space-y-1.5">
-            <CartCheckoutMobileNotice onReviewIssue={reviewMessage} />
-            <div className="flex items-center justify-between gap-3 sm:gap-4">
-              <div className="min-w-0">
-                <div className="flex items-baseline gap-2">
-                  <span className="truncate text-caption text-on-surface-variant">
-                    {hasCriticalIssue ? 'Last confirmed merchandise total' : 'Merchandise total'}
-                  </span>
-                  <a
-                    href="#bag-summary"
-                    className="shrink-0 text-caption font-semibold text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-                  >
-                    Details
-                  </a>
-                </div>
-                <p
-                  className={
-                    discountPending
-                      ? 'text-price-md font-semibold leading-tight tabular-nums text-on-surface opacity-70 transition-opacity duration-150'
-                      : 'text-price-md font-semibold leading-tight tabular-nums text-on-surface transition-opacity duration-150'
-                  }
+          <div className="flex items-center justify-between gap-3 sm:gap-4">
+            <div className="min-w-0 pl-1">
+              <div className="flex items-baseline gap-2">
+                <span className="truncate text-caption text-on-surface-variant">
+                  {hasCriticalIssue ? 'Last confirmed merchandise total' : 'Merchandise total'}
+                </span>
+                <a
+                  href="#bag-summary"
+                  className="shrink-0 text-caption font-semibold text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                 >
-                  <RollingNumber
-                    align="left"
-                    fromSkeleton={resolvedTotal}
-                    minWidthClassName="min-w-[8ch]"
-                    numericValue={Number(cart.merchandiseNet)}
-                    value={formatMoney(cart.merchandiseNet, cart.currency)}
-                  />
-                </p>
+                  Details
+                </a>
               </div>
-              <CartCheckout
-                cart={cart}
-                busy={busy}
-                optimisticOnly={optimisticPending}
-                compact
-                refreshing={snapshot.sync === 'refreshing'}
-                hasIssue={hasCriticalIssue}
-                onReviewIssue={reviewMessage}
-                firstIssueId={firstIssueId}
-              />
+              <p
+                className={
+                  discountPending
+                    ? 'text-price-md font-semibold leading-tight tabular-nums text-on-surface opacity-70 transition-opacity duration-150'
+                    : 'text-price-md font-semibold leading-tight tabular-nums text-on-surface transition-opacity duration-150'
+                }
+              >
+                <RollingNumber
+                  align="left"
+                  fromSkeleton={resolvedTotal}
+                  minWidthClassName="min-w-[8ch]"
+                  numericValue={Number(cart.merchandiseNet)}
+                  value={formatMoney(cart.merchandiseNet, cart.currency)}
+                />
+              </p>
             </div>
+            <CartCheckout
+              cart={cart}
+              busy={busy}
+              optimisticOnly={optimisticPending}
+              compact
+              refreshing={snapshot.sync === 'refreshing'}
+              hasIssue={hasCriticalIssue}
+              onReviewIssue={reviewMessage}
+              firstIssueId={firstIssueId}
+            />
           </div>
-        </div>
+        </StickyActionBar>
       )}
     </>
   );

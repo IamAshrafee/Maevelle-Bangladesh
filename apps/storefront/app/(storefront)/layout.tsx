@@ -7,7 +7,7 @@ export default function StorefrontLayout({ children }: { readonly children: Reac
   return (
     <>
       <StorefrontHeader />
-      <div id="main-content" tabIndex={-1}>
+      <div id="main-content" className="w-full min-w-0 flex-1" tabIndex={-1}>
         {children}
       </div>
       <StorefrontFooter />

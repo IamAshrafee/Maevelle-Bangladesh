@@ -168,6 +168,7 @@ export function WishlistBagDialog({
               max={99}
               min={1}
               onChange={setQuantity}
+              showLimitFeedback
               size="lg"
               value={quantity}
               variant="pill"

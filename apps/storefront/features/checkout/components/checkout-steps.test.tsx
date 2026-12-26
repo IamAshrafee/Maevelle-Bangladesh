@@ -26,7 +26,9 @@ describe('Stepped Checkout components', () => {
     expect(markup).toContain('Account');
     expect(markup).toContain('Delivery');
     expect(markup).toContain('Payment');
-    expect(markup).toContain('width:100%');
+    expect(markup).toContain('100%');
+    expect(markup).toContain('origin-left');
+    expect(markup).toContain('style="transform:none"');
   });
 
   it('renders guest vs sign-in toggle and minimal contact fields in Step 1', () => {

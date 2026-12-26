@@ -92,7 +92,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       suppressHydrationWarning
     >
       <body
-        className={`${uiFont.variable} ${editorialFont.variable} ${takaFont.variable} ${bengaliFont.variable} pb-[var(--storefront-bottom-clearance,0px)]`}
+        className={`${uiFont.variable} ${editorialFont.variable} ${takaFont.variable} ${bengaliFont.variable} flex flex-col pb-[var(--storefront-bottom-clearance,0px)] print:block`}
         suppressHydrationWarning
       >
         <SkipLink>Skip to content</SkipLink>

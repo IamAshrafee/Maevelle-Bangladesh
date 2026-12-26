@@ -11,14 +11,12 @@ import { Button } from '@/components/ui/button';
 import { CategoryPill } from '@/components/ui/chip';
 import {
   ChevronRightIcon,
-  CloseIcon,
   ReceiptIcon,
-  SearchIcon,
   ShoppingBagIcon,
 } from '@/components/ui/icons';
-import { Input } from '@/components/ui/input';
 import { Notice } from '@/components/ui/notice';
 import { ScrollRailFades, useScrollRailEdges } from '@/components/ui/scroll-rail-fades';
+import { SearchInput } from '@/components/ui/search-input';
 import { StorefrontImage } from '@/components/ui/storefront-image';
 import { orderStatusLabel, paymentStatusLabel } from '@/features/checkout/placement-labels';
 import { readCurrentViewState, saveCurrentViewState } from '@/lib/navigation/scroll-memory';
@@ -305,44 +303,24 @@ function Orders({
 
           <form
             role="search"
-            className="relative w-full shrink-0 sm:w-56"
+            className="w-full shrink-0 sm:w-60"
             onSubmit={handleSearchSubmit}
           >
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant"
-            >
-              <SearchIcon size={15} />
-            </span>
-            <Input
+            <SearchInput
               aria-label="Search by order number"
               autoCapitalize="characters"
-              autoComplete="off"
-              autoCorrect="off"
-              className="h-10 rounded-full pl-9 pr-9 text-base lg:text-body-sm tabular-nums"
-              enterKeyHint="search"
-              inputMode="search"
+              className="tabular-nums"
               maxLength={64}
               name="reference"
-              onChange={(event) => setSearchValue(event.target.value)}
+              onClear={() => {
+                setSearchValue('');
+                if (reference) applyFilters('', status);
+              }}
+              onValueChange={(next) => setSearchValue(next)}
               placeholder="Order number…"
-              spellCheck={false}
-              type="search"
+              sizeVariant="sm"
               value={searchValue}
             />
-            {searchValue && (
-              <button
-                aria-label="Clear search"
-                type="button"
-                onClick={() => {
-                  setSearchValue('');
-                  if (reference) applyFilters('', status);
-                }}
-                className="absolute right-2 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface press-icon"
-              >
-                <CloseIcon size={13} />
-              </button>
-            )}
           </form>
         </div>
       </div>

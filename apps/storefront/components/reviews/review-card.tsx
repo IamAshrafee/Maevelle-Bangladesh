@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import type { PublicReviewDto, ReviewMediaItemDto } from '@maevelle/contracts';
+import { Badge } from '@/components/ui/badge';
+import { CheckIcon } from '@/components/ui/icons';
 import { StarRating } from './star-rating';
 
 export interface ReviewCardProps {
@@ -22,46 +24,53 @@ export function ReviewCard({ review, onOpenMedia }: ReviewCardProps) {
   }).format(new Date(review.submittedAt));
 
   return (
-    <article className="storefront-review-card !bg-[#faf2ee] !border-border/40 !rounded-2xl !p-4 sm:!p-6" aria-label={`Review by ${review.publicDisplayName}`}>
+    <article
+      aria-label={`Review by ${review.publicDisplayName}`}
+      className="space-y-3 rounded-3xl border border-border-subtle bg-surface-container-low/55 p-5 sm:p-6"
+    >
       {/* Header: Rating & Verified Purchase */}
-      <div className="review-card-top-row">
-        <div className="review-rating-block">
-          <StarRating value={review.rating} size="sm" />
-          <span className="rating-verbal-score">{review.rating} out of 5</span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <StarRating size="sm" value={review.rating} />
+          <span className="text-caption font-medium tabular-nums text-on-surface-variant">
+            {review.rating} out of 5
+          </span>
         </div>
 
         {review.verifiedPurchase ? (
-          <span className="verified-purchase-badge" title="Verified buyer who purchased this product">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <polyline points="20 6 9 17 4 12" />
-            </svg>
-            Verified Purchase
-          </span>
+          <Badge variant="success">
+            <CheckIcon aria-hidden="true" size={11} strokeWidth="2.5" />
+            <span>Verified Purchase</span>
+          </Badge>
         ) : null}
       </div>
 
       {/* Review Title */}
       {review.title ? (
-        <h3 className="review-card-title">{review.title}</h3>
+        <h3 className="m-0 font-headline-sm text-base font-semibold leading-snug text-on-surface">
+          {review.title}
+        </h3>
       ) : null}
 
       {/* Purchased Variant Context */}
       {review.purchasedVariant?.label ? (
-        <p className="review-variant-context">
-          <span className="variant-label-prefix">Purchased:</span>{' '}
-          <strong className="variant-label-value">{review.purchasedVariant.label}</strong>
+        <p className="m-0 text-caption text-on-surface-variant">
+          Purchased:{' '}
+          <strong className="font-semibold text-on-surface">{review.purchasedVariant.label}</strong>
         </p>
       ) : null}
 
       {/* Written Feedback */}
       {bodyText ? (
-        <div className="review-card-body">
-          <p>{displayText}</p>
+        <div className="space-y-1.5">
+          <p className="m-0 whitespace-pre-line text-body-sm leading-relaxed text-on-surface/90">
+            {displayText}
+          </p>
           {isLong ? (
             <button
-              type="button"
-              className="review-expand-btn"
+              className="cursor-pointer text-caption font-semibold text-primary underline underline-offset-4 press-link hover:text-primary-hover"
               onClick={() => setExpanded(!expanded)}
+              type="button"
             >
               {expanded ? 'Show less' : 'Read more'}
             </button>
@@ -71,28 +80,34 @@ export function ReviewCard({ review, onOpenMedia }: ReviewCardProps) {
 
       {/* Attached Customer Photos & Videos */}
       {review.media && review.media.length > 0 ? (
-        <div className="review-media-strip" aria-label="Customer attached photos and videos">
+        <div
+          aria-label="Customer attached photos and videos"
+          className="flex flex-wrap items-center gap-2 pt-1"
+        >
           {review.media.map((mediaItem: ReviewMediaItemDto, index: number) => {
             const isVideo = mediaItem.mediaType === 'VIDEO';
             return (
               <button
-                type="button"
-                key={mediaItem.assetId}
-                className="review-media-thumbnail-btn"
-                onClick={() => onOpenMedia?.(index, review)}
                 aria-label={`View customer ${isVideo ? 'video' : 'photo'} ${index + 1} of ${review.media.length}`}
+                className="group relative size-20 shrink-0 cursor-pointer overflow-hidden rounded-2xl border border-border-subtle bg-surface-container-lowest press-chip focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                key={mediaItem.assetId}
+                onClick={() => onOpenMedia?.(index, review)}
+                type="button"
               >
                 <img
-                  src={mediaItem.thumbnailUrl ?? mediaItem.url}
                   alt="Customer review media thumbnail"
+                  className="size-full object-cover transition-transform duration-200 group-hover:scale-105"
+                  height="80"
                   loading="lazy"
-                  width="120"
-                  height="120"
-                  className="review-media-img"
+                  src={mediaItem.thumbnailUrl ?? mediaItem.url}
+                  width="80"
                 />
                 {isVideo ? (
-                  <span className="video-play-indicator" aria-hidden="true">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-0 flex items-center justify-center bg-inverse-surface/35 text-white"
+                  >
+                    <svg fill="currentColor" height="16" viewBox="0 0 24 24" width="16">
                       <polygon points="5 3 19 12 5 21 5 3" />
                     </svg>
                   </span>
@@ -104,21 +119,22 @@ export function ReviewCard({ review, onOpenMedia }: ReviewCardProps) {
       ) : null}
 
       {/* Author and Date Meta */}
-      <footer className="review-card-footer">
-        <span className="review-author-name">{review.publicDisplayName}</span>
-        <span className="review-meta-dot">·</span>
-        <time dateTime={review.submittedAt} className="review-date-text">
-          {formattedDate}
-        </time>
+      <footer className="flex flex-wrap items-center gap-1.5 pt-1 text-caption text-on-surface-variant">
+        <span className="font-medium text-on-surface">{review.publicDisplayName}</span>
+        <span aria-hidden="true">·</span>
+        <time dateTime={review.submittedAt}>{formattedDate}</time>
       </footer>
 
       {/* Distinct Maevelle Merchant Response */}
       {review.merchantResponse && review.merchantResponse.status === 'VISIBLE' ? (
-        <aside className="merchant-response-card" aria-label="Response from Maevelle">
-          <div className="merchant-response-header">
-            <span className="merchant-badge">Response from Maevelle</span>
+        <aside
+          aria-label="Response from Maevelle"
+          className="mt-2 space-y-1.5 rounded-2xl border border-primary/15 bg-surface-container-lowest p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-caption font-semibold text-primary">Response from Maevelle</span>
             {review.merchantResponse.createdAt ? (
-              <time className="merchant-date-text">
+              <time className="text-caption text-on-surface-variant">
                 {new Intl.DateTimeFormat('en-BD', {
                   month: 'short',
                   day: 'numeric',
@@ -127,7 +143,9 @@ export function ReviewCard({ review, onOpenMedia }: ReviewCardProps) {
               </time>
             ) : null}
           </div>
-          <p className="merchant-response-body">{review.merchantResponse.body}</p>
+          <p className="m-0 text-body-sm leading-relaxed text-on-surface-variant">
+            {review.merchantResponse.body}
+          </p>
         </aside>
       ) : null}
     </article>

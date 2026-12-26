@@ -10,11 +10,14 @@
 
 const activeOwners = new Set<string>();
 
+const COMPENSATION_VAR = '--storefront-scrollbar-compensation';
+
 let savedBodyOverflow = '';
 let savedRootOverflow = '';
 let savedBodyPaddingRight = '';
 let savedBodyOverscroll = '';
 let savedRootOverscroll = '';
+let savedCompensationVar = '';
 let applied = false;
 
 function applyLock(): void {
@@ -27,18 +30,30 @@ function applyLock(): void {
   savedBodyPaddingRight = body.style.paddingRight;
   savedBodyOverscroll = body.style.overscrollBehavior;
   savedRootOverscroll = root.style.overscrollBehavior;
+  savedCompensationVar = root.style.getPropertyValue(COMPENSATION_VAR);
 
-  const scrollbarWidth = Math.max(0, window.innerWidth - root.clientWidth);
-  if (scrollbarWidth > 0) {
-    const computedPadding = Number.parseFloat(window.getComputedStyle(body).paddingRight) || 0;
-    body.style.paddingRight = `${computedPadding + scrollbarWidth}px`;
-  }
+  // Measure the actual clientWidth delta caused by locking overflow rather than
+  // unconditionally reading `window.innerWidth - root.clientWidth`:
+  // - With `scrollbar-gutter: stable` (Chrome/Edge/Firefox/Safari 18.2+), the gutter
+  //   stays reserved so `widthDelta === 0` (preventing double-padding shifts).
+  // - On overlay scrollbars (macOS/iOS/Android), `widthDelta === 0`.
+  // - On older browsers where locking removes a classic scrollbar, `widthDelta > 0`
+  //   and we compensate `body.paddingRight` + expose `--storefront-scrollbar-compensation`.
+  const widthBefore = root.clientWidth;
 
   body.style.overflow = 'hidden';
   root.style.overflow = 'hidden';
   body.style.overscrollBehavior = 'none';
   root.style.overscrollBehavior = 'none';
   root.dataset.sheetOpen = 'true';
+
+  const widthDelta = Math.max(0, root.clientWidth - widthBefore);
+  if (widthDelta > 0) {
+    const computedPadding = Number.parseFloat(window.getComputedStyle(body).paddingRight) || 0;
+    body.style.paddingRight = `${computedPadding + widthDelta}px`;
+    root.style.setProperty(COMPENSATION_VAR, `${widthDelta}px`);
+  }
+
   applied = true;
 }
 
@@ -52,6 +67,11 @@ function releaseLock(): void {
   body.style.paddingRight = savedBodyPaddingRight;
   body.style.overscrollBehavior = savedBodyOverscroll;
   root.style.overscrollBehavior = savedRootOverscroll;
+  if (savedCompensationVar) {
+    root.style.setProperty(COMPENSATION_VAR, savedCompensationVar);
+  } else {
+    root.style.removeProperty(COMPENSATION_VAR);
+  }
   delete root.dataset.sheetOpen;
   applied = false;
 }

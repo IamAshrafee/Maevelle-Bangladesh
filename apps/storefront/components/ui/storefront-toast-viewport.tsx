@@ -9,6 +9,7 @@ import {
   m,
 } from '@/components/motion/storefront-motion';
 import { cx } from '@/components/ui/classnames';
+import { liquidGlassClassName } from '@/components/ui/liquid-glass';
 import {
   AlertCircleIcon,
   CheckIcon,
@@ -164,10 +165,10 @@ function ToastCard({ toast }: { toast: StorefrontToastState }) {
     >
       <div
         className={cx(
-          'pointer-events-auto relative inline-flex max-w-[min(92vw,28rem)] flex-col overflow-hidden rounded-2xl border shadow-floating backdrop-blur-md touch-pan-x',
+          'pointer-events-auto inline-flex max-w-[min(92vw,28rem)] flex-col overflow-hidden rounded-2xl touch-pan-x',
           isDanger
-            ? 'border-danger/25 bg-error-container/96 text-on-error-container'
-            : 'border-border/80 bg-surface-container-lowest/94 text-on-surface',
+            ? 'border border-danger/25 bg-error-container/96 text-on-error-container shadow-floating backdrop-blur-md'
+            : liquidGlassClassName('popover', 'text-on-surface'),
         )}
         onBlurCapture={handleBlurCapture}
         onFocusCapture={pauseStorefrontToast}

@@ -16,32 +16,47 @@ export type ButtonVariant =
   | 'destructive';
 
 export type ButtonSize = 'sm' | 'md' | 'lg';
+export type ButtonShape = 'rounded' | 'pill';
+
+const secondaryVariantClass =
+  'border-transparent bg-secondary-fixed text-on-secondary-fixed hover:bg-secondary-fixed-dim pressed:bg-secondary-fixed-dim font-bold shadow-xs';
+const destructiveVariantClass =
+  'border-transparent bg-error-container text-on-error-container hover:bg-error-container/80 pressed:bg-error-container/90 font-semibold';
 
 const variants: Record<ButtonVariant, string> = {
   primary:
     'border-primary bg-primary text-white hover:border-primary-hover hover:bg-primary-hover pressed:border-primary-active pressed:bg-primary-active shadow-xs',
   'primary-cta':
     'border-primary-container bg-primary-container text-white hover:border-primary hover:bg-primary pressed:border-primary-active pressed:bg-primary-active shadow-sm',
-  secondary:
-    'border-transparent bg-secondary-fixed text-on-secondary-fixed hover:bg-secondary-fixed-dim pressed:bg-secondary-fixed-dim font-bold shadow-xs',
+  secondary: secondaryVariantClass,
   tonal:
     'border-transparent bg-surface-container-low text-primary hover:bg-surface-container pressed:bg-surface-container-high',
-  express:
-    'border-transparent bg-secondary-fixed text-on-secondary-fixed hover:bg-secondary-fixed-dim pressed:bg-secondary-fixed-dim font-bold shadow-xs',
+  express: secondaryVariantClass,
   outline:
-    'border-border-strong bg-surface-container-lowest text-on-surface hover:border-primary hover:bg-primary-subtle hover:text-primary pressed:bg-surface-container-low',
+    'border-border bg-surface-container-lowest text-on-surface hover:border-primary/70 hover:bg-primary-subtle/50 hover:text-primary pressed:bg-surface-container-low',
   ghost:
     'border-transparent bg-transparent text-on-surface hover:bg-surface-container-low hover:text-primary pressed:bg-surface-container',
-  danger:
-    'border-transparent bg-error-container text-on-error-container hover:bg-error-container/80 pressed:bg-error-container/90 font-semibold',
-  destructive:
-    'border-transparent bg-error-container text-on-error-container hover:bg-error-container/80 pressed:bg-error-container/90 font-semibold',
+  danger: destructiveVariantClass,
+  destructive: destructiveVariantClass,
 };
 
 const sizes: Record<ButtonSize, string> = {
-  sm: 'min-h-9 px-3 text-body-sm rounded-lg',
-  md: 'min-h-12 px-4 text-label-md rounded-xl',
-  lg: 'min-h-13 px-4 text-headline-sm rounded-xl',
+  sm: 'min-h-9 px-3.5 text-body-sm',
+  md: 'min-h-12 px-5 text-label-md',
+  lg: 'min-h-13 px-6 text-headline-sm',
+};
+
+const shapes: Record<ButtonShape, Record<ButtonSize, string>> = {
+  rounded: {
+    sm: 'rounded-xl',
+    md: 'rounded-2xl',
+    lg: 'rounded-2xl',
+  },
+  pill: {
+    sm: 'rounded-full',
+    md: 'rounded-full',
+    lg: 'rounded-full',
+  },
 };
 
 export type ButtonProps = ComponentProps<'button'> & {
@@ -51,6 +66,9 @@ export type ButtonProps = ComponentProps<'button'> & {
   fullWidth?: boolean;
   loading?: boolean;
   loadingLabel?: string;
+  /** Optional visible text shown beside the spinner while loading. */
+  loadingText?: string;
+  shape?: ButtonShape;
   size?: ButtonSize;
   variant?: ButtonVariant;
 };
@@ -64,12 +82,15 @@ export function Button({
   fullWidth = false,
   loading = false,
   loadingLabel = 'Loading…',
+  loadingText,
+  shape = 'rounded',
   size = 'md',
   type = 'button',
   variant = 'primary',
   ...props
 }: ButtonProps) {
   const showOverlay = loading || confirmed;
+
   return (
     <button
       aria-busy={loading || undefined}
@@ -79,6 +100,7 @@ export function Button({
         fullWidth && 'w-full',
         variants[variant],
         sizes[size],
+        shapes[shape][size],
         className,
       )}
       disabled={disabled || loading}
@@ -86,24 +108,34 @@ export function Button({
       {...props}
     >
       {showOverlay ? (
-        <>
-          <span aria-hidden="true" className="invisible inline-flex items-center justify-center gap-2">
-            {children}
+        loading && loadingText ? (
+          <span className="inline-flex items-center justify-center gap-2" role="status">
+            <Spinner label={loadingLabel} size="sm" />
+            <span className="truncate">{loadingText}</span>
           </span>
-          {loading ? (
-            <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <Spinner label={loadingLabel} size="sm" />
-            </span>
-          ) : (
+        ) : (
+          <>
             <span
-              className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1.5 animate-in fade-in-0 zoom-in-95 duration-150 motion-reduce:animate-none"
-              role="status"
+              aria-hidden="true"
+              className="invisible inline-flex items-center justify-center gap-2"
             >
-              <CheckIcon aria-hidden="true" size={16} strokeWidth="2.5" />
-              <span className="truncate">{confirmedLabel}</span>
+              {children}
             </span>
-          )}
-        </>
+            {loading ? (
+              <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <Spinner label={loadingLabel} size="sm" />
+              </span>
+            ) : (
+              <span
+                className="pointer-events-none absolute inset-0 flex items-center justify-center gap-1.5"
+                role="status"
+              >
+                <CheckIcon aria-hidden="true" size={16} strokeWidth="2.5" />
+                <span className="truncate">{confirmedLabel}</span>
+              </span>
+            )}
+          </>
+        )
       ) : (
         children
       )}

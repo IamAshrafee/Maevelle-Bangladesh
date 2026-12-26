@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Suspense } from 'react';
 
+import { InlineTokenSkeleton } from '@/components/ui/inline-token-skeleton';
 import { ProductGridSkeleton } from '@/features/catalog/components/product-grid';
 import { HomepageMerchandising } from '@/features/merchandising/components/homepage-merchandising';
 
@@ -50,7 +51,20 @@ export default function StorefrontHomePage() {
       </section>
       <Suspense
         fallback={
-          <section className="home-section shell wide">
+          <section className="home-section shell wide" aria-hidden="true">
+            <div className="section-heading">
+              <div>
+                <p className="eyebrow">
+                  <InlineTokenSkeleton preset="label" widthClassName="w-[10ch]" />
+                </p>
+                <h2>
+                  <InlineTokenSkeleton preset="title" widthClassName="w-[14ch]" />
+                </h2>
+              </div>
+              <span>
+                <InlineTokenSkeleton preset="label" widthClassName="w-[8ch]" />
+              </span>
+            </div>
             <ProductGridSkeleton />
           </section>
         }

@@ -2,8 +2,11 @@
 
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
+import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { AlertCircleIcon, ArrowRightIcon, TagIcon } from '@/components/ui/icons';
+import { Notice } from '@/components/ui/notice';
+import { PhoneInput } from '@/components/ui/phone-input';
+import { ArrowRightIcon, TagIcon } from '@/components/ui/icons';
 import { advanceFocusOnEnter } from '@/lib/forms/mobile-form-utils';
 
 export interface OrderTrackLookupCardProps {
@@ -32,7 +35,7 @@ export function OrderTrackLookupCard({
   return (
     <section
       aria-label="Order lookup form"
-      className="flex w-full flex-col gap-4 rounded-2xl border border-border-subtle bg-surface-container-lowest p-4 shadow-xs sm:p-6"
+      className="flex w-full flex-col gap-4 rounded-3xl border border-border-subtle bg-surface-container-lowest p-5 shadow-xs sm:p-6"
     >
       <div className="flex items-start justify-between gap-3">
         <div>
@@ -44,37 +47,28 @@ export function OrderTrackLookupCard({
           </p>
         </div>
         {compact && onClear ? (
-          <Button onClick={onClear} size="sm" variant="ghost">
+          <Button onClick={onClear} shape="pill" size="sm" variant="ghost">
             Reset
           </Button>
         ) : null}
       </div>
 
-      {errorMessage ? (
-        <div
-          className="flex items-start gap-2.5 rounded-xl border border-error/25 bg-error-container/60 p-3 text-body-sm leading-relaxed text-on-error-container"
-          role="alert"
-        >
-          <AlertCircleIcon aria-hidden="true" className="mt-0.5 shrink-0 text-error" size={16} />
-          <span>{errorMessage}</span>
-        </div>
-      ) : null}
+      {errorMessage ? <Notice variant="danger">{errorMessage}</Notice> : null}
 
       <form className="flex flex-col gap-4" noValidate onSubmit={onSubmit}>
-        <div>
-          <label
-            className="mb-1.5 block text-body-sm font-semibold text-on-surface"
-            htmlFor="order-track-id"
-          >
-            Order number
-          </label>
+        <Field
+          description="Shown on your order confirmation page, email, or SMS."
+          id="order-track-id"
+          label="Order number"
+          required
+        >
           <Input
             autoCapitalize="characters"
             autoComplete="off"
             autoCorrect="off"
             clearable
+            clearLabel="Clear order number"
             enterKeyHint="next"
-            id="order-track-id"
             leftIcon={<TagIcon size={17} />}
             name="orderNumber"
             onChange={(e) => onOrderIdChange(e.target.value)}
@@ -87,52 +81,32 @@ export function OrderTrackLookupCard({
             type="text"
             value={orderId}
           />
-          <p className="mt-1.5 text-caption text-on-surface-variant">
-            Shown on your order confirmation page, email, or SMS.
-          </p>
-        </div>
+        </Field>
 
-        <div>
-          <label
-            className="mb-1.5 block text-body-sm font-semibold text-on-surface"
-            htmlFor="order-track-phone"
-          >
-            Phone number
-          </label>
-          <div className="flex items-center gap-2">
-            <span
-              aria-hidden="true"
-              className="flex h-12 shrink-0 items-center justify-center rounded-xl border border-border-subtle bg-surface-container-low px-3 font-mono text-body-sm font-semibold text-on-surface"
-            >
-              +880
-            </span>
-            <div className="min-w-0 flex-1">
-              <Input
-                autoComplete="tel-national"
-                clearable
-                enterKeyHint="go"
-                id="order-track-phone"
-                inputMode="tel"
-                name="phone"
-                onChange={(e) => onPhoneChange(e.target.value)}
-                onClear={() => onPhoneChange('')}
-                placeholder="017XX-XXXXXX"
-                required
-                sizeVariant="lg"
-                type="tel"
-                value={phone}
-              />
-            </div>
-          </div>
-          <p className="mt-1.5 text-caption text-on-surface-variant">
-            Use the mobile number entered when placing the order.
-          </p>
-        </div>
+        <Field
+          description="Use the Bangladesh mobile number entered when placing the order."
+          id="order-track-phone"
+          label="Phone number"
+          required
+        >
+          <PhoneInput
+            clearable
+            enterKeyHint="go"
+            name="phone"
+            onValueChange={(local) => onPhoneChange(local)}
+            placeholder="1712-345678"
+            required
+            sizeVariant="lg"
+            value={phone}
+          />
+        </Field>
 
         <Button
           fullWidth
           loading={isLoading}
           loadingLabel="Looking up order…"
+          loadingText="Looking up order…"
+          shape="pill"
           size="lg"
           type="submit"
           variant="primary"

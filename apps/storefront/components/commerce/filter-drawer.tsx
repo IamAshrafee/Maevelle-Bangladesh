@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { cx } from '@/components/ui/classnames';
+import { RangeSlider } from '@/components/ui/range-slider';
+import { Checkbox } from '@/components/ui/selection-control';
 import { formatMoney } from '@/lib/format/money';
 import {
   CheckIcon,
@@ -174,38 +176,21 @@ export function FilterDrawer({
     >
       <div className="space-y-5 px-4 py-3 sm:px-6">
         {/* Price Range Slider */}
-        <div>
-          <div className="mb-2 flex items-center justify-between">
-            <span className="font-headline-sm text-headline-sm font-semibold text-on-surface">
-              Price Budget
-            </span>
-            <span className="font-price-md text-price-md font-bold tabular-nums text-primary">
-              {formatMoney(filters.minPrice)} – {formatMoney(filters.maxPrice)}
-            </span>
-          </div>
-          <div className="relative w-full py-2">
-            <input
-              aria-label="Filter by maximum price"
-              className="h-2 w-full cursor-pointer rounded-lg bg-surface-container accent-primary"
-              max={5000}
-              min={500}
-              onChange={(e) =>
-                setFilters((prev) => ({
-                  ...prev,
-                  maxPrice: Number(e.target.value),
-                }))
-              }
-              step={100}
-              type="range"
-              value={filters.maxPrice}
-            />
-            <div className="mt-1.5 flex justify-between font-label-sm text-[11px] tabular-nums text-on-surface-variant">
-              <span>৳500</span>
-              <span>৳2,500</span>
-              <span>৳5,000+</span>
-            </div>
-          </div>
-        </div>
+        <RangeSlider
+          ariaLabel="Filter by maximum price"
+          formatValue={(val) => `${formatMoney(val)}${val >= 5000 ? '+' : ''}`}
+          label="Price Budget"
+          max={5000}
+          min={500}
+          onChange={(nextMax) =>
+            setFilters((prev) => ({
+              ...prev,
+              maxPrice: nextMax,
+            }))
+          }
+          step={100}
+          value={filters.maxPrice}
+        />
 
         {/* Color Palette Swatches */}
         <div>
@@ -290,56 +275,44 @@ export function FilterDrawer({
           </span>
           <div className="space-y-2">
             {/* Dhaka 24-Hour Express */}
-            <label className="flex cursor-pointer items-center justify-between rounded-xl bg-surface-container-low p-3 transition-colors hover:bg-surface-container/70 select-none">
-              <div className="flex items-center gap-2.5">
-                <SpeedIcon className="text-primary" size={20} />
-                <div>
-                  <div className="font-label-md text-label-md font-semibold text-on-surface">
-                    Dhaka 24-Hour Express
-                  </div>
-                  <div className="font-body-sm text-[11px] text-on-surface-variant">
-                    Guaranteed fast dispatch
-                  </div>
-                </div>
-              </div>
-              <input
+            <div className="rounded-2xl border border-border-subtle bg-surface-container-low/65 px-3.5 py-1.5">
+              <Checkbox
                 checked={filters.expressDelivery}
-                className="h-5 w-5 cursor-pointer rounded accent-primary"
+                description="Guaranteed fast dispatch"
+                label={
+                  <span className="inline-flex items-center gap-1.5">
+                    <SpeedIcon className="text-primary" size={16} />
+                    <span>Dhaka 24-Hour Express</span>
+                  </span>
+                }
                 onChange={(e) =>
                   setFilters((prev) => ({
                     ...prev,
                     expressDelivery: e.target.checked,
                   }))
                 }
-                type="checkbox"
               />
-            </label>
+            </div>
 
             {/* In Stock Only */}
-            <label className="flex cursor-pointer items-center justify-between rounded-xl bg-surface-container-low p-3 transition-colors hover:bg-surface-container/70 select-none">
-              <div className="flex items-center gap-2.5">
-                <InventoryIcon className="text-on-surface-variant" size={20} />
-                <div>
-                  <div className="font-label-md text-label-md font-semibold text-on-surface">
-                    In Stock Only
-                  </div>
-                  <div className="font-body-sm text-[11px] text-on-surface-variant">
-                    Exclude pre-orders
-                  </div>
-                </div>
-              </div>
-              <input
+            <div className="rounded-2xl border border-border-subtle bg-surface-container-low/65 px-3.5 py-1.5">
+              <Checkbox
                 checked={filters.inStockOnly}
-                className="h-5 w-5 cursor-pointer rounded accent-primary"
+                description="Exclude pre-orders"
+                label={
+                  <span className="inline-flex items-center gap-1.5">
+                    <InventoryIcon className="text-on-surface-variant" size={16} />
+                    <span>In Stock Only</span>
+                  </span>
+                }
                 onChange={(e) =>
                   setFilters((prev) => ({
                     ...prev,
                     inStockOnly: e.target.checked,
                   }))
                 }
-                type="checkbox"
               />
-            </label>
+            </div>
           </div>
         </div>
       </div>

@@ -83,35 +83,3 @@ export function Kicker({ className, ...props }: KickerProps) {
     />
   );
 }
-
-export type MoneyProps = ComponentProps<'span'> & {
-  amount: number | string;
-  compareAtAmount?: (number | string) | undefined;
-  currency?: string | undefined;
-};
-
-export function Money({
-  amount,
-  className,
-  compareAtAmount,
-  currency = '৳',
-  ...props
-}: MoneyProps) {
-  return (
-    <span
-      className={cx('inline-flex items-baseline gap-1.5 tabular-nums lining-nums', className)}
-      {...props}
-    >
-      <span className="font-semibold text-primary">
-        {currency}
-        {amount}
-      </span>
-      {compareAtAmount && (
-        <span className="text-caption text-on-surface-variant/65 line-through">
-          {currency}
-          {compareAtAmount}
-        </span>
-      )}
-    </span>
-  );
-}

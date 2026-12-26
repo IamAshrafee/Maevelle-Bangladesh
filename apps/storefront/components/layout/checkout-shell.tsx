@@ -5,6 +5,7 @@ import { CheckoutBackLink } from '@/components/layout/checkout-back-link';
 import { CheckoutPolicyLink } from '@/components/layout/checkout-policy-link';
 import { CheckoutSupportLink } from '@/components/layout/checkout-support-link';
 import { LockIcon } from '@/components/ui/icons';
+import { liquidGlassClassName } from '@/components/ui/liquid-glass';
 
 export function CheckoutShell({
   children,
@@ -14,8 +15,8 @@ export function CheckoutShell({
   readonly storeName?: string;
 }) {
   return (
-    <div className="flex min-h-dvh flex-col bg-background text-on-surface">
-      <header className="sticky top-0 z-30 border-b border-border-subtle bg-surface/95 pt-safe backdrop-blur-md">
+    <div className="flex min-h-svh w-full min-w-0 flex-1 flex-col bg-background text-on-surface">
+      <header className={liquidGlassClassName('chrome', 'sticky top-0 z-30 border-b pt-safe')}>
         <Container className="grid h-16 grid-cols-[1fr_auto_1fr] items-center gap-3">
           <div className="flex min-w-0 justify-start">
             <CheckoutBackLink />
@@ -41,7 +42,7 @@ export function CheckoutShell({
         </Container>
       </header>
 
-      <div className="flex-1">{children}</div>
+      <div className="min-w-0 flex-1">{children}</div>
 
       <footer className="border-t border-border-subtle bg-surface pt-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
         <Container className="flex flex-col gap-3 text-caption text-on-surface-variant sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">

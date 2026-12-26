@@ -7,6 +7,7 @@ import { normalizeStorefrontSearchTerm, type StorefrontCategoryDto } from '@maev
 import { categoryPillClass } from '@/components/ui/chip';
 import { cx } from '@/components/ui/classnames';
 import { ArrowRightIcon, CloseIcon, HistoryIcon, SearchIcon } from '@/components/ui/icons';
+import { LiquidGlass } from '@/components/ui/liquid-glass';
 import { categoryHref } from '@/features/catalog/search-params';
 import { useRecentSearches } from './use-recent-searches';
 
@@ -47,12 +48,13 @@ export function SearchDropdownPanel({
   const topCategories = (categories ?? []).filter((category) => category.parentId === null).slice(0, 6);
 
   return (
-    <div
+    <LiquidGlass
       className={cx(
-        'w-full rounded-2xl border border-border-subtle bg-surface-container-lowest/98 shadow-floating backdrop-blur-2xl transition-colors duration-150',
+        'w-full rounded-3xl transition-colors duration-150',
         isMobile ? 'p-3.5' : 'p-4',
         className,
       )}
+      tier="popover"
     >
       {hasQuery ? (
         <div className="space-y-2.5">
@@ -180,6 +182,6 @@ export function SearchDropdownPanel({
           </div>
         </div>
       )}
-    </div>
+    </LiquidGlass>
   );
 }

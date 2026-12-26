@@ -8,6 +8,10 @@
   html {
     min-width: min(20rem, 100%);
     background: var(--color-background);
+    /* Reserve classic scrollbar width across loading, short, long, and scroll-locked states
+     * so content and fixed chrome never shift horizontally. Overlay scrollbars (macOS/iOS/Android)
+     * consume 0px per CSS Overflow 4; `stable` (inline-end) preserves full-bleed left edges. */
+    scrollbar-gutter: stable;
     scroll-behavior: auto;
     scroll-padding-top: 5rem;
     -webkit-text-size-adjust: 100%;
@@ -263,6 +267,30 @@
 
 .field-error-collapse > div {
   overflow: hidden;
+}
+
+/* Calm one-shot horizontal nudge for limit-reached steppers or invalid OTP cells. */
+@keyframes ui-nudge {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-4px);
+  }
+  45% {
+    transform: translateX(4px);
+  }
+  70% {
+    transform: translateX(-2px);
+  }
+  88% {
+    transform: translateX(2px);
+  }
+}
+
+.ui-nudge {
+  animation: ui-nudge 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Drop redundant home-indicator safe-area padding inside chat while soft keyboard is open. */

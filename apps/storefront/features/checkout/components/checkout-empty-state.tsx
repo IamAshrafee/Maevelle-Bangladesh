@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { Breadcrumb } from '@/components/ui/breadcrumb';
+import { EmptyState } from '@/components/ui/state-panel';
 import {
   ArrowRightIcon,
   ShieldCheckIcon,
@@ -21,55 +22,45 @@ export function CheckoutEmptyState() {
         ]}
       />
 
-      <section
-        aria-labelledby="empty-checkout-heading"
-        className="mx-auto max-w-2xl rounded-3xl border border-border-subtle bg-surface-container-low/80 p-6 text-center sm:p-10 md:p-12"
-      >
-        <div className="mx-auto flex size-16 items-center justify-center rounded-full bg-surface-container-lowest text-primary shadow-raised sm:size-20">
-          <ShoppingBagIcon size={30} />
-        </div>
-
-        <h1
-          id="empty-checkout-heading"
-          className="mt-6 font-serif text-[1.75rem] leading-[1.15] font-semibold tracking-[-0.02em] text-on-surface sm:text-[2.25rem]"
-        >
-          Your checkout is empty
-        </h1>
-
-        <p className="mx-auto mt-3 max-w-md text-body-md leading-relaxed text-on-surface-variant">
-          You don&apos;t have an active checkout session right now. Add items to your shopping bag
-          or select &ldquo;Buy Now&rdquo; on any piece to begin your order.
-        </p>
-
-        <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row sm:gap-3.5">
-          <Link
-            href="/categories"
-            className="inline-flex min-h-11 w-full select-none items-center justify-center gap-2 rounded-full bg-primary px-6 text-label-md font-semibold text-white press-cta hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:w-auto"
-          >
-            <span>Explore collections</span>
-            <ArrowRightIcon size={16} />
-          </Link>
-          <Link
-            href="/cart"
-            className="inline-flex min-h-11 w-full select-none items-center justify-center gap-2 rounded-full bg-surface-container-lowest px-6 text-label-md font-semibold text-on-surface press-cta hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:w-auto"
-          >
-            <ShoppingBagIcon size={16} />
-            <span>View shopping bag</span>
-          </Link>
-        </div>
-
-        <div className="mt-8 border-t border-border-subtle pt-6">
-          <p className="text-body-sm text-on-surface-variant">
-            Looking for a previous order?{' '}
+      <EmptyState
+        action={
+          <>
             <Link
-              href="/account"
-              className="font-semibold text-primary underline underline-offset-4 hover:text-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              href="/categories"
+              className="inline-flex min-h-11 w-full select-none items-center justify-center gap-2 rounded-full bg-primary px-6 text-label-md font-semibold text-white press-cta hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:w-auto"
             >
-              Check your account orders
+              <span>Explore collections</span>
+              <ArrowRightIcon size={16} />
             </Link>
-          </p>
-        </div>
-      </section>
+            <Link
+              href="/cart"
+              className="inline-flex min-h-11 w-full select-none items-center justify-center gap-2 rounded-full bg-surface-container-lowest px-6 text-label-md font-semibold text-on-surface press-cta hover:bg-surface-container hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:w-auto"
+            >
+              <ShoppingBagIcon size={16} />
+              <span>View shopping bag</span>
+            </Link>
+          </>
+        }
+        className="mx-auto max-w-2xl"
+        description={
+          <>
+            You don&apos;t have an active checkout session right now. Add items to your shopping bag
+            or select &ldquo;Buy Now&rdquo; on any piece to begin your order.{' '}
+            <span className="mt-3 block">
+              Looking for a previous order?{' '}
+              <Link
+                href="/account"
+                className="font-semibold text-primary underline underline-offset-4 hover:text-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              >
+                Check your account orders
+              </Link>
+            </span>
+          </>
+        }
+        icon={<ShoppingBagIcon size={26} />}
+        title="Your checkout is empty"
+        tone="neutral"
+      />
 
       {/* Trust & Reassurance Pillars */}
       <section

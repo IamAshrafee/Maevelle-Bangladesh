@@ -116,7 +116,7 @@ function resolveBadgeStyle(badge: string, badgeType?: ProductCardBadgeType) {
     return 'bg-secondary-fixed text-on-secondary-fixed';
   }
   if (badgeType === 'secondary') {
-    return 'bg-surface-container-low/95 backdrop-blur-md text-secondary';
+    return 'bg-surface-container-low/95 text-secondary';
   }
   if (badgeType === 'sale') {
     return 'bg-primary text-on-primary';
@@ -135,14 +135,14 @@ function resolveBadgeStyle(badge: string, badgeType?: ProductCardBadgeType) {
     return 'bg-secondary-fixed text-on-secondary-fixed';
   }
   if (lower.includes('new') || lower.includes('arrival')) {
-    return 'bg-surface-container-low/95 backdrop-blur-md text-secondary';
+    return 'bg-surface-container-low/95 text-secondary';
   }
   if (lower.startsWith('-') || lower.includes('% off')) {
     return 'bg-primary text-on-primary';
   }
 
   // Default Editorial Atelier badge (Editor's Pick, Best Seller, Curated, etc.)
-  return 'bg-surface-container-low/95 backdrop-blur-md text-primary';
+  return 'bg-surface-container-low/95 text-primary';
 }
 
 export function ProductCard({
@@ -440,7 +440,7 @@ export function ProductCard({
         {!isSoldOut && activeDeliveryPill ? (
           <div
             className={cx(
-              'absolute bottom-2 left-2 right-2 z-10 flex items-center gap-1 rounded-full bg-surface-container-lowest/92 px-2.5 py-1 backdrop-blur-sm shadow-2xs',
+              'absolute bottom-2 left-2 right-2 z-10 flex items-center gap-1 rounded-full bg-surface-container-lowest/94 px-2.5 py-1 shadow-2xs',
               onAddToCart && 'transition-opacity duration-150 group-hover:opacity-0',
             )}
           >
@@ -452,7 +452,7 @@ export function ProductCard({
         ) : !isSoldOut && rating ? (
           <div
             className={cx(
-              'absolute bottom-2 left-2 z-10 flex items-center gap-1 rounded-full bg-surface-container-lowest/92 px-2.5 py-0.5 backdrop-blur-sm shadow-2xs',
+              'absolute bottom-2 left-2 z-10 flex items-center gap-1 rounded-full bg-surface-container-lowest/94 px-2.5 py-0.5 shadow-2xs',
               onAddToCart && 'transition-opacity duration-150 group-hover:opacity-0',
             )}
           >
@@ -465,7 +465,7 @@ export function ProductCard({
 
         {/* Sold-Out Atelier Scrim & Notify Action */}
         {isSoldOut ? (
-          <div className="pointer-events-none absolute inset-0 z-5 bg-inverse-surface/35 backdrop-blur-[1px] flex flex-col items-center justify-center p-3 text-center">
+          <div className="pointer-events-none absolute inset-0 z-5 bg-inverse-surface/40 flex flex-col items-center justify-center p-3 text-center">
             <span className="rounded-full bg-on-surface/80 px-3 py-1 font-label-sm text-[11px] font-bold uppercase tracking-wider text-surface-container-lowest shadow-xs">
               {soldOutLabel}
             </span>

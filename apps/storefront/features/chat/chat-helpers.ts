@@ -1,24 +1,12 @@
-const BANGLA_DIGITS: Readonly<Record<string, string>> = {
-  '০': '0',
-  '১': '1',
-  '২': '2',
-  '৩': '3',
-  '৪': '4',
-  '৫': '5',
-  '৬': '6',
-  '৭': '7',
-  '৮': '8',
-  '৯': '9',
-};
+import { normalizeDigitsToAscii } from '@/lib/forms/mobile-form-utils';
 
 const DRAFT_PREFIX = 'maevelle:chat-draft:v1:';
 const SOUND_KEY = 'maevelle:chat-sound:v1';
 
 /** Converts Bangla numerals and strips common formatting so phones validate cleanly. */
 export function normalizeBanglaPhone(input: string): string {
-  const ascii = input
+  const ascii = normalizeDigitsToAscii(input)
     .trim()
-    .replace(/[০-৯]/g, (digit) => BANGLA_DIGITS[digit] ?? digit)
     .replace(/[\s\-()]/g, '');
   if (ascii.startsWith('00')) return `+${ascii.slice(2)}`;
   return ascii;
@@ -44,7 +32,7 @@ function passesLuhn(digits: string): boolean {
  * Deliberately avoids blocking valid order numbers or phone numbers.
  */
 export function detectSensitiveChatText(raw: string): string | null {
-  const normalized = raw.replace(/[০-৯]/g, (digit) => BANGLA_DIGITS[digit] ?? digit);
+  const normalized = normalizeDigitsToAscii(raw);
   if (!normalized.trim()) return null;
 
   const cardCandidates = normalized.match(/(?:\d[ -]?){13,19}/g) ?? [];

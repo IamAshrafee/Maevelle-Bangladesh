@@ -8,16 +8,12 @@ import {
 } from '@maevelle/contracts';
 import {
   LayoutGroup,
-  MotionChevron,
-  MotionCollapse,
   MotionIndicator,
 } from '@/components/motion/storefront-motion';
-import { Button } from '@/components/ui/button';
+import { Disclosure } from '@/components/ui/accordion';
+import { CopyButton } from '@/components/ui/copy-button';
 import { Notice } from '@/components/ui/notice';
 import { Money } from '@/components/commerce/price';
-import { CheckIcon, ChevronDownIcon, CopyIcon } from '@/components/ui/icons';
-import { showStorefrontToast } from '@/components/ui/storefront-toast';
-import { copyTextToClipboard } from '@/lib/browser/clipboard';
 import {
   accountTypeLabel,
   formatCleanBdtCopyValue,
@@ -44,50 +40,23 @@ function CopyableField({
   copyLabel: string;
   copiedLabel: string;
 }) {
-  const [copied, setCopied] = useState(false);
-
-  async function handleCopy() {
-    const ok = await copyTextToClipboard(value);
-    if (ok) {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } else {
-      showStorefrontToast({
-        message: 'Could not copy automatically. Long-press the text to copy.',
-        icon: 'alert',
-        tone: 'danger',
-      });
-    }
-  }
-
   return (
-    <div className="flex items-center justify-between gap-2.5 rounded-xl border border-border-subtle bg-surface-container-lowest p-3">
+    <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-border-subtle bg-surface-container-lowest p-3">
       <div className="min-w-0">
         <span className="text-xs font-medium text-on-surface-variant">{label}</span>
         <div className="font-mono text-base font-semibold text-on-surface break-all" id={id}>
           {displayValue ?? value}
         </div>
       </div>
-      <Button
-        type="button"
-        variant="outline"
+      <CopyButton
+        className="min-h-10 shrink-0 px-4 text-xs font-semibold"
+        copiedLabel={copiedLabel}
+        label={copyLabel}
+        shape="pill"
         size="sm"
-        className="min-h-10 shrink-0 rounded-full px-4 text-xs font-semibold"
-        onClick={() => void handleCopy()}
-        aria-describedby={id}
-      >
-        {copied ? (
-          <>
-            <CheckIcon className="mr-1 text-success" size={14} />
-            <span>{copiedLabel}</span>
-          </>
-        ) : (
-          <>
-            <CopyIcon className="mr-1 text-on-surface-variant" size={14} />
-            <span>{copyLabel}</span>
-          </>
-        )}
-      </Button>
+        value={value}
+        variant="outline"
+      />
     </div>
   );
 }
@@ -195,29 +164,14 @@ export function WalletInstructionsCard({
       </div>
 
       {/* App vs USSD step-by-step guide — collapsible on desktop so claim form stays above the fold */}
-      <div className="rounded-xl border border-border-subtle bg-surface-container-low/65">
-        <button
-          aria-controls={guidePanelId}
-          aria-expanded={guideOpen}
-          className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-left text-xs font-semibold text-on-surface transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus press-row"
-          onClick={() => setGuideOpen((current) => !current)}
-          type="button"
-        >
-          <span>
-            {isBn ? 'কীভাবে পেমেন্ট করবেন (ধাপগুলো দেখুন)' : 'How to pay (step-by-step guide)'}
-          </span>
-          <span className="inline-flex items-center gap-1 text-caption font-medium text-primary">
-            <span>{guideOpen ? (isBn ? 'লুকান' : 'Hide') : isBn ? 'দেখুন' : 'Show'}</span>
-            <MotionChevron open={guideOpen}>
-              <ChevronDownIcon size={14} />
-            </MotionChevron>
-          </span>
-        </button>
-        <MotionCollapse
-          id={guidePanelId}
-          innerClassName="space-y-3 border-t border-border-subtle px-3.5 pt-3 pb-3.5"
-          open={guideOpen}
-        >
+      <Disclosure
+        contentClassName="space-y-3"
+        id={guidePanelId}
+        onOpenChange={setGuideOpen}
+        open={guideOpen}
+        title={isBn ? 'কীভাবে পেমেন্ট করবেন (ধাপগুলো দেখুন)' : 'How to pay (step-by-step guide)'}
+        variant="subtle"
+      >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-caption text-on-surface-variant">
               {isBn ? 'মাধ্যম বেছে নিন:' : 'Choose method:'}
@@ -271,8 +225,7 @@ export function WalletInstructionsCard({
           </ol>
 
           <p className="text-caption leading-relaxed text-on-surface-variant">{guide.feeNote}</p>
-        </MotionCollapse>
-      </div>
+      </Disclosure>
 
       {deadline && (
         <p className="text-xs font-medium text-warning">

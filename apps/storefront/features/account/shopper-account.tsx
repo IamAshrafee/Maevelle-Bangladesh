@@ -2,13 +2,13 @@
 
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { LayoutGroup, m } from 'motion/react';
-import { MAEVELLE_INDICATOR_SPRING } from '@/components/motion/storefront-motion';
 import { Button } from '@/components/ui/button';
-import { cx } from '@/components/ui/classnames';
+import { EmailInput } from '@/components/ui/email-input';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Notice } from '@/components/ui/notice';
+import { PasswordInput } from '@/components/ui/password-input';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import { cartStore } from '@/features/cart/browser-runtime';
 import { wishlistStore } from '@/features/wishlist/wishlist-store';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
@@ -161,47 +161,20 @@ export function ShopperAccount({
   return (
     <main className="mx-auto min-h-[65svh] max-w-md px-4 py-10 sm:px-6 sm:py-16">
       <section className="rounded-3xl border border-border-subtle bg-surface-container-lowest p-6 sm:p-8">
-        {/* Segmented Sign in / Create account switcher with damped layoutId pill */}
+        {/* Segmented Sign in / Create account switcher */}
         {showPrimaryTabs && (
-          <LayoutGroup id="account-auth-tabs">
-            <div
-              role="tablist"
-              aria-label="Account access"
-              className="mb-6 grid grid-cols-2 rounded-full bg-surface-container-low p-1"
-            >
-              {(['sign-in', 'register'] as const).map((tab) => {
-                const selected = mode === tab;
-                return (
-                  <button
-                    key={tab}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    disabled={busy}
-                    onClick={() => changeMode(tab)}
-                    className={cx(
-                      'relative min-h-10 rounded-full text-body-sm font-semibold transition-colors duration-150 press-chip focus-visible:outline-2 focus-visible:outline-focus',
-                      selected
-                        ? 'text-on-surface'
-                        : 'text-on-surface-variant hover:text-on-surface',
-                    )}
-                  >
-                    {selected && (
-                      <m.span
-                        layoutId="account-auth-tab-pill"
-                        transition={MAEVELLE_INDICATOR_SPRING}
-                        className="absolute inset-0 rounded-full bg-surface-container-lowest shadow-xs"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span className="relative z-10">
-                      {tab === 'sign-in' ? 'Sign in' : 'Create account'}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </LayoutGroup>
+          <SegmentedControl
+            ariaLabel="Account access"
+            className="mb-6"
+            disabled={busy}
+            onChange={(tab) => changeMode(tab)}
+            options={[
+              { value: 'sign-in', label: 'Sign in' },
+              { value: 'register', label: 'Create account' },
+            ]}
+            size="md"
+            value={mode}
+          />
         )}
 
         <h1 className="font-serif text-headline-lg-mobile font-semibold text-on-surface sm:text-headline-lg">
@@ -245,48 +218,41 @@ export function ShopperAccount({
                 </Field>
               )}
               <Field id="shopper-account-email" label="Email address" required>
-                <Input
-                  autoCapitalize="none"
-                  autoComplete="email"
-                  autoCorrect="off"
+                <EmailInput
+                  clearable
                   enterKeyHint={mode === 'sign-in' || mode === 'register' ? 'next' : 'done'}
                   id="shopper-account-email"
-                  inputMode="email"
-                  spellCheck={false}
-                  type="email"
-                  required
-                  maxLength={254}
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  onBlur={() => {
-                    const trimmed = normalizeEmailInput(email);
-                    if (trimmed !== email) setEmail(trimmed);
-                  }}
                   onKeyDown={(event) => {
                     if (mode === 'sign-in' || mode === 'register') {
                       advanceFocusOnEnter(event, 'shopper-account-password');
                     }
                   }}
+                  onValueChange={(next) => setEmail(next)}
+                  required
+                  showValidState={mode !== 'sign-in'}
+                  sizeVariant="lg"
+                  value={email}
                 />
               </Field>
               {(mode === 'sign-in' || mode === 'register') && (
                 <Field
+                  description={mode === 'register' ? 'Minimum 12 characters.' : undefined}
                   id="shopper-account-password"
                   label="Password"
                   required
-                  description={mode === 'register' ? 'Minimum 12 characters.' : undefined}
                 >
-                  <Input
+                  <PasswordInput
                     autoComplete={mode === 'sign-in' ? 'current-password' : 'new-password'}
                     enterKeyHint="done"
                     id="shopper-account-password"
-                    type="password"
-                    showPasswordToggle
-                    required
-                    minLength={mode === 'register' ? 12 : undefined}
                     maxLength={128}
-                    value={password}
+                    minLength={mode === 'register' ? 12 : undefined}
                     onChange={(event) => setPassword(event.target.value)}
+                    required
+                    showRequirements={mode === 'register'}
+                    showStrength={mode === 'register'}
+                    sizeVariant="lg"
+                    value={password}
                   />
                 </Field>
               )}
