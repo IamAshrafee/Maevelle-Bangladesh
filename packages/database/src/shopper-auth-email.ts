@@ -119,7 +119,7 @@ export function renderShopperAuthEmail(
     const body = emailStack([
       emailEyebrow(definition.eyebrow),
       emailHeading(template.heading),
-      emailParagraph(template.message, { tone: 'muted' }),
+      emailParagraph(template.message, { tone: 'muted', marginBottomPx: 24 }),
       emailCallout({
         tone: 'warning',
         title: 'Did you make this change?',
@@ -127,7 +127,7 @@ export function renderShopperAuthEmail(
       }),
       safeStorefront
         ? emailStack([
-            emailSpacer(22),
+            emailSpacer(28),
             emailButton({
               label: template.cta || 'View account',
               href: `${safeStorefront.replace(/\/+$/, '')}/account`,
@@ -136,7 +136,7 @@ export function renderShopperAuthEmail(
           ])
         : safeSupport
           ? emailStack([
-              emailSpacer(22),
+              emailSpacer(28),
               emailButton({
                 label: 'Contact support',
                 href: `mailto:${safeSupport}`,
@@ -187,24 +187,20 @@ export function renderShopperAuthEmail(
   const body = emailStack([
     emailEyebrow(definition.eyebrow),
     emailHeading(template.heading),
-    emailParagraph(template.message, { tone: 'muted', marginBottomPx: 22 }),
+    emailParagraph(template.message, { tone: 'muted', marginBottomPx: 28 }),
     safeActionUrl
       ? emailStack([
           emailButton({ label: template.cta, href: safeActionUrl, variant: 'primary' }),
-          emailSpacer(20),
+          emailSpacer(28),
           emailFallbackUrl(safeActionUrl),
         ])
       : emailCallout({
-          tone: 'info',
+          tone: 'neutral',
           title: template.cta,
-          body: `${template.cta} (secure link omitted from stored history)`,
+          body: 'Secure link omitted from stored delivery history.',
         }),
     emailSpacer(20),
-    emailCallout({
-      tone: 'neutral',
-      title: 'Security reminder',
-      body: expiryText,
-    }),
+    emailParagraph(expiryText, { tone: 'subtle', size: 'sm', marginBottomPx: 0 }),
   ]);
 
   const text = renderEmailText({

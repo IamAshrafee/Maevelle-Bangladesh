@@ -2,7 +2,6 @@ import {
   emailAddressCard,
   emailButtonRow,
   emailCallout,
-  emailDivider,
   emailEyebrow,
   emailHeading,
   emailMetaGrid,
@@ -284,21 +283,18 @@ export function renderTransactionalEmail(
   const formattedOrderDate = model.orderDate
     ? formatEmailDateTime(model.orderDate, { style: 'datetime' })
     : null;
-  const effectivePaymentBadge =
+  const effectivePaymentStatusText =
     templateKey === 'payment-confirmed'
-      ? { label: 'Paid', tone: 'success' as const }
+      ? 'Paid'
       : templateKey === 'refund-completed'
-        ? { label: 'Refunded', tone: 'info' as const }
-        : model.paymentStatusLabel?.trim()
-          ? { label: model.paymentStatusLabel.trim(), tone: 'neutral' as const }
-          : undefined;
+        ? 'Refunded'
+        : model.paymentStatusLabel?.trim() || null;
 
   const metaEntries: EmailMetaEntry[] = [
     {
       label: 'Order number',
       value: model.orderNumber,
       monospace: true,
-      badge: { label: stage.badgeLabel, tone: stage.badgeTone },
     },
     ...(formattedOrderDate
       ? [{ label: 'Placed on', value: formattedOrderDate }]
@@ -306,9 +302,11 @@ export function renderTransactionalEmail(
   ];
   if (paymentMethodLabel) {
     metaEntries.push({
-      label: 'Payment method',
-      value: paymentMethodLabel,
-      ...(effectivePaymentBadge && !formattedOrderDate ? { badge: effectivePaymentBadge } : {}),
+      label: 'Payment',
+      value:
+        effectivePaymentStatusText && !formattedOrderDate
+          ? `${paymentMethodLabel} · ${effectivePaymentStatusText}`
+          : paymentMethodLabel,
     });
   }
   if (model.courierName?.trim() || model.trackingNumber?.trim()) {
@@ -346,7 +344,7 @@ export function renderTransactionalEmail(
     emailEyebrow(stage.eyebrow),
     emailHeading(template.heading),
     emailParagraph(`Hello ${customerName},`, { marginBottomPx: 10 }),
-    emailParagraph(template.message, { tone: 'muted', marginBottomPx: 20 }),
+    emailParagraph(template.message, { tone: 'muted', marginBottomPx: 28 }),
     stageCallout
       ? emailStack([
           emailCallout({
@@ -354,22 +352,22 @@ export function renderTransactionalEmail(
             title: stageCallout.title,
             body: stageCallout.body,
           }),
-          emailSpacer(20),
+          emailSpacer(28),
         ])
       : null,
     emailMetaGrid(metaEntries),
     items.length > 0
       ? emailStack([
-          emailDivider({ marginY: 22 }),
+          emailSpacer(28),
           emailOrderItems(items, {
-            sectionTitle: items.length === 1 ? 'Item in your order' : 'Items in your order',
+            sectionTitle: items.length === 1 ? 'Your piece' : 'Your pieces',
             currencyCode: model.currencyCode,
           }),
         ])
-      : emailSpacer(18),
+      : emailSpacer(20),
     hasFinancialBreakdown || items.length > 0
       ? emailStack([
-          emailSpacer(items.length > 0 ? 12 : 0),
+          emailSpacer(items.length > 0 ? 8 : 0),
           emailTotalsTable({
             currencyCode: model.currencyCode,
             ...(model.subtotalAmount != null ? { subtotal: model.subtotalAmount } : {}),
@@ -378,13 +376,13 @@ export function renderTransactionalEmail(
             ...(model.taxAmount != null ? { tax: model.taxAmount } : {}),
             total: model.totalAmount,
             ...(paymentMethodLabel ? { paymentMethod: paymentMethodLabel } : {}),
-            ...(effectivePaymentBadge ? { paymentStatusBadge: effectivePaymentBadge } : {}),
+            ...(effectivePaymentStatusText ? { paymentStatusText: effectivePaymentStatusText } : {}),
           }),
         ])
       : null,
     model.deliveryAddress?.trim()
       ? emailStack([
-          emailSpacer(20),
+          emailSpacer(28),
           emailAddressCard({
             title: 'Delivery address',
             ...(model.deliveryRecipientName?.trim()
@@ -395,7 +393,7 @@ export function renderTransactionalEmail(
           }),
         ])
       : null,
-    emailButtonRow(ctaButtons, { marginY: 26 }),
+    emailButtonRow(ctaButtons, { marginY: 32 }),
   ]);
 
   const textTotalsLines: PlainTextTotalLine[] = [];

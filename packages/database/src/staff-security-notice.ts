@@ -50,14 +50,14 @@ export function renderStaffSecurityNotice(
   const body = emailStack([
     emailEyebrow('Security alert'),
     emailHeading(template.heading),
-    emailParagraph(template.message, { tone: 'muted', marginBottomPx: 18 }),
+    emailParagraph(template.message, { tone: 'muted', marginBottomPx: 24 }),
     emailCallout({
       tone: 'info',
       title: eventSubject,
       body: eventBody,
     }),
-    metaEntries.length > 0 ? emailStack([emailSpacer(16), emailMetaGrid(metaEntries)]) : null,
-    emailSpacer(18),
+    metaEntries.length > 0 ? emailStack([emailSpacer(24), emailMetaGrid(metaEntries)]) : null,
+    emailSpacer(24),
     emailCallout({
       tone: 'warning',
       title: 'Unexpected activity?',

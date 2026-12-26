@@ -41,19 +41,19 @@ export function renderReviewInvitationEmail(
   const body = emailStack([
     emailEyebrow('Share your thoughts'),
     emailHeading(template.heading),
-    emailParagraph(template.message, { tone: 'muted', marginBottomPx: 22 }),
+    emailParagraph(template.message, { tone: 'muted', marginBottomPx: 28 }),
     safeLink
       ? emailStack([
           emailButton({ label: template.cta, href: safeLink, variant: 'primary' }),
-          emailSpacer(20),
+          emailSpacer(28),
           emailFallbackUrl(safeLink),
         ])
       : emailCallout({
-          tone: 'info',
+          tone: 'neutral',
           title: template.cta,
           body: 'Secure review link omitted from stored delivery history.',
         }),
-    emailSpacer(18),
+    emailSpacer(20),
     emailParagraph(ignoreNote, { tone: 'subtle', size: 'sm', marginBottomPx: 0 }),
   ]);
 

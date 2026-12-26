@@ -71,13 +71,13 @@ export function renderStaffVerificationEmail(
   const body = emailStack([
     emailEyebrow('Admin verification'),
     emailHeading(template.heading),
-    emailParagraph(template.message, { tone: 'muted', marginBottomPx: 20 }),
+    emailParagraph(template.message, { tone: 'muted', marginBottomPx: 28 }),
     emailCodeSpotlight({
       label: 'Verification code',
       code: displayCode,
       expiresNote: hasRealToken ? expiresNote : 'Code redacted in stored delivery history.',
     }),
-    emailSpacer(20),
+    emailSpacer(26),
     emailCallout({
       tone: 'warning',
       title: 'Keep this code private',

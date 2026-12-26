@@ -2,9 +2,10 @@
  * Canonical Maevelle Email Document Shell.
  *
  * Guarantees every transactional, auth, security, review, and invitation email
- * shares one unmistakable luxury aesthetic and survives Apple Mail, Gmail
- * (Web/iOS/Android), Outlook (Classic Word, New WebView2, Outlook.com), and
- * Yahoo Mail — plus sandboxed `srcDoc` previewing inside the Admin Portal.
+ * shares one serene luxury-editorial aesthetic grounded in `apps/storefront`
+ * and survives Apple Mail, Gmail (Web/iOS/Android), Outlook (Classic Word,
+ * New WebView2, Outlook.com), and Yahoo Mail — plus sandboxed `srcDoc`
+ * previewing inside the Admin Portal.
  */
 
 import {
@@ -35,6 +36,22 @@ const dark = EMAIL_DARK_COLORS;
  */
 const PREHEADER_PADDING = '&#847;&zwnj;&nbsp;&#8199;&shy;'.repeat(16);
 
+/**
+ * Progressive Google Fonts stylesheet matching Maevelle's storefront pairing
+ * (`Playfair Display` 400/500/600 + `Plus Jakarta Sans` 400/500/600).
+ * Wrapped in `<!--[if !mso]><!-->` so Classic Outlook never fetches webfonts
+ * or falls back to Times New Roman.
+ */
+const PROGRESSIVE_WEBFONT_LINK =
+  '<!--[if !mso]><!--><link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet"><!--<![endif]-->';
+
+/**
+ * Classic Outlook (Windows Word engine) explicit fallback lock so serif
+ * headings render in Georgia and body copy renders in Arial.
+ */
+const MSO_FONT_FALLBACK_STYLE =
+  "<!--[if mso]><style>body,table,td,p,a,span,h1,h2{font-family:Arial,sans-serif!important;}.mv-serif,.mv-wordmark{font-family:Georgia,'Times New Roman',serif!important;}</style><![endif]-->";
+
 export interface EmailLogoOptions {
   readonly src: string;
   readonly darkSrc?: string;
@@ -63,9 +80,15 @@ export interface EmailDocumentOptions {
   readonly dir?: 'ltr' | 'rtl';
   /** Brand wordmark text. Defaults to `'Maevelle'`. */
   readonly brandName?: string;
+  /** Optional subtitle below the wordmark (defaults to `'Bangladesh'` for Maevelle). */
+  readonly brandSubtitle?: string | null;
   /** Optional future raster logo; typographic wordmark remains the safe default. */
   readonly logo?: EmailLogoOptions;
-  /** Optional category eyebrow displayed beside/below the header wordmark. */
+  /**
+   * Optional category tag kept for backwards compatibility with callers.
+   * The editorial header stays intentionally quiet and centered, letting the
+   * body eyebrow carry the message category without duplicating labels.
+   */
   readonly headerTag?: string;
   /** Optional non-production banner label (e.g. `'DEVELOPMENT'`, `'TEST'`). */
   readonly environmentLabel?: string;
@@ -98,7 +121,7 @@ function buildDarkModeRules(prefix: string, scopeBackgrounds: boolean): string {
     .map((tone) => {
       const t = dark.tones[tone];
       return scopeBackgrounds
-        ? `${prefix}.mv-t-${tone}-bg{background-color:${t.bg}!important;border-color:${t.border}!important;}${prefix}.mv-t-${tone}-fg{color:${t.fg}!important;}`
+        ? `${prefix}.mv-t-${tone}-bg{background-color:${t.bg}!important;border-color:${t.border}!important;}${prefix}.mv-t-${tone}-fg{color:${t.fg}!important;}${prefix}.mv-t-${tone}-accent{border-left-color:${t.accent}!important;}`
         : `${prefix}.mv-t-${tone}-fg{color:${t.fg}!important;}`;
     })
     .join('');
@@ -108,7 +131,7 @@ function buildDarkModeRules(prefix: string, scopeBackgrounds: boolean): string {
     : '';
 
   const textRules = scopeBackgrounds
-    ? `${prefix}.mv-ink{color:${dark.ink}!important;}${prefix}.mv-muted{color:${dark.inkMuted}!important;}${prefix}.mv-subtle{color:${dark.inkSubtle}!important;}${prefix}.mv-link{color:${dark.primaryLink}!important;}${prefix}.mv-border{border-color:${dark.border}!important;}${prefix}.mv-border-subtle{border-color:${dark.borderSubtle}!important;}${prefix}.mv-logo-light{display:none!important;}${prefix}.mv-logo-dark{display:block!important;}`
+    ? `${prefix}.mv-ink{color:${dark.ink}!important;}${prefix}.mv-muted{color:${dark.inkMuted}!important;}${prefix}.mv-subtle{color:${dark.inkSubtle}!important;}${prefix}.mv-link{color:${dark.primaryLink}!important;}${prefix}.mv-border{border-color:${dark.border}!important;}${prefix}.mv-border-subtle{border-color:${dark.borderSubtle}!important;}${prefix}.mv-quote{border-left-color:${dark.primaryLink}!important;}${prefix}.mv-logo-light{display:none!important;}${prefix}.mv-logo-dark{display:block!important;}`
     : `${prefix}.mv-ink{color:${dark.ink}!important;}${prefix}.mv-muted{color:${dark.inkMuted}!important;}${prefix}.mv-subtle{color:${dark.inkSubtle}!important;}${prefix}.mv-link{color:${dark.primaryLink}!important;}`;
 
   return `${bgRules}${textRules}${toneRules}`;
@@ -133,10 +156,13 @@ function buildEmbeddedStyles(): string {
     '.mv-container{width:100%!important;max-width:100%!important;border-radius:0!important;border-left:0!important;border-right:0!important;}',
     `.mv-px{padding-left:${EMAIL_LAYOUT.cardPaddingMobile}px!important;padding-right:${EMAIL_LAYOUT.cardPaddingMobile}px!important;}`,
     '.mv-outer-pad{padding:0!important;}',
-    '.mv-heading-lg{font-size:24px!important;line-height:30px!important;}',
+    '.mv-header-pad{padding-top:28px!important;padding-bottom:22px!important;}',
+    '.mv-body-pad{padding-top:32px!important;padding-bottom:36px!important;}',
+    '.mv-heading-lg{font-size:24px!important;line-height:31px!important;}',
     '.mv-btn-full{width:100%!important;display:block!important;box-sizing:border-box!important;}',
     '.mv-btn-cell{display:block!important;width:100%!important;padding-left:0!important;}',
     '.mv-stack-col{display:block!important;width:100%!important;padding-left:0!important;padding-right:0!important;text-align:left!important;}',
+    '.mv-code-digits{font-size:26px!important;line-height:34px!important;letter-spacing:0.22em!important;padding-left:0.22em!important;}',
     '}',
     `@media (prefers-color-scheme:dark){${mediaDark}}`,
     ogsbDark,
@@ -145,12 +171,21 @@ function buildEmbeddedStyles(): string {
 }
 
 function renderHeader(options: EmailDocumentOptions): string {
-  const brand = escapeHtml(stripUnsafeControlChars(options.brandName ?? EMAIL_LAYOUT.brandName));
-  const tagHtml = options.headerTag?.trim()
-    ? `<td align="right" valign="middle" style="padding-left:12px;"><span class="mv-subtle" style="font-family:${EMAIL_FONTS.sans};font-size:10px;line-height:14px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:${light.inkSubtle};white-space:nowrap;">${escapeHtml(stripUnsafeControlChars(options.headerTag))}</span></td>`
+  const rawBrand = options.brandName ?? EMAIL_LAYOUT.brandName;
+  const brand = escapeHtml(stripUnsafeControlChars(rawBrand));
+  const resolvedSubtitle =
+    options.brandSubtitle === null
+      ? ''
+      : options.brandSubtitle?.trim() ||
+        (!options.brandName || rawBrand === EMAIL_LAYOUT.brandName
+          ? EMAIL_LAYOUT.brandSubtitle
+          : '');
+
+  const subtitleHtml = resolvedSubtitle
+    ? `<div class="mv-subtle" style="margin:5px 0 0 0;font-family:${EMAIL_FONTS.sansCompact};font-size:9px;line-height:12px;font-weight:500;letter-spacing:0.32em;text-transform:uppercase;color:${light.inkSubtle};">${escapeHtml(stripUnsafeControlChars(resolvedSubtitle))}</div>`
     : '';
 
-  let brandMarkHtml = `<span class="mv-link" style="font-family:${EMAIL_FONTS.serif};font-size:24px;line-height:28px;font-weight:600;letter-spacing:-0.02em;color:${light.primaryLink};">${brand}</span>`;
+  let brandMarkHtml = `<div class="mv-link mv-wordmark" style="font-family:${EMAIL_FONTS.serif};font-size:26px;line-height:30px;font-weight:500;letter-spacing:-0.01em;color:${light.primaryLink};">${brand}</div>${subtitleHtml}`;
 
   if (options.logo) {
     const lightSrc = sanitizeEmailImageUrl(options.logo.src);
@@ -160,12 +195,12 @@ function renderHeader(options: EmailDocumentOptions): string {
       const h = Math.max(16, Math.min(120, Math.round(options.logo.height)));
       const alt = escapeHtml(stripUnsafeControlChars(options.logo.alt));
       brandMarkHtml = darkSrc
-        ? `<img src="${escapeHtml(lightSrc)}" alt="${alt}" width="${w}" height="${h}" class="mv-logo-light" style="display:block;width:${w}px;height:${h}px;border:0;font-family:${EMAIL_FONTS.serif};font-size:22px;font-weight:600;color:${light.primaryLink};" /><img src="${escapeHtml(darkSrc)}" alt="${alt}" width="${w}" height="${h}" class="mv-logo-dark" style="display:none;max-height:0;overflow:hidden;width:${w}px;height:${h}px;border:0;" />`
-        : `<img src="${escapeHtml(lightSrc)}" alt="${alt}" width="${w}" height="${h}" style="display:block;width:${w}px;height:${h}px;border:0;font-family:${EMAIL_FONTS.serif};font-size:22px;font-weight:600;color:${light.primaryLink};" />`;
+        ? `<img src="${escapeHtml(lightSrc)}" alt="${alt}" width="${w}" height="${h}" class="mv-logo-light" style="display:block;margin:0 auto;width:${w}px;height:${h}px;border:0;font-family:${EMAIL_FONTS.serif};font-size:22px;font-weight:500;color:${light.primaryLink};" /><img src="${escapeHtml(darkSrc)}" alt="${alt}" width="${w}" height="${h}" class="mv-logo-dark" style="display:none;max-height:0;overflow:hidden;margin:0 auto;width:${w}px;height:${h}px;border:0;" />`
+        : `<img src="${escapeHtml(lightSrc)}" alt="${alt}" width="${w}" height="${h}" style="display:block;margin:0 auto;width:${w}px;height:${h}px;border:0;font-family:${EMAIL_FONTS.serif};font-size:22px;font-weight:500;color:${light.primaryLink};" />`;
     }
   }
 
-  return `<tr><td class="mv-px mv-border-subtle" style="padding-top:28px;padding-right:${EMAIL_LAYOUT.cardPaddingDesktop}px;padding-bottom:22px;padding-left:${EMAIL_LAYOUT.cardPaddingDesktop}px;border-bottom:1px solid ${light.borderSubtle};"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td align="left" valign="middle">${brandMarkHtml}</td>${tagHtml}</tr></table></td></tr>`;
+  return `<tr><td align="center" class="mv-px mv-header-pad mv-border-subtle" style="padding-top:34px;padding-right:${EMAIL_LAYOUT.cardPaddingDesktop}px;padding-bottom:26px;padding-left:${EMAIL_LAYOUT.cardPaddingDesktop}px;border-bottom:1px solid ${light.borderSubtle};text-align:center;">${brandMarkHtml}</td></tr>`;
 }
 
 function renderFooter(options: EmailDocumentOptions): string {
@@ -180,30 +215,30 @@ function renderFooter(options: EmailDocumentOptions): string {
   const safeUnsub = sanitizeEmailUrl(options.unsubscribeUrl);
 
   const noteHtml = options.footerNote?.trim()
-    ? `<p class="mv-muted" style="margin:0 0 12px 0;font-family:${EMAIL_FONTS.sans};font-size:12px;line-height:19px;color:${light.inkMuted};">${escapeHtml(stripUnsafeControlChars(options.footerNote))}</p>`
+    ? `<p class="mv-muted" style="margin:0 0 10px 0;font-family:${EMAIL_FONTS.sansCompact};font-size:12px;line-height:19px;color:${light.inkMuted};">${escapeHtml(stripUnsafeControlChars(options.footerNote))}</p>`
     : '';
 
   const supportHtml = safeSupport
-    ? `<p class="mv-muted" style="margin:0 0 12px 0;font-family:${EMAIL_FONTS.sans};font-size:12px;line-height:19px;color:${light.inkMuted};">Questions? Reach us at <a href="mailto:${escapeHtml(safeSupport)}" class="mv-link" style="color:${light.primaryLink};text-decoration:underline;">${escapeHtml(safeSupport)}</a>.</p>`
+    ? `<p class="mv-muted" style="margin:0 0 14px 0;font-family:${EMAIL_FONTS.sansCompact};font-size:12px;line-height:19px;color:${light.inkMuted};">Assistance &middot; <a href="mailto:${escapeHtml(safeSupport)}" class="mv-link" style="color:${light.primaryLink};text-decoration:underline;">${escapeHtml(safeSupport)}</a></p>`
     : '';
 
   const linkItems: string[] = [];
   if (safeStorefront) {
     linkItems.push(
-      `<a href="${escapeHtml(safeStorefront)}" class="mv-muted" style="color:${light.inkMuted};text-decoration:underline;">Visit ${brand}</a>`,
+      `<a href="${escapeHtml(safeStorefront)}" class="mv-muted" style="color:${light.inkMuted};text-decoration:none;">Visit ${brand}</a>`,
     );
   }
   for (const link of options.footerLinks ?? []) {
     const safeHref = sanitizeEmailUrl(link.href);
     if (safeHref) {
       linkItems.push(
-        `<a href="${escapeHtml(safeHref)}" class="mv-muted" style="color:${light.inkMuted};text-decoration:underline;">${escapeHtml(stripUnsafeControlChars(link.label))}</a>`,
+        `<a href="${escapeHtml(safeHref)}" class="mv-muted" style="color:${light.inkMuted};text-decoration:none;">${escapeHtml(stripUnsafeControlChars(link.label))}</a>`,
       );
     }
   }
   if (safePrefs) {
     linkItems.push(
-      `<a href="${escapeHtml(safePrefs)}" class="mv-muted" style="color:${light.inkMuted};text-decoration:underline;">Notification preferences</a>`,
+      `<a href="${escapeHtml(safePrefs)}" class="mv-muted" style="color:${light.inkMuted};text-decoration:none;">Preferences</a>`,
     );
   }
   if (safeUnsub) {
@@ -214,10 +249,10 @@ function renderFooter(options: EmailDocumentOptions): string {
 
   const linksHtml =
     linkItems.length > 0
-      ? `<p class="mv-subtle" style="margin:0 0 12px 0;font-family:${EMAIL_FONTS.sans};font-size:12px;line-height:20px;color:${light.inkSubtle};">${linkItems.join(' &nbsp;&middot;&nbsp; ')}</p>`
+      ? `<p class="mv-subtle" style="margin:0 0 14px 0;font-family:${EMAIL_FONTS.sansCompact};font-size:11px;line-height:18px;letter-spacing:0.02em;color:${light.inkSubtle};">${linkItems.join(' &nbsp;&middot;&nbsp; ')}</p>`
       : '';
 
-  return `<tr><td class="mv-px mv-surface-muted mv-border-subtle" style="padding-top:24px;padding-right:${EMAIL_LAYOUT.cardPaddingDesktop}px;padding-bottom:28px;padding-left:${EMAIL_LAYOUT.cardPaddingDesktop}px;background-color:${light.surfaceMuted};border-top:1px solid ${light.borderSubtle};">${noteHtml}${supportHtml}${linksHtml}<p class="mv-muted" style="margin:0;font-family:${EMAIL_FONTS.sans};font-size:11px;line-height:16px;color:${light.inkMuted};">&copy; ${year} ${legalName}</p></td></tr>`;
+  return `<tr><td align="center" class="mv-px mv-surface-low mv-border-subtle" style="padding-top:28px;padding-right:${EMAIL_LAYOUT.cardPaddingDesktop}px;padding-bottom:32px;padding-left:${EMAIL_LAYOUT.cardPaddingDesktop}px;background-color:${light.surfaceLow};border-top:1px solid ${light.borderSubtle};text-align:center;">${noteHtml}${supportHtml}${linksHtml}<p class="mv-subtle" style="margin:0;font-family:${EMAIL_FONTS.sansCompact};font-size:11px;line-height:16px;letter-spacing:0.02em;color:${light.inkSubtle};">&copy; ${year} ${legalName}</p></td></tr>`;
 }
 
 /**
@@ -238,7 +273,7 @@ export function renderEmailDocument(options: EmailDocumentOptions): RenderedEmai
     : '';
 
   const envBannerHtml = options.environmentLabel?.trim()
-    ? `<tr><td class="mv-px mv-t-warning-bg" style="padding-top:10px;padding-right:${EMAIL_LAYOUT.cardPaddingDesktop}px;padding-bottom:10px;padding-left:${EMAIL_LAYOUT.cardPaddingDesktop}px;background-color:${light.tones.warning.bg};border-bottom:1px solid ${light.tones.warning.border};text-align:center;"><span class="mv-t-warning-fg" style="font-family:${EMAIL_FONTS.sans};font-size:11px;line-height:16px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:${light.tones.warning.fg};">${escapeHtml(sanitizeEmailHeaderValue(options.environmentLabel))} EMAIL &middot; Intended for testing only</span></td></tr>`
+    ? `<tr><td class="mv-px mv-t-warning-bg mv-border-subtle" style="padding-top:9px;padding-right:${EMAIL_LAYOUT.cardPaddingDesktop}px;padding-bottom:9px;padding-left:${EMAIL_LAYOUT.cardPaddingDesktop}px;background-color:${light.tones.warning.bg};border-bottom:1px solid ${light.tones.warning.border};text-align:center;"><span class="mv-t-warning-fg" style="font-family:${EMAIL_FONTS.sansCompact};font-size:10px;line-height:14px;font-weight:600;letter-spacing:0.12em;text-transform:uppercase;color:${light.tones.warning.fg};">${escapeHtml(sanitizeEmailHeaderValue(options.environmentLabel))} EMAIL &middot; Intended for testing only</span></td></tr>`
     : '';
 
   const html = [
@@ -253,18 +288,20 @@ export function renderEmailDocument(options: EmailDocumentOptions): RenderedEmai
     `<meta name="color-scheme" content="light dark">`,
     `<meta name="supported-color-schemes" content="light dark">`,
     `<title>${safeTitle}</title>`,
+    PROGRESSIVE_WEBFONT_LINK,
     `<!--[if mso]><noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript><![endif]-->`,
     `<style>${buildEmbeddedStyles()}</style>`,
+    MSO_FONT_FALLBACK_STYLE,
     `</head>`,
     `<body id="mv-body" class="mv-canvas" style="margin:0;padding:0;width:100%;background-color:${light.canvas};color:${light.ink};font-family:${EMAIL_FONTS.sans};-webkit-font-smoothing:antialiased;">`,
     preheaderHtml,
     `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" class="mv-canvas" style="width:100%;background-color:${light.canvas};border-collapse:collapse;">`,
-    `<tr><td align="center" class="mv-outer-pad" style="padding-top:32px;padding-right:12px;padding-bottom:32px;padding-left:12px;">`,
+    `<tr><td align="center" class="mv-outer-pad" style="padding-top:36px;padding-right:16px;padding-bottom:36px;padding-left:16px;">`,
     `<!--[if mso]><table role="presentation" width="${EMAIL_LAYOUT.maxWidth}" cellspacing="0" cellpadding="0" border="0" align="center"><tr><td><![endif]-->`,
-    `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" class="mv-container mv-surface mv-border-subtle" style="width:100%;max-width:${EMAIL_LAYOUT.maxWidth}px;background-color:${light.surface};border:1px solid ${light.borderSubtle};border-radius:${EMAIL_RADII.lg};border-collapse:separate;overflow:hidden;">`,
+    `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" class="mv-container mv-surface mv-border-subtle" style="width:100%;max-width:${EMAIL_LAYOUT.maxWidth}px;background-color:${light.surface};border:1px solid ${light.borderSubtle};border-radius:${EMAIL_RADII.sm};border-collapse:separate;overflow:hidden;">`,
     envBannerHtml,
     renderHeader(options),
-    `<tr><td class="mv-px" style="padding-top:32px;padding-right:${EMAIL_LAYOUT.cardPaddingDesktop}px;padding-bottom:32px;padding-left:${EMAIL_LAYOUT.cardPaddingDesktop}px;font-family:${EMAIL_FONTS.sans};font-size:15px;line-height:24px;color:${light.ink};">${options.body.html}</td></tr>`,
+    `<tr><td class="mv-px mv-body-pad" style="padding-top:40px;padding-right:${EMAIL_LAYOUT.cardPaddingDesktop}px;padding-bottom:44px;padding-left:${EMAIL_LAYOUT.cardPaddingDesktop}px;font-family:${EMAIL_FONTS.sans};font-size:15px;line-height:25px;color:${light.ink};">${options.body.html}</td></tr>`,
     renderFooter(options),
     `</table>`,
     `<!--[if mso]></td></tr></table><![endif]-->`,

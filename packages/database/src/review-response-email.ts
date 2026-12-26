@@ -1,9 +1,9 @@
 import {
   emailButton,
-  emailCallout,
   emailEyebrow,
   emailHeading,
   emailParagraph,
+  emailQuote,
   emailSpacer,
   emailStack,
   renderEmailDocument,
@@ -41,17 +41,16 @@ export function renderReviewResponseEmail(
   const body = emailStack([
     emailEyebrow('Maevelle concierge'),
     emailHeading(template.heading),
-    emailParagraph(template.message, { tone: 'muted', marginBottomPx: responseSnippet ? 18 : 22 }),
+    emailParagraph(template.message, { tone: 'muted', marginBottomPx: responseSnippet ? 24 : 28 }),
     responseSnippet
       ? emailStack([
-          emailCallout({
-            tone: 'brand',
-            title: context?.productTitle?.trim()
+          emailQuote({
+            label: context?.productTitle?.trim()
               ? `Reply on ${context.productTitle.trim()}`
               : 'Our response',
             body: responseSnippet,
           }),
-          emailSpacer(22),
+          emailSpacer(28),
         ])
       : null,
     safeUrl

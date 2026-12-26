@@ -168,8 +168,14 @@ export const EMAIL_DARK_COLORS: EmailColorScheme = {
 
 /**
  * Metric-safe email font stacks matching Maevelle's storefront pairing:
- * editorial serif headings + clean humanist sans body + Bengali script
- * fallbacks for Bangladeshi names and delivery addresses.
+ * editorial serif headings (`Playfair Display`) + clean humanist sans body
+ * (`Plus Jakarta Sans`) + Bengali script fallbacks for Bangladeshi names and
+ * delivery addresses.
+ *
+ * Webfonts are loaded progressively inside `shell.ts` guarded with
+ * `<!--[if !mso]><!-->` so Apple Mail / iOS Mail / supporting clients render
+ * Maevelle's real typography while Classic Outlook safely uses Georgia / Arial
+ * without ever falling back to broken Times New Roman.
  *
  * Full fallback lists are declared on `<body>` and the document `<style>`.
  * Compact stacks are used on repeated inline elements (e.g. item rows) to
@@ -183,17 +189,18 @@ export const EMAIL_FONTS = {
 } as const;
 
 export const EMAIL_RADII = {
-  sm: '4px',
-  md: '8px',
-  lg: '12px',
+  sm: '2px',
+  md: '4px',
+  lg: '6px',
   pill: '9999px',
 } as const;
 
 export const EMAIL_LAYOUT = {
   brandName: 'Maevelle',
+  brandSubtitle: 'Bangladesh',
   companyLegalName: 'Maevelle Bangladesh Ltd.',
-  maxWidth: 600,
-  cardPaddingDesktop: 40,
+  maxWidth: 580,
+  cardPaddingDesktop: 48,
   cardPaddingMobile: 24,
   buttonMinHeight: 46,
 } as const;

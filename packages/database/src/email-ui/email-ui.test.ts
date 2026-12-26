@@ -16,6 +16,7 @@ import {
   emailMetaGrid,
   emailOrderItems,
   emailParagraph,
+  emailQuote,
   emailStack,
   emailStrong,
   emailTotalsTable,
@@ -222,6 +223,10 @@ describe('email-ui document shell, inbox compatibility & byte budgets', () => {
     expect(doc.html).toContain('TEST EMAIL');
     expect(doc.html).toContain('Maevelle Bangladesh Ltd.');
     expect(doc.html).toContain('mailto:support@maevelle.bd');
+    // Progressive webfont loading guarded for Classic Outlook safety.
+    expect(doc.html).toContain('<!--[if !mso]><!--><link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet"><!--<![endif]-->');
+    expect(doc.html).toContain(".mv-serif,.mv-wordmark{font-family:Georgia,'Times New Roman',serif!important;}");
+    expect(doc.html).toContain('mv-wordmark');
     // No scripts allowed for sandboxed Admin EmailPreviewFrame safety.
     expect(doc.html).not.toContain('<script');
   });
@@ -290,11 +295,19 @@ describe('email-ui document shell, inbox compatibility & byte budgets', () => {
   it('produces clean, scannable plain text parity output and handles optional fields', () => {
     const htmlWithFallback = emailStack([
       emailParagraph(emailInlineLink('Review policy', 'https://maevelle.bd/policies/returns')),
-      emailOrderItems([{ title: 'Silk Scarf', quantity: '1', amount: '950.00' }]),
+      emailOrderItems([
+        { title: 'Silk Scarf', quantity: '1', unitPrice: '950.00', amount: '950.00' },
+        { title: 'Velvet Bow', quantity: '2', unitPrice: '450.00', amount: '900.00' },
+      ]),
+      emailQuote({ label: 'Our response', body: 'Thank you <script>x</script>!' }),
       emailFallbackUrl('https://maevelle.bd/verify?token=abc'),
       emailCodeSpotlight({ code: '482913', expiresNote: 'Expires in 15 minutes.' }),
     ]);
     expect(htmlWithFallback.html).not.toContain('<img');
+    expect(htmlWithFallback.html).not.toContain('<script>');
+    expect(htmlWithFallback.html).toContain('mv-quote');
+    expect(htmlWithFallback.html).toContain('Qty 1</div>');
+    expect(htmlWithFallback.html).toContain('Qty 2 &times; ৳450');
     expect(htmlWithFallback.html).toContain('482913');
     expect(htmlWithFallback.html).toContain('https://maevelle.bd/verify?token=abc');
 

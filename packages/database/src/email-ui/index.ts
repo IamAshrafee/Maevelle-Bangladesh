@@ -62,8 +62,9 @@ export {
   emailOrderItems,
   emailTotalsTable,
   emailAddressCard,
-  emailCodeSpotlight,
   emailCallout,
+  emailCodeSpotlight,
+  emailQuote,
   emailStrong,
   emailInlineLink,
   type EmailHeadingOptions,
@@ -77,6 +78,7 @@ export {
   type EmailAddressCardOptions,
   type EmailCodeSpotlightOptions,
   type EmailCalloutOptions,
+  type EmailQuoteOptions,
 } from './primitives.js';
 
 export {

@@ -1,7 +1,6 @@
 import { sql } from 'kysely';
 import {
   emailButton,
-  emailCallout,
   emailEyebrow,
   emailFallbackUrl,
   emailHeading,
@@ -620,18 +619,17 @@ export function renderTeamInvitationEmail(input: TeamInvitationEmailInput) {
     emailEyebrow('Team invitation'),
     emailHeading(`Join ${orgName}`),
     emailParagraph(greeting, { marginBottomPx: 10 }),
-    emailParagraph(intro, { tone: 'muted', marginBottomPx: 20 }),
+    emailParagraph(intro, { tone: 'muted', marginBottomPx: 26 }),
     emailMetaGrid(metaEntries),
-    emailSpacer(22),
+    emailSpacer(28),
     emailButton({ label: 'Accept invitation', href: input.inviteUrl, variant: 'primary' }),
-    emailSpacer(20),
+    emailSpacer(28),
     emailFallbackUrl(input.inviteUrl),
-    emailSpacer(18),
-    emailCallout({
-      tone: 'neutral',
-      title: 'Did not expect this invitation?',
-      body: 'You can safely ignore this email. No account changes will be made unless you accept the invitation before it expires.',
-    }),
+    emailSpacer(20),
+    emailParagraph(
+      'Did not expect this invitation? You can safely ignore this email. No account changes will be made unless you accept before it expires.',
+      { tone: 'subtle', size: 'sm', marginBottomPx: 0 },
+    ),
   ]);
 
   const text = renderEmailText({
