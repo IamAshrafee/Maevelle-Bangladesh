@@ -46,6 +46,7 @@ import {
 } from './payments.js';
 import { createOrganization } from './platform.js';
 import { createPriceDefinition } from './pricing.js';
+import { linkRefundToReturn } from './returns.js';
 import { createLocation } from './warehouse.js';
 
 const database = createDatabase({
@@ -608,13 +609,29 @@ describe('payment facts, manual wallet verification, and refunds', () => {
       currencyCode: 'BDT',
       idempotencyKey: crypto.randomUUID(),
     });
-    await finance.postPaymentToFinancialAccount(database.db, {
+    const postingRequest = {
       organizationId: input.organizationId,
-      actorId: financeActor,
+      actorId: input.actorId,
       paymentId: payment.id,
       accountId: holding.id,
       idempotencyKey: crypto.randomUUID(),
-    });
+    };
+    const posting = await finance.postPaymentToFinancialAccount(database.db, postingRequest);
+    await expect(
+      finance.postPaymentToFinancialAccount(database.db, postingRequest),
+    ).resolves.toEqual(posting);
+    // Older postings committed their ledger entries with an unfinished idempotency record.
+    await sql`update platform.idempotency_records
+      set status = 'IN_PROGRESS', result_entity_id = null, result_entity_type = null,
+        safe_response = null, completed_at = null
+      where organization_id = ${input.organizationId} and operation_type = 'finance.payment.post'
+        and idempotency_key = ${postingRequest.idempotencyKey}`.execute(database.db);
+    await expect(
+      finance.postPaymentToFinancialAccount(database.db, postingRequest),
+    ).resolves.toEqual(posting);
+    await expect(
+      finance.postPaymentToFinancialAccount(database.db, { ...postingRequest, accountId: bank.id }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
     await expect(
       finance.createCodSettlement(database.db, {
         organizationId: input.organizationId,
@@ -775,6 +792,96 @@ describe('payment facts, manual wallet verification, and refunds', () => {
         courierDeductions: '50.0000',
         netAccountMovement: '1111.0000',
       },
+    });
+    const refund = await createRefund(database.db, {
+      organizationId: input.organizationId,
+      actorId: input.actorId,
+      paymentId: payment.id,
+      amount: '1111.0000',
+      reasonCode: 'CUSTOMER_REQUEST',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    expect(refund.requiresOriginalSourceEvidence).toBe(false);
+    await completeEvidencedRefund(database.db, {
+      organizationId: input.organizationId,
+      actorId: input.actorId,
+      refundId: refund.id,
+      externalReference: 'COD-PAYOUT-001',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const payoutPostingRequest = {
+      organizationId: input.organizationId,
+      actorId: input.actorId,
+      refundId: refund.id,
+      accountId: bank.id,
+      idempotencyKey: crypto.randomUUID(),
+    };
+    const payoutPosting = await finance.postRefundToFinancialAccount(
+      database.db,
+      payoutPostingRequest,
+    );
+    // The original posting emptied this account. Replay must resolve before checking its balance.
+    await expect(
+      finance.postRefundToFinancialAccount(database.db, payoutPostingRequest),
+    ).resolves.toEqual(payoutPosting);
+    await expect(
+      listRefunds(database.db, input.organizationId, { refundId: refund.id }),
+    ).resolves.toMatchObject({
+      items: [
+        { id: refund.id, financePosting: { transactionId: payoutPosting.financeTransactionId } },
+      ],
+      pagination: { totalItems: 1 },
+    });
+    const returnCases = await sql<{ id: string }>`
+      insert into returns.return_cases
+        (organization_id, return_number, case_type, order_id, reason_code, inspection_status)
+      select ${input.organizationId}, number, 'CUSTOMER_RETURN', ${payment.orderId}, 'OTHER', 'COMPLETED'
+      from (values ('RETURN-A'), ('RETURN-B')) returns(number)
+      returning id
+    `.execute(database.db);
+    const [originalReturn, otherReturn] = returnCases.rows;
+    const remainingRefunds = [];
+    for (const amount of ['20', '30']) {
+      const linkedRefund = await createRefund(database.db, {
+        organizationId: input.organizationId,
+        actorId: input.actorId,
+        paymentId: payment.id,
+        amount,
+        reasonCode: 'RETURN_APPROVED',
+        idempotencyKey: crypto.randomUUID(),
+      });
+      remainingRefunds.push(linkedRefund);
+      await linkRefundToReturn(database.db, {
+        organizationId: input.organizationId,
+        actorId: input.actorId,
+        refundId: linkedRefund.id,
+        returnCaseId: originalReturn!.id,
+      });
+    }
+    await expect(
+      linkRefundToReturn(database.db, {
+        organizationId: input.organizationId,
+        actorId: input.actorId,
+        refundId: remainingRefunds[0]!.id,
+        returnCaseId: otherReturn!.id,
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    await Promise.all(
+      remainingRefunds.map((linkedRefund, index) =>
+        completeEvidencedRefund(database.db, {
+          organizationId: input.organizationId,
+          actorId: input.actorId,
+          refundId: linkedRefund.id,
+          externalReference: `COD-RETURN-${index}`,
+          idempotencyKey: crypto.randomUUID(),
+        }),
+      ),
+    );
+    const returnsAfterPayout = await sql`select case_status, commercial_resolution_status
+      from returns.return_cases where id = ${originalReturn!.id}`.execute(database.db);
+    expect(returnsAfterPayout.rows[0]).toEqual({
+      case_status: 'RESOLVED',
+      commercial_resolution_status: 'REFUND_COMPLETED',
     });
     expect(trends.series).toHaveLength(7);
     expect(trends.series.at(-1)).toMatchObject({
@@ -1169,6 +1276,17 @@ describe('payment facts, manual wallet verification, and refunds', () => {
       reasonCode: 'CUSTOMER_REQUEST',
       idempotencyKey: crypto.randomUUID(),
     });
+    expect(requested.requiresOriginalSourceEvidence).toBe(true);
+    expect(await getPayment(database.db, input.organizationId, payment.id)).toMatchObject({
+      net: '1161.0000',
+      refundable: '1061.0000',
+    });
+    await expect(
+      listRefunds(database.db, input.organizationId, {
+        refundId: requested.id,
+        posting: 'UNPOSTED',
+      }),
+    ).resolves.toMatchObject({ items: [], pagination: { totalItems: 0 } });
     const completed = await completeManualRefund(database.db, {
       organizationId: input.organizationId,
       actorId: input.actorId,
@@ -1190,7 +1308,8 @@ describe('payment facts, manual wallet verification, and refunds', () => {
       paymentNumber: payment.paymentNumber,
       financePosting: { accountId: wallet.id, accountName: 'bKash wallet' },
     });
-    expect(await getPaymentDetail(database.db, input.organizationId, payment.id)).toMatchObject({
+    const detail = await getPaymentDetail(database.db, input.organizationId, payment.id);
+    expect(detail).toMatchObject({
       order: {
         status: 'PENDING',
         paymentStatus: 'PARTIALLY_REFUNDED',
@@ -1201,6 +1320,19 @@ describe('payment facts, manual wallet verification, and refunds', () => {
       source: { type: 'MANUAL_SUBMISSION', id: attempt.id },
       refunds: [{ id: completed.id, status: 'COMPLETED' }],
     });
+    expect(detail.customer.id).toBeTruthy();
+    await expect(
+      listPayments(database.db, input.organizationId, {
+        orderId: flow.order.id,
+        customerId: detail.customer.id!,
+      }),
+    ).resolves.toMatchObject({ items: [{ id: payment.id }], pagination: { totalItems: 1 } });
+    await expect(
+      listPayments(database.db, input.organizationId, {
+        orderId: flow.order.id,
+        customerId: crypto.randomUUID(),
+      }),
+    ).resolves.toMatchObject({ items: [], pagination: { totalItems: 0 } });
     await expect(
       listPayments(database.db, input.organizationId, {
         page: 1,

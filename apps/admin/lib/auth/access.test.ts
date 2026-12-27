@@ -54,6 +54,14 @@ describe('Admin access boundary', () => {
       ).kind,
     ).toBe('TWO_FACTOR_ENROLLMENT_REQUIRED');
   });
+  it('allows refund-only staff to open Payments while keeping payment detail protected', () => {
+    const refundOperator = { ...context, capabilities: ['refunds.view'] };
+    expect(decideAdminAccess(refundOperator, '/admin/payments').kind).toBe('AUTHORIZED');
+    expect(decideAdminAccess(refundOperator, '/admin/payments/payment-id').kind).toBe(
+      'ACCESS_DENIED',
+    );
+    expect(decideAdminAccess(context, '/admin/payments').kind).toBe('ACCESS_DENIED');
+  });
   it('does not call the API when no session cookies exist', async () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);

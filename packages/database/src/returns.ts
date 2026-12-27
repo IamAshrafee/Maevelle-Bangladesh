@@ -306,7 +306,7 @@ export async function linkRefundToReturn(
   return db.transaction().execute(async (tx) => {
     const valid = await sql<{
       id: string;
-    }>`select refund.id from payments.refunds refund join returns.return_cases return_case on return_case.organization_id=refund.organization_id and return_case.order_id=refund.order_id where refund.organization_id=${input.organizationId} and refund.id=${input.refundId} and return_case.id=${input.returnCaseId} and return_case.case_status <> 'CANCELLED'`.execute(
+    }>`select refund.id from payments.refunds refund join returns.return_cases return_case on return_case.organization_id=refund.organization_id and return_case.order_id=refund.order_id where refund.organization_id=${input.organizationId} and refund.id=${input.refundId} and return_case.id=${input.returnCaseId} and return_case.case_status <> 'CANCELLED' for no key update of refund`.execute(
       tx,
     );
     if (!valid.rows[0])
@@ -314,7 +314,25 @@ export async function linkRefundToReturn(
         'NOT_FOUND',
         'Refund and Return must belong to the same organization and Order.',
       );
-    await sql`insert into returns.return_refund_links (organization_id,return_case_id,refund_id) values (${input.organizationId},${input.returnCaseId},${input.refundId}) on conflict do nothing`.execute(
+    const existing = await sql<{ return_case_id: string }>`
+      select return_case_id from returns.return_refund_links
+      where organization_id = ${input.organizationId} and refund_id = ${input.refundId}
+    `.execute(tx);
+    if (existing.rows[0]?.return_case_id === input.returnCaseId) return { id: input.returnCaseId };
+    if (existing.rows[0])
+      throw new ReturnDomainError('CONFLICT', 'This refund is already linked to another return.');
+    const returnCase = await sql`
+      select id from returns.return_cases
+      where organization_id = ${input.organizationId} and id = ${input.returnCaseId}
+        and case_status <> 'CANCELLED'
+      for no key update
+    `.execute(tx);
+    if (!returnCase.rows[0])
+      throw new ReturnDomainError(
+        'CONFLICT',
+        'The return was cancelled before the refund could be linked.',
+      );
+    await sql`insert into returns.return_refund_links (organization_id,return_case_id,refund_id) values (${input.organizationId},${input.returnCaseId},${input.refundId})`.execute(
       tx,
     );
     await sql`update returns.return_cases return_case

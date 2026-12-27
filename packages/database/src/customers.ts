@@ -2802,6 +2802,7 @@ export async function listCustomerRefunds(
   readonly {
     id: string;
     amount: string;
+    currency: string;
     status: string;
     orderNumber: string;
     createdAt: string;
@@ -2810,11 +2811,12 @@ export async function listCustomerRefunds(
   const result = await sql<{
     id: string;
     amount: string;
+    currency: string;
     status: string;
     order_number: string;
     created_at: Date;
   }>`
-    select r.id, r.amount::text, r.status, o.order_number, r.created_at
+    select r.id, r.amount::text, r.currency_code as currency, r.status, o.order_number, r.created_at
     from payments.refunds r
     join orders.orders o on o.id = r.order_id and o.organization_id = r.organization_id
     where r.organization_id = ${organizationId}
@@ -2822,12 +2824,13 @@ export async function listCustomerRefunds(
         o.customer_id = ${customerId} or
         o.customer_id in (select alias_customer_id from customers.customer_aliases where organization_id = ${organizationId} and canonical_customer_id = ${customerId})
       )
-    order by r.created_at desc
+    order by r.created_at desc, r.id desc
     limit ${Math.min(50, Math.max(1, limit))}
   `.execute(db);
   return result.rows.map((row) => ({
     id: row.id,
     amount: row.amount,
+    currency: row.currency,
     status: row.status,
     orderNumber: row.order_number,
     createdAt: row.created_at.toISOString(),

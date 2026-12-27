@@ -361,6 +361,8 @@ export function registerPaymentRoutes(
           page: Type.Optional(Type.Integer({ minimum: 1 })),
           pageSize: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
           q: Type.Optional(Type.String({ maxLength: 160 })),
+          orderId: Type.Optional(Type.String({ format: 'uuid' })),
+          customerId: Type.Optional(Type.String({ format: 'uuid' })),
           method: Type.Optional(
             Type.Union([
               Type.Literal('COD'),
@@ -383,11 +385,23 @@ export function registerPaymentRoutes(
         page?: number;
         pageSize?: number;
         q?: string;
+        orderId?: string;
+        customerId?: string;
         method?: PaymentMethodCode;
         posting?: 'ALL' | 'POSTED' | 'UNPOSTED';
         from?: string;
         to?: string;
       };
+      if (
+        query.customerId &&
+        (!active.capabilities.includes('customers.view') ||
+          active.scopes.some(
+            (scope) => scope.capabilityCode === null || scope.capabilityCode === 'customers.view',
+          ))
+      )
+        return reply.code(403).send({
+          error: { code: 'FORBIDDEN', message: 'Customer viewing permission is required.' },
+        });
       const { q, ...filters } = query;
       return {
         data: await listPayments(database.db, active.organizationId, {
@@ -422,6 +436,9 @@ export function registerPaymentRoutes(
           page: Type.Optional(Type.Integer({ minimum: 1 })),
           pageSize: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
           q: Type.Optional(Type.String({ maxLength: 160 })),
+          orderId: Type.Optional(Type.String({ format: 'uuid' })),
+          customerId: Type.Optional(Type.String({ format: 'uuid' })),
+          refundId: Type.Optional(Type.String({ format: 'uuid' })),
           status: Type.Optional(
             Type.Union([
               Type.Literal('REQUESTED'),
@@ -447,11 +464,24 @@ export function registerPaymentRoutes(
         page?: number;
         pageSize?: number;
         q?: string;
+        orderId?: string;
+        customerId?: string;
+        refundId?: string;
         status?: string;
         posting?: 'ALL' | 'POSTED' | 'UNPOSTED';
         from?: string;
         to?: string;
       };
+      if (
+        query.customerId &&
+        (!active.capabilities.includes('customers.view') ||
+          active.scopes.some(
+            (scope) => scope.capabilityCode === null || scope.capabilityCode === 'customers.view',
+          ))
+      )
+        return reply.code(403).send({
+          error: { code: 'FORBIDDEN', message: 'Customer viewing permission is required.' },
+        });
       const { q, ...filters } = query;
       return {
         data: await listRefunds(database.db, active.organizationId, {

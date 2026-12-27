@@ -1483,7 +1483,12 @@ export function registerFinanceRoutes(
   );
   app.post(
     '/admin/finance/payments/:id/posting',
-    { schema: { body: Type.Object({ accountId: Type.String(), idempotencyKey: key }) } },
+    {
+      schema: {
+        params: accountParams,
+        body: Type.Object({ accountId: Type.String({ format: 'uuid' }), idempotencyKey: key }),
+      },
+    },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.cash.record_manual');
       if (!a)
@@ -1515,7 +1520,12 @@ export function registerFinanceRoutes(
   );
   app.post(
     '/admin/finance/refunds/:id/posting',
-    { schema: { body: Type.Object({ accountId: Type.String(), idempotencyKey: key }) } },
+    {
+      schema: {
+        params: accountParams,
+        body: Type.Object({ accountId: Type.String({ format: 'uuid' }), idempotencyKey: key }),
+      },
+    },
     async (req, reply) => {
       const a = await admin(database, auth, req.headers, 'finance.cash.record_manual');
       if (!a)

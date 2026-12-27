@@ -52,7 +52,7 @@ export function PaymentSettingsHub({
         label: 'Receiving Wallets',
         icon: Landmark,
         desc: 'Company phone numbers and merchant accounts receiving customer transfers',
-        help: 'Manage the official numbers shown to customers when paying via bKash or Nagad. Requires dual-custody maker-checker approval.',
+        help: 'Manage the official numbers shown to customers when paying via bKash or Nagad. An Owner or a second authorized operator can approve a draft.',
       });
       list.push({
         id: 'deadlines',

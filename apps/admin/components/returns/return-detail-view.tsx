@@ -17,6 +17,7 @@ import {
   Warehouse,
 } from 'lucide-react';
 import Link from 'next/link';
+import { useAdminCapability } from '@/components/admin-capabilities';
 import { AdminPage, PageActions, PageHeader } from '@/components/ui/page-shell';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -49,6 +50,7 @@ interface ReturnDetailViewProps {
 }
 
 export function ReturnDetailView({ id }: ReturnDetailViewProps) {
+  const canViewRefunds = useAdminCapability('refunds.view');
   const [returnCase, setReturnCase] = React.useState<ReturnCaseDetailItem | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState('');
@@ -724,13 +726,22 @@ export function ReturnDetailView({ id }: ReturnDetailViewProps) {
                       return (
                         <div
                           key={ref.id}
-                          className="p-3 rounded-lg border bg-card flex items-center justify-between text-xs"
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-3 text-xs"
                         >
                           <div className="flex items-center gap-2.5">
                             <DollarSign className="size-4 text-success shrink-0" />
                             <div>
                               <span className="font-mono font-semibold text-foreground">
-                                Refund #{refNum}
+                                {canViewRefunds ? (
+                                  <Link
+                                    href={`/payments?tab=refunds&refundId=${encodeURIComponent(ref.refund_id)}`}
+                                    className="text-primary hover:underline"
+                                  >
+                                    Refund #{refNum}
+                                  </Link>
+                                ) : (
+                                  `Refund #${refNum}`
+                                )}
                                 {ref.amount && (
                                   <span className="ml-1 text-success font-bold">
                                     · {formatWholeTaka(ref.amount)}

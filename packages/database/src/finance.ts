@@ -3098,6 +3098,39 @@ export async function reverseVerifiedReceiptInTransaction(
   return id;
 }
 
+async function replaySourcePosting(
+  tx: Kysely<DatabaseSchema>,
+  record: { id: string; status: string },
+  input: {
+    organizationId: string;
+    actorId: string;
+    accountId: string;
+    source: 'payment' | 'refund';
+    sourceId: string;
+  },
+) {
+  if (record.status === 'SUCCEEDED') return replayFinanceTransaction(tx, record.id);
+  // Older posting commands persisted the source movement but left the claim in progress.
+  const transactionType =
+    input.source === 'payment' ? 'PAYMENT_SOURCE_POSTING' : 'REFUND_SOURCE_POSTING';
+  const previous = await sql<{ id: string }>`
+    select posting.id
+    from finance.finance_transactions posting
+    join finance.financial_account_entries entry
+      on entry.organization_id = posting.organization_id and entry.finance_transaction_id = posting.id
+    where posting.organization_id = ${input.organizationId}
+      and posting.source_domain = ${'payments.' + input.source}
+      and posting.source_id = ${input.sourceId}
+      and posting.transaction_type = ${transactionType}
+      and posting.created_by is not distinct from ${input.actorId}::uuid
+      and entry.financial_account_id = ${input.accountId}
+  `.execute(tx);
+  const transactionId = previous.rows[0]?.id;
+  if (!transactionId) return replayFinanceTransaction(tx, record.id);
+  await completeFinanceTransaction(tx, record.id, transactionId);
+  return { financeTransactionId: transactionId };
+}
+
 export async function postPaymentToFinancialAccount(
   db: Kysely<DatabaseSchema>,
   input: {
@@ -3109,6 +3142,19 @@ export async function postPaymentToFinancialAccount(
   },
 ) {
   return db.transaction().execute(async (tx) => {
+    const c = await claim(tx, {
+      organizationId: input.organizationId,
+      actorId: input.actorId,
+      operation: 'finance.payment.post',
+      key: input.idempotencyKey,
+      body: input,
+    });
+    if (!c.created)
+      return replaySourcePosting(tx, c, {
+        ...input,
+        source: 'payment',
+        sourceId: input.paymentId,
+      });
     const p = await sql<{
       amount: string;
       currency_code: string;
@@ -3122,15 +3168,6 @@ export async function postPaymentToFinancialAccount(
         'VALIDATION_FAILED',
         'Account must be active and match the Payment currency.',
       );
-    const c = await claim(tx, {
-      organizationId: input.organizationId,
-      actorId: input.actorId,
-      operation: 'finance.payment.post',
-      key: input.idempotencyKey,
-      body: input,
-    });
-    if (!c.created)
-      throw new FinanceDomainError('CONFLICT', 'Payment source posting was already processed.');
     try {
       const t = await movement(tx, {
         organizationId: input.organizationId,
@@ -3144,6 +3181,7 @@ export async function postPaymentToFinancialAccount(
         sourceId: input.paymentId,
       });
       await outbox(tx, input.organizationId, 'finance.payment.posted', t);
+      await completeFinanceTransaction(tx, c.id, t);
       return { financeTransactionId: t };
     } catch (error) {
       if ((error as { code?: string }).code === '23505')
@@ -3163,6 +3201,19 @@ export async function postRefundToFinancialAccount(
   },
 ) {
   return db.transaction().execute(async (tx) => {
+    const c = await claim(tx, {
+      organizationId: input.organizationId,
+      actorId: input.actorId,
+      operation: 'finance.refund.post',
+      key: input.idempotencyKey,
+      body: input,
+    });
+    if (!c.created)
+      return replaySourcePosting(tx, c, {
+        ...input,
+        source: 'refund',
+        sourceId: input.refundId,
+      });
     const r = await sql<{
       amount: string;
       currency_code: string;
@@ -3181,15 +3232,6 @@ export async function postRefundToFinancialAccount(
       moneyUnits(r.rows[0].amount)
     )
       throw new FinanceDomainError('CONFLICT', 'Financial account has insufficient balance.');
-    const c = await claim(tx, {
-      organizationId: input.organizationId,
-      actorId: input.actorId,
-      operation: 'finance.refund.post',
-      key: input.idempotencyKey,
-      body: input,
-    });
-    if (!c.created)
-      throw new FinanceDomainError('CONFLICT', 'Refund source posting was already processed.');
     try {
       const t = await movement(tx, {
         organizationId: input.organizationId,
@@ -3203,6 +3245,7 @@ export async function postRefundToFinancialAccount(
         sourceId: input.refundId,
       });
       await outbox(tx, input.organizationId, 'finance.refund.posted', t);
+      await completeFinanceTransaction(tx, c.id, t);
       return { financeTransactionId: t };
     } catch (error) {
       if ((error as { code?: string }).code === '23505')

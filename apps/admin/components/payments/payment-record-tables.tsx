@@ -1,6 +1,6 @@
 'use client';
 
-import { CheckCircle2, Landmark, RotateCcw } from 'lucide-react';
+import { Landmark } from 'lucide-react';
 import Link from 'next/link';
 
 import { Badge } from '@/components/ui/badge';
@@ -15,7 +15,6 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { formatFinanceDate, formatMoney, humanizeFinanceCode } from '@/lib/finance/types';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 import type { PaymentDto, RefundDto } from '@maevelle/contracts';
 
@@ -23,23 +22,17 @@ import { OperationalEmptyState } from '../operational-worklist';
 import { StatusBadge } from '../status-badge';
 import { CopyButton } from './payment-ui';
 
+import { CreateRefundAction, RefundOperations } from './refund-operations';
+import { usePaymentPermission } from './use-payment-query';
+
 interface PaymentsTableProps {
   readonly payments: readonly PaymentDto[];
-  readonly busy: boolean;
   readonly canPostFinance: boolean;
-  readonly hasAccounts: boolean;
   readonly onPost: (payment: PaymentDto) => void;
-  readonly onRefund: (payment: PaymentDto) => void;
+  readonly onRefresh: () => void;
 }
 
-export function PaymentsTable({
-  payments,
-  busy,
-  canPostFinance,
-  hasAccounts,
-  onPost,
-  onRefund,
-}: PaymentsTableProps) {
+export function PaymentsTable({ payments, canPostFinance, onPost, onRefresh }: PaymentsTableProps) {
   if (!payments.length) {
     return (
       <OperationalEmptyState
@@ -54,7 +47,6 @@ export function PaymentsTable({
       {/* Mobile Card View (< 768px) */}
       <div className="grid gap-3 md:hidden">
         {payments.map((payment) => {
-          const isCod = payment.method === 'COD';
           const hasRefund = Number(payment.refunded) > 0;
           return (
             <Card key={payment.id} className="overflow-hidden border-border bg-card shadow-2xs">
@@ -116,10 +108,6 @@ export function PaymentsTable({
                       <span className="font-medium text-foreground truncate max-w-[180px]">
                         {payment.financePosting.accountName}
                       </span>
-                    ) : isCod ? (
-                      <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                        Courier Holding
-                      </span>
                     ) : (
                       <StatusBadge status="NOT_POSTED" />
                     )}
@@ -143,7 +131,7 @@ export function PaymentsTable({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 border-t border-border pt-3">
+                <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
                   <Button
                     size="sm"
                     variant="outline"
@@ -152,30 +140,19 @@ export function PaymentsTable({
                   >
                     View Details
                   </Button>
-                  {!payment.financePosting && canPostFinance && !isCod ? (
+                  {!payment.financePosting && canPostFinance ? (
                     <Button
                       size="sm"
                       variant="outline"
                       className="h-9 gap-1 text-xs"
-                      disabled={busy || !hasAccounts}
                       onClick={() => onPost(payment)}
                       type="button"
                     >
                       <Landmark className="size-3.5" aria-hidden="true" />
-                      Receive
+                      Record account
                     </Button>
                   ) : null}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-9 gap-1 text-xs text-muted-foreground hover:text-foreground"
-                    disabled={busy || Number(payment.net) <= 0}
-                    onClick={() => onRefund(payment)}
-                    type="button"
-                  >
-                    <RotateCcw className="size-3.5" aria-hidden="true" />
-                    Refund
-                  </Button>
+                  <CreateRefundAction payment={payment} onRefresh={onRefresh} />
                 </div>
               </CardContent>
             </Card>
@@ -253,19 +230,6 @@ export function PaymentsTable({
                           {payment.financePosting.transactionNumber}
                         </span>
                       </div>
-                    ) : payment.method === 'COD' ? (
-                      <TooltipProvider>
-                        <Tooltip>
-                          <TooltipTrigger>
-                            <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                              Courier Holding
-                            </span>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            Cash in courier custody. Remittance tracked in Finance COD settlements.
-                          </TooltipContent>
-                        </Tooltip>
-                      </TooltipProvider>
                     ) : (
                       <StatusBadge status="NOT_POSTED" />
                     )}
@@ -297,32 +261,20 @@ export function PaymentsTable({
                       >
                         View
                       </Button>
-                      {!payment.financePosting && canPostFinance && payment.method !== 'COD' ? (
+                      {!payment.financePosting && canPostFinance ? (
                         <Button
                           size="sm"
                           variant="outline"
                           className="h-8 gap-1 text-xs"
-                          disabled={busy || !hasAccounts}
                           onClick={() => onPost(payment)}
                           type="button"
                           title="Post to financial treasury account"
                         >
                           <Landmark className="size-3.5" aria-hidden="true" />
-                          Receive
+                          Record account
                         </Button>
                       ) : null}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-8 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
-                        disabled={busy || Number(payment.net) <= 0}
-                        onClick={() => onRefund(payment)}
-                        type="button"
-                        title="Issue refund"
-                      >
-                        <RotateCcw className="size-3.5" aria-hidden="true" />
-                        Refund
-                      </Button>
+                      <CreateRefundAction payment={payment} onRefresh={onRefresh} />
                     </div>
                   </TableCell>
                 </TableRow>
@@ -337,21 +289,14 @@ export function PaymentsTable({
 
 interface RefundsTableProps {
   readonly refunds: readonly RefundDto[];
-  readonly busy: boolean;
   readonly canPostFinance: boolean;
-  readonly hasAccounts: boolean;
-  readonly onComplete: (refund: RefundDto) => void;
+  readonly onRefresh: () => void;
   readonly onPost: (refund: RefundDto) => void;
 }
 
-export function RefundsTable({
-  refunds,
-  busy,
-  canPostFinance,
-  hasAccounts,
-  onComplete,
-  onPost,
-}: RefundsTableProps) {
+export function RefundsTable({ refunds, canPostFinance, onRefresh, onPost }: RefundsTableProps) {
+  const canViewPayment = usePaymentPermission('payments.view');
+  const canViewOrder = usePaymentPermission('orders.view');
   if (!refunds.length) {
     return (
       <OperationalEmptyState
@@ -378,19 +323,31 @@ export function RefundsTable({
                   </div>
                   <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                     <span>Order:</span>
-                    <Link
-                      className="font-mono font-medium text-primary hover:underline"
-                      href={`/orders/${refund.orderId}`}
-                    >
-                      {refund.orderNumber}
-                    </Link>
+                    {canViewOrder ? (
+                      <Link
+                        className="font-mono font-medium text-primary hover:underline"
+                        href={`/orders/${refund.orderId}`}
+                      >
+                        {refund.orderNumber}
+                      </Link>
+                    ) : (
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {refund.orderNumber}
+                      </span>
+                    )}
                     <span>·</span>
-                    <Link
-                      className="font-mono hover:underline text-muted-foreground"
-                      href={`/payments/${refund.paymentId}`}
-                    >
-                      Pmt {refund.paymentNumber}
-                    </Link>
+                    {canViewPayment ? (
+                      <Link
+                        className="font-mono hover:underline text-muted-foreground"
+                        href={`/payments/${refund.paymentId}`}
+                      >
+                        Pmt {refund.paymentNumber}
+                      </Link>
+                    ) : (
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {refund.paymentNumber}
+                      </span>
+                    )}
                   </div>
                 </div>
                 <StatusBadge status={refund.status} />
@@ -441,26 +398,13 @@ export function RefundsTable({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 border-t border-border pt-3">
-                {['REQUESTED', 'PROCESSING'].includes(refund.status) ? (
-                  <Button
-                    size="sm"
-                    variant="default"
-                    className="flex-1 h-9 gap-1.5 text-xs font-semibold"
-                    disabled={busy}
-                    onClick={() => onComplete(refund)}
-                    type="button"
-                  >
-                    <CheckCircle2 className="size-3.5" aria-hidden="true" />
-                    Complete refund
-                  </Button>
-                ) : null}
+              <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                <RefundOperations refund={refund} onRefresh={onRefresh} />
                 {refund.status === 'COMPLETED' && !refund.financePosting && canPostFinance ? (
                   <Button
                     size="sm"
                     variant="outline"
                     className="flex-1 h-9 gap-1.5 text-xs font-medium"
-                    disabled={busy || !hasAccounts}
                     onClick={() => onPost(refund)}
                     type="button"
                   >
@@ -468,14 +412,16 @@ export function RefundsTable({
                     Record account
                   </Button>
                 ) : null}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-9 px-3 text-xs"
-                  render={<Link href={`/payments/${refund.paymentId}`} />}
-                >
-                  Payment
-                </Button>
+                {canViewPayment ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-9 px-3 text-xs"
+                    render={<Link href={`/payments/${refund.paymentId}`} />}
+                  >
+                    Payment
+                  </Button>
+                ) : null}
               </div>
             </CardContent>
           </Card>
@@ -510,12 +456,18 @@ export function RefundsTable({
                         </span>
                         <CopyButton value={refund.refundNumber} label="Refund Number" />
                       </div>
-                      <Link
-                        className="block font-mono text-[11px] text-muted-foreground hover:text-primary hover:underline"
-                        href={`/payments/${refund.paymentId}`}
-                      >
-                        Pmt {refund.paymentNumber}
-                      </Link>
+                      {canViewPayment ? (
+                        <Link
+                          className="block font-mono text-[11px] text-muted-foreground hover:text-primary hover:underline"
+                          href={`/payments/${refund.paymentId}`}
+                        >
+                          Pmt {refund.paymentNumber}
+                        </Link>
+                      ) : (
+                        <span className="font-mono text-xs text-muted-foreground">
+                          {refund.paymentNumber}
+                        </span>
+                      )}
                     </div>
                   </TableCell>
                   <TableCell className="text-right font-mono font-semibold tabular-nums text-destructive">
@@ -526,12 +478,18 @@ export function RefundsTable({
                   </TableCell>
                   <TableCell>
                     <div className="space-y-0.5">
-                      <Link
-                        className="font-mono font-medium text-primary hover:underline text-xs"
-                        href={`/orders/${refund.orderId}`}
-                      >
-                        {refund.orderNumber}
-                      </Link>
+                      {canViewOrder ? (
+                        <Link
+                          className="font-mono font-medium text-primary hover:underline text-xs"
+                          href={`/orders/${refund.orderId}`}
+                        >
+                          {refund.orderNumber}
+                        </Link>
+                      ) : (
+                        <span className="font-mono text-xs text-muted-foreground">
+                          {refund.orderNumber}
+                        </span>
+                      )}
                       <span className="block font-mono text-[11px] text-muted-foreground">
                         {refund.paymentNumber}
                       </span>
@@ -577,26 +535,12 @@ export function RefundsTable({
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex items-center justify-end gap-1.5">
-                      {['REQUESTED', 'PROCESSING'].includes(refund.status) ? (
-                        <Button
-                          size="sm"
-                          variant="default"
-                          className="h-8 gap-1.5 text-xs font-semibold"
-                          disabled={busy}
-                          onClick={() => onComplete(refund)}
-                          type="button"
-                        >
-                          <CheckCircle2 className="size-3.5" aria-hidden="true" />
-                          Complete
-                        </Button>
-                      ) : refund.status === 'COMPLETED' &&
-                        !refund.financePosting &&
-                        canPostFinance ? (
+                      <RefundOperations refund={refund} onRefresh={onRefresh} />
+                      {refund.status === 'COMPLETED' && !refund.financePosting && canPostFinance ? (
                         <Button
                           size="sm"
                           variant="outline"
                           className="h-8 gap-1.5 text-xs"
-                          disabled={busy || !hasAccounts}
                           onClick={() => onPost(refund)}
                           type="button"
                         >

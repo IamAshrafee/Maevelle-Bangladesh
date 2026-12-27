@@ -196,7 +196,7 @@ export function ReceiptReconciliation({
         )}
 
         {/* Refund history on this receipt */}
-        {payment.refunds.length > 0 && (
+        {showRefundAction && payment.refunds.length > 0 && (
           <div className="space-y-3 pt-3 border-t border-border">
             <h4 className="text-sm font-semibold text-foreground">
               Refund History on This Payment

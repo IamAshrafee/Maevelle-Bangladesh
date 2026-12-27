@@ -10,6 +10,7 @@ const refund = {
   currency: 'BDT',
   status: 'UNKNOWN_EXTERNAL_OUTCOME',
   version: 1,
+  requiresOriginalSourceEvidence: true,
 } as RefundDto;
 it('does not render money mutation actions for review-only staff', () => {
   const html = renderToStaticMarkup(

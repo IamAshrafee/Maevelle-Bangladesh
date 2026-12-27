@@ -302,16 +302,29 @@ export function FinanceOverview({
                 </span>
               </Link>
             ) : null}
-            {unposted > 0 ? (
+            {overview.attention.unpostedPayments > 0 ? (
               <Link
                 className="rounded-lg border bg-background p-3 hover:bg-muted/50"
                 href="/payments?tab=payments&posting=UNPOSTED"
               >
                 <strong className="block">
-                  {unposted} account posting{unposted === 1 ? '' : 's'}
+                  {overview.attention.unpostedPayments} payments to post
                 </strong>
                 <span className="text-sm text-muted-foreground">
-                  Connect completed payments and refunds to where money is held.
+                  Record the receiving accounts for confirmed payments.
+                </span>
+              </Link>
+            ) : null}
+            {overview.attention.unpostedRefunds > 0 ? (
+              <Link
+                className="rounded-lg border bg-background p-3 hover:bg-muted/50"
+                href="/payments?tab=refunds&posting=UNPOSTED"
+              >
+                <strong className="block">
+                  {overview.attention.unpostedRefunds} refunds to post
+                </strong>
+                <span className="text-sm text-muted-foreground">
+                  Record the payout accounts for completed refunds.
                 </span>
               </Link>
             ) : null}
@@ -651,19 +664,22 @@ function renderBusinessOrigin(entry: FinanceLedgerEntryDto) {
 
   switch (entry.source_domain) {
     case 'payments.payment':
+    case 'payments.receipt_reversal':
       return (
         <Link
           className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
           href={`/payments/${entry.source_id}`}
         >
-          <CreditCard className="size-3.5" /> Payment <ExternalLink className="size-3" />
+          <CreditCard className="size-3.5" />
+          {entry.source_domain === 'payments.receipt_reversal' ? 'Receipt reversal' : 'Payment'}
+          <ExternalLink className="size-3" />
         </Link>
       );
     case 'payments.refund':
       return (
         <Link
           className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
-          href={`/payments?tab=refunds&q=${encodeURIComponent(entry.transaction_number)}`}
+          href={`/payments?tab=refunds&refundId=${encodeURIComponent(entry.source_id)}`}
         >
           <RotateCcw className="size-3.5" /> Refund <ExternalLink className="size-3" />
         </Link>

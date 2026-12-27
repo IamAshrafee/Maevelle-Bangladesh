@@ -2553,6 +2553,7 @@ export interface PaymentDto {
   readonly confirmedAt: string;
   readonly refunded: string;
   readonly net: string;
+  readonly refundable: string;
   readonly financePosting: FinancePostingDto | null;
 }
 
@@ -2604,6 +2605,7 @@ export interface RefundDto {
   readonly requestedAt: string;
   readonly completedAt: string | null;
   readonly version: number;
+  readonly requiresOriginalSourceEvidence: boolean;
   readonly financePosting: FinancePostingDto | null;
 }
 

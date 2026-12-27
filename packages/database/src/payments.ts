@@ -130,6 +130,7 @@ export interface PaymentView {
   readonly confirmedAt: string;
   readonly refunded: string;
   readonly net: string;
+  readonly refundable: string;
   readonly financePosting: FinancePostingView | null;
 }
 
@@ -148,6 +149,7 @@ export interface RefundView {
   readonly requestedAt: string;
   readonly completedAt: string | null;
   readonly version: number;
+  readonly requiresOriginalSourceEvidence: boolean;
   readonly financePosting: FinancePostingView | null;
 }
 
@@ -164,6 +166,8 @@ export interface PaginatedResultView<T> {
 }
 
 export interface PaymentListFilters {
+  readonly orderId?: string;
+  readonly customerId?: string;
   readonly page?: number;
   readonly pageSize?: number;
   readonly query?: string;
@@ -174,6 +178,9 @@ export interface PaymentListFilters {
 }
 
 export interface RefundListFilters {
+  readonly orderId?: string;
+  readonly customerId?: string;
+  readonly refundId?: string;
   readonly page?: number;
   readonly pageSize?: number;
   readonly query?: string;
@@ -233,6 +240,7 @@ interface PaymentRow {
   readonly confirmed_at: Date;
   readonly refunded: string;
   readonly net: string;
+  readonly refundable: string;
   readonly finance_transaction_id: string | null;
   readonly finance_transaction_number: string | null;
   readonly financial_account_id: string | null;
@@ -255,6 +263,7 @@ interface RefundRow {
   readonly requested_at: Date;
   readonly completed_at: Date | null;
   readonly version: string;
+  readonly requires_original_source_evidence: boolean;
   readonly finance_transaction_id: string | null;
   readonly finance_transaction_number: string | null;
   readonly financial_account_id: string | null;
@@ -300,6 +309,7 @@ function paymentView(row: PaymentRow): PaymentView {
     confirmedAt: row.confirmed_at.toISOString(),
     refunded: row.refunded,
     net: row.net,
+    refundable: row.refundable,
     financePosting: financePosting(row),
   };
 }
@@ -320,6 +330,7 @@ function refundView(row: RefundRow): RefundView {
     requestedAt: row.requested_at.toISOString(),
     completedAt: row.completed_at?.toISOString() ?? null,
     version: Number(row.version),
+    requiresOriginalSourceEvidence: row.requires_original_source_evidence,
     financePosting: financePosting(row),
   };
 }
@@ -1481,6 +1492,26 @@ export async function rejectManualPayment(
   });
 }
 
+const reservedRefundStatuses = sql`('REQUESTED', 'PROCESSING', 'UNKNOWN_EXTERNAL_OUTCOME', 'COMPLETED')`;
+
+const paymentRefundTotals = sql`
+  left join lateral (
+    select coalesce(sum(amount) filter (where status = 'COMPLETED'), 0) as completed,
+      coalesce(sum(amount) filter (where status in ${reservedRefundStatuses}), 0) as reserved
+    from payments.refunds
+    where organization_id = payment.organization_id and payment_id = payment.id
+  ) refund_totals on true
+`;
+
+const paymentRefundAmounts = sql`
+  refund_totals.completed::numeric(20,4)::text as refunded,
+  greatest(payment.amount - refund_totals.completed, 0)::numeric(20,4)::text as net,
+  case when payment.status = 'CONFIRMED'
+    then greatest(payment.amount - refund_totals.reserved, 0)
+    else 0
+  end::numeric(20,4)::text as refundable
+`;
+
 export async function getPayment(
   db: Kysely<DatabaseSchema>,
   organizationId: string,
@@ -1489,8 +1520,7 @@ export async function getPayment(
   const result = await sql<PaymentRow>`
     select payment.id, payment.payment_number, coalesce(allocation.order_id,evidence.order_id) as order_id, coalesce(allocation.order_number_snapshot,receipt_order.order_number) as order_number_snapshot, method.code, payment.amount::text, payment.currency_code,
       payment.external_reference, payment.status, payment.confirmed_at,
-      coalesce(sum(refund.amount) filter (where refund.status = 'COMPLETED'), 0)::numeric(20,4)::text as refunded,
-      greatest(payment.amount - coalesce(sum(refund.amount) filter (where refund.status = 'COMPLETED'), 0), 0)::numeric(20,4)::text as net,
+      ${paymentRefundAmounts},
       finance_transaction.id as finance_transaction_id,
       finance_transaction.transaction_number as finance_transaction_number,
       financial_account.id as financial_account_id,
@@ -1500,7 +1530,7 @@ export async function getPayment(
     left join payments.verified_receipt_evidence evidence on evidence.organization_id=payment.organization_id and evidence.payment_id=payment.id
     left join orders.orders receipt_order on receipt_order.organization_id=evidence.organization_id and receipt_order.id=evidence.order_id
     join payments.payment_methods method on method.id = payment.payment_method_id
-    left join payments.refunds refund on refund.payment_id = payment.id
+    ${paymentRefundTotals}
     left join finance.finance_transactions finance_transaction
       on finance_transaction.organization_id = payment.organization_id
       and finance_transaction.transaction_type = 'PAYMENT_SOURCE_POSTING'
@@ -1509,12 +1539,31 @@ export async function getPayment(
     left join finance.financial_account_entries finance_entry on finance_entry.finance_transaction_id = finance_transaction.id
     left join finance.financial_accounts financial_account on financial_account.id = finance_entry.financial_account_id
     where payment.organization_id = ${organizationId} and payment.id = ${paymentId}
-    group by payment.id, allocation.order_id, allocation.order_number_snapshot, method.code,
-      finance_transaction.id, financial_account.id, evidence.order_id, receipt_order.order_number
   `.execute(db);
   const row = result.rows[0];
   if (!row) throw new PaymentDomainError('NOT_FOUND', 'Payment was not found.');
   return paymentView(row);
+}
+
+function orderPaymentScope(
+  organizationId: string,
+  orderId: ReturnType<typeof sql>,
+  filters: { orderId?: string; customerId?: string },
+) {
+  const customerScope = filters.customerId
+    ? sql`and exists (
+        select 1 from orders.orders scoped_order
+        where scoped_order.organization_id = ${organizationId} and scoped_order.id = ${orderId}
+          and (scoped_order.customer_id = ${filters.customerId} or exists (
+            select 1 from customers.customer_aliases alias
+            where alias.organization_id = scoped_order.organization_id
+              and alias.alias_customer_id = scoped_order.customer_id
+              and alias.canonical_customer_id = ${filters.customerId}
+          ))
+      )`
+    : sql``;
+  const orderScope = filters.orderId ? sql`and ${orderId} = ${filters.orderId}::uuid` : sql``;
+  return sql`${orderScope} ${customerScope}`;
 }
 
 export async function listPayments(
@@ -1528,12 +1577,16 @@ export async function listPayments(
   const posting = filters.posting ?? 'ALL';
   const from = filters.from ?? null;
   const to = filters.to ?? null;
+  const scope = orderPaymentScope(
+    organizationId,
+    sql`coalesce(allocation.order_id, evidence.order_id)`,
+    filters,
+  );
   const [result, countResult] = await Promise.all([
     sql<PaymentRow>`
     select payment.id, payment.payment_number, coalesce(allocation.order_id,evidence.order_id) as order_id, coalesce(allocation.order_number_snapshot,receipt_order.order_number) as order_number_snapshot, method.code,
       payment.amount::text, payment.currency_code, payment.external_reference, payment.status, payment.confirmed_at,
-      coalesce(sum(refund.amount) filter (where refund.status = 'COMPLETED'), 0)::numeric(20,4)::text as refunded,
-      greatest(payment.amount - coalesce(sum(refund.amount) filter (where refund.status = 'COMPLETED'), 0), 0)::numeric(20,4)::text as net,
+      ${paymentRefundAmounts},
       finance_transaction.id as finance_transaction_id,
       finance_transaction.transaction_number as finance_transaction_number,
       financial_account.id as financial_account_id,
@@ -1544,7 +1597,7 @@ export async function listPayments(
       left join payments.verified_receipt_evidence evidence on evidence.organization_id=payment.organization_id and evidence.payment_id=payment.id
       left join orders.orders receipt_order on receipt_order.organization_id=evidence.organization_id and receipt_order.id=evidence.order_id
     join payments.payment_methods method on method.id = payment.payment_method_id
-    left join payments.refunds refund on refund.payment_id = payment.id
+    ${paymentRefundTotals}
     left join finance.finance_transactions finance_transaction
       on finance_transaction.organization_id = payment.organization_id
       and finance_transaction.transaction_type = 'PAYMENT_SOURCE_POSTING'
@@ -1552,14 +1605,12 @@ export async function listPayments(
       and finance_transaction.source_id = payment.id
     left join finance.financial_account_entries finance_entry on finance_entry.finance_transaction_id = finance_transaction.id
     left join finance.financial_accounts financial_account on financial_account.id = finance_entry.financial_account_id
-    where payment.organization_id = ${organizationId} and payment.status = 'CONFIRMED'
+    where payment.organization_id = ${organizationId} and payment.status = 'CONFIRMED' ${scope}
       and (${query}::text is null or concat_ws(' ', payment.payment_number, coalesce(allocation.order_number_snapshot, receipt_order.order_number), payment.external_reference, method.code) ilike '%' || ${query}::text || '%')
       and (${method}::text is null or method.code = ${method}::text)
       and (${from}::text is null or payment.confirmed_at >= ${from}::timestamptz)
       and (${to}::text is null or payment.confirmed_at <= ${to}::timestamptz)
       and (${posting}::text = 'ALL' or (${posting}::text = 'POSTED' and finance_transaction.id is not null) or (${posting}::text = 'UNPOSTED' and finance_transaction.id is null))
-    group by payment.id, allocation.order_id, allocation.order_number_snapshot, method.code,
-      finance_transaction.id, financial_account.id, evidence.order_id, receipt_order.order_number
     order by payment.confirmed_at desc, payment.id desc
     limit ${pageSize} offset ${offset}
   `.execute(db),
@@ -1575,7 +1626,7 @@ export async function listPayments(
         and finance_transaction.transaction_type = 'PAYMENT_SOURCE_POSTING'
         and finance_transaction.source_domain = 'payments.payment'
         and finance_transaction.source_id = payment.id
-      where payment.organization_id = ${organizationId} and payment.status = 'CONFIRMED'
+      where payment.organization_id = ${organizationId} and payment.status = 'CONFIRMED' ${scope}
         and (${query}::text is null or concat_ws(' ', payment.payment_number, coalesce(allocation.order_number_snapshot, receipt_order.order_number), payment.external_reference, method.code) ilike '%' || ${query}::text || '%')
         and (${method}::text is null or method.code = ${method}::text)
         and (${from}::text is null or payment.confirmed_at >= ${from}::timestamptz)
@@ -1671,7 +1722,7 @@ export async function createRefund(
     // The locked Payment serializes requests against the refundable balance.
     const already = await sql<{
       total: string;
-    }>`select coalesce(sum(amount), 0)::text as total from payments.refunds where organization_id = ${input.organizationId} and payment_id = ${input.paymentId} and status in ('REQUESTED', 'PROCESSING', 'UNKNOWN_EXTERNAL_OUTCOME', 'COMPLETED')`.execute(
+    }>`select coalesce(sum(amount), 0)::text as total from payments.refunds where organization_id = ${input.organizationId} and payment_id = ${input.paymentId} and status in ${reservedRefundStatuses}`.execute(
       transaction,
     );
     const permitted = await sql<{
@@ -1906,8 +1957,16 @@ export async function completeManualRefund(
           metadata: { evidenceReference: input.evidenceReference, originalSourceVerified: true },
         });
       }
-      // A return's commercial state is a projection of linked financial records,
-      // never an independently editable copy of refund truth.
+      // Lock before the projection statement so concurrent payouts on the same
+      // return are visible to a fresh READ COMMITTED snapshot.
+      await sql`
+        select return_case.id
+        from returns.return_cases return_case
+        join returns.return_refund_links link
+          on link.organization_id = return_case.organization_id and link.return_case_id = return_case.id
+        where link.organization_id = ${input.organizationId} and link.refund_id = ${row.id}
+        for no key update of return_case
+      `.execute(transaction);
       await sql`
       update returns.return_cases return_case
       set commercial_resolution_status = case
@@ -1981,16 +2040,12 @@ export async function completeManualRefund(
     });
 }
 
-export async function getRefund(
-  db: Kysely<DatabaseSchema>,
-  organizationId: string,
-  refundId: string,
-): Promise<RefundView> {
-  const result = await sql<RefundRow>`
+const refundRecordProjection = sql`
     select refund.id, refund.refund_number, refund.order_id, order_row.order_number as order_number_snapshot,
       refund.payment_id, payment.payment_number, refund.amount::text, refund.currency_code,
       refund.status, refund.reason_code, refund.external_reference, refund.requested_at,
       refund.completed_at, refund.version::text,
+      (evidence.payment_id is not null) as requires_original_source_evidence,
       finance_transaction.id as finance_transaction_id,
       finance_transaction.transaction_number as finance_transaction_number,
       financial_account.id as financial_account_id,
@@ -1999,7 +2054,8 @@ export async function getRefund(
     from payments.refunds refund
     join payments.payments payment on payment.id = refund.payment_id
     join orders.orders order_row on order_row.organization_id=refund.organization_id and order_row.id=refund.order_id
-    left join payments.payment_allocations allocation on allocation.payment_id = payment.id
+    left join payments.verified_receipt_evidence evidence
+      on evidence.organization_id = refund.organization_id and evidence.payment_id = refund.payment_id
     left join finance.finance_transactions finance_transaction
       on finance_transaction.organization_id = refund.organization_id
       and finance_transaction.transaction_type = 'REFUND_SOURCE_POSTING'
@@ -2007,6 +2063,15 @@ export async function getRefund(
       and finance_transaction.source_id = refund.id
     left join finance.financial_account_entries finance_entry on finance_entry.finance_transaction_id = finance_transaction.id
     left join finance.financial_accounts financial_account on financial_account.id = finance_entry.financial_account_id
+`;
+
+export async function getRefund(
+  db: Kysely<DatabaseSchema>,
+  organizationId: string,
+  refundId: string,
+): Promise<RefundView> {
+  const result = await sql<RefundRow>`
+    ${refundRecordProjection}
     where refund.organization_id = ${organizationId} and refund.id = ${refundId}
   `.execute(db);
   const row = result.rows[0];
@@ -2025,34 +2090,17 @@ export async function listRefunds(
   const posting = filters.posting ?? 'ALL';
   const from = filters.from ?? null;
   const to = filters.to ?? null;
+  const scope = orderPaymentScope(organizationId, sql`refund.order_id`, filters);
+  const refundScope = filters.refundId ? sql`and refund.id = ${filters.refundId}::uuid` : sql``;
   const [result, countResult] = await Promise.all([
     sql<RefundRow>`
-      select refund.id, refund.refund_number, refund.order_id, order_row.order_number as order_number_snapshot,
-        refund.payment_id, payment.payment_number, refund.amount::text, refund.currency_code,
-        refund.status, refund.reason_code, refund.external_reference, refund.requested_at,
-        refund.completed_at, refund.version::text,
-        finance_transaction.id as finance_transaction_id,
-        finance_transaction.transaction_number as finance_transaction_number,
-        financial_account.id as financial_account_id,
-        financial_account.name as financial_account_name,
-        finance_transaction.occurred_at as finance_posted_at
-      from payments.refunds refund
-      join payments.payments payment on payment.id = refund.payment_id
-      join orders.orders order_row on order_row.organization_id=refund.organization_id and order_row.id=refund.order_id
-    left join payments.payment_allocations allocation on allocation.payment_id = payment.id
-      left join finance.finance_transactions finance_transaction
-        on finance_transaction.organization_id = refund.organization_id
-        and finance_transaction.transaction_type = 'REFUND_SOURCE_POSTING'
-        and finance_transaction.source_domain = 'payments.refund'
-        and finance_transaction.source_id = refund.id
-      left join finance.financial_account_entries finance_entry on finance_entry.finance_transaction_id = finance_transaction.id
-      left join finance.financial_accounts financial_account on financial_account.id = finance_entry.financial_account_id
-      where refund.organization_id = ${organizationId}
-        and (${query}::text is null or concat_ws(' ', refund.refund_number, coalesce(allocation.order_number_snapshot, order_row.order_number), payment.payment_number, refund.external_reference, refund.reason_code) ilike '%' || ${query}::text || '%')
+      ${refundRecordProjection}
+      where refund.organization_id = ${organizationId} ${scope} ${refundScope}
+        and (${query}::text is null or concat_ws(' ', refund.refund_number, order_row.order_number, payment.payment_number, refund.external_reference, refund.reason_code) ilike '%' || ${query}::text || '%')
         and (${status}::text = 'ALL' or refund.status = ${status}::text)
         and (${from}::text is null or refund.requested_at >= ${from}::timestamptz)
         and (${to}::text is null or refund.requested_at <= ${to}::timestamptz)
-        and (${posting}::text = 'ALL' or (${posting}::text = 'POSTED' and finance_transaction.id is not null) or (${posting}::text = 'UNPOSTED' and finance_transaction.id is null))
+        and (${posting}::text = 'ALL' or (${posting}::text = 'POSTED' and finance_transaction.id is not null) or (${posting}::text = 'UNPOSTED' and refund.status = 'COMPLETED' and finance_transaction.id is null))
       order by refund.requested_at desc, refund.id desc
       limit ${pageSize} offset ${offset}
     `.execute(db),
@@ -2061,18 +2109,17 @@ export async function listRefunds(
       from payments.refunds refund
       join payments.payments payment on payment.id = refund.payment_id
       join orders.orders order_row on order_row.organization_id=refund.organization_id and order_row.id=refund.order_id
-    left join payments.payment_allocations allocation on allocation.payment_id = payment.id
       left join finance.finance_transactions finance_transaction
         on finance_transaction.organization_id = refund.organization_id
         and finance_transaction.transaction_type = 'REFUND_SOURCE_POSTING'
         and finance_transaction.source_domain = 'payments.refund'
         and finance_transaction.source_id = refund.id
-      where refund.organization_id = ${organizationId}
-        and (${query}::text is null or concat_ws(' ', refund.refund_number, coalesce(allocation.order_number_snapshot, order_row.order_number), payment.payment_number, refund.external_reference, refund.reason_code) ilike '%' || ${query}::text || '%')
+      where refund.organization_id = ${organizationId} ${scope} ${refundScope}
+        and (${query}::text is null or concat_ws(' ', refund.refund_number, order_row.order_number, payment.payment_number, refund.external_reference, refund.reason_code) ilike '%' || ${query}::text || '%')
         and (${status}::text = 'ALL' or refund.status = ${status}::text)
         and (${from}::text is null or refund.requested_at >= ${from}::timestamptz)
         and (${to}::text is null or refund.requested_at <= ${to}::timestamptz)
-        and (${posting}::text = 'ALL' or (${posting}::text = 'POSTED' and finance_transaction.id is not null) or (${posting}::text = 'UNPOSTED' and finance_transaction.id is null))
+        and (${posting}::text = 'ALL' or (${posting}::text = 'POSTED' and finance_transaction.id is not null) or (${posting}::text = 'UNPOSTED' and refund.status = 'COMPLETED' and finance_transaction.id is null))
     `.execute(db),
   ]);
   const totalItems = Number(countResult.rows[0]?.total ?? 0);
@@ -2095,7 +2142,7 @@ async function paymentDetailInTransaction(
   organizationId: string,
   paymentId: string,
 ): Promise<PaymentDetailView> {
-  const [payment, context, refundIds, verifiedReceipt] = await Promise.all([
+  const [payment, context, refundRows, verifiedReceipt] = await Promise.all([
     getPayment(db, organizationId, paymentId),
     sql<{
       order_status: string;
@@ -2116,7 +2163,8 @@ async function paymentDetailInTransaction(
     }>`
       select order_row.order_status, order_row.total_amount::text as order_total,
         order_row.currency_code as order_currency, order_row.payment_method,
-        customer.customer_id, customer.display_name as customer_name,
+        coalesce(alias.canonical_customer_id, order_row.customer_id) as customer_id,
+        customer.display_name as customer_name,
         customer.phone as customer_phone, customer.email as customer_email,
         payment.source_attempt_id, attempt.submitted_at as attempt_submitted_at,
         payment.source_delivery_id, delivery.delivery_number,
@@ -2130,29 +2178,28 @@ async function paymentDetailInTransaction(
         on order_row.organization_id = payment.organization_id and order_row.id = coalesce(allocation.order_id,evidence.order_id)
       join orders.order_customer_snapshots customer
         on customer.organization_id = order_row.organization_id and customer.order_id = order_row.id
+      left join customers.customer_aliases alias
+        on alias.organization_id = order_row.organization_id and alias.alias_customer_id = order_row.customer_id
       left join payments.payment_attempts attempt on attempt.id = payment.source_attempt_id
       left join delivery.deliveries delivery on delivery.id = payment.source_delivery_id
       where payment.organization_id = ${organizationId} and payment.id = ${paymentId}
       limit 1
     `.execute(db),
-    sql<{ id: string }>`
-      select id from payments.refunds
-      where organization_id = ${organizationId} and payment_id = ${paymentId}
-      order by requested_at desc, id desc
+    sql<RefundRow>`
+      ${refundRecordProjection}
+      where refund.organization_id = ${organizationId} and refund.payment_id = ${paymentId}
+      order by refund.requested_at desc, refund.id desc
     `.execute(db),
     findVerifiedReceipt(db, organizationId, paymentId),
   ]);
   const row = context.rows[0];
   if (!row) throw new PaymentDomainError('NOT_FOUND', 'Payment context was not found.');
-  const [summary, refunds] = await Promise.all([
-    getOrderPaymentSummary(db, {
-      organizationId,
-      orderId: payment.orderId,
-      paymentMethod: row.payment_method,
-      expectedAmount: row.order_total,
-    }),
-    Promise.all(refundIds.rows.map((refund) => getRefund(db, organizationId, refund.id))),
-  ]);
+  const summary = await getOrderPaymentSummary(db, {
+    organizationId,
+    orderId: payment.orderId,
+    paymentMethod: row.payment_method,
+    expectedAmount: row.order_total,
+  });
   const source: PaymentDetailView['source'] = row.source_attempt_id
     ? {
         type: 'MANUAL_SUBMISSION',
@@ -2184,7 +2231,7 @@ async function paymentDetailInTransaction(
       email: row.customer_email,
     },
     source,
-    refunds,
+    refunds: refundRows.rows.map(refundView),
     verifiedReceipt,
   };
 }

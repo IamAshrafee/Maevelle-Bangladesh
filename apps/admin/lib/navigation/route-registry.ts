@@ -1,5 +1,9 @@
 import type { AdminContextDto } from '@maevelle/contracts';
-import { internalAdminPath, pageCapability } from '@/lib/auth/access-policy';
+import {
+  canOpenPaymentsWorkspace,
+  internalAdminPath,
+  pageCapability,
+} from '@/lib/auth/access-policy';
 
 export type NavIconKey =
   | 'activity'
@@ -332,6 +336,16 @@ export const ROUTE_REGISTRY: readonly RouteEntry[] = [
     keywords: 'returns refunds reverse logistics',
   },
   {
+    pattern: '/returns/[id]',
+    label: 'Return Details',
+    description: 'Inspect return activity and linked refunds.',
+    pillar: 'sales-delivery',
+    pageVariant: 'wide',
+    capability: 'returns.view',
+    breadcrumbParent: '/returns',
+    icon: 'package-open',
+  },
+  {
     pattern: '/rto',
     href: '/rto',
     label: 'Return to Origin (RTO)',
@@ -424,6 +438,16 @@ export const ROUTE_REGISTRY: readonly RouteEntry[] = [
     moduleId: 'customers',
     capability: 'customers.view',
     breadcrumbParent: '/customers',
+    icon: 'shield-check',
+  },
+  {
+    pattern: '/customers/shopper-accounts/[id]',
+    label: 'Shopper Account',
+    description: 'Inspect the shopper account and its access.',
+    pillar: 'customers',
+    pageVariant: 'wide',
+    capability: 'customers.shopper.security.view',
+    breadcrumbParent: '/customers/shopper-accounts',
     icon: 'shield-check',
   },
   {
@@ -2447,6 +2471,7 @@ export const MODULE_NAV_CONFIGS: Record<ModuleNavId, readonly ModuleNavItem[]> =
       href: '/finance/reconciliation',
       icon: 'clipboard-check',
       capability: 'reconciliation.view',
+      overflow: true,
     },
     {
       label: 'Movements',
@@ -2603,9 +2628,14 @@ export const QUICK_COMMAND_ITEMS: readonly SidebarNavItem[] = [
 
 export function hasRoutePermission(
   context: AdminContextDto | undefined,
-  requirement?: { readonly capability?: string; readonly ownerOnly?: boolean },
+  requirement?: {
+    readonly capability?: string;
+    readonly ownerOnly?: boolean;
+    readonly href?: string;
+  },
 ): boolean {
   if (!requirement) return true;
+  if (requirement.href === '/payments') return !!context && canOpenPaymentsWorkspace(context);
   if (!requirement.ownerOnly && !requirement.capability) return true;
   if (!context) return false;
   if (context.membershipType === 'OWNER') return true;

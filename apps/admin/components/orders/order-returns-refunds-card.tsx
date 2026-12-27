@@ -2,10 +2,10 @@
 
 import { ExternalLink, Receipt, RotateCcw } from 'lucide-react';
 import Link from 'next/link';
+import { useAdminCapability } from '@/components/admin-capabilities';
 
 import type { OrderDetailDto } from '@maevelle/contracts';
 import { StatusBadge } from '@/components/status-badge';
-
 
 interface OrderReturnsRefundsCardProps {
   readonly order: OrderDetailDto;
@@ -31,6 +31,8 @@ function formatMoney(amount: number | string | undefined | null, currency = 'BDT
 }
 
 export function OrderReturnsRefundsCard({ order }: OrderReturnsRefundsCardProps) {
+  const canViewReturns = useAdminCapability('returns.view');
+  const canViewRefunds = useAdminCapability('refunds.view');
   const { returnCases = [], refunds = [] } = order;
 
   if (returnCases.length === 0 && refunds.length === 0) {
@@ -68,15 +70,17 @@ export function OrderReturnsRefundsCard({ order }: OrderReturnsRefundsCardProps)
                       Type: {rc.returnType.replaceAll('_', ' ')} · Filed {formatDate(rc.createdAt)}
                     </p>
                   </div>
-                  <div className="pt-2 border-t flex justify-end">
-                    <Link
-                      href={`/returns?selected=${encodeURIComponent(rc.id)}`}
-                      className="text-xs text-primary hover:underline inline-flex items-center gap-1 font-medium"
-                    >
-                      View return case
-                      <ExternalLink className="size-3" />
-                    </Link>
-                  </div>
+                  {canViewReturns ? (
+                    <div className="pt-2 border-t flex justify-end">
+                      <Link
+                        href={`/returns/${encodeURIComponent(rc.id)}`}
+                        className="text-xs text-primary hover:underline inline-flex items-center gap-1 font-medium"
+                      >
+                        View return case
+                        <ExternalLink className="size-3" />
+                      </Link>
+                    </div>
+                  ) : null}
                 </div>
               ))}
             </div>
@@ -115,15 +119,17 @@ export function OrderReturnsRefundsCard({ order }: OrderReturnsRefundsCardProps)
                       Processed: {formatDate(ref.createdAt)}
                     </p>
                   </div>
-                  <div className="pt-2 border-t flex justify-end">
-                    <Link
-                      href={`/payments?tab=refunds&q=${encodeURIComponent(order.orderNumber)}`}
-                      className="text-xs text-primary hover:underline inline-flex items-center gap-1 font-medium"
-                    >
-                      Review in Payments
-                      <ExternalLink className="size-3" />
-                    </Link>
-                  </div>
+                  {canViewRefunds ? (
+                    <div className="pt-2 border-t flex justify-end">
+                      <Link
+                        href={`/payments?tab=refunds&refundId=${encodeURIComponent(ref.id)}`}
+                        className="text-xs text-primary hover:underline inline-flex items-center gap-1 font-medium"
+                      >
+                        Review in Payments
+                        <ExternalLink className="size-3" />
+                      </Link>
+                    </div>
+                  ) : null}
                 </div>
               ))}
             </div>

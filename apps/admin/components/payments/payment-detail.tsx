@@ -2,18 +2,8 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import {
-  CheckCircle2,
-  ExternalLink,
-  Landmark,
-  Mail,
-  Phone,
-  RefreshCw,
-  RotateCcw,
-  Truck,
-  User,
-} from 'lucide-react';
-import type { FinancialAccountDto, PaymentDetailDto, RefundDto } from '@maevelle/contracts';
+import { ExternalLink, Landmark, Mail, Phone, RefreshCw, Truck, User } from 'lucide-react';
+import type { PaymentDetailDto } from '@maevelle/contracts';
 import { AdminPage, PageHeader } from '@/components/ui/page-shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -27,40 +17,26 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { StatusBadge } from '@/components/status-badge';
-import { toast } from '@/components/ui/toast';
-import { fetchApiData } from '@/lib/api';
 import { formatFinanceDate, formatMoney, humanizeFinanceCode } from '@/lib/finance/types';
-import { paymentError } from '@/lib/payments/transport';
-import { useAdminContext } from '../admin-capabilities';
 import { usePaymentQuery, usePaymentPermission } from './use-payment-query';
 import { CopyButton, PaymentMoney, PaymentNotice, PaymentQueryState } from './payment-ui';
 import { ReceiptReconciliation } from './receipt-workspace';
 import { CashSettlementPanel } from './cash-settlement-panel';
 import { PaymentGuide } from './payment-guide';
-import {
-  FinancePostingDialog,
-  RefundCompletionDialog,
-  RefundDialog,
-  type PaymentPostingTarget,
-} from './payment-command-dialogs';
+import { FinancePostingDialog, type PaymentPostingTarget } from './finance-posting-dialog';
+import { CreateRefundAction, RefundOperations } from './refund-operations';
 
 export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
-  const context = useAdminContext();
   const allowed = usePaymentPermission('payments.view');
-  const canRefund = usePaymentPermission('refunds.manage');
-  const canPostFinance = usePaymentPermission('finance.cash.record_manual');
+  const canViewCustomer = usePaymentPermission('customers.view');
+  const canRecordCash = usePaymentPermission('finance.cash.record_manual');
+  const canViewAccounts = usePaymentPermission('finance.accounts.view');
+  const canPostFinance = canRecordCash && canViewAccounts;
 
-  const [refundOpen, setRefundOpen] = useState(false);
   const [postingTarget, setPostingTarget] = useState<PaymentPostingTarget | null>(null);
-  const [completionTarget, setCompletionTarget] = useState<RefundDto | null>(null);
-  const [busy, setBusy] = useState(false);
 
   const q = usePaymentQuery<PaymentDetailDto>(
     allowed ? `/admin/payments/${encodeURIComponent(paymentId)}` : null,
-  );
-
-  const accounts = usePaymentQuery<readonly FinancialAccountDto[]>(
-    canPostFinance ? '/admin/finance/accounts' : null,
   );
 
   if (!allowed)
@@ -71,96 +47,6 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
     );
 
   const p = q.data;
-
-  // Handlers for modal actions
-  async function handleRefundSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!p || busy) return;
-    setBusy(true);
-    const form = new FormData(event.currentTarget);
-    const key = crypto.randomUUID();
-    try {
-      await fetchApiData(`/admin/payments/${p.id}/refunds`, {
-        method: 'POST',
-        headers: {
-          'idempotency-key': key,
-          'x-organization-id': context.organizationId,
-        },
-        body: JSON.stringify({
-          amount: String(form.get('amount')),
-          reasonCode: String(form.get('reasonCode')),
-          reasonText: String(form.get('reasonText') ?? ''),
-        }),
-      });
-      toast.add({ title: 'Refund request created', type: 'success' });
-      setRefundOpen(false);
-      q.refresh();
-    } catch (err) {
-      toast.add({ title: paymentError(err), type: 'error' });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handlePostingSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!postingTarget || busy) return;
-    setBusy(true);
-    const form = new FormData(event.currentTarget);
-    const key = crypto.randomUUID();
-    const isPayment = postingTarget.kind === 'payment';
-    const id = postingTarget.item.id;
-    const path = isPayment
-      ? `/admin/finance/payments/${id}/posting`
-      : `/admin/finance/refunds/${id}/posting`;
-    try {
-      await fetchApiData(path, {
-        method: 'POST',
-        headers: {
-          'idempotency-key': key,
-          'x-organization-id': context.organizationId,
-        },
-        body: JSON.stringify({
-          accountId: String(form.get('accountId')),
-          idempotencyKey: key,
-        }),
-      });
-      toast.add({ title: 'Financial treasury posting recorded', type: 'success' });
-      setPostingTarget(null);
-      q.refresh();
-    } catch (err) {
-      toast.add({ title: paymentError(err), type: 'error' });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleCompletionSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!completionTarget || busy) return;
-    setBusy(true);
-    const form = new FormData(event.currentTarget);
-    const key = crypto.randomUUID();
-    try {
-      await fetchApiData(`/admin/refunds/${completionTarget.id}/complete`, {
-        method: 'POST',
-        headers: {
-          'idempotency-key': key,
-          'x-organization-id': context.organizationId,
-        },
-        body: JSON.stringify({
-          externalReference: String(form.get('externalReference')),
-        }),
-      });
-      toast.add({ title: 'Refund marked complete', type: 'success' });
-      setCompletionTarget(null);
-      q.refresh();
-    } catch (err) {
-      toast.add({ title: paymentError(err), type: 'error' });
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
     <AdminPage>
@@ -184,17 +70,7 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
         description="Comprehensive audit of funds received, order balance, treasury ledger posting, and customer refund history."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {p && canRefund && p.status === 'CONFIRMED' && Number(p.net) > 0 && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="gap-1.5"
-                onClick={() => setRefundOpen(true)}
-              >
-                <RotateCcw className="size-3.5" />
-                Request Refund
-              </Button>
-            )}
+            {p && <CreateRefundAction payment={p} onRefresh={q.refresh} />}
             {p && (
               <Button
                 size="sm"
@@ -374,7 +250,17 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
                     <div className="rounded-lg border bg-muted/20 p-3 text-xs space-y-2 mt-1">
                       <div className="flex items-center gap-2 font-semibold text-foreground">
                         <User className="size-3.5 text-muted-foreground" />
-                        <span>Customer: {p.customer.name}</span>
+                        <span className="min-w-0 break-words">
+                          Order customer: {p.customer.name}
+                        </span>
+                        {p.customer.id && canViewCustomer ? (
+                          <Link
+                            href={`/customers/${p.customer.id}`}
+                            className="text-primary hover:underline"
+                          >
+                            View profile
+                          </Link>
+                        ) : null}
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-muted-foreground">
                         {p.customer.phone && (
@@ -469,7 +355,16 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
                         <div>
                           Account:{' '}
                           <strong className="text-foreground">
-                            {p.financePosting.accountName}
+                            {canViewAccounts ? (
+                              <Link
+                                href={`/finance/accounts/${p.financePosting.accountId}`}
+                                className="text-primary hover:underline"
+                              >
+                                {p.financePosting.accountName}
+                              </Link>
+                            ) : (
+                              p.financePosting.accountName
+                            )}
                           </strong>
                         </div>
                         <div>
@@ -480,8 +375,7 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
                         </div>
                       </div>
                       <p className="text-[11px] text-muted-foreground">
-                        This inflow is balanced in the authoritative general ledger. Do not post
-                        again.
+                        This receipt has a treasury account entry.
                       </p>
                     </div>
                   ) : p.method === 'COD' ? (
@@ -504,6 +398,15 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
                           Finance COD settlements →
                         </Link>
                       </p>
+                      {canPostFinance && p.status === 'CONFIRMED' ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setPostingTarget({ kind: 'payment', item: p })}
+                        >
+                          Record courier holding posting
+                        </Button>
+                      ) : null}
                     </div>
                   ) : (
                     <div className="rounded-lg border border-border bg-muted/30 p-4 space-y-3 text-xs">
@@ -517,12 +420,11 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
                         This legacy or manual record has not been posted into an active treasury
                         cash/bank account.
                       </p>
-                      {canPostFinance && (
+                      {canPostFinance && p.status === 'CONFIRMED' && (
                         <Button
                           size="sm"
                           variant="outline"
                           className="h-8 gap-1.5 text-xs font-semibold"
-                          disabled={!accounts.data?.length}
                           onClick={() => setPostingTarget({ kind: 'payment', item: p })}
                         >
                           <Landmark className="size-3.5" />
@@ -539,7 +441,7 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
             {p.method === 'COD' ? (
               <CashSettlementPanel orderId={p.orderId} />
             ) : (
-              <ReceiptReconciliation payment={p} refresh={q.refresh} showRefundAction />
+              <ReceiptReconciliation payment={p} refresh={q.refresh} />
             )}
 
             {/* Refund History Table */}
@@ -552,17 +454,6 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
                       Customer refund requests and payout tracking for this payment.
                     </p>
                   </div>
-                  {canRefund && p.status === 'CONFIRMED' && Number(p.net) > 0 && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="gap-1.5 text-xs"
-                      onClick={() => setRefundOpen(true)}
-                    >
-                      <RotateCcw className="size-3.5" />
-                      Request Refund
-                    </Button>
-                  )}
                 </div>
 
                 {p.refunds.length > 0 ? (
@@ -602,17 +493,18 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
                             </time>
                           </div>
 
-                          {['REQUESTED', 'PROCESSING'].includes(refund.status) && (
+                          <RefundOperations refund={refund} onRefresh={q.refresh} />
+                          {refund.status === 'COMPLETED' &&
+                          !refund.financePosting &&
+                          canPostFinance ? (
                             <Button
                               size="sm"
-                              className="w-full h-8 text-xs font-semibold gap-1.5"
-                              disabled={busy}
-                              onClick={() => setCompletionTarget(refund)}
+                              variant="outline"
+                              onClick={() => setPostingTarget({ kind: 'refund', item: refund })}
                             >
-                              <CheckCircle2 className="size-3.5" />
-                              Complete Refund Payout
+                              Record account
                             </Button>
-                          )}
+                          ) : null}
                         </div>
                       ))}
                     </div>
@@ -682,25 +574,14 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
                                 </time>
                               </TableCell>
                               <TableCell className="text-right">
-                                {['REQUESTED', 'PROCESSING'].includes(refund.status) ? (
-                                  <Button
-                                    size="sm"
-                                    variant="default"
-                                    className="h-8 gap-1.5 text-xs font-semibold"
-                                    disabled={busy}
-                                    onClick={() => setCompletionTarget(refund)}
-                                  >
-                                    <CheckCircle2 className="size-3.5" />
-                                    Complete
-                                  </Button>
-                                ) : refund.status === 'COMPLETED' &&
-                                  !refund.financePosting &&
-                                  canPostFinance ? (
+                                <RefundOperations refund={refund} onRefresh={q.refresh} />
+                                {refund.status === 'COMPLETED' &&
+                                !refund.financePosting &&
+                                canPostFinance ? (
                                   <Button
                                     size="sm"
                                     variant="outline"
                                     className="h-8 gap-1.5 text-xs font-medium"
-                                    disabled={busy || !accounts.data?.length}
                                     onClick={() =>
                                       setPostingTarget({ kind: 'refund', item: refund })
                                     }
@@ -726,34 +607,11 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
               </CardContent>
             </Card>
 
-            {/* Refund Dialog */}
-            {refundOpen && (
-              <RefundDialog
-                payment={p}
-                busy={busy}
-                onClose={() => setRefundOpen(false)}
-                onSubmit={handleRefundSubmit}
-              />
-            )}
-
-            {/* Posting Dialog */}
             {postingTarget && (
               <FinancePostingDialog
                 target={postingTarget}
-                accounts={accounts.data ?? []}
-                busy={busy}
                 onClose={() => setPostingTarget(null)}
-                onSubmit={handlePostingSubmit}
-              />
-            )}
-
-            {/* Completion Dialog */}
-            {completionTarget && (
-              <RefundCompletionDialog
-                refund={completionTarget}
-                busy={busy}
-                onClose={() => setCompletionTarget(null)}
-                onSubmit={handleCompletionSubmit}
+                onRefresh={q.refresh}
               />
             )}
           </div>

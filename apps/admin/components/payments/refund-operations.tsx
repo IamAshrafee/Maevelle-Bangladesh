@@ -15,17 +15,17 @@ export function CreateRefundAction({
 }) {
   const allowed = usePaymentPermission('refunds.manage'),
     [open, setOpen] = useState(false);
-  if (!allowed || payment.status !== 'CONFIRMED') return null;
+  if (!allowed || payment.status !== 'CONFIRMED' || Number(payment.refundable) <= 0) return null;
   return (
     <>
-      <Button variant="outline" onClick={() => setOpen(true)}>
+      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
         Request refund
       </Button>
       {open ? (
         <PaymentCommand
-          title="Create refund obligation"
+          title={`Request refund for ${payment.paymentNumber}`}
           path={`/admin/payments/${payment.id}/refunds`}
-          consequence="This creates a refund request, not a completed payout. Excess liability is returned before commercial value. The backend checks the remaining refundable balance."
+          consequence="This records an obligation. Record the payout separately after checking the actual transfer."
           onClose={() => setOpen(false)}
           onSuccess={() => {
             setOpen(false);
@@ -38,8 +38,8 @@ export function CreateRefundAction({
           })}
         >
           <PaymentMoney
-            label="Received less completed refunds (pending requests may reduce availability)"
-            value={payment.net}
+            label="Available to refund"
+            value={payment.refundable}
             currency={payment.currency}
           />
           <PaymentField
@@ -50,10 +50,17 @@ export function CreateRefundAction({
           <PaymentField label="Refund reason" name="reasonCode">
             <option value="CUSTOMER_REQUEST">Customer request</option>
             <option value="ORDER_CANCELLED">Order cancelled</option>
+            <option value="RETURN_APPROVED">Return approved</option>
+            <option value="PAYMENT_CORRECTION">Payment correction</option>
             <option value="OVERPAYMENT">Return excess receipt</option>
             <option value="LATE_RECEIPT">Return late receipt</option>
           </PaymentField>
-          <PaymentField label="Private refund note" name="reasonText" type="textarea" />
+          <PaymentField
+            label="Private refund note"
+            name="reasonText"
+            type="textarea"
+            required={false}
+          />
         </PaymentCommand>
       ) : null}
     </>
@@ -68,17 +75,23 @@ export function RefundOperations({
 }) {
   const allowed = usePaymentPermission('refunds.manage'),
     [action, setAction] = useState<'complete' | 'processing'>();
-  if (!allowed || ['COMPLETED', 'FAILED', 'CANCELLED_BEFORE_PROCESSING'].includes(refund.status))
+  const evidenced = refund.requiresOriginalSourceEvidence;
+  const canComplete =
+    ['REQUESTED', 'PROCESSING'].includes(refund.status) ||
+    (evidenced && refund.status === 'UNKNOWN_EXTERNAL_OUTCOME');
+  if (!allowed || !['REQUESTED', 'PROCESSING', 'UNKNOWN_EXTERNAL_OUTCOME'].includes(refund.status))
     return null;
   return (
     <>
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" onClick={() => setAction('processing')}>
+        <Button variant="outline" size="sm" onClick={() => setAction('processing')}>
           Update payout progress
         </Button>
-        <Button variant="outline" onClick={() => setAction('complete')}>
-          Record independently confirmed payout
-        </Button>
+        {canComplete ? (
+          <Button variant="outline" size="sm" onClick={() => setAction('complete')}>
+            {evidenced ? 'Record independently confirmed payout' : 'Record payout'}
+          </Button>
+        ) : null}
       </div>
       {refund.status === 'UNKNOWN_EXTERNAL_OUTCOME' ? (
         <PaymentNotice>
@@ -95,7 +108,9 @@ export function RefundOperations({
           path={`/admin/refunds/${refund.id}/${action}`}
           consequence={
             action === 'complete'
-              ? 'Record an independently checked transfer to the verified original source. This records the payout and Finance movement atomically for independently evidenced receipts; do not post again.'
+              ? evidenced
+                ? 'Confirm the transfer to the original payment source. Saving records the payout and its treasury movement together.'
+                : 'Confirm the actual transfer. Record its treasury movement separately from the completed refund.'
               : 'Unknown outcomes retain the obligation and cannot restart processing. No transfer is executed by this action.'
           }
           onClose={() => setAction(undefined)}
@@ -107,8 +122,12 @@ export function RefundOperations({
             action === 'complete'
               ? {
                   externalReference: String(f.get('externalReference')),
-                  evidenceReference: String(f.get('evidenceReference')),
-                  originalSourceVerified: f.get('originalSourceVerified') === 'on',
+                  ...(evidenced
+                    ? {
+                        evidenceReference: String(f.get('evidenceReference')),
+                        originalSourceVerified: f.get('originalSourceVerified') === 'on',
+                      }
+                    : {}),
                 }
               : {
                   expectedVersion: refund.version,
@@ -129,12 +148,14 @@ export function RefundOperations({
                 name="externalReference"
                 maxLength={128}
               />
-              <label className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
-                <Checkbox name="originalSourceVerified" required />
-                <span>
-                  I independently verified the original payment source and actual refund transfer.
-                </span>
-              </label>
+              {evidenced ? (
+                <label className="flex items-center gap-2.5 text-xs text-foreground cursor-pointer">
+                  <Checkbox name="originalSourceVerified" required />
+                  <span>
+                    I independently verified the original payment source and actual refund transfer.
+                  </span>
+                </label>
+              ) : null}
             </>
           ) : (
             <PaymentField label="Processing state" name="state">
@@ -157,11 +178,13 @@ export function RefundOperations({
               )}
             </PaymentField>
           )}
-          <PaymentField
-            label="Independent processing or reconciliation evidence reference"
-            name="evidenceReference"
-            maxLength={512}
-          />
+          {action === 'processing' || evidenced ? (
+            <PaymentField
+              label="Independent processing or reconciliation evidence reference"
+              name="evidenceReference"
+              maxLength={512}
+            />
+          ) : null}
         </PaymentCommand>
       ) : null}
     </>

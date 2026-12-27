@@ -1,5 +1,23 @@
 # Payments & Finance Progress
 
+## Local cross-module audit
+
+- Admin Payments and Refunds share the payout and request forms. Refundable
+  balances reserve pending requests and unknown payouts. Verified wallet refunds
+  require original-source evidence and post to Treasury on completion. Completed
+  COD and legacy refunds appear in the missing-posting queue when needed.
+- Treasury source postings recover the original ledger transaction on exact
+  retry, including older postings that left an unfinished idempotency record.
+  Finance links to the specific refund or receipt reversal. Legacy COD payments
+  can be routed to their courier holding account before remittance.
+- Orders and Customers open scoped Payments and Refunds worklists by record ID.
+  Customer scope follows merged profiles while Payment detail retains the
+  historical order contact snapshot. Return cases reject a refund already linked
+  elsewhere and refresh the commercial state when concurrent payouts complete.
+- Continue with accounting source-to-journal mappings and authenticated responsive
+  review. Treasury source posting and General Ledger journal posting remain
+  separate workflows.
+
 ## Financial safeguards — 27 November 2026
 
 Implemented independent database posting/immutability/funds/source guards, atomic

@@ -57,6 +57,17 @@ it('protects the paged COD queue and validates page numbers', async () => {
   expect(page.statusCode, page.body).toBe(200);
   expect(page.json().data).toEqual({ items: [], page: 2, hasNext: false });
 });
+it('requires customer viewing access for CRM-scoped payment searches', async () => {
+  const url = `/admin/payments?customerId=${crypto.randomUUID()}`;
+  expect((await app.inject({ url, headers: headers(f.viewer) })).statusCode).toBe(403);
+  const page = await app.inject({ url, headers: headers(f.owner) });
+  expect(page.statusCode, page.body).toBe(200);
+  expect(page.json().data.items).toEqual([]);
+  expect(
+    (await app.inject({ url: '/admin/refunds?refundId=invalid', headers: headers(f.owner) }))
+      .statusCode,
+  ).toBe(400);
+});
 it('keeps Checkout payment status private and rejects unapproved wallet activation', async () => {
   const path = '/admin/payments/checkout-methods';
   expect((await app.inject({ url: path })).statusCode).toBe(403);

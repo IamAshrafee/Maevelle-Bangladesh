@@ -58,7 +58,7 @@ const views = {
       'Confirm payout completion once independent evidence of the transfer is established.',
     ],
     tips: [
-      'Payout completion atomically posts to Finance and settles the customer refund liability.',
+      'Verified wallet payouts post to Treasury at completion. Legacy and COD refunds may need a separate account posting.',
       'Total refunds cannot exceed the original net paid amount on an order.',
     ],
     relatedLinks: [
@@ -78,7 +78,7 @@ const views = {
       'Cash Difference Rules: Define allowed cash shortfall tolerances for COD deliveries.',
     ],
     tips: [
-      'New receiving wallets require approval by a second authorized operator before going live.',
+      'Receiving wallet drafts must be approved by an Owner or a second authorized operator.',
       'Ensure at least one payment method is active in checkout for each supported delivery area.',
     ],
     relatedLinks: [
@@ -166,7 +166,13 @@ export function PaymentsConsole() {
     const currentQ = params.get('q');
     const nextParams = new URLSearchParams();
     nextParams.set('tab', view);
-    if (currentQ && view === 'payments') nextParams.set('q', currentQ);
+    if (view === 'payments' || view === 'refunds') {
+      for (const key of ['orderId', 'customerId']) {
+        const value = params.get(key);
+        if (value) nextParams.set(key, value);
+      }
+      if (currentQ && view === 'payments') nextParams.set('q', currentQ);
+    }
     router.push(`${pathname}?${nextParams.toString()}`, { scroll: false });
   }
 

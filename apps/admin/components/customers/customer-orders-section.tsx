@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ExternalLink, Plus, RefreshCw, RotateCcw, ShoppingBag, Star, Undo2 } from 'lucide-react';
 
+import { presentMoney } from '@maevelle/contracts';
+import { useAdminCapability } from '@/components/admin-capabilities';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { StatusBadge } from '@/components/status-badge';
@@ -30,6 +32,7 @@ interface CustomerReturnRow {
 interface CustomerRefundRow {
   readonly id: string;
   readonly amount: string;
+  readonly currency: string;
   readonly status: string;
   readonly orderNumber: string;
   readonly createdAt: string;
@@ -65,6 +68,8 @@ export function CustomerOrdersSection({
   customerId,
   isReadOnly = false,
 }: CustomerOrdersSectionProps) {
+  const canViewPayments = useAdminCapability('payments.view');
+  const canViewRefunds = useAdminCapability('refunds.view');
   const [activeTab, setActiveTab] = useState<'orders' | 'returns' | 'refunds' | 'reviews'>(
     'orders',
   );
@@ -114,20 +119,12 @@ export function CustomerOrdersSection({
     void loadData();
   }, [customerId]);
 
-  function formatBdt(amount: string | number): string {
-    return new Intl.NumberFormat('en-BD', {
-      style: 'currency',
-      currency: 'BDT',
-      maximumFractionDigits: 2,
-    }).format(Number(amount));
-  }
-
   return (
     <section className="rounded-xl border bg-card shadow-sm" aria-label="Customer Order Activity">
       <div className="flex flex-col gap-3 border-b px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2">
           {/* Custom Pill Tab Selector */}
-          <div className="flex rounded-lg border bg-muted/40 p-0.5 text-xs font-medium">
+          <div className="flex flex-wrap rounded-lg border bg-muted/40 p-0.5 text-xs font-medium">
             <button
               type="button"
               onClick={() => setActiveTab('orders')}
@@ -179,7 +176,22 @@ export function CustomerOrdersSection({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {canViewPayments || canViewRefunds ? (
+            <Button
+              size="sm"
+              variant="outline"
+              nativeButton={false}
+              render={
+                <Link
+                  href={`/payments?tab=${canViewPayments ? 'payments' : 'refunds'}&customerId=${encodeURIComponent(customerId)}`}
+                />
+              }
+            >
+              Payment activity
+              <ExternalLink className="size-3" />
+            </Button>
+          ) : null}
           {!isReadOnly && (
             <Button
               size="sm"
@@ -242,7 +254,7 @@ export function CustomerOrdersSection({
 
                 <div className="text-right">
                   <p className="text-sm font-bold text-foreground">
-                    {formatBdt(order.totalAmount)}
+                    {presentMoney(order.totalAmount, { currency: order.currencyCode }).text}
                   </p>
                   <span className="text-[11px] text-primary hover:underline">
                     View Order Details →
@@ -261,7 +273,7 @@ export function CustomerOrdersSection({
             returns.map((ret) => (
               <Link
                 key={ret.id}
-                href={`/returns?q=${encodeURIComponent(ret.caseNumber)}`}
+                href={`/returns/${encodeURIComponent(ret.id)}`}
                 className="flex min-h-14 items-center justify-between gap-4 px-6 py-3.5 hover:bg-muted/40 transition-colors"
               >
                 <div>
@@ -295,19 +307,14 @@ export function CustomerOrdersSection({
             refunds.map((ref) => (
               <div
                 key={ref.id}
-                className="flex min-h-14 items-center justify-between gap-4 px-6 py-3.5 hover:bg-muted/20 transition-colors"
+                className="flex min-h-14 flex-wrap items-center justify-between gap-3 px-6 py-3.5 hover:bg-muted/20 transition-colors"
               >
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-sm text-rose-700 dark:text-rose-400 font-mono tabular-nums">
-                      {formatBdt(ref.amount)}
+                      {presentMoney(ref.amount, { currency: ref.currency }).text}
                     </span>
-                    <Badge
-                      variant="outline"
-                      className="text-[10px] capitalize border-emerald-300 text-emerald-700"
-                    >
-                      {ref.status.toLowerCase()}
-                    </Badge>
+                    <StatusBadge status={ref.status} />
                   </div>
                   <p className="text-xs text-muted-foreground mt-0.5">Order #{ref.orderNumber}</p>
                 </div>
@@ -315,6 +322,14 @@ export function CustomerOrdersSection({
                   {new Intl.DateTimeFormat('en-BD', { dateStyle: 'medium' }).format(
                     new Date(ref.createdAt),
                   )}
+                  {canViewRefunds ? (
+                    <Link
+                      href={`/payments?tab=refunds&refundId=${encodeURIComponent(ref.id)}`}
+                      className="ml-3 font-sans text-primary hover:underline"
+                    >
+                      Review refund
+                    </Link>
+                  ) : null}
                 </div>
               </div>
             ))

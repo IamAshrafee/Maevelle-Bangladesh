@@ -4,6 +4,7 @@ import { CircleDollarSign, ExternalLink } from 'lucide-react';
 import Link from 'next/link';
 
 import type { OrderDetailDto } from '@maevelle/contracts';
+import { useAdminCapability } from '@/components/admin-capabilities';
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { CashSettlementPanel } from '@/components/payments/cash-settlement-panel';
@@ -19,27 +20,33 @@ function formatMoney(amount: number | string | undefined | null, currency = 'BDT
 
 export function OrderPaymentCard({ order }: OrderPaymentCardProps) {
   const { payment } = order;
+  const canViewPayments = useAdminCapability('payments.view');
+  const canViewRefunds = useAdminCapability('refunds.view');
   const isCod = order.paymentMethod === 'COD';
 
   return (
     <section className="rounded-xl border bg-card shadow-sm" aria-label="Payment Summary">
-      <div className="flex items-center justify-between border-b px-6 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-6 py-4">
         <div className="flex items-center gap-2">
           <CircleDollarSign className="size-5 text-muted-foreground" aria-hidden="true" />
           <h2 className="text-base font-semibold text-foreground">Payment Summary</h2>
         </div>
         <div className="flex items-center gap-2">
           <StatusBadge status={payment.status} />
-          <Button
-            render={<Link href={`/payments?q=${encodeURIComponent(order.orderNumber)}`} />}
-            nativeButton={false}
-            size="sm"
-            variant="outline"
-            className="text-xs"
-          >
-            Payments Console
-            <ExternalLink className="ml-1 size-3" />
-          </Button>
+          {canViewPayments ? (
+            <Button
+              render={
+                <Link href={`/payments?tab=payments&orderId=${encodeURIComponent(order.id)}`} />
+              }
+              nativeButton={false}
+              size="sm"
+              variant="outline"
+              className="text-xs"
+            >
+              Payments Console
+              <ExternalLink className="ml-1 size-3" />
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -100,18 +107,20 @@ export function OrderPaymentCard({ order }: OrderPaymentCardProps) {
               through Payment operations.
             </p>
           </div>
-          <Button
-            render={
-              <Link href={`/payments?tab=refunds&q=${encodeURIComponent(order.orderNumber)}`} />
-            }
-            nativeButton={false}
-            size="sm"
-            variant="outline"
-            className="text-xs bg-background/80"
-          >
-            Review Refunds
-            <ExternalLink className="ml-1 size-3" />
-          </Button>
+          {canViewRefunds ? (
+            <Button
+              render={
+                <Link href={`/payments?tab=refunds&orderId=${encodeURIComponent(order.id)}`} />
+              }
+              nativeButton={false}
+              size="sm"
+              variant="outline"
+              className="text-xs bg-background/80"
+            >
+              Review Refunds
+              <ExternalLink className="ml-1 size-3" />
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </section>

@@ -244,29 +244,32 @@ describe('Phase 04A independent manual receipt integrity', () => {
     ).rejects.toMatchObject({ code: 'POLICY_BLOCKED' });
   });
   it('versions independent destination approval, suspends it and preserves immutable history', async () => {
-    const f = await manualPaymentFixture(db()),
-      d = await createReceivingDestination(db(), destination(f));
+    const f = await manualPaymentFixture(db());
+    await sql`insert into iam.membership_capability_grants(membership_id,capability_code)
+      select id,'payments.destinations.edit' from iam.organization_memberships
+      where organization_id=${f.organizationId} and user_id=${f.reviewer}`.execute(db());
+    const d = await createReceivingDestination(db(), { ...destination(f), actorId: f.reviewer });
     await expect(
       changeReceivingDestination(db(), {
         organizationId: f.organizationId,
-        actorId: f.owner,
+        actorId: f.reviewer,
         id: d.id,
         expectedRevision: d.revision,
         action: 'APPROVE',
-        reason: 'Synthetic owner self-approval',
+        reason: 'Synthetic reviewer self-approval',
         providerEvidenceReference: 'synthetic',
       }),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
     const a = await changeReceivingDestination(db(), {
       organizationId: f.organizationId,
-      actorId: f.reviewer,
+      actorId: f.owner,
       id: d.id,
       expectedRevision: d.revision,
       action: 'APPROVE',
       reason: 'Synthetic independent check',
       providerEvidenceReference: 'synthetic-onboarding-and-workflow-evidence',
     });
-    expect(a).toMatchObject({ state: 'APPROVED', revision: '2', approvedBy: f.reviewer });
+    expect(a).toMatchObject({ state: 'APPROVED', revision: '2', approvedBy: f.owner });
     const suspended = await changeReceivingDestination(db(), {
       organizationId: f.organizationId,
       actorId: f.owner,
@@ -300,7 +303,7 @@ describe('Phase 04A independent manual receipt integrity', () => {
       ).items,
     ).toHaveLength(1);
   });
-  it('blocks Nagad approval, unsupported transfer actions, scoped permissions and foreign destinations', async () => {
+  it('approves valid Nagad destinations and blocks incompatible actions and unauthorized access', async () => {
     const f = await manualPaymentFixture(db()),
       d = await createReceivingDestination(db(), destination(f, 'NAGAD'));
     await expect(
@@ -313,7 +316,7 @@ describe('Phase 04A independent manual receipt integrity', () => {
         reason: 'Synthetic',
         providerEvidenceReference: 'synthetic',
       }),
-    ).rejects.toMatchObject({ code: 'POLICY_BLOCKED' });
+    ).resolves.toMatchObject({ provider: 'NAGAD', state: 'APPROVED', approvedBy: f.reviewer });
     await expect(
       createReceivingDestination(db(), {
         ...destination(f),
@@ -584,20 +587,20 @@ describe('Phase 04A independent manual receipt integrity', () => {
       submissionMinutes: 60,
       reviewMinutes: 30,
     });
+    const policy = await approvePaymentOperatingPolicy(db(), {
+      organizationId: f.organizationId,
+      actorId: f.owner,
+      proposalId: proposal.id,
+      approvalReference: 'Owner-approved staffing and deadlines',
+    });
     await expect(
       approvePaymentOperatingPolicy(db(), {
         organizationId: f.organizationId,
-        actorId: f.owner,
+        actorId: f.reviewer,
         proposalId: proposal.id,
-        approvalReference: 'self approval',
+        approvalReference: 'Later review of the approved revision',
       }),
-    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
-    const policy = await approvePaymentOperatingPolicy(db(), {
-      organizationId: f.organizationId,
-      actorId: f.reviewer,
-      proposalId: proposal.id,
-      approvalReference: 'Synthetic approved staffing and deadlines',
-    });
+    ).resolves.toEqual(policy);
     const c = await f.order(undefined, policy.id);
     await sql`update payments.payment_intents set expires_at=now()-interval '2 hours',review_expires_at=now()-interval '1 minute' where id=${c.intentId}`.execute(
       db(),

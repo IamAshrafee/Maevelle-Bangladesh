@@ -10,31 +10,22 @@ import type {
   RefundDto,
   PendingCodCollectionDto,
   PendingCodCollectionPageDto,
-  FinancialAccountDto,
   PaymentMethodDto,
 } from '@maevelle/contracts';
 import { EmptyState } from '@/components/ui/page-shell';
 import { Button } from '@/components/ui/button';
-import { toast } from '@/components/ui/toast';
-import { fetchApiData } from '@/lib/api';
-import { paymentError } from '@/lib/payments/transport';
 import { PaymentMoney, PaymentNotice, PaymentQueryState, PaymentField } from './payment-ui';
 import { usePaymentQuery, usePaymentPermission } from './use-payment-query';
-import { useAdminContext } from '../admin-capabilities';
 import { PaymentsTable, RefundsTable } from './payment-record-tables';
 import { CodCollectionQueue } from './payment-queue-tables';
-import {
-  FinancePostingDialog,
-  RefundCompletionDialog,
-  RefundDialog,
-  type PaymentPostingTarget,
-} from './payment-command-dialogs';
+import { FinancePostingDialog, type PaymentPostingTarget } from './finance-posting-dialog';
 import { PaymentCommand } from './payment-command';
 
 export function PaymentRecords({ kind }: { kind: 'payments' | 'refunds' }) {
-  const context = useAdminContext();
   const view = usePaymentPermission(kind === 'payments' ? 'payments.view' : 'refunds.view');
-  const canPostFinance = usePaymentPermission('finance.cash.record_manual');
+  const canRecordCash = usePaymentPermission('finance.cash.record_manual');
+  const canViewAccounts = usePaymentPermission('finance.accounts.view');
+  const canPostFinance = canRecordCash && canViewAccounts;
   const params = useSearchParams();
 
   const [page, setPage] = useState(1);
@@ -47,20 +38,20 @@ export function PaymentRecords({ kind }: { kind: 'payments' | 'refunds' }) {
   const [to, setTo] = useState(params.get('to') ?? '');
 
   // Command dialog targets
-  const [refundTarget, setRefundTarget] = useState<PaymentDto | null>(null);
   const [postingTarget, setPostingTarget] = useState<PaymentPostingTarget | null>(null);
-  const [completionTarget, setCompletionTarget] = useState<RefundDto | null>(null);
-  const [busy, setBusy] = useState(false);
 
   const methods = usePaymentQuery<readonly PaymentMethodDto[]>(
     view && kind === 'payments' ? '/admin/payments/methods' : null,
   );
 
-  const accounts = usePaymentQuery<readonly FinancialAccountDto[]>(
-    canPostFinance ? '/admin/finance/accounts' : null,
-  );
-
   const search = new URLSearchParams({ page: String(page), pageSize: '25', q: query, posting });
+  const linkedFilters =
+    kind === 'refunds' ? ['refundId', 'orderId', 'customerId'] : ['orderId', 'customerId'];
+  for (const key of linkedFilters) {
+    const value = params.get(key);
+    if (value) search.set(key, value);
+  }
+  const scope = linkedFilters.find((key) => search.has(key));
   if (kind === 'refunds' && status !== 'ALL') search.set('status', status);
   if (kind === 'payments' && method !== 'ALL') search.set('method', method);
   if (/^\d{4}-\d{2}-\d{2}$/.test(from))
@@ -84,98 +75,27 @@ export function PaymentRecords({ kind }: { kind: 'payments' | 'refunds' }) {
       </PaymentNotice>
     );
 
-  // Submit handlers for dialogs
-  async function handleRefundSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!refundTarget || busy) return;
-    setBusy(true);
-    const form = new FormData(event.currentTarget);
-    const key = crypto.randomUUID();
-    try {
-      await fetchApiData(`/admin/payments/${refundTarget.id}/refunds`, {
-        method: 'POST',
-        headers: {
-          'idempotency-key': key,
-          'x-organization-id': context.organizationId,
-        },
-        body: JSON.stringify({
-          amount: String(form.get('amount')),
-          reasonCode: String(form.get('reasonCode')),
-          reasonText: String(form.get('reasonText') ?? ''),
-        }),
-      });
-      toast.add({ title: 'Refund request created', type: 'success' });
-      setRefundTarget(null);
-      q.refresh();
-    } catch (err) {
-      toast.add({ title: paymentError(err), type: 'error' });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handlePostingSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!postingTarget || busy) return;
-    setBusy(true);
-    const form = new FormData(event.currentTarget);
-    const key = crypto.randomUUID();
-    const isPayment = postingTarget.kind === 'payment';
-    const id = postingTarget.item.id;
-    const path = isPayment
-      ? `/admin/finance/payments/${id}/posting`
-      : `/admin/finance/refunds/${id}/posting`;
-    try {
-      await fetchApiData(path, {
-        method: 'POST',
-        headers: {
-          'idempotency-key': key,
-          'x-organization-id': context.organizationId,
-        },
-        body: JSON.stringify({
-          accountId: String(form.get('accountId')),
-          idempotencyKey: key,
-        }),
-      });
-      toast.add({ title: 'Financial treasury posting recorded', type: 'success' });
-      setPostingTarget(null);
-      q.refresh();
-    } catch (err) {
-      toast.add({ title: paymentError(err), type: 'error' });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleCompletionSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!completionTarget || busy) return;
-    setBusy(true);
-    const form = new FormData(event.currentTarget);
-    const key = crypto.randomUUID();
-    try {
-      await fetchApiData(`/admin/refunds/${completionTarget.id}/complete`, {
-        method: 'POST',
-        headers: {
-          'idempotency-key': key,
-          'x-organization-id': context.organizationId,
-        },
-        body: JSON.stringify({
-          externalReference: String(form.get('externalReference')),
-        }),
-      });
-      toast.add({ title: 'Refund marked complete', type: 'success' });
-      setCompletionTarget(null);
-      q.refresh();
-    } catch (err) {
-      toast.add({ title: paymentError(err), type: 'error' });
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <div className="grid gap-4">
+      {scope ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-sm text-muted-foreground">
+            {scope === 'customerId'
+              ? 'Filtered to this customer'
+              : scope === 'orderId'
+                ? 'Filtered to this order'
+                : 'Filtered to the linked refund'}
+          </p>
+          <Button
+            variant="link"
+            size="sm"
+            nativeButton={false}
+            render={<Link href={`/payments?tab=${kind}`} />}
+          >
+            Clear linked filter
+          </Button>
+        </div>
+      ) : null}
       <PaymentRecordControls
         kind={kind}
         methods={methods.data ?? []}
@@ -232,19 +152,15 @@ export function PaymentRecords({ kind }: { kind: 'payments' | 'refunds' }) {
           kind === 'payments' ? (
             <PaymentsTable
               payments={q.data.items as PaymentDto[]}
-              busy={busy}
               canPostFinance={canPostFinance}
-              hasAccounts={Boolean(accounts.data?.length)}
+              onRefresh={q.refresh}
               onPost={(payment) => setPostingTarget({ kind: 'payment', item: payment })}
-              onRefund={(payment) => setRefundTarget(payment)}
             />
           ) : (
             <RefundsTable
               refunds={q.data.items as RefundDto[]}
-              busy={busy}
               canPostFinance={canPostFinance}
-              hasAccounts={Boolean(accounts.data?.length)}
-              onComplete={(refund) => setCompletionTarget(refund)}
+              onRefresh={q.refresh}
               onPost={(refund) => setPostingTarget({ kind: 'refund', item: refund })}
             />
           )
@@ -254,7 +170,13 @@ export function PaymentRecords({ kind }: { kind: 'payments' | 'refunds' }) {
               kind === 'payments' ? 'No payments match this view' : 'No customer refunds match'
             }
             description={
-              query || status !== 'ALL' || method !== 'ALL' || posting !== 'ALL' || from || to
+              scope ||
+              query ||
+              status !== 'ALL' ||
+              method !== 'ALL' ||
+              posting !== 'ALL' ||
+              from ||
+              to
                 ? 'Try a different search query or clear the active filters to see all records.'
                 : kind === 'payments'
                   ? 'All customer payments (verified bKash/Nagad receipts, card payments, and delivered COD collections) will appear here in the master ledger.'
@@ -264,87 +186,14 @@ export function PaymentRecords({ kind }: { kind: 'payments' | 'refunds' }) {
         )}
       </PaymentQueryState>
 
-      {/* Modal Dialogs */}
-      {refundTarget && (
-        <RefundDialog
-          payment={refundTarget}
-          busy={busy}
-          onClose={() => setRefundTarget(null)}
-          onSubmit={handleRefundSubmit}
-        />
-      )}
-
       {postingTarget && (
         <FinancePostingDialog
           target={postingTarget}
-          accounts={accounts.data ?? []}
-          busy={busy}
           onClose={() => setPostingTarget(null)}
-          onSubmit={handlePostingSubmit}
-        />
-      )}
-
-      {completionTarget && (
-        <RefundCompletionDialog
-          refund={completionTarget}
-          busy={busy}
-          onClose={() => setCompletionTarget(null)}
-          onSubmit={handleCompletionSubmit}
+          onRefresh={q.refresh}
         />
       )}
     </div>
-  );
-}
-
-export function LegacyPosting({
-  kind,
-  id,
-  currency,
-  onRefresh,
-}: {
-  kind: 'payments' | 'refunds';
-  id: string;
-  currency: string;
-  onRefresh: () => void;
-}) {
-  const allowed = usePaymentPermission('finance.cash.record_manual'),
-    view = usePaymentPermission('finance.accounts.view'),
-    [open, setOpen] = useState(false);
-  const q = usePaymentQuery<readonly FinancialAccountDto[]>(
-    open && view ? '/admin/finance/accounts' : null,
-  );
-  if (!allowed || !view) return null;
-  return (
-    <>
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-        Record Finance posting
-      </Button>
-      {open ? (
-        <PaymentCommand
-          title="Record missing Finance source posting"
-          path={`/admin/finance/${kind}/${id}/posting`}
-          consequence="Use only for an unposted legacy/COD record. Independently evidenced receipts and their completed refunds already post atomically. Duplicate posting is rejected."
-          onClose={() => setOpen(false)}
-          onSuccess={() => {
-            setOpen(false);
-            onRefresh();
-          }}
-          build={(f) => ({ accountId: String(f.get('accountId')) })}
-        >
-          <PaymentField label="Authorized treasury account" name="accountId">
-            <option value="">Select account</option>
-            {q.data
-              ?.filter((a) => a.status === 'ACTIVE' && a.currency_code === currency)
-              .map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-          </PaymentField>
-          {q.error ? <PaymentNotice>{q.error}</PaymentNotice> : null}
-        </PaymentCommand>
-      ) : null}
-    </>
   );
 }
 

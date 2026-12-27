@@ -115,10 +115,38 @@ export function pageCapability(pathname: string): string | undefined {
   return pageCapabilities.find(([prefix]) => path === prefix || path.startsWith(`${prefix}/`))?.[1];
 }
 
+const paymentWorkspaceCapabilities = [
+  'payments.view',
+  'payments.review',
+  'payments.verify',
+  'refunds.view',
+  'payments.destinations.view',
+  'payments.cash_policies.manage',
+  'payments.cash_policies.approve',
+];
+
+export function canOpenPaymentsWorkspace(context: AdminContextDto): boolean {
+  return (
+    context.membershipType === 'OWNER' ||
+    paymentWorkspaceCapabilities.some(
+      (capability) =>
+        context.capabilities.includes(capability) &&
+        !context.scopes.some(
+          (scope) => scope.capabilityCode === null || scope.capabilityCode === capability,
+        ),
+    )
+  );
+}
+
 export function decideAdminAccess(context: AdminContextDto, pathname: string): AdminAccessDecision {
   if (context.twoFactor.accessRestricted)
     return { kind: 'TWO_FACTOR_ENROLLMENT_REQUIRED', context };
-  if (internalAdminPath(pathname) === '/settings/checkout' && context.membershipType !== 'OWNER')
+  const path = internalAdminPath(pathname);
+  if (path === '/payments')
+    return canOpenPaymentsWorkspace(context)
+      ? { kind: 'AUTHORIZED', context }
+      : { kind: 'ACCESS_DENIED' };
+  if (path === '/settings/checkout' && context.membershipType !== 'OWNER')
     return { kind: 'ACCESS_DENIED' };
   const capability = pageCapability(pathname);
   if (

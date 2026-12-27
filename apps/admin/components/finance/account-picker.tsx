@@ -23,6 +23,7 @@ export function AccountPicker({
   excludeId,
   activeOnly = true,
   disabled,
+  name,
 }: {
   readonly id: string;
   readonly label: string;
@@ -32,6 +33,7 @@ export function AccountPicker({
   readonly excludeId?: string | undefined;
   readonly activeOnly?: boolean;
   readonly disabled?: boolean;
+  readonly name?: string;
 }) {
   const { organizationId } = useAdminContext();
   const [query, setQuery] = useState('');
@@ -91,6 +93,9 @@ export function AccountPicker({
       />
       <NativeSelect
         id={id}
+        name={name}
+        required={Boolean(name)}
+        data-field-label={label}
         value={selected?.id ?? ''}
         disabled={disabled}
         onChange={(event) =>
