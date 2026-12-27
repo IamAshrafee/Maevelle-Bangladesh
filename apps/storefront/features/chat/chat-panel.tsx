@@ -15,7 +15,6 @@ import { cx } from '@/components/ui/classnames';
 import {
   ArrowLeftIcon,
   BellIcon,
-  CheckCircleIcon,
   ChevronRightIcon,
   ClockIcon,
   CloseIcon,
@@ -42,6 +41,7 @@ import {
 } from './chat-helpers';
 import { Composer } from './composer';
 import { ContactForm } from './contact-form';
+import { ConversationFeedback } from './conversation-feedback';
 import { formatDay, formatTime, MessageList } from './message-list';
 import type { ChatPageContext } from './types';
 import { useChat } from './use-chat';
@@ -174,13 +174,13 @@ export function ChatPanel({
   context,
   supportRequest,
   onClose,
-  onUnreadChange,
+  onUnreadInvalidated,
   open,
 }: {
   readonly context: ChatPageContext;
   readonly supportRequest?: { orderId?: string } | null;
   readonly onClose: () => void;
-  readonly onUnreadChange: (count: number) => void;
+  readonly onUnreadInvalidated: () => void;
   readonly open: boolean;
 }) {
   const panel = useRef<HTMLDivElement>(null);
@@ -194,14 +194,13 @@ export function ChatPanel({
   const [starterLang, setStarterLang] = useState<ChatStarterLang>(() => readChatStarterLang());
   const [showOrderPicker, setShowOrderPicker] = useState(false);
   const [showGuestSignInHint, setShowGuestSignInHint] = useState(false);
-  const [feedbackBusy, setFeedbackBusy] = useState(false);
   const [productSending, setProductSending] = useState(false);
   const [productSentId, setProductSentId] = useState<string | null>(null);
   const chat = useChat({
     active: true,
     context,
     supportRequest: supportRequest ?? null,
-    onUnreadChange,
+    onUnreadInvalidated,
     open,
   });
   useEffect(() => {
@@ -593,12 +592,10 @@ export function ChatPanel({
                   ? 'Your guest session expired. Start a fresh chat to continue.'
                   : (chat.error ?? 'Please try again shortly.')}
               </p>
-              {chat.phase !== 'unavailable' ? (
-                <Button className="mt-5" onClick={() => void chat.initialize()}>
-                  <RefreshCwIcon />
-                  {chat.phase === 'expired' ? 'Start new chat' : 'Try again'}
-                </Button>
-              ) : null}
+              <Button className="mt-5" onClick={() => void chat.initialize()}>
+                <RefreshCwIcon />
+                {chat.phase === 'expired' ? 'Start new chat' : 'Try again'}
+              </Button>
             </div>
           </div>
         ) : null}
@@ -685,7 +682,9 @@ export function ChatPanel({
                     )}
                     key={item.id}
                     onClick={() => {
-                      void chat.selectConversation(item).then(() => setView('active'));
+                      void chat.selectConversation(item).then((selected) => {
+                        if (selected) setView('active');
+                      });
                     }}
                     type="button"
                   >
@@ -771,7 +770,9 @@ export function ChatPanel({
                   <Button
                     className="w-full"
                     onClick={() => {
-                      void chat.startNew().then(() => setView('active'));
+                      void chat.startNew().then((started) => {
+                        if (started) setView('active');
+                      });
                     }}
                     size="sm"
                   >
@@ -1079,6 +1080,7 @@ export function ChatPanel({
                 </div>
               ) : (
                 <MessageList
+                  key={chat.conversation?.id}
                   conversationId={chat.conversation?.id}
                   hasMore={chat.hasMore}
                   items={chat.items}
@@ -1100,6 +1102,15 @@ export function ChatPanel({
               >
                 {chat.error}
               </div>
+            ) : null}
+
+            {!acceptsMessages ? (
+              <p className="shrink-0 border-t border-border-subtle px-4 py-2 text-caption text-on-surface-variant" role="status">
+                {availability === 'DISABLED'
+                  ? 'Live chat is currently unavailable.'
+                  : 'Support is offline and new messages are paused.'}{' '}
+                You can still read your messages.
+              </p>
             ) : null}
 
             <AnimatePresence initial={false}>
@@ -1133,136 +1144,23 @@ export function ChatPanel({
               ) : null}
             </AnimatePresence>
 
-            {status === 'RESOLVED' ? (
+            {(status === 'RESOLVED' || status === 'CLOSED') && chat.conversation ? (
               <div className="shrink-0 space-y-3 border-t border-border-subtle bg-surface-container-lowest px-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] pt-4 text-center md:rounded-b-3xl md:pb-4">
-                <AnimatePresence initial={false} mode="wait">
-                  {chat.conversation?.feedback ? (
-                    <m.p
-                      animate={{ opacity: 1, scale: 1 }}
-                      className="inline-flex items-center justify-center gap-1.5 text-caption font-medium text-success"
-                      initial={{ opacity: 0, scale: 0.92 }}
-                      key="csat-saved-resolved"
-                      transition={MAEVELLE_INDICATOR_SPRING}
-                    >
-                      <CheckCircleIcon size={15} /> Thanks for your feedback!
-                    </m.p>
-                  ) : (
-                    <m.div
-                      animate={{ opacity: 1 }}
-                      className="space-y-2"
-                      exit={{ opacity: 0 }}
-                      initial={{ opacity: 0 }}
-                      key="csat-prompt-resolved"
-                      transition={{ duration: 0.14 }}
-                    >
-                      <p className="text-caption font-medium text-on-surface-variant">
-                        Was this conversation helpful?
-                      </p>
-                      <div className="flex flex-wrap items-center justify-center gap-1.5">
-                        {(
-                          [
-                            { value: 'HELPFUL', label: 'Yes, helpful' },
-                            { value: 'NEEDS_FOLLOW_UP', label: 'Needs follow-up' },
-                            { value: 'UNHELPFUL', label: 'Not helpful' },
-                          ] as const
-                        ).map((option) => (
-                          <m.button
-                            className="min-h-8 rounded-full border border-border-subtle bg-surface-container-low px-3 py-1 text-caption font-medium text-on-surface transition-colors duration-150 hover:border-primary/40 hover:bg-primary-subtle/60 disabled:opacity-50"
-                            disabled={feedbackBusy}
-                            key={option.value}
-                            onClick={() => {
-                              setFeedbackBusy(true);
-                              void chat
-                                .submitFeedback(option.value)
-                                .catch(() => {})
-                                .finally(() => setFeedbackBusy(false));
-                            }}
-                            transition={MAEVELLE_INDICATOR_SPRING}
-                            type="button"
-                            whileTap={{ scale: 0.94 }}
-                          >
-                            {option.label}
-                          </m.button>
-                        ))}
-                      </div>
-                    </m.div>
-                  )}
-                </AnimatePresence>
+                <ConversationFeedback
+                  feedback={chat.conversation.feedback ?? null}
+                  key={chat.conversation.id}
+                  onSubmit={chat.submitFeedback}
+                />
                 <div className="flex flex-wrap items-center justify-center gap-2">
-                  <Button onClick={() => void chat.reopen()} size="sm">
-                    Reopen conversation
-                  </Button>
-                  <Button
-                    onClick={() => {
-                      setView('history');
-                      void chat.loadHistory(true);
-                    }}
-                    size="sm"
-                    variant="outline"
-                  >
-                    History
-                  </Button>
-                </div>
-              </div>
-            ) : status === 'CLOSED' ? (
-              <div className="shrink-0 space-y-3 border-t border-border-subtle bg-surface-container-lowest px-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] pt-4 text-center md:rounded-b-3xl md:pb-4">
-                <AnimatePresence initial={false} mode="wait">
-                  {chat.conversation?.feedback ? (
-                    <m.p
-                      animate={{ opacity: 1, scale: 1 }}
-                      className="inline-flex items-center justify-center gap-1.5 text-caption font-medium text-success"
-                      initial={{ opacity: 0, scale: 0.92 }}
-                      key="csat-saved-closed"
-                      transition={MAEVELLE_INDICATOR_SPRING}
-                    >
-                      <CheckCircleIcon size={15} /> Thanks for your feedback!
-                    </m.p>
+                  {status === 'RESOLVED' ? (
+                    <Button disabled={!acceptsMessages} onClick={() => void chat.reopen()} size="sm">
+                      Reopen conversation
+                    </Button>
                   ) : (
-                    <m.div
-                      animate={{ opacity: 1 }}
-                      className="space-y-2"
-                      exit={{ opacity: 0 }}
-                      initial={{ opacity: 0 }}
-                      key="csat-prompt-closed"
-                      transition={{ duration: 0.14 }}
-                    >
-                      <p className="text-caption font-medium text-on-surface-variant">
-                        Was this conversation helpful?
-                      </p>
-                      <div className="flex flex-wrap items-center justify-center gap-1.5">
-                        {(
-                          [
-                            { value: 'HELPFUL', label: 'Yes, helpful' },
-                            { value: 'NEEDS_FOLLOW_UP', label: 'Needs follow-up' },
-                            { value: 'UNHELPFUL', label: 'Not helpful' },
-                          ] as const
-                        ).map((option) => (
-                          <m.button
-                            className="min-h-8 rounded-full border border-border-subtle bg-surface-container-low px-3 py-1 text-caption font-medium text-on-surface transition-colors duration-150 hover:border-primary/40 hover:bg-primary-subtle/60 disabled:opacity-50"
-                            disabled={feedbackBusy}
-                            key={option.value}
-                            onClick={() => {
-                              setFeedbackBusy(true);
-                              void chat
-                                .submitFeedback(option.value)
-                                .catch(() => {})
-                                .finally(() => setFeedbackBusy(false));
-                            }}
-                            transition={MAEVELLE_INDICATOR_SPRING}
-                            type="button"
-                            whileTap={{ scale: 0.94 }}
-                          >
-                            {option.label}
-                          </m.button>
-                        ))}
-                      </div>
-                    </m.div>
+                    <Button disabled={!acceptsMessages} onClick={() => void chat.startNew()} size="sm">
+                      Start a new conversation
+                    </Button>
                   )}
-                </AnimatePresence>
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  <Button onClick={() => void chat.startNew()} size="sm">
-                    Start a new conversation
-                  </Button>
                   <Button
                     onClick={() => {
                       setView('history');
@@ -1277,6 +1175,7 @@ export function ChatPanel({
               </div>
             ) : (
               <Composer
+                key={chat.conversation?.id}
                 acceptsAttachments={chat.config?.capabilities.attachments === true}
                 conversationId={chat.conversation?.id}
                 disabled={!composerAvailable}

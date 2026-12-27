@@ -772,6 +772,14 @@ describe('messaging transactional core', () => {
       contactId,
       contactIdentityId: identityId,
     });
+    await messaging.acceptInboundMessage(database.db, {
+      organizationId,
+      conversationId,
+      contactIdentityId: identityId,
+      idempotencyKey: crypto.randomUUID(),
+      externalMessageId: crypto.randomUUID(),
+      text: 'Help with delivery',
+    });
     const note = await messaging.createInternalNote(database.db, {
       actor: actor(),
       access: 'ALL',
@@ -916,12 +924,21 @@ describe('messaging transactional core', () => {
           channelKind: 'WEBSITE',
           externalSubjectId: `bulk-${crypto.randomUUID()}`,
         });
-        return messaging.createConversation(database.db, {
+        const conversationId = await messaging.createConversation(database.db, {
           organizationId,
           channelConnectionId: connectionId,
           contactId: identity.contactId,
           contactIdentityId: identity.identityId,
         });
+        await messaging.acceptInboundMessage(database.db, {
+          organizationId,
+          conversationId,
+          contactIdentityId: identity.identityId,
+          idempotencyKey: crypto.randomUUID(),
+          externalMessageId: crypto.randomUUID(),
+          text: 'Help needed',
+        });
+        return conversationId;
       }),
     );
     const firstPage = await messaging.listConversations(database.db, {
@@ -978,6 +995,14 @@ describe('messaging transactional core', () => {
       channelConnectionId: connectionId,
       contactId: routedIdentity.contactId,
       contactIdentityId: routedIdentity.identityId,
+    });
+    await messaging.acceptInboundMessage(database.db, {
+      organizationId,
+      conversationId: routedConversation,
+      contactIdentityId: routedIdentity.identityId,
+      idempotencyKey: crypto.randomUUID(),
+      externalMessageId: crypto.randomUUID(),
+      text: 'Route my support request',
     });
     expect(
       await messaging.processMessagingAssignmentRules(database.db, 100),

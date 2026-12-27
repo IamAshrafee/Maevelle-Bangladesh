@@ -16,6 +16,17 @@ Website chat reuses the live Messaging inbox. Live updates recover from stale cu
 refresh from conversation history during stream interruptions. Hosted email acceptance remains
 tied to the configured Resend sender.
 
+Checkout and Storefront share one chat session. Visitors can read existing threads when
+message intake is paused. Closed threads retain their transcript and feedback. Migration 3262
+queues customer follow-up requests and backfills previously recorded requests. Staff can reopen a
+closed requested thread when the same Website identity has no other active chat.
+
+Admin keeps an elected event stream in background tabs and refreshes the Inbox and selected
+conversation after reconnect. Storefront unread counts come from authorized threads and read
+cursors, including before the chat panel opens. Pending sends preserve their original retry
+identity across reloads. Storefront recovery keeps selected images for the retry window.
+Migration 3263 repairs Website delivery states where an existing visitor cursor proves a reply was read.
+
 ## Storefront Profile & Security
 
 The account area supports contact details, password changes, verified sign-in email changes, and

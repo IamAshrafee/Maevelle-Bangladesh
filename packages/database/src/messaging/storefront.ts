@@ -28,6 +28,7 @@ import {
   validateRealtimeCursor,
 } from './index.js';
 import { evaluateBusinessHours } from './settings.js';
+import { queueCustomerFeedbackFollowUp } from './customer-feedback-follow-up.js';
 
 type Db = Kysely<DatabaseSchema>;
 type Tx = Transaction<DatabaseSchema>;
@@ -192,27 +193,31 @@ export async function ensureWebsiteChannel(db: Db, organizationId: string): Prom
       ${JSON.stringify({ text: true, attachments: true, replies: true, readReceipts: true, maximumTextLength: 10_000 })}::jsonb,
       ${JSON.stringify({ enabled: true, acceptsOfflineMessages: true, greeting: 'How can we help?', offlineMessage: 'Send us a message and our team will reply as soon as possible.' })}::jsonb
     ) on conflict (organization_id,channel_kind) where channel_kind='WEBSITE'
-      do update set updated_at=now()
+    do nothing
     returning id`.execute(db);
-  return result.rows[0]!.id;
+  if (result.rows[0]) return result.rows[0].id;
+  const existing = await sql<{ id: string }>`select id from messaging.channel_connections
+    where organization_id=${organizationId} and channel_kind='WEBSITE'`.execute(db);
+  return existing.rows[0]!.id;
 }
 
 export async function getStorefrontChatConfig(
   db: Db,
   organizationId: string,
+  existingConnectionId?: string,
 ): Promise<StorefrontChatConfig> {
-  const connectionId = await ensureWebsiteChannel(db, organizationId);
+  const connectionId = existingConnectionId ?? (await ensureWebsiteChannel(db, organizationId));
   const result = await sql<{
     status: string;
     capability_snapshot: Record<string, unknown>;
     configuration: Record<string, unknown>;
   }>`select status,capability_snapshot,configuration from messaging.channel_connections
-      where organization_id=${organizationId} and id=${connectionId}`.execute(db);
+      where organization_id=${organizationId} and id=${connectionId} and channel_kind='WEBSITE'`.execute(db);
   const row = result.rows[0]!;
   const enabled = row.status === 'ACTIVE' || row.status === 'DEGRADED';
   const hours = await evaluateBusinessHours(db, { organizationId, connectionId });
   const acceptsMessages =
-    enabled && hours.acceptsMessages && row.configuration.acceptsOfflineMessages !== false;
+    enabled && (hours.isOpen || (hours.acceptsMessages && row.configuration.acceptsOfflineMessages !== false));
   return {
     enabled,
     availability: !enabled ? 'DISABLED' : hours.isOpen ? 'AVAILABLE' : 'OFFLINE',
@@ -244,6 +249,16 @@ export async function getStorefrontChatConfig(
   };
 }
 
+export async function requireWebsiteMessageIntake(db: Db, organizationId: string, connectionId: string) {
+  const config = await getStorefrontChatConfig(db, organizationId, connectionId);
+  if (!config.acceptsMessages) {
+    throw new MessagingDomainError(
+      'CONNECTION_UNAVAILABLE',
+      config.enabled ? 'Chat is outside support hours and is not accepting new messages.' : 'Storefront chat is unavailable.',
+    );
+  }
+}
+
 async function validateContext(
   db: Db,
   organizationId: string,
@@ -269,7 +284,7 @@ async function validateContext(
   return { ...context, productTitle: product.rows[0].title };
 }
 
-async function appendContext(
+export async function appendWebsiteConversationContext(
   tx: Tx,
   input: {
     organizationId: string;
@@ -328,8 +343,32 @@ async function createOrResumeConversation(
       tx,
     );
   }
-  await appendContext(tx, { ...input, conversationId });
+  await appendWebsiteConversationContext(tx, { ...input, conversationId });
   return conversationId;
+}
+
+async function bootstrapWebsiteConversation(
+  tx: Tx,
+  visitor: VisitorCredentialContext,
+  context: Awaited<ReturnType<typeof validateContext>>,
+): Promise<string> {
+  const existing = await getVisitorConversation(tx, visitor, undefined, true).catch((error: unknown) => {
+    if (error instanceof MessagingDomainError && error.code === 'CONVERSATION_NOT_FOUND') return null;
+    throw error;
+  });
+  if (existing) {
+    if (existing.status !== 'CLOSED' && context) {
+      await appendWebsiteConversationContext(tx, {
+        ...visitor,
+        conversationId: existing.id,
+        contactIdentityId: await resolveAuthorizedContactIdentityId(tx, visitor, existing.id),
+        context,
+      });
+    }
+    return existing.id;
+  }
+  await requireWebsiteMessageIntake(tx, visitor.organizationId, visitor.connectionId);
+  return createOrResumeConversation(tx, { ...visitor, ...(context ? { context } : {}) });
 }
 
 export async function authenticateVisitorCredential(
@@ -414,9 +453,6 @@ export async function createOrResumeVisitorSession(
   customer: StorefrontChatCustomerSummary | null;
   created: boolean;
 }> {
-  const chatConfig = await getStorefrontChatConfig(db, input.organizationId);
-  if (!chatConfig.enabled || !chatConfig.acceptsMessages)
-    throw new MessagingDomainError('CONNECTION_UNAVAILABLE', 'Storefront chat is unavailable.');
   const context = await validateContext(db, input.organizationId, input.context);
   const customerSummary = input.shopper
     ? await resolveShopperCustomerSummary(db, input.organizationId, input.shopper.userId)
@@ -441,10 +477,7 @@ export async function createOrResumeVisitorSession(
       if (resolvedShopper) {
         if (authenticated.customerId === resolvedShopper.customerId) {
           const conversationId = await db.transaction().execute((tx) =>
-            createOrResumeConversation(tx, {
-              ...authenticated,
-              ...(context ? { context } : {}),
-            }),
+            bootstrapWebsiteConversation(tx, authenticated, context),
           );
           return {
             credential: input.credential,
@@ -475,10 +508,7 @@ export async function createOrResumeVisitorSession(
               touch: false,
             });
             const conversationId = await db.transaction().execute((tx) =>
-              createOrResumeConversation(tx, {
-                ...nextVisitor,
-                ...(context ? { context } : {}),
-              }),
+              bootstrapWebsiteConversation(tx, nextVisitor, context),
             );
             return {
               credential: linked.credential,
@@ -499,10 +529,7 @@ export async function createOrResumeVisitorSession(
         // a clean session belonging strictly to the signed-in shopper.
       } else {
         const conversationId = await db.transaction().execute((tx) =>
-          createOrResumeConversation(tx, {
-            ...authenticated,
-            ...(context ? { context } : {}),
-          }),
+          bootstrapWebsiteConversation(tx, authenticated, context),
         );
         return {
           credential: input.credential,
@@ -593,25 +620,16 @@ export async function createOrResumeVisitorSession(
       ${credentialDigest(input.digestKey, sessionId, secret)},${expiresAt},${absoluteExpiresAt})`.execute(
       tx,
     );
-    const conversationId = await createOrResumeConversation(tx, {
+    const auth = {
+      sessionId,
       organizationId: input.organizationId,
       connectionId,
       contactId,
       contactIdentityId,
-      ...(context ? { context } : {}),
-    });
-    return {
-      auth: {
-        sessionId,
-        organizationId: input.organizationId,
-        connectionId,
-        contactId,
-        contactIdentityId,
-        customerId: linkedCustomerId,
-        expiresAt,
-      } satisfies VisitorCredentialContext,
-      conversationId,
-    };
+      customerId: linkedCustomerId,
+      expiresAt,
+    } satisfies VisitorCredentialContext;
+    return { auth, conversationId: await bootstrapWebsiteConversation(tx, auth, context) };
   });
   return {
     credential: `${issued.auth.sessionId}.${secret}`,
@@ -760,28 +778,31 @@ export async function submitVisitorConversationFeedback(
     note?: string;
   },
 ): Promise<ConversationFeedbackView> {
-  const conversation = await getVisitorConversation(db, input.visitor, input.conversationId);
-  if (!['RESOLVED', 'CLOSED'].includes(conversation.status)) {
-    throw new MessagingDomainError(
-      'VALIDATION_FAILED',
-      'Feedback can be shared after a conversation is resolved or closed.',
-    );
-  }
   const cleanNote = input.note?.trim() ? input.note.trim().slice(0, 500) : null;
   const saved = await db.transaction().execute(async (tx) => {
-    const row = (
-      await sql<{
-        rating: ConversationFeedbackRating;
-        note: string | null;
-        created_at: Date;
-        updated_at: Date;
-      }>`insert into messaging.conversation_feedback(
+    const { visitor, conversationId } = input;
+    const conversation = await sql<{ status: StorefrontConversationView['status'] }>`
+      select c.status from messaging.conversations c
+      join messaging.contacts ct on ct.organization_id=c.organization_id and ct.id=c.contact_id
+      where c.organization_id=${visitor.organizationId} and c.channel_connection_id=${visitor.connectionId}
+        and c.id=${conversationId} and ${visitorConversationOwnerSql(visitor)} for update of c`.execute(tx);
+    const status = conversation.rows[0]?.status;
+    if (!status) throw new MessagingDomainError('CONVERSATION_NOT_FOUND', 'Conversation was not found.');
+    type FeedbackRow = { rating: ConversationFeedbackRating; note: string | null; created_at: Date; updated_at: Date };
+    const existing = await sql<FeedbackRow>`select rating,note,created_at,updated_at
+      from messaging.conversation_feedback where organization_id=${visitor.organizationId} and conversation_id=${conversationId}`.execute(tx);
+    if (existing.rows[0]) return existing.rows[0];
+    if (status !== 'RESOLVED' && status !== 'CLOSED') {
+      throw new MessagingDomainError('VALIDATION_FAILED', 'Feedback can be shared after a conversation is resolved or closed.');
+    }
+    const row = (await sql<FeedbackRow>`insert into messaging.conversation_feedback(
           organization_id,conversation_id,rating,note
-        ) values (${input.visitor.organizationId},${input.conversationId},${input.rating},${cleanNote})
-        on conflict (organization_id,conversation_id) do update set
-          rating=excluded.rating,note=excluded.note,updated_at=now()
+        ) values (${visitor.organizationId},${conversationId},${input.rating},${cleanNote})
         returning rating,note,created_at,updated_at`.execute(tx)
     ).rows[0]!;
+    if (row.rating === 'NEEDS_FOLLOW_UP') {
+      await queueCustomerFeedbackFollowUp(tx, { organizationId: visitor.organizationId, conversationId, note: row.note });
+    }
     await appendRealtimeEvent(tx as unknown as Db, {
       organizationId: input.visitor.organizationId,
       audienceType: 'ORGANIZATION',
@@ -809,6 +830,7 @@ export async function getVisitorConversation(
   db: Db,
   visitor: VisitorCredentialContext,
   conversationId?: string,
+  includeClosed = false,
 ): Promise<StorefrontConversationView> {
   const result = await sql<{
     id: string;
@@ -844,8 +866,8 @@ export async function getVisitorConversation(
       where c.organization_id=${visitor.organizationId} and c.channel_connection_id=${visitor.connectionId}
         and ${visitorConversationOwnerSql(visitor)}
         and (${conversationId ?? null}::uuid is null or c.id=${conversationId ?? null}::uuid)
-        and (${conversationId ? true : false} or c.status in ('NEW','OPEN','PENDING','RESOLVED'))
-      order by c.created_at desc limit 1`.execute(db);
+        and (${Boolean(conversationId)} or c.status <> 'CLOSED' or (${includeClosed} and c.last_message_sequence > 0))
+      order by (c.status = 'CLOSED'),c.created_at desc,c.id desc limit 1`.execute(db);
   const row = result.rows[0];
   if (!row) throw new MessagingDomainError('CONVERSATION_NOT_FOUND', 'Conversation was not found.');
   const product =
@@ -895,6 +917,17 @@ export async function getVisitorConversation(
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
   };
+}
+
+export async function getVisitorTypingAudience(db: Db, visitor: VisitorCredentialContext, conversationId: string) {
+  const result = await sql<{ status: StorefrontConversationView['status']; assigneeMembershipId: string | null }>`
+    select c.status,c.assignee_membership_id as "assigneeMembershipId"
+    from messaging.conversations c
+    join messaging.contacts ct on ct.organization_id=c.organization_id and ct.id=c.contact_id
+    where c.organization_id=${visitor.organizationId} and c.channel_connection_id=${visitor.connectionId}
+      and c.id=${conversationId} and ${visitorConversationOwnerSql(visitor)}`.execute(db);
+  if (!result.rows[0]) throw new MessagingDomainError('CONVERSATION_NOT_FOUND', 'Conversation was not found.');
+  return result.rows[0];
 }
 
 export async function listVisitorConversations(
@@ -1002,6 +1035,24 @@ export async function listVisitorConversations(
   };
 }
 
+export async function countUnreadWebsiteMessages(
+  db: Db,
+  input: { organizationId: string; visitorIdentityId?: string; customerId?: string },
+): Promise<number> {
+  if (!input.visitorIdentityId && !input.customerId) return 0;
+  const result = await sql<{ count: string }>`select count(*)::text count
+    from messaging.conversations c
+    join messaging.contacts ct on ct.organization_id=c.organization_id and ct.id=c.contact_id
+    left join messaging.conversation_read_cursors rc on rc.organization_id=c.organization_id and rc.conversation_id=c.id
+      and rc.reader_type='CONTACT_IDENTITY' and rc.reader_id=c.contact_identity_id
+    join messaging.messages m on m.organization_id=c.organization_id and m.conversation_id=c.id
+      and m.direction='OUTBOUND' and m.sequence>coalesce(rc.last_read_sequence,0)
+    where c.organization_id=${input.organizationId} and c.channel_kind='WEBSITE'
+      and (c.contact_identity_id=${input.visitorIdentityId ?? null}::uuid
+        or (ct.link_status='LINKED' and ct.customer_id=${input.customerId ?? null}::uuid))`.execute(db);
+  return Number(result.rows[0]?.count ?? 0);
+}
+
 export async function startVisitorConversation(
   db: Db,
   visitor: VisitorCredentialContext,
@@ -1010,9 +1061,10 @@ export async function startVisitorConversation(
   const validated = await validateContext(db, visitor.organizationId, context);
   const conversationId = await db
     .transaction()
-    .execute((tx) =>
-      createOrResumeConversation(tx, { ...visitor, ...(validated ? { context: validated } : {}) }),
-    );
+    .execute(async (tx) => {
+      await requireWebsiteMessageIntake(tx, visitor.organizationId, visitor.connectionId);
+      return createOrResumeConversation(tx, { ...visitor, ...(validated ? { context: validated } : {}) });
+    });
   return getVisitorConversation(db, visitor, conversationId);
 }
 
@@ -1028,6 +1080,7 @@ export async function reopenVisitorConversation(
     );
   if (current.status === 'RESOLVED') {
     await db.transaction().execute(async (tx) => {
+      await requireWebsiteMessageIntake(tx, input.visitor.organizationId, input.visitor.connectionId);
       const updated = await sql<{
         version: string;
       }>`update messaging.conversations set status='OPEN',resolved_at=null,
@@ -1119,28 +1172,12 @@ export async function sendVisitorMessage(
     context?: StorefrontContextInput;
   },
 ): Promise<{ message: MessageView; replayed: boolean }> {
-  const conversation = await getVisitorConversation(db, input.visitor, input.conversationId);
-  if (conversation.status === 'CLOSED')
-    throw new MessagingDomainError(
-      'CONVERSATION_CLOSED',
-      'Closed conversations cannot receive messages.',
-    );
   const ownerIdentityId = await resolveAuthorizedContactIdentityId(
     db,
     input.visitor,
     input.conversationId,
   );
-  if (input.context) {
-    const validated = await validateContext(db, input.visitor.organizationId, input.context);
-    await db.transaction().execute((tx) =>
-      appendContext(tx, {
-        organizationId: input.visitor.organizationId,
-        conversationId: input.conversationId,
-        contactIdentityId: ownerIdentityId,
-        ...(validated ? { context: validated } : {}),
-      }),
-    );
-  }
+  const context = await validateContext(db, input.visitor.organizationId, input.context);
   const accepted = await acceptInboundMessage(db, {
     organizationId: input.visitor.organizationId,
     conversationId: input.conversationId,
@@ -1150,6 +1187,7 @@ export async function sendVisitorMessage(
     ...(input.text !== undefined ? { text: input.text } : {}),
     ...(input.productCard ? { structuredPayload: { productCard: input.productCard } } : {}),
     ...(input.attachmentIds ? { attachmentIds: input.attachmentIds } : {}),
+    ...(context ? { websiteContext: context } : {}),
   });
   return { ...accepted, message: withStorefrontAttachmentPaths(accepted.message) };
 }
@@ -1162,7 +1200,7 @@ export async function markVisitorConversationRead(
     lastReadSequence: string;
   },
 ): Promise<{ lastReadSequence: string }> {
-  if (!/^\d+$/.test(input.lastReadSequence))
+  if (!/^\d{1,19}$/.test(input.lastReadSequence))
     throw new MessagingDomainError('VALIDATION_FAILED', 'Read sequence is invalid.');
   await getVisitorConversation(db, input.visitor, input.conversationId);
   return db.transaction().execute(async (tx) => {
@@ -1179,21 +1217,27 @@ export async function markVisitorConversationRead(
         ? BigInt(input.lastReadSequence)
         : BigInt(current.rows[0]!.last_message_sequence),
     );
-    await sql`insert into messaging.conversation_read_cursors(organization_id,conversation_id,reader_type,reader_id,last_read_sequence)
+    const advanced = await sql<{ sequence: string }>`insert into messaging.conversation_read_cursors(organization_id,conversation_id,reader_type,reader_id,last_read_sequence)
       values(${input.visitor.organizationId},${input.conversationId},'CONTACT_IDENTITY',${current.rows[0]!.contact_identity_id},${bounded}::bigint)
       on conflict(organization_id,conversation_id,reader_type,reader_id) do update set
-        last_read_sequence=greatest(messaging.conversation_read_cursors.last_read_sequence,excluded.last_read_sequence),updated_at=now()`.execute(
+        last_read_sequence=excluded.last_read_sequence,updated_at=now()
+        where messaging.conversation_read_cursors.last_read_sequence<excluded.last_read_sequence
+      returning last_read_sequence::text sequence`.execute(
       tx,
     );
+    const sequence = advanced.rows[0]?.sequence ?? (await sql<{ sequence: string }>`
+      select last_read_sequence::text sequence from messaging.conversation_read_cursors
+      where organization_id=${input.visitor.organizationId} and conversation_id=${input.conversationId}
+        and reader_type='CONTACT_IDENTITY' and reader_id=${current.rows[0]!.contact_identity_id}`.execute(tx)).rows[0]!.sequence;
     const changed = await sql<{
       id: string;
       sequence: string;
     }>`update messaging.messages set delivery_state='READ',read_at=coalesce(read_at,now()),
       delivered_at=coalesce(delivered_at,now()),updated_at=now()
       where organization_id=${input.visitor.organizationId} and conversation_id=${input.conversationId}
-        and direction='OUTBOUND' and sequence<=${bounded}::bigint and delivery_state in ('SENT','DELIVERED')
+        and direction='OUTBOUND' and sequence<=${sequence}::bigint and delivery_state in ('SENT','DELIVERED')
       returning id,sequence::text`.execute(tx);
-    await appendRealtimeEvent(tx as unknown as Db, {
+    if (advanced.rows.length) await appendRealtimeEvent(tx, {
       organizationId: input.visitor.organizationId,
       audienceType: 'ORGANIZATION',
       conversationId: input.conversationId,
@@ -1203,7 +1247,7 @@ export async function markVisitorConversationRead(
       payload: {
         conversationId: input.conversationId,
         readerScope: 'CONTACT_IDENTITY',
-        sequence: bounded,
+        sequence,
       },
     });
     for (const message of changed.rows)
@@ -1221,7 +1265,7 @@ export async function markVisitorConversationRead(
           state: 'READ',
         },
       });
-    return { lastReadSequence: bounded };
+    return { lastReadSequence: sequence };
   });
 }
 

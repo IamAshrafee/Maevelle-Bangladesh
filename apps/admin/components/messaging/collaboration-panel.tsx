@@ -197,7 +197,12 @@ export function CollaborationPanel() {
 
   useEffect(() => {
     void refresh();
-  }, [conversation?.id, conversation?.contact.customerId]);
+  }, [
+    conversation?.id,
+    conversation?.contact.customerId,
+    conversation?.followUp?.id,
+    conversation?.customerFollowUpRequested,
+  ]);
 
   if (!conversation) return null;
 
@@ -597,6 +602,7 @@ function CustomerContext({
                   <span className="text-[10px] text-destructive font-semibold">Overdue</span>
                 ) : null}
               </div>
+              {followUp.source === 'CUSTOMER_FEEDBACK' ? <p className="mt-1 font-medium">Customer request</p> : null}
               {followUp.note ? <p className="mt-1 text-muted-foreground">{followUp.note}</p> : null}
               {canFollowUp ? (
                 <div className="mt-2 flex items-center gap-2">

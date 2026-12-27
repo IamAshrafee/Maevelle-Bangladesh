@@ -11,6 +11,7 @@ import { StorefrontToastViewport } from '@/components/ui/storefront-toast-viewpo
 import { SkipLink } from '@/components/ui/skip-link';
 import { TouchPressObserver } from '@/components/ui/touch-press-observer';
 import { GlobalCartFeedback } from '@/features/cart/components/cart-feedback';
+import { StorefrontChat } from '@/features/chat/chat-root';
 import { StorefrontQueryProvider } from '@/lib/query/provider';
 import { storefrontPublicBaseUrl } from '@/lib/env/storefront';
 
@@ -103,7 +104,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <StorefrontMotionProvider>
           <StorefrontQueryProvider>
             <GlobalCartFeedback />
-            {children}
+            <StorefrontChat>{children}</StorefrontChat>
             <StorefrontToastViewport />
           </StorefrontQueryProvider>
         </StorefrontMotionProvider>

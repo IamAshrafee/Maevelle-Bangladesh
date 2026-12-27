@@ -80,7 +80,7 @@ export interface ConversationFollowUpSummary {
   readonly id: string;
   readonly dueAt: string;
   readonly status: 'PENDING' | 'COMPLETED' | 'CANCELLED';
-  readonly responsibleMembershipId: string;
+  readonly responsibleMembershipId: string | null;
   readonly isOverdue: boolean;
 }
 
@@ -137,7 +137,8 @@ export interface BusinessHoursView {
 export interface FollowUpView extends ConversationFollowUpSummary {
   readonly conversationId: string;
   readonly note: string | null;
-  readonly createdByMembershipId: string;
+  readonly createdByMembershipId: string | null;
+  readonly source?: 'STAFF' | 'CUSTOMER_FEEDBACK';
   readonly completedAt: string | null;
   readonly cancelledAt: string | null;
   readonly reminderSentAt: string | null;
@@ -238,6 +239,7 @@ export interface ConversationDetail extends ConversationSummary {
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly replyEligibleUntil: string | null;
+  readonly customerFollowUpRequested?: boolean;
 }
 
 export interface MessageView {

@@ -232,6 +232,13 @@ describe('storefront messaging API', () => {
     });
     expect(anonymousHistory.statusCode).toBe(401);
 
+    const unread = await app.inject({ url: '/storefront/v1/chat/unread', headers: { cookie } });
+    expect(unread.json()).toEqual({ data: { unreadCount: 0 } });
+    expect(unread.headers['cache-control']).toBe('private, no-store');
+    const anonymousUnread = await app.inject({ url: '/storefront/v1/chat/unread' });
+    expect(anonymousUnread.json()).toEqual({ data: { unreadCount: 0 } });
+    expect(anonymousUnread.headers['set-cookie']).toBeUndefined();
+
     const idempotencyKey = crypto.randomUUID();
     const clientMessageId = crypto.randomUUID();
     const sent = await app.inject({
@@ -281,6 +288,20 @@ describe('storefront messaging API', () => {
     expect(history.json().data).toEqual([
       expect.objectContaining({ id: sent.json().data.id, text: 'Hello support' }),
     ]);
+
+    await sql`update messaging.conversations set status='CLOSED',closed_at=now() where id=${conversationId}`.execute(database.db);
+    const detail = await app.inject({ url: `/storefront/v1/chat/conversations/${conversationId}`, headers: { cookie } });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json().data).toMatchObject({ id: conversationId, status: 'CLOSED' });
+    const unauthenticated = await app.inject({ url: `/storefront/v1/chat/conversations/${conversationId}` });
+    expect(unauthenticated.statusCode).toBe(401);
+    const feedback = await app.inject({
+      method: 'POST', url: `/storefront/v1/chat/conversations/${conversationId}/feedback`,
+      headers: { cookie, origin: config.storefrontBaseUrl }, payload: { rating: 'NEEDS_FOLLOW_UP' },
+    });
+    expect(feedback.statusCode).toBe(200);
+    const rated = await app.inject({ url: `/storefront/v1/chat/conversations/${conversationId}`, headers: { cookie } });
+    expect(rated.json().data.feedback).toMatchObject({ rating: 'NEEDS_FOLLOW_UP' });
   });
 
   it('rejects cross-origin mutations before creating a visitor credential', async () => {

@@ -2,11 +2,21 @@
 
 import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 
 import { cx } from '@/components/ui/classnames';
 import { ArrowDownIcon, ArrowUpIcon, ChatCheckIcon } from '@/components/ui/icons';
 import { subscribeShopperTransitions } from '@/lib/auth/shopper-transitions';
+import { useChatUnread } from './use-chat-unread';
+import { cleanChatSendJournal } from './send-journal';
 import { clearAllChatDrafts, playSubtleChatChime, readChatSoundEnabled } from './chat-helpers';
 import {
   HOLD_FEEDBACK_DELAY_MS,
@@ -40,18 +50,25 @@ function clearLocalChatCursors() {
   }
 }
 
-export function StorefrontChat() {
+const ChatUnreadContext = createContext(0);
+
+export function useStorefrontChatUnread() {
+  return useContext(ChatUnreadContext);
+}
+
+export function StorefrontChat({ children }: { readonly children: ReactNode }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [unread, setUnread] = useState(0);
+  const { unread: unreadSnapshot, invalidate: onUnreadInvalidated } = useChatUnread();
+  const unread = unreadSnapshot ?? 0;
   const [contextVersion, setContextVersion] = useState(0);
   const [supportRequest, setSupportRequest] = useState<{ orderId?: string } | null>(null);
   const [holdFilled, setHoldFilled] = useState(false);
-  const previousUnreadRef = useRef(0);
-  const baseTitleRef = useRef<string | null>(null);
+  const previousUnreadRef = useRef<number | null>(null);
 
-  const launcher = useChatLauncherPosition({ disabled: open });
+  const isCheckout = pathname === '/checkout' || Boolean(pathname?.startsWith('/checkout/'));
+  const launcher = useChatLauncherPosition({ disabled: open || isCheckout });
   const isHolding = !open && launcher.phase === 'holding';
   const isDragging = !open && launcher.phase === 'dragging';
 
@@ -59,32 +76,37 @@ export function StorefrontChat() {
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const isHidden = document.visibilityState === 'hidden';
-    if (unread > previousUnreadRef.current && (!open || isHidden) && readChatSoundEnabled()) {
+    if (
+      previousUnreadRef.current !== null &&
+      unread > previousUnreadRef.current &&
+      (!open || isHidden) &&
+      readChatSoundEnabled()
+    ) {
       playSubtleChatChime();
     }
-    previousUnreadRef.current = unread;
+    previousUnreadRef.current = unreadSnapshot;
+  }, [open, unread, unreadSnapshot]);
 
-    if (unread > 0 && (!open || isHidden)) {
-      if (baseTitleRef.current === null) {
-        baseTitleRef.current = document.title.replace(/^\(\d+\+?\)\s*/, '');
-      }
-      document.title = `(${unread > 9 ? '9+' : unread}) ${baseTitleRef.current}`;
-    } else if (baseTitleRef.current !== null) {
-      document.title = baseTitleRef.current;
-      baseTitleRef.current = null;
-    }
-
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible' && open && baseTitleRef.current !== null) {
-        document.title = baseTitleRef.current;
-        baseTitleRef.current = null;
-      }
+  useEffect(() => {
+    let decoration = '';
+    const restoreTitle = () => {
+      if (decoration && document.title.startsWith(decoration))
+        document.title = document.title.slice(decoration.length);
+      decoration = '';
     };
-    document.addEventListener('visibilitychange', onVisibility);
+    const syncTitle = () => {
+      restoreTitle();
+      if (!unread || (open && document.visibilityState === 'visible')) return;
+      decoration = `(${unread > 9 ? '9+' : unread}) `;
+      document.title = decoration + document.title;
+    };
+    syncTitle();
+    document.addEventListener('visibilitychange', syncTitle);
     return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
+      document.removeEventListener('visibilitychange', syncTitle);
+      restoreTitle();
     };
-  }, [open, unread]);
+  }, [open, pathname, unread]);
 
   useEffect(() => {
     if (!isHolding) {
@@ -107,9 +129,13 @@ export function StorefrontChat() {
   useEffect(
     () =>
       subscribeShopperTransitions((phase, meta) => {
+        setOpen(false);
+        setLoaded(false);
+        setSupportRequest(null);
         if (phase !== 'settled') return;
         clearLocalChatCursors();
         clearAllChatDrafts();
+        void cleanChatSendJournal(true);
         if (meta?.signedOut) {
           // Revoke the server-side visitor session and clear the HttpOnly cookie
           // so shared-device users never inherit a signed-out shopper's chat.
@@ -120,10 +146,6 @@ export function StorefrontChat() {
             keepalive: true,
           }).catch(() => {});
         }
-        setOpen(false);
-        setLoaded(false);
-        setSupportRequest(null);
-        setUnread(0);
       }),
     [],
   );
@@ -132,7 +154,6 @@ export function StorefrontChat() {
     setOpen(false);
     setSupportRequest(null);
   }, []);
-  const onUnreadChange = useCallback((count: number) => setUnread(count), []);
 
   useEffect(() => subscribeToChatContext(() => setContextVersion((value) => value + 1)), []);
   const context = currentChatPageContext(pathname);
@@ -140,13 +161,14 @@ export function StorefrontChat() {
   void contextVersion;
 
   return (
-    <>
+    <ChatUnreadContext.Provider value={unread}>
+      {children}
       {loaded && (
         <ChatPanel
           context={context}
           supportRequest={supportRequest}
           onClose={closeChat}
-          onUnreadChange={onUnreadChange}
+          onUnreadInvalidated={onUnreadInvalidated}
           open={open}
         />
       )}
@@ -172,7 +194,7 @@ export function StorefrontChat() {
         aria-hidden={open || undefined}
         className={cx(
           'group fixed right-[env(safe-area-inset-right,0px)] z-30 origin-right print:hidden',
-          hideMobileLauncherOnAccount && 'hidden lg:block',
+          isCheckout ? 'hidden' : hideMobileLauncherOnAccount && 'hidden lg:block',
           launcher.y === null &&
             'top-[clamp(max(0.75rem,env(safe-area-inset-top)),56dvh,calc(100dvh-var(--storefront-bottom-clearance,0px)-7rem))] sm:top-[max(4rem,min(58dvh,calc(100dvh-9rem)),env(safe-area-inset-top))]',
           open
@@ -320,6 +342,6 @@ export function StorefrontChat() {
       <span aria-live="polite" className="sr-only">
         {launcher.announcement}
       </span>
-    </>
+    </ChatUnreadContext.Provider>
   );
 }

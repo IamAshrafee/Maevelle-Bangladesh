@@ -18,6 +18,8 @@ export interface PendingMessage {
   readonly context?: ChatPageContext;
   readonly previewUrls: readonly string[];
   readonly attachmentIds: readonly string[];
+  readonly files?: readonly { readonly file: File; readonly uploadId?: string }[];
+  readonly submitted?: boolean;
   readonly createdAt: string;
   readonly state: PendingMessageState;
   readonly error: string | null;

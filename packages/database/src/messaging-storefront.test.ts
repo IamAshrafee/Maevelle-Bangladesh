@@ -66,6 +66,83 @@ async function issueVisitor() {
 }
 
 describe('storefront website chat', () => {
+  it('applies offline intake policy without hiding existing history or blocking send replay', async () => {
+    const { issued, visitor } = await issueVisitor();
+    const conversationId = issued.conversation.id;
+    const message = {
+      visitor,
+      conversationId,
+      idempotencyKey: crypto.randomUUID(),
+      clientMessageId: crypto.randomUUID(),
+      text: 'Help before support closes',
+    };
+    await sql`update messaging.channel_connections set configuration=configuration||'{"acceptsOfflineMessages":false}'::jsonb
+      where id=${visitor.connectionId}`.execute(database.db);
+    try {
+      expect(await messaging.getStorefrontChatConfig(database.db, organizationId)).toMatchObject({
+        availability: 'AVAILABLE', acceptsMessages: true,
+      });
+      expect((await messaging.sendVisitorMessage(database.db, message)).replayed).toBe(false);
+      await sql`insert into messaging.business_hours(organization_id,connection_id,offline_accepts_messages,manual_closure_until,created_by_membership_id,updated_by_membership_id)
+        values(${organizationId},${visitor.connectionId},true,now()+interval '1 hour',${membershipId},${membershipId})`.execute(database.db);
+      expect(await messaging.getStorefrontChatConfig(database.db, organizationId)).toMatchObject({
+        availability: 'OFFLINE', acceptsMessages: false,
+      });
+      expect((await messaging.sendVisitorMessage(database.db, message)).replayed).toBe(true);
+      await expect(messaging.startVisitorConversation(database.db, visitor)).rejects.toMatchObject({ code: 'CONNECTION_UNAVAILABLE' });
+      await expect(messaging.sendVisitorMessage(database.db, {
+        ...message, idempotencyKey: crypto.randomUUID(), clientMessageId: crypto.randomUUID(),
+      })).rejects.toMatchObject({ code: 'CONNECTION_UNAVAILABLE' });
+      const resume = () => messaging.createOrResumeVisitorSession(database.db, {
+        organizationId, digestKey, credential: issued.credential,
+      });
+      expect((await resume()).conversation.id).toBe(conversationId);
+      await sql`update messaging.channel_connections set status='DISABLED' where id=${visitor.connectionId}`.execute(database.db);
+      expect((await resume()).conversation.id).toBe(conversationId);
+      expect((await messaging.listVisitorMessages(database.db, { visitor, conversationId })).data).toHaveLength(1);
+    } finally {
+      await sql`delete from messaging.business_hours where organization_id=${organizationId} and connection_id=${visitor.connectionId}`.execute(database.db);
+      await sql`update messaging.channel_connections set status='ACTIVE',configuration=configuration-'acceptsOfflineMessages'
+        where id=${visitor.connectionId}`.execute(database.db);
+    }
+  });
+
+  it('keeps a closed chat available and queues one actionable customer follow-up across retries', async () => {
+    const { issued, visitor } = await issueVisitor();
+    const conversationId = issued.conversation.id;
+    const readAdmin = () => messaging.getConversation(database.db, { organizationId, membershipId, access: 'ALL', conversationId });
+    const thread = await messaging.sendVisitorMessage(database.db, {
+      visitor, conversationId, idempotencyKey: crypto.randomUUID(), clientMessageId: crypto.randomUUID(), text: 'My question',
+    });
+    const feedback = { visitor, conversationId, rating: 'NEEDS_FOLLOW_UP' as const, note: 'Please review the answer again.' };
+    await expect(messaging.submitVisitorConversationFeedback(database.db, feedback)).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    const status = async (next: 'OPEN' | 'CLOSED') => messaging.transitionConversation(database.db, {
+      actor: actor(), access: 'ALL', conversationId, status: next, expectedVersion: (await readAdmin()).version,
+    });
+    await status('CLOSED');
+    await expect(status('OPEN')).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    const resumed = await messaging.createOrResumeVisitorSession(database.db, { organizationId, digestKey, credential: issued.credential });
+    expect(resumed.conversation).toMatchObject({ id: conversationId, status: 'CLOSED' });
+    expect((await messaging.listVisitorMessages(database.db, { visitor, conversationId })).data[0]?.id).toBe(thread.message.id);
+    const [first, duplicate] = await Promise.all([
+      messaging.submitVisitorConversationFeedback(database.db, feedback),
+      messaging.submitVisitorConversationFeedback(database.db, feedback),
+    ]);
+    expect(duplicate).toEqual(first);
+    expect(await messaging.submitVisitorConversationFeedback(database.db, { ...feedback, rating: 'HELPFUL' })).toEqual(first);
+    expect(await messaging.getVisitorConversation(database.db, visitor, conversationId)).toMatchObject({ feedback: first });
+    expect(await messaging.listFollowUps(database.db, { actor: actor(), access: 'ALL', conversationId, mine: true })).toMatchObject([
+      { source: 'CUSTOMER_FEEDBACK', status: 'PENDING', responsibleMembershipId: membershipId, createdByMembershipId: null, note: feedback.note },
+    ]);
+    await messaging.processDueMessagingFollowUps(database.db);
+    const events = await messaging.listRealtimeEvents(database.db, { organizationId, membershipId, access: 'ALL' });
+    expect(events.filter((event) => event.conversationId === conversationId)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'messaging.follow_up.created.v1' }),
+      expect.objectContaining({ type: 'messaging.follow_up.due.v1' }),
+    ]));
+    expect(await status('OPEN')).toMatchObject({ status: 'OPEN', customerFollowUpRequested: true });
+  });
+
   it('shows a website conversation in the inbox only after the first visitor message', async () => {
     const { issued, visitor } = await issueVisitor();
     const inbox = () =>
@@ -357,9 +434,11 @@ describe('storefront website chat', () => {
       credential: deviceB.credential,
       digestKey,
     });
+    expect(deviceB.conversation).toMatchObject({ id: handoffA.conversation.id, status: 'CLOSED' });
+    const secondConversation = await messaging.startVisitorConversation(database.db, deviceBVisitor);
     await messaging.sendVisitorMessage(database.db, {
       visitor: deviceBVisitor,
-      conversationId: deviceB.conversation.id,
+      conversationId: secondConversation.id,
       idempotencyKey: crypto.randomUUID(),
       clientMessageId: crypto.randomUUID(),
       text: 'Second chat from my phone',
@@ -369,7 +448,7 @@ describe('storefront website chat', () => {
       visitor: deviceBVisitor,
     });
     expect(historyA.data.map((item) => item.id)).toContain(handoffA.conversation.id);
-    expect(historyA.data.map((item) => item.id)).toContain(deviceB.conversation.id);
+    expect(historyA.data.map((item) => item.id)).toContain(secondConversation.id);
     expect(historyA.data.map((item) => item.id)).not.toContain(handoffB.conversation.id);
 
     // 4. Admin filters by customerType and reads previousConversations + masked unverified contact.
@@ -395,7 +474,7 @@ describe('storefront website chat', () => {
     const contextView = await messaging.getConversationCustomerContext(database.db, {
       actor: actor(),
       access: 'ALL',
-      conversationId: deviceB.conversation.id,
+      conversationId: secondConversation.id,
     });
     expect(contextView.previousConversations.map((item) => item.id)).toContain(
       handoffA.conversation.id,
@@ -490,6 +569,31 @@ describe('storefront website chat', () => {
       id: outbound.message.id,
       delivery: { state: 'READ' },
     });
+  });
+
+  it('counts unread replies across closed and active chat and preserves a read that beats the Worker', async () => {
+    const { issued, visitor } = await issueVisitor();
+    const first = issued.conversation.id;
+    const reply = (conversationId: string, text: string) => messaging.prepareOutboundMessage(database.db, {
+      actor: actor(), access: 'ALL', conversationId, idempotencyKey: crypto.randomUUID(), clientMessageId: crypto.randomUUID(), text,
+    });
+    await reply(first, 'Reply in the first chat');
+    const detail = await messaging.getConversation(database.db, { organizationId, membershipId, access: 'ALL', conversationId: first });
+    await messaging.transitionConversation(database.db, { actor: actor(), access: 'ALL', conversationId: first, status: 'CLOSED', expectedVersion: detail.version });
+    const second = await messaging.startVisitorConversation(database.db, visitor);
+    const early = await reply(second.id, 'Reply the shopper opens immediately');
+    const unread = () => messaging.countUnreadWebsiteMessages(database.db, { organizationId, visitorIdentityId: visitor.contactIdentityId });
+    expect(await unread()).toBe(2);
+    expect(await messaging.countUnreadWebsiteMessages(database.db, { organizationId, visitorIdentityId: crypto.randomUUID() })).toBe(0);
+    expect(await messaging.markVisitorConversationRead(database.db, { visitor, conversationId: second.id, lastReadSequence: early.message.sequence })).toEqual({ lastReadSequence: early.message.sequence });
+    expect(await messaging.markVisitorConversationRead(database.db, { visitor, conversationId: second.id, lastReadSequence: '0' })).toEqual({ lastReadSequence: early.message.sequence });
+    expect(await unread()).toBe(1);
+
+    const registry = new messaging.ChannelAdapterRegistry();
+    registry.register({ kind: 'WEBSITE', deliver: async (command) => ({ type: 'ACCEPTED', providerMessageId: `website:${command.messageId}` }) });
+    await messaging.processMessagingDeliveries(database.db, registry, 'early-read-test', 100);
+    const transcript = await messaging.listVisitorMessages(database.db, { visitor, conversationId: second.id });
+    expect(transcript.data[0]).toMatchObject({ id: early.message.id, delivery: { state: 'READ' } });
   });
 
   it('accepts only ready visitor-owned image uploads and protects attachment access', async () => {

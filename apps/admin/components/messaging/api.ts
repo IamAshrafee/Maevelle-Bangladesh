@@ -78,11 +78,12 @@ export const sendMessage = (
     attachmentIds?: readonly string[];
     productId?: string;
     variantId?: string;
+    organizationId?: string;
   },
 ) =>
   fetchApiData<MessageView>(`${base}/conversations/${conversationId}/messages`, {
     method: 'POST',
-    headers: { 'Idempotency-Key': input.idempotencyKey },
+    headers: { 'Idempotency-Key': input.idempotencyKey, ...(input.organizationId ? { 'x-organization-id': input.organizationId } : {}) },
     body: JSON.stringify({
       clientMessageId: input.clientMessageId,
       ...(input.text ? { text: input.text } : {}),

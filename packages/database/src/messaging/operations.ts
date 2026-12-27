@@ -876,8 +876,9 @@ export async function updateSavedReply(
 function mapFollowUp(row: {
   id: string;
   conversation_id: string;
-  responsible_membership_id: string;
-  created_by_membership_id: string;
+  responsible_membership_id: string | null;
+  created_by_membership_id: string | null;
+    source: 'STAFF' | 'CUSTOMER_FEEDBACK';
   due_at: Date;
   note: string | null;
   status: 'PENDING' | 'COMPLETED' | 'CANCELLED';
@@ -893,6 +894,7 @@ function mapFollowUp(row: {
     conversationId: row.conversation_id,
     responsibleMembershipId: row.responsible_membership_id,
     createdByMembershipId: row.created_by_membership_id,
+    source: row.source,
     dueAt: row.due_at.toISOString(),
     note: row.note,
     status: row.status,
@@ -927,8 +929,9 @@ export async function listFollowUps(
   const result = await sql<{
     id: string;
     conversation_id: string;
-    responsible_membership_id: string;
-    created_by_membership_id: string;
+    responsible_membership_id: string | null;
+    created_by_membership_id: string | null;
+    source: 'STAFF' | 'CUSTOMER_FEEDBACK';
     due_at: Date;
     note: string | null;
     status: 'PENDING' | 'COMPLETED' | 'CANCELLED';
@@ -938,7 +941,7 @@ export async function listFollowUps(
     version: string;
     created_at: Date;
     updated_at: Date;
-  }>`select follow_up.id,follow_up.conversation_id,follow_up.responsible_membership_id,follow_up.created_by_membership_id,follow_up.due_at,follow_up.note,follow_up.status,follow_up.completed_at,follow_up.cancelled_at,follow_up.reminder_sent_at,follow_up.version::text,follow_up.created_at,follow_up.updated_at
+  }>`select follow_up.id,follow_up.conversation_id,follow_up.responsible_membership_id,follow_up.created_by_membership_id,follow_up.source,follow_up.due_at,follow_up.note,follow_up.status,follow_up.completed_at,follow_up.cancelled_at,follow_up.reminder_sent_at,follow_up.version::text,follow_up.created_at,follow_up.updated_at
     from messaging.conversation_follow_ups follow_up join messaging.conversations conversation on conversation.organization_id=follow_up.organization_id and conversation.id=follow_up.conversation_id
     where follow_up.organization_id=${input.actor.organizationId} and ${accessFilter} and (${input.conversationId ?? null}::uuid is null or follow_up.conversation_id=${input.conversationId ?? null}::uuid)
       and (${input.status ?? null}::text is null or follow_up.status=${input.status ?? null}) and (${input.mine ?? false}=false or follow_up.responsible_membership_id=${input.actor.membershipId})
@@ -972,8 +975,9 @@ export async function createFollowUp(
     const result = await sql<{
       id: string;
       conversation_id: string;
-      responsible_membership_id: string;
-      created_by_membership_id: string;
+      responsible_membership_id: string | null;
+      created_by_membership_id: string | null;
+    source: 'STAFF' | 'CUSTOMER_FEEDBACK';
       due_at: Date;
       note: string | null;
       status: 'PENDING' | 'COMPLETED' | 'CANCELLED';
@@ -985,7 +989,7 @@ export async function createFollowUp(
       updated_at: Date;
     }>`insert into messaging.conversation_follow_ups(organization_id,conversation_id,responsible_membership_id,created_by_membership_id,due_at,note)
     values(${input.actor.organizationId},${input.conversationId},${input.responsibleMembershipId},${input.actor.membershipId},${dueAt},${input.note?.trim() ?? null})
-    returning id,conversation_id,responsible_membership_id,created_by_membership_id,due_at,note,status,completed_at,cancelled_at,reminder_sent_at,version::text,created_at,updated_at`.execute(
+    returning id,conversation_id,responsible_membership_id,created_by_membership_id,source,due_at,note,status,completed_at,cancelled_at,reminder_sent_at,version::text,created_at,updated_at`.execute(
       tx,
     );
     const row = result.rows[0]!;
@@ -1029,8 +1033,9 @@ export async function transitionFollowUp(
     const result = await sql<{
       id: string;
       conversation_id: string;
-      responsible_membership_id: string;
-      created_by_membership_id: string;
+      responsible_membership_id: string | null;
+      created_by_membership_id: string | null;
+    source: 'STAFF' | 'CUSTOMER_FEEDBACK';
       due_at: Date;
       note: string | null;
       status: 'PENDING' | 'COMPLETED' | 'CANCELLED';
@@ -1044,7 +1049,7 @@ export async function transitionFollowUp(
     completed_at=case when ${input.status}='COMPLETED' then now() else null end,completed_by_membership_id=case when ${input.status}='COMPLETED' then ${input.actor.membershipId}::uuid else null end,
     cancelled_at=case when ${input.status}='CANCELLED' then now() else null end,cancelled_by_membership_id=case when ${input.status}='CANCELLED' then ${input.actor.membershipId}::uuid else null end,
     updated_at=now(),version=version+1 where organization_id=${input.actor.organizationId} and id=${input.followUpId} and status='PENDING' and version=${input.expectedVersion}::bigint
-    returning id,conversation_id,responsible_membership_id,created_by_membership_id,due_at,note,status,completed_at,cancelled_at,reminder_sent_at,version::text,created_at,updated_at`.execute(
+    returning id,conversation_id,responsible_membership_id,created_by_membership_id,source,due_at,note,status,completed_at,cancelled_at,reminder_sent_at,version::text,created_at,updated_at`.execute(
       tx,
     );
     if (!result.rows[0])
@@ -1101,8 +1106,9 @@ export async function updateFollowUp(
     const result = await sql<{
       id: string;
       conversation_id: string;
-      responsible_membership_id: string;
-      created_by_membership_id: string;
+      responsible_membership_id: string | null;
+      created_by_membership_id: string | null;
+    source: 'STAFF' | 'CUSTOMER_FEEDBACK';
       due_at: Date;
       note: string | null;
       status: 'PENDING' | 'COMPLETED' | 'CANCELLED';
@@ -1115,7 +1121,7 @@ export async function updateFollowUp(
     }>`update messaging.conversation_follow_ups set responsible_membership_id=${input.responsibleMembershipId},due_at=${dueAt},
     note=${input.note?.trim() ?? null},reminder_sent_at=null,updated_at=now(),version=version+1
     where organization_id=${input.actor.organizationId} and id=${input.followUpId} and status='PENDING' and version=${input.expectedVersion}::bigint
-    returning id,conversation_id,responsible_membership_id,created_by_membership_id,due_at,note,status,completed_at,cancelled_at,reminder_sent_at,version::text,created_at,updated_at`.execute(
+    returning id,conversation_id,responsible_membership_id,created_by_membership_id,source,due_at,note,status,completed_at,cancelled_at,reminder_sent_at,version::text,created_at,updated_at`.execute(
       tx,
     );
     if (!result.rows[0])

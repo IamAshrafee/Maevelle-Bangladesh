@@ -195,6 +195,39 @@ export function registerStorefrontMessagingRoutes(
     }
   });
 
+  app.get('/storefront/v1/chat/unread', async (request, reply) => {
+    reply.header('cache-control', 'private, no-store');
+    const hasVisitor = Boolean(cookieValue(request));
+    const hasShopper = hasShopperSessionCookie(request.headers.cookie);
+    if (!hasVisitor && !hasShopper) return { data: { unreadCount: 0 } };
+    try {
+      const context = await storefront();
+      const owner = hasShopper ? await shopper(request, true) : null;
+      let visitorIdentityId: string | undefined;
+      if (hasVisitor) {
+        try {
+          const principal = await messaging.authenticateVisitorCredential(database.db, {
+            organizationId: context.organizationId, credential: cookieValue(request)!, digestKey, touch: false,
+          });
+          const bound = await messaging.findWebsiteSupportShopper(database.db, principal);
+          if (!bound || (owner?.organizationId === context.organizationId && owner.userId === bound)) {
+            visitorIdentityId = principal.contactIdentityId;
+          }
+        } catch (error) {
+          if (!(error instanceof messaging.MessagingDomainError) || !['UNAUTHENTICATED', 'SESSION_EXPIRED'].includes(error.code)) throw error;
+        }
+      }
+      const unreadCount = await messaging.countUnreadWebsiteMessages(database.db, {
+        organizationId: context.organizationId,
+        ...(visitorIdentityId ? { visitorIdentityId } : {}),
+        ...(owner?.organizationId === context.organizationId ? { customerId: owner.customerId } : {}),
+      });
+      return { data: { unreadCount } };
+    } catch (error) {
+      return fail(reply, error, request.id);
+    }
+  });
+
   app.post(
     '/storefront/v1/chat/session',
     { schema: { body: Type.Optional(Type.Object({ context: Type.Optional(contextSchema) })) } },
@@ -351,11 +384,13 @@ export function registerStorefrontMessagingRoutes(
         const principal = await visitor(request, false);
         if (await limited(reply, `typing:${principal.sessionId}`, 30, 60_000, request.id)) return;
         const { conversationId } = request.params as { conversationId: string };
-        await messaging.getVisitorConversation(database.db, principal, conversationId);
+        const audience = await messaging.getVisitorTypingAudience(database.db, principal, conversationId);
+        if (audience.status === 'CLOSED') return reply.code(204).send();
         messagingTypingBus.emit({
           organizationId: principal.organizationId,
           conversationId,
           sender: 'CONTACT',
+          assigneeMembershipId: audience.assigneeMembershipId,
           active: (request.body as { active: boolean }).active,
         });
         return reply.code(204).send();
@@ -413,6 +448,20 @@ export function registerStorefrontMessagingRoutes(
       return fail(reply, error, request.id);
     }
   });
+
+  app.get(
+    '/storefront/v1/chat/conversations/:conversationId',
+    { schema: { params: Type.Object({ conversationId: UUID }) } },
+    async (request, reply) => {
+      try {
+        const principal = await visitor(request);
+        const { conversationId } = request.params as { conversationId: string };
+        return { data: await messaging.getVisitorConversation(database.db, principal, conversationId) };
+      } catch (error) {
+        return fail(reply, error, request.id);
+      }
+    },
+  );
 
   app.get(
     '/storefront/v1/chat/conversations',
@@ -552,7 +601,7 @@ export function registerStorefrontMessagingRoutes(
     {
       schema: {
         params: Type.Object({ conversationId: UUID }),
-        body: Type.Object({ lastReadSequence: Type.String({ pattern: '^[0-9]+$' }) }),
+        body: Type.Object({ lastReadSequence: Type.String({ pattern: '^[0-9]{1,19}$' }) }),
       },
     },
     async (request, reply) => {
@@ -639,7 +688,11 @@ export function registerStorefrontMessagingRoutes(
           byteSize: number;
           sha256: string;
         };
-        await messaging.getVisitorConversation(database.db, principal, body.conversationId);
+        const conversation = await messaging.getVisitorConversation(database.db, principal, body.conversationId);
+        if (conversation.status === 'CLOSED') {
+          throw new messaging.MessagingDomainError('CONVERSATION_CLOSED', 'Closed conversations cannot receive attachments.');
+        }
+        await messaging.requireWebsiteMessageIntake(database.db, principal.organizationId, principal.connectionId);
         const expiresAt = new Date(Date.now() + config.mediaUploadExpirySeconds * 1000);
         const ownerHash = messaging.visitorMediaOwnerHash(digestKey, principal.contactIdentityId);
         const mediaSession = await createMediaUploadSession(database.db, {

@@ -57,7 +57,7 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
   const messaging = useMessaging();
   const [items, setItems] = useState<readonly FollowUpView[]>([]);
   const [statusFilter, setStatusFilter] = useState<FollowUpStatusFilter>('PENDING');
-  const [mineOnly, setMineOnly] = useState(true);
+  const [mineOnly, setMineOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [editingItem, setEditingItem] = useState<FollowUpView | null>(null);
@@ -89,7 +89,7 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
 
   useEffect(() => {
     void load();
-  }, [statusFilter, mineOnly]);
+  }, [statusFilter, mineOnly, messaging.counts?.pendingFollowUps]);
 
   async function transition(item: FollowUpView, status: 'COMPLETED' | 'CANCELLED') {
     try {
@@ -344,13 +344,16 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
                             <UserRound className="size-3.5" />
                           </div>
                           <span className="text-xs font-medium truncate max-w-36">
-                            {agent?.displayName ?? 'Assigned staff'}
+                            {agent?.displayName ?? (item.responsibleMembershipId ? 'Assigned staff' : 'Unassigned')}
                           </span>
                         </div>
                       </TableCell>
 
                       {/* Reminder Note */}
                       <TableCell className="align-top">
+                        {item.source === 'CUSTOMER_FEEDBACK' ? (
+                          <p className="mb-1 text-xs font-medium text-muted-foreground">Customer request</p>
+                        ) : null}
                         <p className="text-xs text-foreground leading-relaxed whitespace-pre-wrap max-w-md line-clamp-3">
                           {item.note || (
                             <span className="text-muted-foreground italic">No note attached</span>
@@ -502,13 +505,16 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
                     )}
                   </div>
 
-                  {agent ? (
+                  {agent || !item.responsibleMembershipId ? (
                     <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                       <UserRound className="size-3.5" />
-                      <span>{agent.displayName}</span>
+                      <span>{agent?.displayName ?? 'Unassigned'}</span>
                     </div>
                   ) : null}
 
+                  {item.source === 'CUSTOMER_FEEDBACK' ? (
+                    <p className="text-xs font-medium text-muted-foreground">Customer request</p>
+                  ) : null}
                   {item.note ? (
                     <p className="text-xs text-foreground bg-muted/40 rounded-lg p-2.5 leading-relaxed whitespace-pre-wrap">
                       {item.note}
@@ -777,13 +783,14 @@ function RescheduleDialog({
   onOpenChange: (open: boolean) => void;
   onSaved: () => Promise<void>;
 }) {
-  const [responsibleId, setResponsibleId] = useState(item.responsibleMembershipId);
+  const [responsibleId, setResponsibleId] = useState(item.responsibleMembershipId ?? '');
   const [dueAt, setDueAt] = useState(item.dueAt ? formatLocalDateTime(new Date(item.dueAt)) : '');
   const [note, setNote] = useState(item.note ?? '');
   const [busy, setBusy] = useState(false);
   const presets = useMemo(() => getFollowUpPresets(), []);
 
   async function submit() {
+    if (!responsibleId || !dueAt) return;
     setBusy(true);
     try {
       await api.updateFollowUp(item.id, item.version, {
@@ -875,7 +882,7 @@ function RescheduleDialog({
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             Close
           </Button>
-          <Button disabled={!dueAt || busy} onClick={() => void submit()}>
+          <Button disabled={!responsibleId || !dueAt || busy} onClick={() => void submit()}>
             Save changes
           </Button>
         </DialogFooter>

@@ -7,7 +7,6 @@ import { AnalyticsConsent } from '@/components/layout/analytics-consent';
 import { BottomNav } from '@/components/layout/bottom-nav';
 import { cx } from '@/components/ui/classnames';
 import { useKeyboardOpen } from '@/components/ui/keyboard-viewport-observer';
-import { StorefrontChat } from '@/features/chat/chat-root';
 
 export function StorefrontBottomControls() {
   const pathname = usePathname();
@@ -107,7 +106,6 @@ export function StorefrontBottomControls() {
           <BottomNav />
         </div>
       </div>
-      <StorefrontChat />
     </>
   );
 }

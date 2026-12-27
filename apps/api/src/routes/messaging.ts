@@ -813,11 +813,14 @@ export function registerMessagingRoutes(
       schema: {
         querystring: Type.Object({
           cursor: Type.Optional(Type.String({ pattern: '^[0-9]{1,19}$' })),
+          organizationId: Type.Optional(Type.String({ format: 'uuid' })),
         }),
       },
     },
     async (request, reply) => {
-      let context = await authenticate(database, auth, request.headers);
+      const query = request.query as { cursor?: string; organizationId?: string };
+      const headers = query.organizationId ? { ...request.headers, 'x-organization-id': query.organizationId } : request.headers;
+      let context = await authenticate(database, auth, headers);
       if (!context || !hasInboxAccess(context))
         return reply.code(403).send({
           error: {
@@ -835,11 +838,11 @@ export function registerMessagingRoutes(
             requestId: request.id,
           },
         });
-      const query = request.query as { cursor?: string };
+      const liveAfter = await messaging.getMessagingRealtimeTail(database.db, context.organizationId);
       let cursor =
         (typeof request.headers['last-event-id'] === 'string'
           ? request.headers['last-event-id']
-          : query.cursor) ?? '0';
+          : query.cursor) ?? liveAfter;
       try {
         await messaging.listRealtimeEvents(database.db, {
           organizationId: context.organizationId,
@@ -872,12 +875,13 @@ export function registerMessagingRoutes(
         connection: 'keep-alive',
         'x-accel-buffering': 'no',
       });
-      reply.raw.write('retry: 3000\n\n');
+      reply.raw.write(`retry: 3000\nid: ${cursor}\nevent: messaging.stream.ready.v1\ndata: ${JSON.stringify({ liveAfter })}\n\n`);
       const started = Date.now();
-      let heartbeat = 0;
+      let heartbeat = started;
       let revalidate = Date.now() + 30_000;
       const unsubscribeTyping = messagingTypingBus.subscribeOrganization(
         context.organizationId,
+        () => ({ membershipId: context!.membershipId, access: access(context!) }),
         (typingEvent) => {
           if (controller.signal.aborted || reply.raw.destroyed) return;
           reply.raw.write(`event: messaging.typing.v1\ndata: ${JSON.stringify(typingEvent)}\n\n`);
@@ -886,7 +890,7 @@ export function registerMessagingRoutes(
       try {
         while (!controller.signal.aborted && Date.now() - started < 30 * 60_000) {
           if (Date.now() >= revalidate) {
-            const refreshed = await authenticate(database, auth, request.headers);
+            const refreshed = await authenticate(database, auth, headers);
             if (
               !refreshed ||
               refreshed.organizationId !== context.organizationId ||
@@ -915,7 +919,7 @@ export function registerMessagingRoutes(
             cursor = event.cursor;
           }
           if (Date.now() - heartbeat >= 15_000) {
-            reply.raw.write(': keepalive\n\n');
+            reply.raw.write('event: messaging.stream.heartbeat.v1\ndata: {}\n\n');
             heartbeat = Date.now();
           }
           await waitForPoll(1000, undefined, { signal: controller.signal }).catch(

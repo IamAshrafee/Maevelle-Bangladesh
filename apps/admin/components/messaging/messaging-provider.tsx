@@ -34,6 +34,7 @@ import {
 } from './admin-notifications';
 import * as api from './api';
 import type { InboxFilters, PendingMessage } from './types';
+import { adminSendJournalKey, canQueueAdminSend, persistAdminSends, readAdminSends } from './send-journal';
 import { useMessagingRealtime, type MessagingTypingEvent } from './use-messaging-realtime';
 import {
   isConversationOperationCurrent,
@@ -131,7 +132,42 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
   const [conversation, setConversation] = useState<ConversationDetail | null>(null);
   const [messages, setMessages] = useState<readonly MessageView[]>([]);
   const [messageCursor, setMessageCursor] = useState<string | null>(null);
-  const [pendingMessages, setPendingMessages] = useState<readonly PendingMessage[]>([]);
+  const journalKey = adminSendJournalKey(context.organizationId, context.membershipId);
+  const [pendingJournal, setPendingJournal] = useState<{ key: string; items: readonly PendingMessage[] }>({ key: '', items: [] });
+  const journal = useRef(pendingJournal);
+  const activeJournalKey = useRef(journalKey);
+  activeJournalKey.current = journalKey;
+  const sendsInFlight = useRef(new Set<string>());
+  const pendingMessages = useMemo(() => pendingJournal.key === journalKey
+    ? pendingJournal.items.filter((item) => item.conversationId === selectedConversationId)
+    : [], [journalKey, pendingJournal, selectedConversationId]);
+
+  const updateJournal = useCallback((key: string, update: (current: readonly PendingMessage[]) => readonly PendingMessage[]) => {
+    const current = journal.current.key === key ? journal.current.items : readAdminSends(key);
+    const items = update(current);
+    const persistent = persistAdminSends(key, items);
+    if (activeJournalKey.current === key) {
+      journal.current = { key, items };
+      setPendingJournal(journal.current);
+    }
+    return persistent;
+  }, []);
+
+  useEffect(() => {
+    const items = readAdminSends(journalKey);
+    journal.current = { key: journalKey, items };
+    setPendingJournal(journal.current);
+    persistAdminSends(journalKey, items);
+  }, [journalKey]);
+
+  useEffect(() => {
+    const accepted = new Set(messages.filter((message) => message.conversationId === selectedConversationId && message.direction === 'OUTBOUND')
+      .map((message) => message.clientMessageId));
+    if (pendingMessages.some((item) => accepted.has(item.clientMessageId))) {
+      updateJournal(journalKey, (items) => items.filter((item) =>
+        item.conversationId !== selectedConversationId || !accepted.has(item.clientMessageId)));
+    }
+  }, [journalKey, messages, pendingMessages, selectedConversationId, updateJournal]);
   const [conversationState, setConversationState] = useState<
     'idle' | 'loading' | 'ready' | 'error'
   >('idle');
@@ -228,12 +264,6 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
       setConversation(detail);
       setMessages((current) => mergeMessages(current, page.data));
       if (!olderHistoryLoaded.current) setMessageCursor(page.pagination.nextCursor);
-      setPendingMessages((current) =>
-        current.filter(
-          (pending) =>
-            !page.data.some((message) => message.clientMessageId === pending.clientMessageId),
-        ),
-      );
       setConversationError('');
       setConversationState('ready');
     } catch (error) {
@@ -250,7 +280,6 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setConversation(null);
     setMessages([]);
-    setPendingMessages([]);
     setMessageCursor(null);
     olderHistoryLoaded.current = false;
     lastMarkedSequenceRef.current = null;
@@ -286,13 +315,13 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
     setConversations([]);
     setConversation(null);
     setMessages([]);
-    setPendingMessages([]);
   }, [context.organizationId]);
 
   const refreshSelectedConversation = useRef(false);
   const onRealtimeEvent = useCallback(
-    (event: MessagingEvent) => {
+    (event: MessagingEvent, canNotify: boolean) => {
       if (
+        canNotify &&
         event.type === 'messaging.message.created.v1' &&
         event.payload.direction === 'INBOUND' &&
         typeof document !== 'undefined'
@@ -367,12 +396,11 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
       typingTimerRef.current = null;
     }, 4_500);
   }, []);
-  const realtimeState = useMessagingRealtime(
-    context.organizationId,
-    onRealtimeEvent,
-    onReplayReset,
+  const realtimeState = useMessagingRealtime(context.organizationId, context.membershipId, {
+    onEvent: onRealtimeEvent,
+    onRefresh: onReplayReset,
     onTyping,
-  );
+  });
 
   useEffect(
     () => () => {
@@ -497,40 +525,41 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
 
   const submitPending = useCallback(
     async (pending: PendingMessage) => {
+      if (sendsInFlight.current.has(pending.key)) return true;
+      sendsInFlight.current.add(pending.key);
       const operation = operationFor(pending.conversationId);
+      const sending = { ...pending, state: 'SENDING' } satisfies PendingMessage;
+      const persistent = updateJournal(journalKey, (items) => items.some((item) => item.key === pending.key)
+        ? items.map((item) => item.key === pending.key ? sending : item)
+        : [...items, sending]);
       try {
         const canonical = await api.sendMessage(pending.conversationId, {
           clientMessageId: pending.clientMessageId,
           idempotencyKey: pending.idempotencyKey,
+          organizationId: context.organizationId,
           ...(pending.text ? { text: pending.text } : {}),
           ...(pending.productId ? { productId: pending.productId } : {}),
           ...(pending.variantId ? { variantId: pending.variantId } : {}),
           attachmentIds: pending.attachmentIds,
         });
-        if (!operationIsCurrent(operation)) return true;
-        setMessages((current) => mergeMessages(current, [canonical]));
-        setPendingMessages((current) => current.filter((item) => item.key !== pending.key));
-        void refreshInbox();
-        return true;
+        updateJournal(journalKey, (items) => items.filter((item) => item.key !== pending.key));
+        if (activeJournalKey.current === journalKey && operationIsCurrent(operation)) {
+          setMessages((current) => mergeMessages(current, [canonical]));
+          void refreshInbox();
+        }
       } catch (error) {
-        if (!operationIsCurrent(operation)) return false;
-        const definite =
-          error instanceof ApiRequestError && error.status < 500 && error.status !== 429;
-        setPendingMessages((current) =>
-          current.map((item) =>
-            item.key === pending.key
-              ? {
-                  ...item,
-                  state: definite ? 'REJECTED' : 'UNCERTAIN',
-                  error: friendlyError(error, 'The send result is uncertain.'),
-                }
-              : item,
-          ),
-        );
-        return false;
+        const definite = error instanceof ApiRequestError && error.status < 500 &&
+          !['IDEMPOTENCY_IN_PROGRESS', 'RATE_LIMITED'].includes(error.code);
+        const description = friendlyError(error, 'The send result is uncertain.');
+        updateJournal(journalKey, (items) => items.map((item) => item.key === pending.key
+          ? { ...item, state: definite ? 'REJECTED' : 'UNCERTAIN', error: persistent ? description : `${description} Browser storage is unavailable. Retry before reloading.` }
+          : item));
+      } finally {
+        sendsInFlight.current.delete(pending.key);
       }
+      return true;
     },
-    [operationFor, operationIsCurrent, refreshInbox],
+    [context.organizationId, journalKey, operationFor, operationIsCurrent, refreshInbox, updateJournal],
   );
 
   const send = useCallback(
@@ -539,15 +568,16 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
       attachmentIds: readonly string[] = [],
       productCard?: { productId: string; variantId?: string | null },
     ) => {
-      if (
-        !selectedConversationId ||
-        (!text.trim() && attachmentIds.length === 0 && !productCard)
-      )
+      if (!selectedConversationId || (!text.trim() && attachmentIds.length === 0 && !productCard)) return false;
+      if (!canQueueAdminSend(journal.current.items)) {
+        toast.add({ title: 'Pending replies are full', description: 'Retry or remove an earlier reply before sending a new one.', type: 'error' });
         return false;
-      const pending: PendingMessage = {
-        key: crypto.randomUUID(),
+      }
+      const clientMessageId = crypto.randomUUID();
+      return submitPending({
+        key: clientMessageId,
         conversationId: selectedConversationId,
-        clientMessageId: crypto.randomUUID(),
+        clientMessageId,
         idempotencyKey: crypto.randomUUID(),
         text: text.trim(),
         attachmentIds,
@@ -555,32 +585,22 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
         ...(productCard?.variantId ? { variantId: productCard.variantId } : {}),
         createdAt: new Date().toISOString(),
         state: 'SENDING',
-      };
-      setPendingMessages((current) => [...current, pending]);
-      return submitPending(pending);
+      });
     },
     [selectedConversationId, submitPending],
   );
 
   const retryPending = useCallback(
-    async (key: string) => {
+    (key: string) => {
       const pending = pendingMessages.find((item) => item.key === key);
-      if (!pending) return false;
-      const retry: PendingMessage = {
-        key: pending.key,
-        conversationId: pending.conversationId,
-        clientMessageId: pending.clientMessageId,
-        idempotencyKey: pending.idempotencyKey,
-        text: pending.text,
-        attachmentIds: pending.attachmentIds,
-        createdAt: pending.createdAt,
-        state: 'SENDING',
-      };
-      setPendingMessages((current) => current.map((item) => (item.key === key ? retry : item)));
-      return submitPending(retry);
+      return pending ? submitPending(pending) : Promise.resolve(false);
     },
     [pendingMessages, submitPending],
   );
+
+  const removePending = useCallback((key: string) => {
+    updateJournal(journalKey, (items) => items.filter((item) => item.key !== key));
+  }, [journalKey, updateJournal]);
 
   const canonicalMutation = useCallback(
     async (operation: () => Promise<ConversationDetail>, success: string) => {
@@ -632,8 +652,7 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
       refreshConversation,
       send,
       retryPending,
-      removePending: (key) =>
-        setPendingMessages((current) => current.filter((item) => item.key !== key)),
+      removePending,
       claim: async () => {
         if (!selectedConversationId) return;
         await canonicalMutation(
@@ -697,6 +716,7 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
       refreshConversation,
       send,
       retryPending,
+      removePending,
       canonicalMutation,
       markAsRead,
       ensureMessageLoaded,

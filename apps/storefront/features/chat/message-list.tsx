@@ -113,7 +113,15 @@ export function MessageBubble({
   const fromCustomer = pending !== null || message?.direction === 'INBOUND';
   const createdAt = pending?.createdAt ?? message?.createdAt ?? new Date().toISOString();
   const text = pending?.text ?? message?.text;
-  const previewUrls = pending?.previewUrls ?? [];
+  const savedFiles = pending?.files;
+  const [filePreviews, setFilePreviews] = useState<readonly string[]>([]);
+  useEffect(() => {
+    if (!savedFiles?.length) return;
+    const urls = savedFiles.map(({ file }) => URL.createObjectURL(file));
+    setFilePreviews(urls);
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
+  }, [savedFiles]);
+  const previewUrls = savedFiles?.length ? filePreviews : (pending?.previewUrls ?? []);
   const attachments = message?.attachments ?? [];
   const productCard = pending?.productCard ?? message?.structuredPayload?.productCard ?? null;
   const status = deliveryLabel(item);
@@ -316,7 +324,7 @@ export interface MessageListProps {
   readonly items: readonly ChatMessageItem[];
   readonly loadingOlder: boolean;
   readonly onLoadOlder: () => void;
-  readonly onMarkAsRead?: ((sequence: string) => Promise<void>) | undefined;
+  readonly onMarkAsRead?: ((sequence: string) => Promise<boolean>) | undefined;
   readonly onRemove: (id: string) => void;
   readonly onRetry: (message: PendingMessage) => void;
   readonly open?: boolean | undefined;
@@ -427,15 +435,7 @@ function MessageListInner({
 
   // Viewport visibility-driven read receipts: only mark staff messages read when visible
   useEffect(() => {
-    if (
-      !open ||
-      !onMarkAsRead ||
-      !visibleMessageIds.length ||
-      typeof document === 'undefined' ||
-      document.visibilityState !== 'visible'
-    ) {
-      return;
-    }
+    if (!open || !onMarkAsRead || !visibleMessageIds.length) return;
 
     let highestVisibleStaffSeq: bigint | null = null;
 
@@ -455,9 +455,28 @@ function MessageListInner({
       }
     }
 
-    if (highestVisibleStaffSeq !== null) {
-      void onMarkAsRead(highestVisibleStaffSeq.toString());
-    }
+    if (highestVisibleStaffSeq === null) return;
+    const sequence = highestVisibleStaffSeq.toString();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    let running = false;
+    const sendReceipt = () => {
+      if (running || stopped || document.visibilityState !== 'visible' || !navigator.onLine) return;
+      clearTimeout(timer);
+      running = true;
+      void onMarkAsRead(sequence).then((accepted) => {
+        if (!accepted && !stopped) timer = setTimeout(sendReceipt, 4_000);
+      }).finally(() => { running = false; });
+    };
+    document.addEventListener('visibilitychange', sendReceipt);
+    window.addEventListener('online', sendReceipt);
+    sendReceipt();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', sendReceipt);
+      window.removeEventListener('online', sendReceipt);
+    };
   }, [visibleMessageIds, items, onMarkAsRead, open]);
 
   const handleScrollToEnd = useCallback(() => {

@@ -262,7 +262,7 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
                 </TooltipTrigger>
                 <TooltipContent>Mark conversation resolved</TooltipContent>
               </Tooltip>
-            ) : conversation.status === 'RESOLVED' ? (
+            ) : conversation.status === 'RESOLVED' || conversation.customerFollowUpRequested ? (
               <Tooltip>
                 <TooltipTrigger
                   render={
@@ -679,14 +679,14 @@ function Composer({
           return;
         }
       }
-      await messaging.send(
+      const queued = await messaging.send(
         text,
         attachmentIds,
         selectedProduct
           ? { productId: selectedProduct.productId, variantId: selectedProduct.variantId ?? null }
           : undefined,
       );
-      if (generation === operationGenerationRef.current) {
+      if (queued && generation === operationGenerationRef.current) {
         // The pending message now owns this immutable draft, including uncertain outcomes.
         setText('');
         setAttachmentIds([]);

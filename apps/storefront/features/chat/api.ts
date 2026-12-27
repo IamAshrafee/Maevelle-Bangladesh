@@ -95,6 +95,7 @@ function wireContext(context: ChatPageContext) {
 
 export const chatApi = {
   config: () => envelope<StorefrontChatConfig>(`${ROOT}/config`),
+  unread: (signal?: AbortSignal) => envelope<{ unreadCount: number }>(`${ROOT}/unread`, signal ? { signal } : undefined),
   bootstrap: (context: ChatPageContext) =>
     envelope<StorefrontChatBootstrap>(
       `${ROOT}/session`,
@@ -133,7 +134,8 @@ export const chatApi = {
         body: JSON.stringify(data),
       },
     ),
-  currentConversation: () => envelope<StorefrontConversationView>(`${ROOT}/conversations/current`),
+  conversation: (id: string) =>
+    envelope<StorefrontConversationView>(`${ROOT}/conversations/${encodeURIComponent(id)}`),
   startConversation: (context: ChatPageContext) =>
     envelope<StorefrontConversationView>(
       `${ROOT}/conversations`,
@@ -174,6 +176,7 @@ export const chatApi = {
       readonly attachmentIds?: readonly string[];
       readonly context?: ChatPageContext;
     },
+    signal?: AbortSignal,
   ) =>
     envelope<MessageView>(`${ROOT}/conversations/${encodeURIComponent(conversationId)}/messages`, {
       ...json('POST', {
@@ -185,6 +188,7 @@ export const chatApi = {
         ...(input.context ? { context: wireContext(input.context) } : {}),
       }),
       headers: { 'content-type': 'application/json', 'idempotency-key': input.idempotencyKey },
+      ...(signal ? { signal } : {}),
     }),
   read: (conversationId: string, lastReadSequence: string) =>
     envelope<{ lastReadSequence: string }>(

@@ -17,6 +17,7 @@ import type {
 } from '@maevelle/contracts/messaging';
 import type { DatabaseSchema } from '../index.js';
 import { appendAuditEvent, claimIdempotencyRecord } from '../platform.js';
+import { appendWebsiteConversationContext, requireWebsiteMessageIntake, type StorefrontContextInput } from './storefront.js';
 
 type Db = Kysely<DatabaseSchema>;
 
@@ -26,6 +27,7 @@ export type MessagingErrorCode =
   | 'CHANNEL_CAPABILITY_UNSUPPORTED'
   | 'REPLY_WINDOW_CLOSED'
   | 'CONNECTION_UNAVAILABLE'
+  | 'ATTACHMENT_NOT_READY'
   | 'IDEMPOTENCY_IN_PROGRESS'
   | 'IDEMPOTENCY_KEY_REUSED'
   | 'STALE_VERSION'
@@ -129,6 +131,7 @@ interface ConversationRow {
   activity_at: Date;
   priority_rank: number;
   follow_up_due_at: Date | null;
+  customer_follow_up_requested: boolean;
 }
 
 function capabilities(
@@ -208,6 +211,7 @@ function mapConversation(row: ConversationRow): ConversationDetail {
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
     replyEligibleUntil: iso(row.reply_eligible_until),
+    customerFollowUpRequested: row.customer_follow_up_requested,
   };
 }
 
@@ -227,7 +231,8 @@ const conversationSelect = sql.raw(`
     (c.status in ('NEW','OPEN') and c.last_inbound_at is not null and (c.last_outbound_at is null or c.last_inbound_at>c.last_outbound_at)) needs_reply,
     coalesce(c.last_message_at,c.created_at) activity_at,
     case c.priority when 'URGENT' then 4 when 'HIGH' then 3 when 'NORMAL' then 2 else 1 end priority_rank,
-    follow_up.due_at follow_up_due_at
+    follow_up.due_at follow_up_due_at,
+    exists(select 1 from messaging.conversation_follow_ups customer_task where customer_task.organization_id=c.organization_id and customer_task.conversation_id=c.id and customer_task.source='CUSTOMER_FEEDBACK' and customer_task.status='PENDING') customer_follow_up_requested
   from messaging.conversations c
   join messaging.channel_connections cc on cc.organization_id=c.organization_id and cc.id=c.channel_connection_id
   left join messaging.facebook_connection_state facebook on facebook.organization_id=cc.organization_id and facebook.channel_connection_id=cc.id
@@ -740,41 +745,6 @@ export async function prepareOutboundMessage(
         membershipId: input.actor.membershipId,
         access: input.access,
       });
-      if (conversation.status === 'CLOSED')
-        throw new MessagingDomainError(
-          'CONVERSATION_CLOSED',
-          'Closed conversations cannot receive replies.',
-        );
-      if (
-        (conversation.channel.kind === 'FACEBOOK' || conversation.channel.kind === 'INSTAGRAM') &&
-        (!conversation.replyEligibleUntil ||
-          new Date(conversation.replyEligibleUntil) <= new Date())
-      )
-        throw new MessagingDomainError(
-          'REPLY_WINDOW_CLOSED',
-          `The ${conversation.channel.kind === 'FACEBOOK' ? 'Facebook' : 'Instagram'} customer-service reply window is closed.`,
-          {
-            eligibleUntil: conversation.replyEligibleUntil,
-            channelKind: conversation.channel.kind,
-          },
-        );
-      if (
-        (conversation.channel.kind === 'FACEBOOK' || conversation.channel.kind === 'INSTAGRAM') &&
-        (attachmentIds.length > 1 || (text && attachmentIds.length))
-      )
-        throw new MessagingDomainError(
-          'CHANNEL_CAPABILITY_UNSUPPORTED',
-          `${conversation.channel.kind === 'FACEBOOK' ? 'Facebook' : 'Instagram'} replies support either one image or one text message per canonical message.`,
-        );
-      if (
-        !conversation.capabilities.replies ||
-        (text && !conversation.capabilities.text) ||
-        (attachmentIds.length && !conversation.capabilities.attachments)
-      )
-        throw new MessagingDomainError(
-          'CHANNEL_CAPABILITY_UNSUPPORTED',
-          'This channel does not support text replies.',
-        );
       const record = await claimIdempotencyRecord(tx, {
         organizationId: input.actor.organizationId,
         principalType: 'USER',
@@ -842,6 +812,41 @@ export async function prepareOutboundMessage(
           replayed: true,
         };
       }
+      if (conversation.status === 'CLOSED')
+        throw new MessagingDomainError(
+          'CONVERSATION_CLOSED',
+          'Closed conversations cannot receive replies.',
+        );
+      if (
+        (conversation.channel.kind === 'FACEBOOK' || conversation.channel.kind === 'INSTAGRAM') &&
+        (!conversation.replyEligibleUntil ||
+          new Date(conversation.replyEligibleUntil) <= new Date())
+      )
+        throw new MessagingDomainError(
+          'REPLY_WINDOW_CLOSED',
+          `The ${conversation.channel.kind === 'FACEBOOK' ? 'Facebook' : 'Instagram'} customer-service reply window is closed.`,
+          {
+            eligibleUntil: conversation.replyEligibleUntil,
+            channelKind: conversation.channel.kind,
+          },
+        );
+      if (
+        (conversation.channel.kind === 'FACEBOOK' || conversation.channel.kind === 'INSTAGRAM') &&
+        (attachmentIds.length > 1 || (text && attachmentIds.length))
+      )
+        throw new MessagingDomainError(
+          'CHANNEL_CAPABILITY_UNSUPPORTED',
+          `${conversation.channel.kind === 'FACEBOOK' ? 'Facebook' : 'Instagram'} replies support either one image or one text message per canonical message.`,
+        );
+      if (
+        !conversation.capabilities.replies ||
+        (text && !conversation.capabilities.text) ||
+        (attachmentIds.length && !conversation.capabilities.attachments)
+      )
+        throw new MessagingDomainError(
+          'CHANNEL_CAPABILITY_UNSUPPORTED',
+          'This channel does not support text replies.',
+        );
       if (input.replyToMessageId) {
         const reply =
           await sql`select 1 from messaging.messages where organization_id=${input.actor.organizationId} and conversation_id=${input.conversationId} and id=${input.replyToMessageId}`.execute(
@@ -1000,6 +1005,7 @@ export async function acceptInboundMessage(
     }[];
     providerCreatedAt?: Date;
     historical?: boolean;
+    websiteContext?: StorefrontContextInput & { productTitle?: string };
   },
 ): Promise<{ message: MessageView; replayed: boolean }> {
   const text = input.text?.trim() ?? '';
@@ -1029,11 +1035,6 @@ export async function acceptInboundMessage(
       const row = conversation.rows[0];
       if (!row || row.contact_identity_id !== input.contactIdentityId)
         throw new MessagingDomainError('CONVERSATION_NOT_FOUND', 'Conversation was not found.');
-      if (row.status === 'CLOSED' && !input.historical)
-        throw new MessagingDomainError(
-          'CONVERSATION_CLOSED',
-          'Closed conversations cannot receive messages.',
-        );
       const record = await claimIdempotencyRecord(tx, {
         organizationId: input.organizationId,
         principalType: 'CONTACT_IDENTITY',
@@ -1107,6 +1108,19 @@ export async function acceptInboundMessage(
           replayed: true,
         };
       }
+      if (row.status === 'CLOSED' && !input.historical)
+        throw new MessagingDomainError('CONVERSATION_CLOSED', 'Closed conversations cannot receive messages.');
+      if (row.channel_kind === 'WEBSITE' && !input.historical) {
+        await requireWebsiteMessageIntake(tx, input.organizationId, row.channel_connection_id);
+        if (input.websiteContext) {
+          await appendWebsiteConversationContext(tx, {
+            organizationId: input.organizationId,
+            conversationId: input.conversationId,
+            contactIdentityId: input.contactIdentityId,
+            context: input.websiteContext,
+          });
+        }
+      }
       const attachmentUploads = attachmentIds.length
         ? await sql<{
             id: string;
@@ -1126,7 +1140,7 @@ export async function acceptInboundMessage(
         : { rows: [] };
       if (attachmentUploads.rows.length !== attachmentIds.length)
         throw new MessagingDomainError(
-          'VALIDATION_FAILED',
+          'ATTACHMENT_NOT_READY',
           'One or more attachments are unavailable.',
         );
       const allocated = await sql<{
@@ -1282,7 +1296,20 @@ export async function transitionConversation(
       throw new MessagingDomainError('STALE_VERSION', 'Conversation changed before this request.', {
         currentVersion: before.version,
       });
-    if (!transitions[before.status]!.includes(input.status) && before.status !== input.status)
+    const reopenForCustomer = before.channel.kind === 'WEBSITE' && before.status === 'CLOSED'
+      && input.status === 'OPEN' && before.customerFollowUpRequested;
+    if (reopenForCustomer) {
+      // Match the identity lock used by Website chat creation before reopening a closed thread.
+      await sql`select ci.id from messaging.contact_identities ci join messaging.conversations c
+        on c.organization_id=ci.organization_id and c.contact_identity_id=ci.id
+        where c.organization_id=${input.actor.organizationId} and c.id=${input.conversationId} for update of ci`.execute(tx);
+      const active = await sql`select 1 from messaging.conversations c join messaging.conversations other
+        on other.organization_id=c.organization_id and other.channel_connection_id=c.channel_connection_id
+          and other.contact_identity_id=c.contact_identity_id and other.id<>c.id and other.status<>'CLOSED'
+        where c.organization_id=${input.actor.organizationId} and c.id=${input.conversationId} limit 1`.execute(tx);
+      if (active.rows.length) throw new MessagingDomainError('VALIDATION_FAILED', 'The customer already has an active chat. Reply in that conversation.');
+    }
+    if (!reopenForCustomer && !transitions[before.status]!.includes(input.status) && before.status !== input.status)
       throw new MessagingDomainError(
         'VALIDATION_FAILED',
         `Cannot transition ${before.status} to ${input.status}.`,
@@ -1440,6 +1467,12 @@ export async function validateRealtimeCursor(
   return cursor;
 }
 
+export async function getMessagingRealtimeTail(db: Db, organizationId: string): Promise<string> {
+  const result = await sql<{ cursor: string }>`select (next_sequence-1)::text cursor
+    from messaging.realtime_streams where organization_id=${organizationId}`.execute(db);
+  return result.rows[0]?.cursor ?? '0';
+}
+
 export async function listRealtimeEvents(
   db: Db,
   input: {
@@ -1583,6 +1616,7 @@ async function completeDelivery(
     message_id: string;
     conversation_id: string;
     channel_connection_id: string;
+    channel_kind: ChannelKind;
     attempt_count: number;
     max_attempts: number;
   },
@@ -1600,7 +1634,7 @@ async function completeDelivery(
           : outcome.type === 'UNKNOWN'
             ? 'RECONCILIATION_REQUIRED'
             : 'FAILED_FINAL';
-    const messageState =
+    let messageState: MessageView['delivery']['state'] =
       outcome.type === 'ACCEPTED'
         ? 'SENT'
         : outcome.type === 'TRANSIENT_FAILURE' && !exhausted
@@ -1619,7 +1653,21 @@ async function completeDelivery(
       tx,
     );
     if (!completed.rows.length) return;
-    await sql`update messaging.messages set delivery_state=${messageState},provider_message_id=case when ${outcome.type}='ACCEPTED' then ${(outcome as { providerMessageId?: string }).providerMessageId ?? null} else provider_message_id end,sent_at=case when ${messageState}='SENT' then now() else sent_at end,failed_at=case when ${messageState} in('FAILED_TRANSIENT','FAILED_PERMANENT','UNKNOWN') then now() else failed_at end,failure_code=${code},updated_at=now() where organization_id=${claim.organization_id} and id=${claim.message_id}`.execute(
+    let websiteReadAt: Date | null = null;
+    if (outcome.type === 'ACCEPTED' && claim.channel_kind === 'WEBSITE') {
+      // Serialize with the visitor cursor update so an early read survives delivery completion.
+      const conversation = await sql<{ identity: string }>`select contact_identity_id identity
+        from messaging.conversations where organization_id=${claim.organization_id} and id=${claim.conversation_id} for update`.execute(tx);
+      const cursor = await sql<{ read_at: Date }>`select rc.updated_at read_at
+        from messaging.conversation_read_cursors rc join messaging.messages m
+          on m.organization_id=rc.organization_id and m.conversation_id=rc.conversation_id
+        where rc.organization_id=${claim.organization_id} and rc.conversation_id=${claim.conversation_id}
+          and rc.reader_type='CONTACT_IDENTITY' and rc.reader_id=${conversation.rows[0]!.identity}
+          and m.id=${claim.message_id} and rc.last_read_sequence>=m.sequence`.execute(tx);
+      websiteReadAt = cursor.rows[0]?.read_at ?? null;
+      if (websiteReadAt) messageState = 'READ';
+    }
+    await sql`update messaging.messages set delivery_state=${messageState},provider_message_id=case when ${outcome.type}='ACCEPTED' then ${(outcome as { providerMessageId?: string }).providerMessageId ?? null} else provider_message_id end,sent_at=case when ${outcome.type}='ACCEPTED' then now() else sent_at end,read_at=coalesce(read_at,${websiteReadAt}::timestamptz),delivered_at=coalesce(delivered_at,${websiteReadAt}::timestamptz),failed_at=case when ${messageState} in('FAILED_TRANSIENT','FAILED_PERMANENT','UNKNOWN') then now() else failed_at end,failure_code=${code},updated_at=now() where organization_id=${claim.organization_id} and id=${claim.message_id}`.execute(
       tx,
     );
     if (outcome.type === 'ACCEPTED')
