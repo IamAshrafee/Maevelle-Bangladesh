@@ -5,6 +5,10 @@ import { OverviewTab } from '../components/integrity/overview-tab';
 import { FindingsTab } from '../components/integrity/findings-tab';
 import { ChecksTab } from '../components/integrity/checks-tab';
 import { RecoveryTab } from '../components/integrity/recovery-tab';
+import { SettingsTab } from '../components/integrity/settings-tab';
+import { FindingInvestigation } from '../components/integrity/finding-investigation';
+import { RepairOutcome } from '../components/integrity/repair-outcome';
+import { RepairPreview } from '../components/integrity/repair-workflow-dialog';
 import { resolveEntityLink } from '../lib/integrity/entity-link';
 import type {
   IntegrityCheckDto,
@@ -19,7 +23,7 @@ vi.mock('next/navigation', () => ({
 }));
 
 const mockOverview: IntegrityOverviewDto = {
-  overallStatus: 'HEALTHY_IN_COMPLETED_CHECKS',
+  overallStatus: 'CHECKS_INCOMPLETE',
   latestRun: {
     id: 'run-1',
     trigger_type: 'MANUAL',
@@ -38,6 +42,22 @@ const mockOverview: IntegrityOverviewDto = {
     created_at: new Date().toISOString(),
   },
   activeRun: null,
+  checkCoverage: [
+    {
+      checkId: 'inventory.core',
+      name: 'Inventory consistency',
+      module: 'Inventory',
+      status: 'NOT_RUN',
+      lastSuccessfulAt: null,
+    },
+    {
+      checkId: 'reviews.projection',
+      name: 'Review consistency',
+      module: 'Reviews',
+      status: 'STALE',
+      lastSuccessfulAt: '2026-10-05T12:00:00Z',
+    },
+  ],
   checksSummary: {
     total: 13,
     frequentCount: 4,
@@ -139,28 +159,110 @@ const mockFindings: readonly IntegrityFindingListItemDto[] = [
 ];
 
 describe('System Integrity UI components', () => {
-  it('renders OverviewTab with authoritative health state, metrics cards, and modules', () => {
+  it('shows the affected product, observed evidence, and available rebuild action', () => {
+    const finding = { ...mockFindings[0]!, events: [], repairs: [] };
+    const html = renderToStaticMarkup(
+      <FindingInvestigation finding={finding} canRepair canViewCosting onPreviewRepair={vi.fn()} />,
+    );
+    expect(html).toContain('/products/prod-12345678');
+    expect(html).toContain('4 reviews');
+    expect(html).toContain('Preview projection rebuild');
+
+    const restricted = renderToStaticMarkup(
+      <FindingInvestigation
+        finding={{
+          ...finding,
+          domain: 'Finance',
+          details: { restricted: true, observed: '1281 test amount' },
+        }}
+        canRepair={false}
+        canViewCosting
+        onPreviewRepair={vi.fn()}
+      />,
+    );
+    expect(restricted).toContain('Detailed evidence requires access');
+    expect(restricted).not.toContain('1281 test amount');
+  });
+
+  it('renders the repair target and distinguishes incomplete verification from a recurring discrepancy', () => {
+    const preview = renderToStaticMarkup(
+      <RepairPreview
+        preview={{
+          key: 'REVIEW_RATINGS',
+          target: { scope: 'PRODUCT', entityId: 'product-123' },
+          risk: 'LOW',
+          description: 'Recalculate the rating summary.',
+          effects: ['Updates the count and score.'],
+          findingId: 'finding-1',
+          findingVersion: 2,
+          preconditions: [],
+          verification: 'Run the Reviews check.',
+        }}
+      />,
+    );
+    expect(preview).toContain('/products/product-123');
+    expect(preview).toContain('Run the Reviews check.');
+    const receipt = { id: 'repair-1', status: 'VERIFICATION_FAILED', verificationRunId: 'run-1' };
+    const incomplete = renderToStaticMarkup(
+      <RepairOutcome receipt={{ ...receipt, verificationOutcome: 'CHECK_INCOMPLETE' }} />,
+    );
+    expect(incomplete).toContain('verification incomplete');
+    expect(incomplete).toContain('/integrity?tab=scans&amp;run=run-1');
+    const recurring = renderToStaticMarkup(
+      <RepairOutcome receipt={{ ...receipt, verificationOutcome: 'STILL_DETECTED' }} />,
+    );
+    expect(recurring).toContain('discrepancy still detected');
+  });
+  it('groups catalog checks by their schedule and excludes manual-only checks', () => {
+    const html = renderToStaticMarkup(
+      <SettingsTab
+        checks={[
+          ...mockChecks,
+          { ...mockChecks[0]!, id: 'finance.core', schedule: 'FREQUENT' },
+          { ...mockChecks[0]!, id: 'customers.identity', schedule: 'FREQUENT' },
+          { ...mockChecks[0]!, id: 'test.manual', schedule: 'MANUAL_ONLY' },
+        ]}
+        loading={false}
+        unavailable={false}
+        onRetry={vi.fn()}
+      />,
+    );
+
+    const [hourly, nightly] = html.split('>Nightly</h3>');
+    expect(hourly).toContain('finance.core');
+    expect(hourly).toContain('customers.identity');
+    expect(hourly).not.toContain('inventory.core');
+    expect(nightly).toContain('inventory.core');
+    expect(nightly).not.toContain('finance.core');
+    expect(html).not.toContain('test.manual');
+  });
+
+  it('renders critical findings, queued scans, and stale and unrun checks together', () => {
     const html = renderToStaticMarkup(
       <OverviewTab
-        overview={mockOverview}
+        overview={{
+          ...mockOverview,
+          findingsCounts: { ...mockOverview.findingsCounts, critical: 1, totalOpen: 1 },
+          recentFindings: [{ ...mockFindings[0]!, severity: 'CRITICAL' }],
+          queueHealth: { ...mockOverview.queueHealth, queuedRuns: 1 },
+        }}
         loading={false}
         onRefresh={vi.fn()}
         onSelectTab={vi.fn()}
         onOpenFinding={vi.fn()}
-        onOpenLauncher={vi.fn()}
-        canRunChecks={true}
       />,
     );
 
-    expect(html.toLowerCase()).toContain('verified consistent in completed checks');
-    expect(html).toContain('1420 records evaluated');
-    expect(html).toContain('Inventory');
-    expect(html).toContain('Reviews');
+    expect(html).toContain('Data health');
+    expect(html.toLowerCase()).toContain('critical findings');
+    expect(html).toContain('0 running · 1 queued');
+    expect(html).toContain('Check coverage');
+    expect(html).toContain('Inventory consistency');
+    expect(html).toContain('Review consistency');
     expect(html).toContain('Checks Catalog');
-    expect(html).toContain('Open Findings');
-    expect(html).toContain('not run');
-    expect(html).not.toContain('All platform integrity checks completed');
-    expect(html).not.toContain('Clean record');
+    expect(html.toLowerCase()).toContain('stale');
+    expect(html.toLowerCase()).toContain('not run');
+    expect(html).toContain('2026-10-05T12:00:00Z');
   });
 
   it('renders FindingsTab with responsive table, filters, and rebuildable badge', () => {
@@ -221,7 +323,6 @@ describe('System Integrity UI components', () => {
         loading={false}
         onRefresh={vi.fn()}
         onStartRepair={vi.fn()}
-        onStartRepairFromListItem={vi.fn()}
         onOpenFinding={vi.fn()}
         canRepair={true}
       />,
@@ -229,7 +330,7 @@ describe('System Integrity UI components', () => {
 
     expect(html).toContain('Authoritative Recovery Boundaries');
     expect(html).toContain('Pending Repairable Projections');
-    expect(html).toContain('Rebuild &amp; Verify');
+    expect(html).toContain('Preview rebuild');
     expect(html).toContain('Product prod-123');
   });
 
@@ -239,7 +340,7 @@ describe('System Integrity UI components', () => {
     expect(orderLink?.label).toBe('Order 11112222…');
 
     const productLink = resolveEntityLink('catalog.product', 'prod-uuid-1234');
-    expect(productLink?.href).toBe('/products?product=prod-uuid-1234');
+    expect(productLink?.href).toBe('/products/prod-uuid-1234');
 
     const customerLink = resolveEntityLink('customers.customer', 'cust-uuid-5678');
     expect(customerLink?.href).toBe('/customers?customer=cust-uuid-5678');

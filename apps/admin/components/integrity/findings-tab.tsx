@@ -25,6 +25,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import {
+  canPreviewIntegrityRepair,
   resolveEntityLink,
   type IntegrityCheckDto,
   type IntegrityFindingListItemDto,
@@ -142,6 +143,7 @@ export function FindingsTab({
               aria-label="Filter by status"
             >
               <option value="ALL">All Statuses</option>
+              <option value="ACTIVE">All active</option>
               <option value="OPEN">Open</option>
               <option value="INVESTIGATING">Investigating</option>
               <option value="REPAIR_PENDING">Repair Pending</option>
@@ -371,7 +373,7 @@ export function FindingsTab({
                         </TableCell>
                         <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center justify-end gap-1.5">
-                            {isRepairable && canRepair && onStartRepair && (
+                            {canRepair && canPreviewIntegrityRepair(finding) && onStartRepair && (
                               <Button
                                 size="xs"
                                 variant="default"
@@ -379,7 +381,7 @@ export function FindingsTab({
                                 onClick={() => onStartRepair(finding)}
                               >
                                 <Wrench className="size-3 mr-1" />
-                                Rebuild
+                                Preview rebuild
                               </Button>
                             )}
                             <Button
@@ -461,7 +463,7 @@ export function FindingsTab({
                       )}
 
                       <div className="flex items-center gap-2">
-                        {isRepairable && canRepair && onStartRepair && (
+                        {canRepair && canPreviewIntegrityRepair(finding) && onStartRepair && (
                           <Button
                             size="sm"
                             variant="default"
@@ -469,7 +471,7 @@ export function FindingsTab({
                             onClick={() => onStartRepair(finding)}
                           >
                             <Wrench className="size-3 mr-1" />
-                            Rebuild
+                            Preview rebuild
                           </Button>
                         )}
                         <Button

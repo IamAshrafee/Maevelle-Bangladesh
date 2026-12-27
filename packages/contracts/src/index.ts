@@ -5854,6 +5854,7 @@ export interface IntegrityFindingEvidenceDto {
   readonly expected?: string | null;
   readonly observed?: string | null;
   readonly metadata?: Readonly<Record<string, string | number | boolean | null>>;
+  readonly restricted?: boolean;
 }
 
 export interface IntegrityFindingListItemDto {
@@ -5881,6 +5882,7 @@ export interface IntegrityFindingListItemDto {
 }
 
 export interface IntegrityFindingEventDto {
+  readonly id?: string;
   readonly event_type: string;
   readonly actor_id: string | null;
   readonly from_status: string | null;
@@ -5889,12 +5891,22 @@ export interface IntegrityFindingEventDto {
   readonly created_at: string;
 }
 
+export type IntegrityRepairKeyDto = 'ANALYTICS' | 'REVIEW_RATINGS';
+export type IntegrityRepairOutcomeDto = 'CLEARED' | 'STILL_DETECTED' | 'CHECK_INCOMPLETE';
+
+export interface IntegrityRepairReceiptDto {
+  readonly id: string;
+  readonly status: string;
+  readonly verificationRunId: string | null;
+  readonly verificationOutcome: IntegrityRepairOutcomeDto | null;
+}
+
 export interface IntegrityRepairRunDto {
   readonly id: string;
   readonly repair_key: string;
   readonly status: string;
   readonly preview: unknown;
-  readonly result: unknown;
+  readonly result: { readonly verificationOutcome?: IntegrityRepairOutcomeDto };
   readonly verification_run_id: string | null;
   readonly created_at: string;
   readonly started_at: string | null;
@@ -5907,7 +5919,8 @@ export interface IntegrityFindingDetailDto extends IntegrityFindingListItemDto {
 }
 
 export interface IntegrityRepairPreviewDto {
-  readonly key: string;
+  readonly key: IntegrityRepairKeyDto;
+  readonly target: { readonly scope: 'ORGANIZATION' | 'PRODUCT'; readonly entityId: string | null };
   readonly risk: 'LOW' | 'MODERATE' | 'HIGH';
   readonly description: string;
   readonly effects: readonly string[];
@@ -5961,10 +5974,19 @@ export interface IntegrityModuleSummaryDto {
   readonly status: 'HEALTHY' | 'CRITICAL_ISSUES' | 'ATTENTION_REQUIRED' | 'NOT_RUN';
 }
 
+export interface IntegrityCheckCoverageDto {
+  readonly checkId: string;
+  readonly name: string;
+  readonly module: string;
+  readonly status: 'CURRENT' | 'STALE' | 'NOT_RUN' | 'FAILED' | 'OUTDATED' | 'INTERRUPTED';
+  readonly lastSuccessfulAt: string | null;
+}
+
 export interface IntegrityOverviewDto {
   readonly overallStatus: IntegrityOverallStatusDto;
   readonly latestRun: IntegrityRunDto | null;
   readonly activeRun: (IntegrityRunDto & { readonly lease_expires_at?: string | null }) | null;
+  readonly checkCoverage: readonly IntegrityCheckCoverageDto[];
   readonly checksSummary: {
     readonly total: number;
     readonly frequentCount: number;

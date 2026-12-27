@@ -5,6 +5,7 @@ import type {
   IntegrityFindingListItemDto,
   IntegrityOverviewDto,
   IntegrityRepairPreviewDto,
+  IntegrityRepairReceiptDto,
   IntegrityRunDetailDto,
   IntegrityRunDto,
 } from './types';
@@ -125,10 +126,10 @@ export async function executeFindingRepair(
     findingVersion: number;
     repairKey: 'ANALYTICS' | 'REVIEW_RATINGS';
   },
-): Promise<{ id: string; status: string; verificationRunId?: string }> {
-  const idempotencyKey = `repair-${findingId}-${payload.findingVersion}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+): Promise<IntegrityRepairReceiptDto> {
+  const idempotencyKey = `repair-${findingId}-${payload.repairKey}-${payload.findingVersion}`;
 
-  return fetchApiData<{ id: string; status: string; verificationRunId?: string }>(
+  return fetchApiData<IntegrityRepairReceiptDto>(
     `/admin/integrity/findings/${encodeURIComponent(findingId)}/repairs`,
     {
       method: 'POST',

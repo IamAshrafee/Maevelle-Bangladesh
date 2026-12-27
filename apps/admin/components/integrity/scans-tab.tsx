@@ -20,6 +20,8 @@ import type { IntegrityRunDto } from '@/lib/integrity/types';
 
 interface ScansTabProps {
   runs: readonly IntegrityRunDto[];
+  linkedRunId: string | null;
+  onCloseLinkedRun: () => void;
   activeRun: IntegrityRunDto | null;
   totalItems: number;
   totalPages: number;
@@ -33,6 +35,8 @@ interface ScansTabProps {
 
 export function ScansTab({
   runs,
+  linkedRunId,
+  onCloseLinkedRun,
   activeRun,
   totalItems,
   totalPages,
@@ -85,12 +89,18 @@ export function ScansTab({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="rounded-lg p-2 bg-card border border-border shrink-0">
-                <RefreshCw className="size-5 animate-spin text-primary" />
+                {activeRun.status === 'QUEUED' ? (
+                  <Clock className="size-5 text-primary" />
+                ) : (
+                  <RefreshCw className="size-5 animate-spin text-primary" />
+                )}
               </div>
               <div className="space-y-0.5">
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-bold text-foreground">
-                    Active Integrity Scan in Progress
+                    {activeRun.status === 'QUEUED'
+                      ? 'Integrity scan queued'
+                      : 'Integrity scan running'}
                   </span>
                   <StatusBadge status={activeRun.status} />
                 </div>
@@ -125,7 +135,7 @@ export function ScansTab({
                 onClick={() => setSelectedRunId(activeRun.id)}
                 className="h-8 text-xs cursor-pointer"
               >
-                Inspect Live Checks
+                View scan details
               </Button>
             </div>
           </div>
@@ -400,9 +410,13 @@ export function ScansTab({
 
       {/* Run Detail Modal */}
       <RunDetailDialog
-        runId={selectedRunId}
-        open={Boolean(selectedRunId)}
-        onOpenChange={(isOpen) => !isOpen && setSelectedRunId(null)}
+        runId={linkedRunId ?? selectedRunId}
+        open={Boolean(linkedRunId ?? selectedRunId)}
+        onOpenChange={(isOpen) => {
+          if (isOpen) return;
+          setSelectedRunId(null);
+          if (linkedRunId) onCloseLinkedRun();
+        }}
       />
     </div>
   );

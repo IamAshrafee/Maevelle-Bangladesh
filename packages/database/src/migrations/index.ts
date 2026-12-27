@@ -195,6 +195,7 @@ export const migrations = {
   '3261_chat_rate_limits': chatRateLimits,
   '3262_customer_chat_follow_ups': customerChatFollowUps,
   '3263_website_read_receipt_repair': websiteReadReceiptRepair,
+  '3264_integrity_schedule_buckets': integrityScheduleBuckets,
 } satisfies Record<string, Migration>;
 
 export const migrationProvider: MigrationProvider = {
@@ -226,6 +227,7 @@ import * as messagingCsatAndNudges from './3260_messaging_csat_and_nudges.js';
 import * as chatRateLimits from './3261_chat_rate_limits.js';
 import * as customerChatFollowUps from './3262_customer_chat_follow_ups.js';
 import * as websiteReadReceiptRepair from './3263_website_read_receipt_repair.js';
+import * as integrityScheduleBuckets from './3264_integrity_schedule_buckets.js';
 import * as shopperProfileSecurity from './3250_shopper_profile_security.js';
 import * as pendingFinanceCommands from './3246_pending_finance_commands.js';
 import * as financialEvidence from './3245_financial_evidence.js';

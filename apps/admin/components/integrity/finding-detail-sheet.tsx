@@ -1,23 +1,21 @@
 'use client';
 
 import * as React from 'react';
-import Link from 'next/link';
-import { ArrowRight, ExternalLink, History, Info, Lock, RefreshCw, Wrench } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { StatusBadge } from '@/components/status-badge';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
-import { PagePanel } from '@/components/ui/page-shell';
+import { ErrorState, LoadingState, PagePanel } from '@/components/ui/page-shell';
 import { useAdminCapability } from '@/components/admin-capabilities';
+import { ApiRequestError } from '@/lib/api';
 import { fetchIntegrityFinding, updateFindingStatus } from '@/lib/integrity/api';
-import {
-  resolveEntityLink,
-  type IntegrityFindingDetailDto,
-  type IntegrityFindingListItemDto,
-} from '@/lib/integrity/types';
+import type { IntegrityFindingDetailDto } from '@/lib/integrity/types';
+import { FindingInvestigation } from './finding-investigation';
+import { RepairOutcome } from './repair-outcome';
 
 interface FindingDetailSheetProps {
-  finding: IntegrityFindingListItemDto | null;
+  findingId: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onRefreshList: () => void;
@@ -25,492 +23,251 @@ interface FindingDetailSheetProps {
 }
 
 export function FindingDetailSheet({
-  finding,
+  findingId,
   open,
   onOpenChange,
+  ...actions
+}: FindingDetailSheetProps) {
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent className="h-full w-full gap-0 overflow-y-auto p-0 sm:max-w-xl">
+        {open && findingId ? (
+          <FindingDetail key={findingId} findingId={findingId} {...actions} />
+        ) : null}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+const activityTime = new Intl.DateTimeFormat('en-BD', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  timeZone: 'Asia/Dhaka',
+});
+
+type InvestigationStatus = 'OPEN' | 'INVESTIGATING' | 'ACCEPTED';
+
+function FindingDetail({
+  findingId,
   onRefreshList,
   onStartRepair,
-}: FindingDetailSheetProps) {
+}: Pick<FindingDetailSheetProps, 'onRefreshList' | 'onStartRepair'> & { findingId: string }) {
   const [detail, setDetail] = React.useState<IntegrityFindingDetailDto | null>(null);
-  const [loading, setLoading] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
-
-  // Status mutation state
-  const [targetStatus, setTargetStatus] = React.useState<'OPEN' | 'INVESTIGATING' | 'ACCEPTED'>(
-    'OPEN',
-  );
-  const [acceptedReason, setAcceptedReason] = React.useState('');
-  const [updatingStatus, setUpdatingStatus] = React.useState(false);
-  const [statusFeedback, setStatusFeedback] = React.useState<{
-    type: 'success' | 'error';
-    message: string;
-  } | null>(null);
-
-  const canViewFinance = useAdminCapability('finance.view');
-  const canViewCosting = useAdminCapability('costing.view');
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [reload, reloadFinding] = React.useReducer((value: number) => value + 1, 0);
+  const [status, setStatus] = React.useState<InvestigationStatus>('OPEN');
+  const [reason, setReason] = React.useState('');
+  const [saving, setSaving] = React.useState(false);
+  const [statusError, setStatusError] = React.useState<string | null>(null);
+  const [statusSaved, setStatusSaved] = React.useState(false);
+  const statusId = React.useId();
+  const reasonId = React.useId();
   const canRepair = useAdminCapability('admin.integrity.repair');
+  const canViewCosting = useAdminCapability('costing.view');
 
-  // Load finding detail
   React.useEffect(() => {
-    if (!finding?.id || !open) {
-      setDetail(null);
-      setError(null);
-      setStatusFeedback(null);
-      return;
-    }
-
     let active = true;
-    setLoading(true);
-    setError(null);
-
-    fetchIntegrityFinding(finding.id)
-      .then((data) => {
-        if (active) {
-          setDetail(data);
-          setTargetStatus(
-            data.status === 'ACCEPTED'
-              ? 'ACCEPTED'
-              : data.status === 'INVESTIGATING'
-                ? 'INVESTIGATING'
-                : 'OPEN',
-          );
-        }
+    setLoadError(null);
+    fetchIntegrityFinding(findingId)
+      .then((fresh) => {
+        if (!active) return;
+        setDetail(fresh);
+        setStatus(
+          fresh.status === 'INVESTIGATING' || fresh.status === 'ACCEPTED' ? fresh.status : 'OPEN',
+        );
       })
-      .catch((err) => {
+      .catch((error: unknown) => {
         if (active)
-          setError(err instanceof Error ? err.message : 'Failed to load finding details.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+          setLoadError(error instanceof Error ? error.message : 'Could not load this finding.');
       });
-
     return () => {
       active = false;
     };
-  }, [finding?.id, open]);
+  }, [findingId, reload]);
 
-  if (!finding) return null;
-
-  const handleUpdateStatus = async () => {
-    if (!detail) return;
-    if (targetStatus === 'ACCEPTED' && acceptedReason.trim().length < 8) {
-      setStatusFeedback({
-        type: 'error',
-        message: 'An acceptance rationale of at least 8 characters is required.',
-      });
-      return;
-    }
-
-    setUpdatingStatus(true);
-    setStatusFeedback(null);
-
+  async function saveStatus(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!detail || saving || status === detail.status) return;
+    setSaving(true);
+    setStatusSaved(false);
+    setStatusError(null);
     try {
-      await updateFindingStatus(detail.id, {
+      const receipt = await updateFindingStatus(findingId, {
         version: Number(detail.version),
-        status: targetStatus,
-        reason: targetStatus === 'ACCEPTED' ? acceptedReason.trim() : undefined,
+        status,
+        ...(status === 'ACCEPTED' ? { reason: reason.trim() } : {}),
       });
-
-      setStatusFeedback({
-        type: 'success',
-        message: `Finding status successfully updated to ${targetStatus}.`,
-      });
-
-      // Reload detail & refresh list
-      const updated = await fetchIntegrityFinding(detail.id);
-      setDetail(updated);
+      setDetail({ ...detail, status, version: String(receipt.version) });
+      setReason('');
+      setStatusSaved(true);
       onRefreshList();
-    } catch (err) {
-      setStatusFeedback({
-        type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to update finding status.',
-      });
+      reloadFinding();
+    } catch (error) {
+      setStatusError(error instanceof Error ? error.message : 'Could not update the finding.');
+      if (
+        error instanceof ApiRequestError &&
+        (error.code === 'STALE_VERSION' || error.code === 'CONFLICT')
+      )
+        reloadFinding();
     } finally {
-      setUpdatingStatus(false);
+      setSaving(false);
     }
-  };
-
-  // Helper to determine business impact text
-  const getBusinessImpact = (code: string, domain: string) => {
-    switch (code) {
-      case 'UNCOSTED_INVENTORY':
-        return 'On-hand stock is missing cost-layer coverage. Review the stock position and its source movements to establish an acquisition-cost basis.';
-      case 'HISTORICAL_COST_PENDING':
-        return 'Sold or written-off stock is missing a reviewed cost basis. Finance can review the source evidence and post the inventory, sales, and loss effects for the approved reporting period.';
-      case 'RATING_SUMMARY_DRIFT':
-        return 'Customer-facing product rating count or average score does not match the sum of approved visible reviews. This can mislead shoppers or degrade search relevance.';
-      case 'ACTIVE_DUPLICATE_REVIEW':
-        return 'A single customer has multiple published reviews for the same product, which can distort review credibility and aggregated rating statistics.';
-      case 'ORDER_CUSTOMER_TENANT_MISMATCH':
-        return 'Critical tenant boundary violation: an Order is linked to a Customer belonging to a different Organization.';
-      case 'FULFILLMENT_QUANTITY_EXCEEDS_ORDER':
-        return 'Dispatched or active fulfillment items exceed the authorized purchase quantity on the original order line, risking inventory loss or over-dispatch.';
-      case 'DELIVERY_FULFILLMENT_ORDER_MISMATCH':
-        return 'Delivery manifest refers to a different Order than its parent Fulfillment entity, causing tracking and courier reconciliation errors.';
-      case 'DEAD_LETTER_JOB':
-        return 'A background job exhausted maximum retry attempts and was moved to dead-letter queue. Operations must investigate to prevent lost side effects.';
-      case 'UNKNOWN_INTEGRATION_OUTCOME':
-        return 'External provider API call timed out with uncertain completion. Blind replay is blocked to avoid duplicate charges or duplicate shipments.';
-      default:
-        if (domain === 'Finance') {
-          return 'Financial records or ledger entries show inconsistency with source transactions or balance projections. Authoritative accounting reconciliation required.';
-        }
-        if (domain === 'Inventory') {
-          return 'Physical stock reservations or condition balances do not reconcile with ledger movements, risking inventory stockouts or overselling.';
-        }
-        return 'Data invariant check identified inconsistency between authoritative state and downstream projections.';
-    }
-  };
-
-  const entityDest = resolveEntityLink(finding.entity_type, finding.entity_id, {
-    code: finding.code,
-    canViewCosting,
-  });
-  const isFinanceProtected = finding.domain === 'Finance' && !canViewFinance;
+  }
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="sm:max-w-xl md:max-w-2xl w-full overflow-y-auto p-0 flex flex-col h-full bg-background border-border">
-        {/* Header */}
-        <div className="p-5 sm:p-6 border-b border-border bg-card sticky top-0 z-10 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <StatusBadge status={finding.severity} />
-              <StatusBadge status={detail?.status ?? finding.status} />
-              {finding.occurrence_count > 1 && (
-                <span className="text-2xs px-2 py-0.5 rounded-full bg-warning/15 text-warning font-mono font-semibold">
-                  {finding.occurrence_count} occurrences
-                </span>
-              )}
-            </div>
-            <span className="text-2xs font-mono text-muted-foreground">
-              v{detail?.version ?? finding.version}
+    <>
+      <header className="space-y-2 border-b border-border bg-card p-4 pr-12 sm:p-6 sm:pr-12">
+        <SheetTitle>{detail?.summary ?? 'Integrity finding'}</SheetTitle>
+        <SheetDescription className="break-words">
+          {detail ? (
+            <>
+              {detail.domain} · <code className="font-mono">{detail.check_id}</code> ·{' '}
+              <code className="font-mono">{detail.code}</code>
+            </>
+          ) : (
+            'Review the affected record, evidence, and next action.'
+          )}
+        </SheetDescription>
+        {detail ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusBadge status={detail.severity} />
+            <StatusBadge status={detail.status} />
+            <span className="min-w-[12ch] font-mono text-xs tabular-nums text-muted-foreground">
+              {detail.occurrence_count} occurrences
             </span>
           </div>
-
-          <div>
-            <SheetTitle className="text-lg sm:text-xl font-bold text-foreground">
-              {finding.summary}
-            </SheetTitle>
-            <SheetDescription className="text-xs text-muted-foreground mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span>
-                Domain: <strong className="text-foreground">{finding.domain}</strong>
-              </span>
-              <span>·</span>
-              <span>
-                Check: <code className="font-mono text-primary">{finding.check_id}</code>
-              </span>
-              <span>·</span>
-              <span>
-                Code: <code className="font-mono">{finding.code}</code>
-              </span>
-            </SheetDescription>
-          </div>
-        </div>
-
-        {/* Content Body */}
-        <div className="p-5 sm:p-6 space-y-6 flex-1">
-          {loading && !detail ? (
-            <div className="flex h-48 flex-col items-center justify-center gap-2 text-muted-foreground">
-              <RefreshCw className="size-5 animate-spin text-primary" />
-              <p className="text-xs font-medium">Loading comprehensive evidence and timeline…</p>
-            </div>
-          ) : error ? (
-            <PagePanel className="p-4 border-destructive/30 bg-destructive/10 text-destructive text-sm">
-              {error}
-            </PagePanel>
-          ) : (
-            <>
-              {/* 1. Business Impact & Explanation */}
-              <div className="space-y-2">
-                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Business Impact
-                </h4>
-                <div className="p-4 rounded-xl border border-border bg-card text-xs sm:text-sm leading-relaxed text-foreground">
-                  {getBusinessImpact(finding.code, finding.domain)}
-                </div>
-              </div>
-
-              {/* 2. Expected vs Observed Comparison Panel */}
-              <div className="space-y-2">
-                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Expected vs Observed Evidence
-                </h4>
-                {isFinanceProtected ? (
-                  <PagePanel className="p-4 border-warning/30 bg-warning/10 text-warning text-xs flex items-center gap-2.5">
-                    <Lock className="size-4 shrink-0 text-warning" />
-                    <span>
-                      Financial evidence details are restricted. Your role requires{' '}
-                      <code className="font-mono font-semibold">finance.view</code> permission to
-                      inspect authoritative ledger amounts.
-                    </span>
-                  </PagePanel>
-                ) : (
-                  <div className="overflow-hidden rounded-xl border border-border bg-card">
-                    <table className="w-full text-xs">
-                      <tbody>
-                        <tr className="border-b border-border">
-                          <td className="p-3 font-medium text-muted-foreground w-1/3 bg-muted/20">
-                            Expected Invariant
-                          </td>
-                          <td className="p-3 font-mono font-semibold text-success">
-                            {finding.details.expected ?? 'Consistent state (0 discrepancy)'}
-                          </td>
-                        </tr>
-                        <tr className="border-b border-border">
-                          <td className="p-3 font-medium text-muted-foreground w-1/3 bg-muted/20">
-                            Observed Reality
-                          </td>
-                          <td className="p-3 font-mono font-semibold text-destructive">
-                            {finding.details.observed ?? 'Discrepancy detected during scan'}
-                          </td>
-                        </tr>
-                        <tr>
-                          <td className="p-3 font-medium text-muted-foreground w-1/3 bg-muted/20">
-                            Confidence Assessment
-                          </td>
-                          <td className="p-3">
-                            <span className="font-semibold text-foreground">
-                              {finding.confidence}
-                            </span>{' '}
-                            <span className="text-muted-foreground">
-                              (Evaluated via PostgreSQL verifier)
-                            </span>
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-
-              {/* 3. Affected Business Entity */}
-              <div className="space-y-2">
-                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Affected Domain Record
-                </h4>
-                <div className="p-4 rounded-xl border border-border bg-card flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="space-y-0.5 min-w-0">
-                    <p className="text-xs text-muted-foreground">
-                      Entity Type:{' '}
-                      <span className="font-mono text-foreground font-medium">
-                        {finding.entity_type ?? 'Global / Module'}
-                      </span>
-                    </p>
-                    <p className="text-xs font-mono text-foreground break-all">
-                      {finding.entity_id ?? 'No single entity ID (aggregate discrepancy)'}
-                    </p>
-                  </div>
-                  {entityDest?.href && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      render={
-                        <Link href={entityDest.href} target="_blank">
-                          {entityDest.label}
-                          <ExternalLink className="size-3 ml-1" />
-                        </Link>
-                      }
-                      className="shrink-0 h-8 text-xs cursor-pointer"
-                    />
-                  )}
-                </div>
-              </div>
-
-              {/* 4. Recovery & Safe Repair Action */}
-              <div className="space-y-2">
-                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Recovery & Repair
-                </h4>
-                <div className="p-4 rounded-xl border border-border bg-card space-y-3">
-                  {finding.repairability === 'REBUILDABLE_PROJECTION' ? (
-                    <div className="space-y-3">
-                      <div className="flex items-start gap-2.5 text-xs text-muted-foreground">
-                        <Wrench className="size-4 text-primary shrink-0 mt-0.5" />
-                        <div>
-                          <p className="font-semibold text-foreground">
-                            Safe Projection Rebuild Available
-                          </p>
-                          <p className="mt-0.5">
-                            This discrepancy affects a derived read projection that can be rebuilt
-                            from authoritative source records without mutating transactional truth.
-                          </p>
-                        </div>
-                      </div>
-
-                      {canRepair ? (
-                        detail && (
-                          <Button
-                            size="sm"
-                            onClick={() => onStartRepair(detail)}
-                            className="w-full sm:w-auto cursor-pointer"
-                          >
-                            <Wrench className="size-3.5 mr-1.5" />
-                            Preview & Execute Repair
-                          </Button>
-                        )
-                      ) : (
-                        <p className="text-xs text-warning">
-                          Your role does not possess{' '}
-                          <code className="font-mono font-semibold">admin.integrity.repair</code>{' '}
-                          capability.
-                        </p>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="flex items-start gap-2.5 text-xs text-muted-foreground">
-                      <Info className="size-4 text-muted-foreground shrink-0 mt-0.5" />
-                      <div className="space-y-1">
-                        <p className="font-semibold text-foreground">
-                          Diagnosis Only — Manual Reconciliation Required
-                        </p>
-                        <p className="leading-relaxed">
-                          Transactional facts (Orders, Inventory ledgers, Finance entries) are
-                          immutable. System Integrity does not perform blind balance corrections or
-                          artificial offsetting movements.
-                        </p>
-                        {entityDest?.href && (
-                          <div className="pt-2">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              render={
-                                <Link href={entityDest.href}>
-                                  Open authoritative workflow
-                                  <ArrowRight className="size-3 ml-1" />
-                                </Link>
-                              }
-                              className="h-7 text-xs cursor-pointer"
-                            />
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* 5. Investigation Status Management */}
-              <div className="space-y-2">
-                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Investigation Status & Tolerance
-                </h4>
-                <div className="p-4 rounded-xl border border-border bg-card space-y-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setTargetStatus('OPEN')}
-                      className={`px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors duration-150 ${
-                        targetStatus === 'OPEN'
-                          ? 'bg-primary-subtle text-primary border-primary/30 font-semibold'
-                          : 'bg-muted/50 border-border text-muted-foreground hover:bg-muted'
-                      }`}
+        ) : null}
+      </header>
+      <div className="space-y-4 p-4 sm:p-6">
+        {loadError ? (
+          <ErrorState
+            title="Could not load the finding"
+            message={loadError}
+            onRetry={reloadFinding}
+          />
+        ) : null}
+        {!detail && !loadError ? <LoadingState message="Loading finding…" /> : null}
+        {detail ? (
+          <>
+            <FindingInvestigation
+              finding={detail}
+              canRepair={canRepair}
+              canViewCosting={canViewCosting}
+              onPreviewRepair={() => onStartRepair(detail)}
+            />
+            {detail.repairs.length ? (
+              <PagePanel className="space-y-3 p-4">
+                <h3 className="text-sm font-semibold">Recovery history</h3>
+                <ul className="divide-y divide-border">
+                  {detail.repairs.map((repair) => (
+                    <li key={repair.id} className="space-y-2 py-3">
+                      <p className="font-mono text-xs tabular-nums text-muted-foreground">
+                        {activityTime.format(new Date(repair.created_at))}
+                      </p>
+                      <RepairOutcome
+                        receipt={{
+                          id: repair.id,
+                          status: repair.status,
+                          verificationRunId: repair.verification_run_id,
+                          verificationOutcome: repair.result.verificationOutcome ?? null,
+                        }}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </PagePanel>
+            ) : null}
+            {detail.status !== 'REPAIRING' ? (
+              <PagePanel className="space-y-3 p-4">
+                <h3 className="text-sm font-semibold">Investigation status</h3>
+                <form className="space-y-3" onSubmit={saveStatus}>
+                  <div className="space-y-1">
+                    <label className="block text-sm" htmlFor={statusId}>
+                      Change status
+                    </label>
+                    <NativeSelect
+                      id={statusId}
+                      value={status}
+                      onChange={(event) => {
+                        setStatus(event.target.value as InvestigationStatus);
+                        setStatusSaved(false);
+                      }}
                     >
-                      Open
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTargetStatus('INVESTIGATING')}
-                      className={`px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors duration-150 ${
-                        targetStatus === 'INVESTIGATING'
-                          ? 'bg-warning text-warning-foreground border-warning font-semibold'
-                          : 'bg-muted/50 border-border text-muted-foreground hover:bg-muted'
-                      }`}
-                    >
-                      Investigating
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTargetStatus('ACCEPTED')}
-                      className={`px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors duration-150 ${
-                        targetStatus === 'ACCEPTED'
-                          ? 'bg-foreground text-background border-foreground font-semibold'
-                          : 'bg-muted/50 border-border text-muted-foreground hover:bg-muted'
-                      }`}
-                    >
-                      Accept as Tolerated
-                    </button>
+                      <option value="OPEN">Open</option>
+                      <option value="INVESTIGATING">Investigating</option>
+                      <option value="ACCEPTED">Accept as tolerated</option>
+                    </NativeSelect>
                   </div>
-
-                  {targetStatus === 'ACCEPTED' && (
-                    <div className="space-y-1.5 pt-1">
-                      <label className="text-xs font-semibold text-foreground">
-                        Acceptance Rationale (Required, min 8 characters)
+                  {status === 'ACCEPTED' && detail.status !== 'ACCEPTED' ? (
+                    <div className="space-y-1">
+                      <label className="block text-sm" htmlFor={reasonId}>
+                        Reason for accepting the discrepancy
                       </label>
                       <Textarea
-                        value={acceptedReason}
-                        onChange={(e) => setAcceptedReason(e.target.value)}
-                        placeholder="Explain why this discrepancy is currently tolerated or accepted (e.g. known supplier timing variance, documented test artifact)..."
-                        className="text-xs min-h-[70px]"
+                        id={reasonId}
+                        value={reason}
+                        onChange={(event) => setReason(event.target.value)}
+                        minLength={8}
+                        maxLength={1000}
+                        required
+                        className="min-h-20"
                       />
                     </div>
-                  )}
-
-                  {statusFeedback && (
-                    <div
-                      className={`text-xs p-2.5 rounded-lg border ${
-                        statusFeedback.type === 'success'
-                          ? 'bg-success/10 border-success/30 text-success'
-                          : 'bg-destructive/10 border-destructive/30 text-destructive'
-                      }`}
-                    >
-                      {statusFeedback.message}
-                    </div>
-                  )}
-
-                  <div className="pt-1">
-                    <Button
-                      size="sm"
-                      onClick={handleUpdateStatus}
-                      disabled={updatingStatus || targetStatus === detail?.status}
-                      className="cursor-pointer"
-                    >
-                      {updatingStatus ? (
-                        <>
-                          <RefreshCw className="size-3.5 animate-spin mr-1.5" />
-                          Updating…
-                        </>
-                      ) : (
-                        'Save Status Change'
-                      )}
-                    </Button>
-                  </div>
-                </div>
-              </div>
-
-              {/* 6. Timeline & Occurrence History */}
-              {detail?.events && detail.events.length > 0 && (
-                <div className="space-y-2">
-                  <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                    <History className="size-3.5" />
-                    Lifecycle Timeline & Audit Events
-                  </h4>
-                  <div className="rounded-xl border border-border bg-card p-4 space-y-3">
-                    <div className="relative pl-6 space-y-4 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-border">
-                      {detail.events.map((evt, idx) => (
-                        <div key={idx} className="relative space-y-1 text-xs">
-                          <div className="absolute -left-6 top-1 size-2 rounded-full bg-primary" />
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-semibold text-foreground">{evt.event_type}</span>
-                            {evt.to_status && (
-                              <span className="text-2xs px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-mono">
-                                → {evt.to_status}
-                              </span>
-                            )}
-                            <span className="text-2xs text-muted-foreground font-mono">
-                              {new Date(evt.created_at).toLocaleString('en-BD')}
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      </SheetContent>
-    </Sheet>
+                  ) : null}
+                  {statusError ? (
+                    <p role="alert" className="text-sm text-destructive">
+                      {statusError}
+                    </p>
+                  ) : null}
+                  {statusSaved ? (
+                    <p role="status" className="text-sm text-success">
+                      Status updated.
+                    </p>
+                  ) : null}
+                  <Button
+                    type="submit"
+                    variant="outline"
+                    disabled={
+                      saving ||
+                      status === detail.status ||
+                      (status === 'ACCEPTED' && reason.trim().length < 8)
+                    }
+                  >
+                    {saving ? 'Saving…' : 'Save status'}
+                  </Button>
+                </form>
+              </PagePanel>
+            ) : null}
+            {detail.events.length ? (
+              <PagePanel className="space-y-2 p-4">
+                <h3 className="text-sm font-semibold">Activity</h3>
+                <ol className="divide-y divide-border">
+                  {detail.events
+                    .slice()
+                    .reverse()
+                    .map((event, index) => (
+                      <li
+                        key={event.id ?? index}
+                        className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2 text-sm"
+                      >
+                        <span className="capitalize">
+                          {event.event_type.replaceAll('_', ' ').toLowerCase()}
+                        </span>
+                        {event.to_status ? <StatusBadge status={event.to_status} /> : null}
+                        <time
+                          className="font-mono text-xs tabular-nums text-muted-foreground"
+                          dateTime={event.created_at}
+                        >
+                          {activityTime.format(new Date(event.created_at))}
+                        </time>
+                      </li>
+                    ))}
+                </ol>
+              </PagePanel>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+    </>
   );
 }

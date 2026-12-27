@@ -22,14 +22,12 @@ import { OperationsTab } from './operations-tab';
 import { SettingsTab } from './settings-tab';
 import {
   fetchIntegrityChecks,
-  fetchIntegrityFinding,
   fetchIntegrityFindings,
   fetchIntegrityOverview,
   fetchIntegrityRuns,
 } from '@/lib/integrity/api';
 import type {
   IntegrityCheckDto,
-  IntegrityFindingDetailDto,
   IntegrityFindingListItemDto,
   IntegrityOverviewDto,
   IntegrityRunDto,
@@ -44,6 +42,7 @@ export function IntegrityCenter() {
 
   const activeTab = (searchParams.get('tab') as IntegrityTab) || 'overview';
   const urlFindingId = searchParams.get('finding') || null;
+  const linkedRunId = activeTab === 'scans' ? searchParams.get('run') : null;
 
   // Capabilities
   const canRunChecks = useAdminCapability('admin.integrity.run');
@@ -52,10 +51,13 @@ export function IntegrityCenter() {
   // Overview state
   const [overview, setOverview] = React.useState<IntegrityOverviewDto | null>(null);
   const [loadingOverview, setLoadingOverview] = React.useState(true);
+  const [overviewUnavailable, setOverviewUnavailable] = React.useState(false);
+  const overviewPending = React.useRef(false);
 
   // Checks state
   const [checks, setChecks] = React.useState<readonly IntegrityCheckDto[]>([]);
-  const [loadingChecks, setLoadingChecks] = React.useState(false);
+  const [loadingChecks, setLoadingChecks] = React.useState(true);
+  const [checksUnavailable, setChecksUnavailable] = React.useState(false);
 
   // Findings state
   const [findings, setFindings] = React.useState<readonly IntegrityFindingListItemDto[]>([]);
@@ -88,26 +90,29 @@ export function IntegrityCenter() {
   const [loadingRuns, setLoadingRuns] = React.useState(false);
 
   // Modals & Selected items
-  const [selectedFinding, setSelectedFinding] = React.useState<IntegrityFindingListItemDto | null>(
-    null,
-  );
+  const [selectedFindingId, setSelectedFindingId] = React.useState<string | null>(null);
   const [findingDetailOpen, setFindingDetailOpen] = React.useState(false);
 
-  const [repairFinding, setRepairFinding] = React.useState<IntegrityFindingDetailDto | null>(null);
-  const [repairDialogOpen, setRepairDialogOpen] = React.useState(false);
+  const [repairFinding, setRepairFinding] = React.useState<IntegrityFindingListItemDto | null>(
+    null,
+  );
 
   const [launcherOpen, setLauncherOpen] = React.useState(false);
   const [launcherInitialCheckId, setLauncherInitialCheckId] = React.useState<string | undefined>();
 
   // 1. Fetch Overview
-  const loadOverview = React.useCallback(async () => {
-    setLoadingOverview(true);
+  const loadOverview = React.useCallback(async (background = false) => {
+    if (overviewPending.current) return;
+    overviewPending.current = true;
+    if (!background) setLoadingOverview(true);
     try {
       const data = await fetchIntegrityOverview();
       setOverview(data);
+      setOverviewUnavailable(false);
     } catch {
-      // Ignored
+      setOverviewUnavailable(true);
     } finally {
+      overviewPending.current = false;
       setLoadingOverview(false);
     }
   }, []);
@@ -115,11 +120,12 @@ export function IntegrityCenter() {
   // 2. Fetch Checks
   const loadChecks = React.useCallback(async () => {
     setLoadingChecks(true);
+    setChecksUnavailable(false);
     try {
       const data = await fetchIntegrityChecks();
       setChecks(data);
     } catch {
-      // Ignored
+      setChecksUnavailable(true);
     } finally {
       setLoadingChecks(false);
     }
@@ -191,6 +197,21 @@ export function IntegrityCenter() {
     loadChecks();
   }, [loadOverview, loadChecks]);
 
+  const scanActive = Boolean(overview?.activeRun);
+  React.useEffect(() => {
+    if (activeTab !== 'overview') return;
+    const refresh = () => {
+      if (!document.hidden) void loadOverview(true);
+    };
+    refresh();
+    const interval = window.setInterval(refresh, scanActive ? 3_000 : 30_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [activeTab, loadOverview, scanActive]);
+
   // Trigger findings load when on findings tab or when filters change
   React.useEffect(() => {
     if (activeTab === 'findings') {
@@ -215,29 +236,7 @@ export function IntegrityCenter() {
   // Handle URL finding ID
   React.useEffect(() => {
     if (urlFindingId) {
-      setSelectedFinding({
-        id: urlFindingId,
-        summary: 'Loading finding…',
-        severity: 'INFO',
-        domain: 'Platform',
-        status: 'OPEN',
-        code: 'INVESTIGATION',
-        check_id: '',
-        check_version: 1,
-        category: 'BUSINESS',
-        confidence: 'HIGH',
-        entity_type: null,
-        entity_id: null,
-        description: '',
-        details: {},
-        first_detected_at: '',
-        detected_at: '',
-        last_detected_at: '',
-        occurrence_count: 1,
-        repair_reference: null,
-        repairability: 'DIAGNOSIS_ONLY',
-        version: '1',
-      });
+      setSelectedFindingId(urlFindingId);
       setFindingDetailOpen(true);
     }
   }, [urlFindingId]);
@@ -252,8 +251,17 @@ export function IntegrityCenter() {
         Object.entries(extraParams).forEach(([k, v]) => {
           params.set(k, v);
         });
-        if (extraParams.module) {
-          setFilters((prev) => ({ ...prev, module: extraParams.module! }));
+        setFindingsPage(1);
+        setFilters({
+          status: extraParams.status ?? 'ALL',
+          module: extraParams.module ?? 'ALL',
+          severity: extraParams.severity ?? 'ALL',
+          checkId: 'ALL',
+          repairableOnly: false,
+          q: '',
+        });
+        for (const filter of ['status', 'module', 'severity', 'checkId', 'repairable', 'q']) {
+          if (!(filter in extraParams)) params.delete(filter);
         }
       }
 
@@ -261,25 +269,22 @@ export function IntegrityCenter() {
     });
   };
 
-  const handleOpenFinding = (f: IntegrityFindingListItemDto) => {
-    setSelectedFinding(f);
+  React.useEffect(() => {
+    if (linkedRunId) {
+      setRepairFinding(null);
+      setFindingDetailOpen(false);
+    }
+  }, [linkedRunId]);
+
+  const handleOpenFinding = (finding: IntegrityFindingListItemDto) => {
+    setSelectedFindingId(finding.id);
     setFindingDetailOpen(true);
   };
 
-  const handleStartRepair = (f: IntegrityFindingDetailDto) => {
+  const handleStartRepair = (finding: IntegrityFindingListItemDto) => {
+    setSelectedFindingId(finding.id);
     setFindingDetailOpen(false);
-    setRepairFinding(f);
-    setRepairDialogOpen(true);
-  };
-
-  const handleStartRepairFromListItem = async (f: IntegrityFindingListItemDto) => {
-    try {
-      const detail = await fetchIntegrityFinding(f.id);
-      handleStartRepair(detail);
-    } catch {
-      // Fallback: open detail sheet to show error
-      handleOpenFinding(f);
-    }
+    setRepairFinding(finding);
   };
 
   const handleRunSingleCheck = (checkId: string) => {
@@ -374,7 +379,7 @@ export function IntegrityCenter() {
                         if (activeTab === 'findings') loadFindings();
                         if (activeTab === 'recovery') loadRepairableFindings();
                         if (activeTab === 'scans') loadRuns();
-                        if (activeTab === 'checks') loadChecks();
+                        if (activeTab === 'checks' || activeTab === 'settings') loadChecks();
                       }}
                       tooltip="Refresh integrity workspace"
                     />
@@ -428,15 +433,11 @@ export function IntegrityCenter() {
           <OverviewTab
             overview={overview}
             loading={loadingOverview}
-            onRefresh={loadOverview}
+            unavailable={overviewUnavailable}
+            onRefresh={() => loadOverview()}
             onSelectTab={setTab}
             onOpenFinding={handleOpenFinding}
-            onStartRepair={handleStartRepairFromListItem}
-            onOpenLauncher={() => {
-              setLauncherInitialCheckId(undefined);
-              setLauncherOpen(true);
-            }}
-            canRunChecks={canRunChecks}
+            onStartRepair={handleStartRepair}
             canRepair={canRepair}
           />
         )}
@@ -454,7 +455,7 @@ export function IntegrityCenter() {
             onPageChange={setFindingsPage}
             onResetFilters={handleResetFilters}
             onOpenFinding={handleOpenFinding}
-            onStartRepair={handleStartRepairFromListItem}
+            onStartRepair={handleStartRepair}
             canRepair={canRepair}
           />
         )}
@@ -471,6 +472,12 @@ export function IntegrityCenter() {
         {activeTab === 'scans' && (
           <ScansTab
             runs={runs}
+            linkedRunId={linkedRunId}
+            onCloseLinkedRun={() => {
+              const params = new URLSearchParams(searchParams.toString());
+              params.delete('run');
+              router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+            }}
             activeRun={overview?.activeRun ?? null}
             totalItems={runsTotal}
             totalPages={runsPages}
@@ -498,22 +505,32 @@ export function IntegrityCenter() {
               loadRepairableFindings();
             }}
             onStartRepair={handleStartRepair}
-            onStartRepairFromListItem={handleStartRepairFromListItem}
             onOpenFinding={handleOpenFinding}
             canRepair={canRepair}
           />
         )}
 
         {activeTab === 'operations' && (
-          <OperationsTab overview={overview} loading={loadingOverview} onRefresh={loadOverview} />
+          <OperationsTab
+            overview={overview}
+            loading={loadingOverview}
+            onRefresh={() => loadOverview()}
+          />
         )}
 
-        {activeTab === 'settings' && <SettingsTab />}
+        {activeTab === 'settings' && (
+          <SettingsTab
+            checks={checks}
+            loading={loadingChecks}
+            unavailable={checksUnavailable}
+            onRetry={loadChecks}
+          />
+        )}
       </div>
 
       {/* Detail Sheet */}
       <FindingDetailSheet
-        finding={selectedFinding}
+        findingId={selectedFindingId}
         open={findingDetailOpen}
         onOpenChange={(isOpen) => {
           setFindingDetailOpen(isOpen);
@@ -534,10 +551,12 @@ export function IntegrityCenter() {
       {/* Repair Workflow Modal Dialog */}
       <RepairWorkflowDialog
         finding={repairFinding}
-        open={repairDialogOpen}
+        open={Boolean(repairFinding)}
         onOpenChange={(isOpen) => {
-          setRepairDialogOpen(isOpen);
-          if (!isOpen) setRepairFinding(null);
+          if (!isOpen) {
+            setRepairFinding(null);
+            setFindingDetailOpen(true);
+          }
         }}
         onRepairCompleted={() => {
           loadOverview();

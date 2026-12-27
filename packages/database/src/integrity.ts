@@ -1,6 +1,15 @@
 import { createHash } from 'node:crypto';
 
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type Transaction } from 'kysely';
+import type {
+  IntegrityFindingEventDto,
+  IntegrityFindingListItemDto,
+  IntegrityRepairKeyDto,
+  IntegrityRepairOutcomeDto,
+  IntegrityRepairPreviewDto,
+  IntegrityRepairReceiptDto,
+  IntegrityRepairRunDto,
+} from '@maevelle/contracts';
 
 import type { DatabaseSchema } from './index.js';
 import { verifyAnalyticsIntegrity, rebuildAnalyticsProjections } from './analytics.js';
@@ -13,6 +22,19 @@ import { verifyPaymentIntegrity } from './payments.js';
 import { verifyReturnIntegrity } from './returns.js';
 import { rebuildRatingSummary } from './reviews.js';
 import { appendAuditEvent } from './platform.js';
+import { enqueueDueIntegrityScans } from './integrity/schedule.js';
+import {
+  summarizeIntegrityCheckCoverage,
+  type IntegrityCoverageResult,
+} from './integrity/coverage.js';
+import {
+  claimIntegrityRun,
+  completeIntegrityRun,
+  IntegrityRunLeaseLost,
+  interruptExpiredIntegrityRuns,
+  lockIntegrityRunLease,
+  recordIntegrityRunProgress,
+} from './integrity/run-lease.js';
 
 export type IntegritySeverity = 'INFO' | 'WARNING' | 'ERROR' | 'CRITICAL';
 export type IntegrityCategory =
@@ -100,23 +122,39 @@ const fromCodes = (codes: readonly string[], entityType?: string): readonly Inte
   }));
 
 async function scanReviews(db: Kysely<DatabaseSchema>, organizationId: string) {
-  const rows = await sql<{ code: string; entity_id: string; summary: string }>`
+  const rows = await sql<{
+    code: string;
+    entity_id: string;
+    summary: string;
+    expected: string | null;
+    observed: string | null;
+  }>`
+    with published as (
+      select review.product_id,count(*)::int as rating_count,sum(revision.rating)::int as rating_sum
+      from reviews.reviews review join reviews.review_revisions revision on revision.id=review.published_revision_id
+      where review.organization_id=${organizationId} and review.lifecycle_status='ACTIVE'
+        and review.visibility_status='VISIBLE' and revision.moderation_status='APPROVED'
+      group by review.product_id
+    )
     select 'ACTIVE_DUPLICATE_REVIEW' code, (array_agg(id order by id))[1]::text entity_id,
-      'A Customer has more than one active Review for the same Product.' summary
+      'A Customer has more than one active Review for the same Product.' summary,
+      'At most one active review per customer and product' as expected,
+      concat(count(*),' active reviews for the same customer and product') as observed
     from reviews.reviews where organization_id=${organizationId} and lifecycle_status='ACTIVE'
     group by customer_id,product_id having count(*)>1
     union all
     select 'RATING_SUMMARY_DRIFT', product.id::text,
-      'The Product rating projection differs from approved visible Reviews.'
+      'The product rating summary differs from approved visible reviews.',
+      concat('Rating count ',coalesce(published.rating_count,0),' · Total stars ',coalesce(published.rating_sum,0)),
+      concat('Rating count ',coalesce(summary.rating_count,0),' · Total stars ',coalesce(summary.rating_sum,0))
     from catalog.products product
+    left join published on published.product_id=product.id
     left join reviews.product_rating_summary summary
       on summary.organization_id=product.organization_id and summary.product_id=product.id
-    where product.organization_id=${organizationId} and
-      coalesce(summary.rating_count,0)<>(select count(*) from reviews.reviews review
-        join reviews.review_revisions revision on revision.id=review.published_revision_id
-        where review.organization_id=product.organization_id and review.product_id=product.id
-          and review.lifecycle_status='ACTIVE' and review.visibility_status='VISIBLE'
-          and revision.moderation_status='APPROVED')
+    where product.organization_id=${organizationId} and (
+      coalesce(summary.rating_count,0)<>coalesce(published.rating_count,0)
+      or coalesce(summary.rating_sum,0)<>coalesce(published.rating_sum,0)
+    )
   `.execute(db);
   return {
     recordsInspected: rows.rows.length,
@@ -125,6 +163,8 @@ async function scanReviews(db: Kysely<DatabaseSchema>, organizationId: string) {
       summary: row.summary,
       entityType: row.code === 'RATING_SUMMARY_DRIFT' ? 'catalog.product' : 'reviews.review',
       entityId: row.entity_id,
+      ...(row.expected ? { expected: row.expected } : {}),
+      ...(row.observed ? { observed: row.observed } : {}),
     })),
   };
 }
@@ -480,7 +520,7 @@ export const integrityCheckRegistry: readonly IntegrityCheckDefinition[] = [
   },
   {
     id: 'reviews.projection',
-    version: 2,
+    version: 3,
     name: 'Review and rating consistency',
     module: 'Reviews',
     category: 'PROJECTION',
@@ -497,7 +537,7 @@ export const integrityCheckRegistry: readonly IntegrityCheckDefinition[] = [
   },
   {
     id: 'notifications.integrations',
-    version: 1,
+    version: 2,
     name: 'Notification and integration consistency',
     module: 'Notifications',
     category: 'OPERATIONAL',
@@ -517,7 +557,16 @@ export const integrityCheckRegistry: readonly IntegrityCheckDefinition[] = [
         recordsInspected: rows.length,
         findings: rows.map((row) => ({
           code: row.code,
-          summary: row.code.replaceAll('_', ' '),
+          summary:
+            row.code === 'NOTIFICATION_TEMPLATE_REVISION_MISSING'
+              ? 'The notification is missing its template key and revision.'
+              : row.code.replaceAll('_', ' '),
+          ...(row.code === 'NOTIFICATION_TEMPLATE_REVISION_MISSING'
+            ? {
+                expected: 'Template-backed notifications record a template key or revision.',
+                observed: 'Neither template reference was recorded.',
+              }
+            : {}),
           entityType: 'notifications.record',
           ...(row.entity_id ? { entityId: row.entity_id } : {}),
         })),
@@ -625,7 +674,7 @@ export async function requestIntegrityRun(
   input: {
     organizationId: string;
     actorId?: string;
-    triggerType: 'SCHEDULED' | 'MANUAL' | 'TARGETED' | 'VERIFICATION';
+    triggerType: 'MANUAL' | 'TARGETED' | 'VERIFICATION';
     module?: string;
     checkIds?: readonly string[];
     executionKey?: string;
@@ -645,15 +694,6 @@ export async function requestIntegrityRun(
     );
   const executionKey =
     input.executionKey ?? `${input.module ?? 'organization'}:${[...requested].sort().join(',')}`;
-  if (input.triggerType === 'SCHEDULED') {
-    const existing = await sql<{
-      id: string;
-      status: string;
-    }>`select id::text,status from platform.integrity_runs where organization_id=${input.organizationId} and trigger_type='SCHEDULED' and execution_key=${executionKey} limit 1`.execute(
-      db,
-    );
-    if (existing.rows[0]) return existing.rows[0];
-  }
   try {
     const row = await sql<{ id: string; status: string }>`insert into platform.integrity_runs
       (organization_id,trigger_type,scope_type,scope_module,selected_check_ids,execution_key,status,requested_by,checks_total)
@@ -671,7 +711,7 @@ export async function requestIntegrityRun(
 }
 
 async function persistFindings(
-  db: Kysely<DatabaseSchema>,
+  db: Transaction<DatabaseSchema>,
   input: {
     runId: string;
     organizationId: string;
@@ -739,87 +779,73 @@ export async function executeIntegrityRun(
   runId: string,
   leaseOwner = 'inline',
 ) {
-  const claimed = await db.transaction().execute(async (tx) => {
-    const row = await sql<{
-      id: string;
-      organization_id: string;
-      selected_check_ids: string[];
-    }>`select id::text,organization_id::text,selected_check_ids from platform.integrity_runs where id=${runId}::uuid and status='QUEUED' for update skip locked`.execute(
-      tx,
-    );
-    if (!row.rows[0]) return undefined;
-    await sql`update platform.integrity_runs set status='RUNNING',started_at=now(),lease_owner=${leaseOwner},lease_expires_at=now()+interval '10 minutes' where id=${runId}::uuid`.execute(
-      tx,
-    );
-    return row.rows[0];
-  });
-  if (!claimed) return undefined;
-  let completed = 0;
-  let failed = 0;
-  let records = 0;
-  let findings = 0;
-  const errors: string[] = [];
-  for (const checkId of claimed.selected_check_ids) {
-    const definition = definitionsById.get(checkId);
-    if (!definition) {
-      failed += 1;
-      errors.push(`${checkId}: definition unavailable`);
-      continue;
-    }
-    const started = Date.now();
-    await sql`insert into platform.integrity_run_checks(organization_id,run_id,check_id,check_version,status,started_at)
-      values(${claimed.organization_id},${runId}::uuid,${definition.id},${definition.version},'RUNNING',now()) on conflict(run_id,check_id) do nothing`.execute(
-      db,
-    );
-    try {
-      const assess = async (connection: Kysely<DatabaseSchema>) => {
-        const result = await definition.run(connection, claimed.organization_id);
-        await persistFindings(connection, {
-          runId,
-          organizationId: claimed.organization_id,
-          definition,
-          findings: result.findings,
-        });
-        return result;
-      };
-      const result = ['costing.core', 'finance.core'].includes(checkId)
-        ? await db.transaction().execute(async (tx) => {
+  const lease = await claimIntegrityRun(db, runId, leaseOwner);
+  if (!lease) return undefined;
+
+  try {
+    for (const checkId of lease.selected_check_ids) {
+      const definition = definitionsById.get(checkId);
+      if (!definition) {
+        await db
+          .transaction()
+          .execute((tx) =>
+            recordIntegrityRunProgress(tx, lease, { error: `${checkId}: definition unavailable` }),
+          );
+        continue;
+      }
+
+      const started = Date.now();
+      await db.transaction().execute(async (tx) => {
+        await lockIntegrityRunLease(tx, lease);
+        await sql`insert into platform.integrity_run_checks(organization_id,run_id,check_id,check_version,status,started_at)
+          values(${lease.organization_id},${runId}::uuid,${checkId},${definition.version},'RUNNING',clock_timestamp())`.execute(
+          tx,
+        );
+      });
+
+      try {
+        await db.transaction().execute(async (tx) => {
+          if (checkId === 'costing.core' || checkId === 'finance.core') {
             // Serialize scan evidence with its persistence so an older snapshot cannot overwrite a newer verification.
-            await sql`select pg_advisory_xact_lock(hashtextextended(${`${claimed.organization_id}:${checkId}`}, 0))`.execute(
+            await sql`select pg_advisory_xact_lock(hashtextextended(${`${lease.organization_id}:${checkId}`}, 0))`.execute(
               tx,
             );
-            return assess(tx);
-          })
-        : await assess(db);
-      completed += 1;
-      records += result.recordsInspected;
-      findings += result.findings.length;
-      await sql`update platform.integrity_run_checks set status='SUCCEEDED',records_inspected=${result.recordsInspected},findings_detected=${result.findings.length},completed_at=now(),duration_ms=${Date.now() - started} where run_id=${runId}::uuid and check_id=${checkId}`.execute(
-        db,
-      );
-    } catch (error) {
-      failed += 1;
-      errors.push(`${checkId}: ${safeError(error)}`);
-      await sql`update platform.integrity_run_checks set status='FAILED',completed_at=now(),duration_ms=${Date.now() - started},error_code='CHECK_EXECUTION_FAILED',error_summary=${safeError(error)} where run_id=${runId}::uuid and check_id=${checkId}`.execute(
-        db,
-      );
+          }
+          const result = await definition.run(tx, lease.organization_id);
+
+          // Leave the run unlocked during detection so lease recovery can interrupt a blocked check.
+          await lockIntegrityRunLease(tx, lease);
+          await persistFindings(tx, {
+            runId,
+            organizationId: lease.organization_id,
+            definition,
+            findings: result.findings,
+          });
+          await sql`update platform.integrity_run_checks set status='SUCCEEDED',records_inspected=${result.recordsInspected},
+            findings_detected=${result.findings.length},completed_at=clock_timestamp(),duration_ms=${Date.now() - started}
+            where run_id=${runId}::uuid and check_id=${checkId}`.execute(tx);
+          await recordIntegrityRunProgress(tx, lease, {
+            recordsInspected: result.recordsInspected,
+            findingsDetected: result.findings.length,
+          });
+        });
+      } catch (error) {
+        if (error instanceof IntegrityRunLeaseLost) throw error;
+        const summary = safeError(error);
+        await db.transaction().execute(async (tx) => {
+          await lockIntegrityRunLease(tx, lease);
+          await sql`update platform.integrity_run_checks set status='FAILED',completed_at=clock_timestamp(),
+            duration_ms=${Date.now() - started},error_code='CHECK_EXECUTION_FAILED',error_summary=${summary}
+            where run_id=${runId}::uuid and check_id=${checkId}`.execute(tx);
+          await recordIntegrityRunProgress(tx, lease, { error: `${checkId}: ${summary}` });
+        });
+      }
     }
-    await sql`update platform.integrity_runs set lease_expires_at=now()+interval '10 minutes' where id=${runId}::uuid and status='RUNNING'`.execute(
-      db,
-    );
+    return await completeIntegrityRun(db, lease);
+  } catch (error) {
+    if (error instanceof IntegrityRunLeaseLost) return undefined;
+    throw error;
   }
-  const status = failed === 0 ? 'SUCCEEDED' : completed > 0 ? 'PARTIAL' : 'FAILED';
-  await sql`update platform.integrity_runs set status=${status},completed_at=now(),lease_owner=null,lease_expires_at=null,checks_completed=${completed},checks_failed=${failed},records_inspected=${records},findings_detected=${findings},error_summary=${errors.length ? errors.join('; ').slice(0, 2000) : null} where id=${runId}::uuid`.execute(
-    db,
-  );
-  return {
-    id: runId,
-    status,
-    checksCompleted: completed,
-    checksFailed: failed,
-    recordsInspected: records,
-    findingsDetected: findings,
-  };
 }
 
 export async function processIntegrityRuns(
@@ -827,9 +853,7 @@ export async function processIntegrityRuns(
   leaseOwner: string,
   limit = 1,
 ) {
-  await sql`update platform.integrity_runs set status='INTERRUPTED',completed_at=now(),lease_owner=null,error_summary='Worker lease expired before the scan completed.' where status='RUNNING' and lease_expires_at<now()`.execute(
-    db,
-  );
+  await interruptExpiredIntegrityRuns(db);
   const candidates = await sql<{
     id: string;
   }>`select id::text from platform.integrity_runs where status='QUEUED' order by created_at,id limit ${Math.min(5, Math.max(1, limit))}`.execute(
@@ -841,44 +865,19 @@ export async function processIntegrityRuns(
   return processed;
 }
 
-export async function scheduleDueIntegrityRuns(db: Kysely<DatabaseSchema>) {
-  const organizations = await sql<{
-    id: string;
-  }>`select id::text from platform.organizations where status='ACTIVE'`.execute(db);
-  let scheduled = 0;
-  for (const organization of organizations.rows) {
-    const bucket = new Date().toISOString().slice(0, 13);
-    try {
-      await requestIntegrityRun(db, {
-        organizationId: organization.id,
-        triggerType: 'SCHEDULED',
-        checkIds: integrityCheckRegistry
-          .filter((check) => check.schedule === 'FREQUENT')
-          .map((check) => check.id),
-        executionKey: `frequent:${bucket}`,
-      });
-      scheduled += 1;
-    } catch (error) {
-      if (!(error instanceof IntegrityDomainError && error.code === 'CONFLICT')) throw error;
-    }
-    if (new Date().getUTCHours() === 18) {
-      const day = new Date().toISOString().slice(0, 10);
-      try {
-        await requestIntegrityRun(db, {
-          organizationId: organization.id,
-          triggerType: 'SCHEDULED',
-          checkIds: integrityCheckRegistry
-            .filter((check) => check.schedule === 'NIGHTLY')
-            .map((check) => check.id),
-          executionKey: `nightly:${day}`,
-        });
-        scheduled += 1;
-      } catch (error) {
-        if (!(error instanceof IntegrityDomainError && error.code === 'CONFLICT')) throw error;
-      }
-    }
-  }
-  return scheduled;
+export async function scheduleDueIntegrityRuns(db: Kysely<DatabaseSchema>, asOf?: Date) {
+  return enqueueDueIntegrityScans(
+    db,
+    {
+      hourly: integrityCheckRegistry
+        .filter((check) => check.schedule === 'FREQUENT')
+        .map((check) => check.id),
+      nightly: integrityCheckRegistry
+        .filter((check) => check.schedule === 'NIGHTLY')
+        .map((check) => check.id),
+    },
+    asOf,
+  );
 }
 
 export async function listIntegrityRuns(
@@ -973,14 +972,14 @@ export async function getIntegrityOverview(db: Kysely<DatabaseSchema>, organizat
     >`select id::text,trigger_type,scope_type,scope_module,selected_check_ids,status,started_at::text,completed_at::text,checks_total,checks_completed,checks_failed,records_inspected::text,findings_detected,error_summary,created_at::text
         from platform.integrity_runs
         where organization_id=${organizationId} and status in ('SUCCEEDED', 'PARTIAL', 'FAILED', 'INTERRUPTED')
-        order by created_at desc, id desc limit 1`.execute(db),
+        order by completed_at desc nulls last, id desc limit 1`.execute(db),
 
     sql<
       Record<string, unknown> & { status: string }
     >`select id::text,trigger_type,scope_type,scope_module,selected_check_ids,status,started_at::text,completed_at::text,checks_total,checks_completed,checks_failed,records_inspected::text,findings_detected,error_summary,lease_expires_at::text,created_at::text
         from platform.integrity_runs
         where organization_id=${organizationId} and status in ('QUEUED', 'RUNNING')
-        order by created_at desc, id desc limit 1`.execute(db),
+        order by (status='RUNNING') desc, created_at desc, id desc limit 1`.execute(db),
 
     sql<{
       domain: string;
@@ -995,9 +994,7 @@ export async function getIntegrityOverview(db: Kysely<DatabaseSchema>, organizat
       where organization_id = ${organizationId}
       group by domain`.execute(db),
 
-    sql<
-      Record<string, unknown>
-    >`select id::text,check_id,check_version,domain,category,issue_type code,severity,confidence,entity_type,entity_id::text,status,summary,summary description,details,first_detected_at::text,first_detected_at::text detected_at,last_detected_at::text,occurrence_count,repair_reference,case when check_id='analytics.projection' or (check_id='reviews.projection' and issue_type='RATING_SUMMARY_DRIFT' and entity_id is not null) then 'REBUILDABLE_PROJECTION' else 'DIAGNOSIS_ONLY' end repairability,version::text
+    sql<IntegrityFindingListItemDto>`select id::text,check_id,check_version,domain,category,issue_type code,severity,confidence,entity_type,entity_id::text,status,summary,summary description,details,first_detected_at::text,first_detected_at::text detected_at,last_detected_at::text,occurrence_count,repair_reference,case when check_id='analytics.projection' or (check_id='reviews.projection' and issue_type='RATING_SUMMARY_DRIFT' and entity_id is not null) then 'REBUILDABLE_PROJECTION' else 'DIAGNOSIS_ONLY' end repairability,version::text
         from platform.integrity_issues
         where organization_id=${organizationId} and status in ('OPEN','INVESTIGATING','REPAIR_PENDING','REPAIRING')
         order by case severity when 'CRITICAL' then 0 when 'ERROR' then 1 when 'WARNING' then 2 else 3 end, last_detected_at desc, id desc
@@ -1014,19 +1011,13 @@ export async function getIntegrityOverview(db: Kysely<DatabaseSchema>, organizat
       from platform.integrity_runs
       where organization_id = ${organizationId}`.execute(db),
 
-    sql<{
-      check_id: string;
-      check_version: number | null;
-      status: string | null;
-      completed_at: string | null;
-    }>`
-        select distinct on (selected.check_id) selected.check_id, assessment.check_version,
-          assessment.status, assessment.completed_at::text
-        from platform.integrity_runs run
-        cross join lateral unnest(run.selected_check_ids) selected(check_id)
-        left join platform.integrity_run_checks assessment on assessment.run_id=run.id and assessment.check_id=selected.check_id
-        where run.organization_id=${organizationId}
-        order by selected.check_id,run.created_at desc,run.id desc`.execute(db),
+    sql<IntegrityCoverageResult>`
+        select distinct on (check_id) check_id, check_version, status,
+          (max(completed_at) filter (where status='SUCCEEDED') over (partition by check_id))::text as last_successful_at
+        from platform.integrity_run_checks
+        where organization_id=${organizationId} and status in ('SUCCEEDED','FAILED','SKIPPED')
+          and check_id=any(${integrityCheckRegistry.map((check) => check.id)}::text[])
+        order by check_id, completed_at desc nulls last, id desc`.execute(db),
   ]);
 
   const counts = countsResult.rows[0];
@@ -1040,6 +1031,12 @@ export async function getIntegrityOverview(db: Kysely<DatabaseSchema>, organizat
 
   const latestRun = latestRunResult.rows[0] ?? null;
   const activeRun = activeRunResult.rows[0] ?? null;
+  const checkCoverage = summarizeIntegrityCheckCoverage(
+    integrityCheckRegistry,
+    coverageRows.rows,
+    Date.now(),
+  );
+  const coverageComplete = checkCoverage.every((check) => check.status === 'CURRENT');
 
   let overallStatus:
     | 'HEALTHY_IN_COMPLETED_CHECKS'
@@ -1049,19 +1046,13 @@ export async function getIntegrityOverview(db: Kysely<DatabaseSchema>, organizat
     | 'NOT_ASSESSED'
     | 'SCAN_IN_PROGRESS';
 
-  if (activeRun) {
-    overallStatus = 'SCAN_IN_PROGRESS';
-  } else if (!latestRun) {
-    overallStatus = 'NOT_ASSESSED';
-  } else if (critical > 0) {
+  if (critical > 0) {
     overallStatus = 'CRITICAL_ISSUES_DETECTED';
-  } else if (error > 0 || warning > 0) {
+  } else if (totalOpen > 0) {
     overallStatus = 'ATTENTION_REQUIRED';
-  } else if (
-    latestRun.status === 'PARTIAL' ||
-    latestRun.status === 'FAILED' ||
-    latestRun.status === 'INTERRUPTED'
-  ) {
+  } else if (!latestRun && checkCoverage.every((check) => check.status === 'NOT_RUN')) {
+    overallStatus = activeRun?.status === 'RUNNING' ? 'SCAN_IN_PROGRESS' : 'NOT_ASSESSED';
+  } else if (!coverageComplete) {
     overallStatus = 'CHECKS_INCOMPLETE';
   } else {
     overallStatus = 'HEALTHY_IN_COMPLETED_CHECKS';
@@ -1099,27 +1090,10 @@ export async function getIntegrityOverview(db: Kysely<DatabaseSchema>, organizat
     moduleMap.set(row.domain, existing);
   }
 
-  const coverage = new Map(coverageRows.rows.map((row) => [row.check_id, row]));
   const modules = [...moduleMap.entries()].map(([mod, data]) => {
-    const checks = integrityCheckRegistry.filter((check) => check.module === mod);
-    const assessed = checks.some((check) => coverage.has(check.id));
-    const completed =
-      checks.length > 0 &&
-      checks.every((check) => {
-        const result = coverage.get(check.id);
-        const maximumAge =
-          check.schedule === 'FREQUENT'
-            ? 2 * 60 * 60_000
-            : check.schedule === 'NIGHTLY'
-              ? 26 * 60 * 60_000
-              : Infinity;
-        return (
-          result?.status === 'SUCCEEDED' &&
-          result.check_version === check.version &&
-          result.completed_at &&
-          Date.now() - Date.parse(result.completed_at) <= maximumAge
-        );
-      });
+    const checks = checkCoverage.filter((check) => check.module === mod);
+    const assessed = checks.some((check) => check.status !== 'NOT_RUN');
+    const completed = checks.length > 0 && checks.every((check) => check.status === 'CURRENT');
     return {
       module: mod,
       checkCount: data.checkCount,
@@ -1155,6 +1129,7 @@ export async function getIntegrityOverview(db: Kysely<DatabaseSchema>, organizat
     overallStatus,
     latestRun,
     activeRun,
+    checkCoverage,
     checksSummary,
     findingsCounts: {
       totalOpen,
@@ -1189,12 +1164,16 @@ export async function listIntegrityFindings(
   const searchTerm = input.query
     ? `%${input.query.trim().replaceAll('%', '\\%').replaceAll('_', '\\_')}%`
     : null;
+  const statusFilter =
+    input.status === 'ACTIVE'
+      ? sql`status in ('OPEN','INVESTIGATING','REPAIR_PENDING','REPAIRING')`
+      : sql`(${input.status ?? null}::text is null or status=${input.status ?? null})`;
 
   const [rows, count] = await Promise.all([
-    sql`select id::text,check_id,check_version,domain,category,issue_type code,severity,confidence,entity_type,entity_id::text,status,summary,summary description,details,first_detected_at::text,first_detected_at::text detected_at,last_detected_at::text,occurrence_count,repair_reference,case when check_id='analytics.projection' or (check_id='reviews.projection' and issue_type='RATING_SUMMARY_DRIFT' and entity_id is not null) then 'REBUILDABLE_PROJECTION' else 'DIAGNOSIS_ONLY' end repairability,version::text
+    sql<IntegrityFindingListItemDto>`select id::text,check_id,check_version,domain,category,issue_type code,severity,confidence,entity_type,entity_id::text,status,summary,summary description,details,first_detected_at::text,first_detected_at::text detected_at,last_detected_at::text,occurrence_count,repair_reference,case when check_id='analytics.projection' or (check_id='reviews.projection' and issue_type='RATING_SUMMARY_DRIFT' and entity_id is not null) then 'REBUILDABLE_PROJECTION' else 'DIAGNOSIS_ONLY' end repairability,version::text
       from platform.integrity_issues
       where organization_id=${input.organizationId}
-        and (${input.status ?? null}::text is null or status=${input.status ?? null})
+        and ${statusFilter}
         and (${input.severity ?? null}::text is null or severity=${input.severity ?? null})
         and (${input.module ?? null}::text is null or domain=${input.module ?? null})
         and (${input.checkId ?? null}::text is null or check_id=${input.checkId ?? null})
@@ -1211,7 +1190,7 @@ export async function listIntegrityFindings(
     }>`select count(*)::text count
       from platform.integrity_issues
       where organization_id=${input.organizationId}
-        and (${input.status ?? null}::text is null or status=${input.status ?? null})
+        and ${statusFilter}
         and (${input.severity ?? null}::text is null or severity=${input.severity ?? null})
         and (${input.module ?? null}::text is null or domain=${input.module ?? null})
         and (${input.checkId ?? null}::text is null or check_id=${input.checkId ?? null})
@@ -1240,16 +1219,22 @@ export async function getIntegrityFinding(
   findingId: string,
 ) {
   const finding =
-    await sql`select id::text,check_id,check_version,domain,category,issue_type code,severity,confidence,entity_type,entity_id::text,status,summary,details,first_detected_at::text,last_detected_at::text,occurrence_count,repair_reference,version::text from platform.integrity_issues where organization_id=${organizationId} and id=${findingId}::uuid`.execute(
+    await sql<IntegrityFindingListItemDto>`select id::text,check_id,check_version,domain,category,issue_type code,
+      severity,confidence,entity_type,entity_id::text,status,summary,summary description,details,
+      first_detected_at::text,first_detected_at::text detected_at,last_detected_at::text,occurrence_count,
+      repair_reference,version::text,
+      case when check_id='analytics.projection' or (check_id='reviews.projection' and issue_type='RATING_SUMMARY_DRIFT' and entity_id is not null)
+        then 'REBUILDABLE_PROJECTION' else 'DIAGNOSIS_ONLY' end repairability
+      from platform.integrity_issues where organization_id=${organizationId} and id=${findingId}::uuid`.execute(
       db,
     );
   if (!finding.rows[0])
     throw new IntegrityDomainError('NOT_FOUND', 'Integrity finding was not found.');
   const [events, repairs] = await Promise.all([
-    sql`select event_type,actor_id::text,from_status,to_status,metadata,created_at::text from platform.integrity_finding_events where organization_id=${organizationId} and finding_id=${findingId}::uuid order by created_at,id`.execute(
+    sql<IntegrityFindingEventDto>`select id::text,event_type,actor_id::text,from_status,to_status,metadata,created_at::text from platform.integrity_finding_events where organization_id=${organizationId} and finding_id=${findingId}::uuid order by created_at,id`.execute(
       db,
     ),
-    sql`select id::text,repair_key,status,preview,result,verification_run_id::text,created_at::text,started_at::text,completed_at::text from platform.integrity_repair_runs where organization_id=${organizationId} and finding_id=${findingId}::uuid order by created_at desc,id desc`.execute(
+    sql<IntegrityRepairRunDto>`select id::text,repair_key,status,preview,result,verification_run_id::text,created_at::text,started_at::text,completed_at::text from platform.integrity_repair_runs where organization_id=${organizationId} and finding_id=${findingId}::uuid order by created_at desc,id desc`.execute(
       db,
     ),
   ]);
@@ -1280,6 +1265,11 @@ export async function updateFindingStatus(
     );
     if (!current.rows[0])
       throw new IntegrityDomainError('NOT_FOUND', 'Integrity finding was not found.');
+    if (current.rows[0].status === 'REPAIRING')
+      throw new IntegrityDomainError(
+        'CONFLICT',
+        'Wait for the current rebuild before changing this finding.',
+      );
     const changed = await sql<{
       version: string;
     }>`update platform.integrity_issues set status=${input.status},accepted_reason=${input.status === 'ACCEPTED' ? input.reason!.trim() : null},version=version+1 where id=${input.findingId}::uuid and organization_id=${input.organizationId} and version=${input.version} returning version::text`.execute(
@@ -1307,66 +1297,80 @@ export async function updateFindingStatus(
   });
 }
 
-function repairFor(finding: { check_id: string; code: string; entity_id: string | null }) {
-  if (finding.check_id === 'analytics.projection')
+interface RepairFinding {
+  id: string;
+  check_id: string;
+  code: string;
+  entity_id: string | null;
+  status: string;
+  version: string;
+}
+
+const repairableStatuses = ['OPEN', 'INVESTIGATING', 'REPAIR_PENDING'];
+
+function repairFor(finding: RepairFinding): IntegrityRepairPreviewDto {
+  const common = {
+    risk: 'LOW',
+    findingId: finding.id,
+    findingVersion: Number(finding.version),
+    preconditions: ['The finding is still active and its version matches this preview.'],
+    verification:
+      'The owning check runs after the rebuild and records whether it detected this finding again.',
+  } as const;
+  if (finding.check_id === 'analytics.projection') {
     return {
+      ...common,
       key: 'ANALYTICS',
-      risk: 'LOW',
-      description:
-        'Rebuild Analytics projections from authoritative Orders, Refunds, Customers, and Costing facts.',
-      effects: ['Replaces rebuildable Analytics facts for this Organization.'],
+      target: { scope: 'ORGANIZATION', entityId: null },
+      description: 'Rebuild this organization’s Analytics projections from source records.',
+      effects: ['Recalculates the reporting facts used in Analytics.'],
     };
+  }
   if (
     finding.check_id === 'reviews.projection' &&
     finding.code === 'RATING_SUMMARY_DRIFT' &&
     finding.entity_id
-  )
+  ) {
     return {
+      ...common,
       key: 'REVIEW_RATINGS',
-      risk: 'LOW',
-      description: 'Rebuild this Product rating summary from approved visible Reviews.',
-      effects: ['Replaces only the derived Product rating summary.'],
+      target: { scope: 'PRODUCT', entityId: finding.entity_id },
+      description:
+        'Recalculate this product’s published rating summary from approved visible reviews.',
+      effects: ['Updates the derived rating summary for this product.'],
     };
-  return undefined;
+  }
+  throw new IntegrityDomainError(
+    'VALIDATION_FAILED',
+    'This finding has no available projection rebuild.',
+  );
+}
+
+async function getRepairFinding(
+  db: Kysely<DatabaseSchema>,
+  input: { organizationId: string; findingId: string },
+) {
+  const result =
+    await sql<RepairFinding>`select id::text,check_id,issue_type as code,entity_id::text,status,version::text
+    from platform.integrity_issues where organization_id=${input.organizationId} and id=${input.findingId}::uuid`.execute(
+      db,
+    );
+  const finding = result.rows[0];
+  if (!finding) throw new IntegrityDomainError('NOT_FOUND', 'Integrity finding was not found.');
+  if (!repairableStatuses.includes(finding.status)) {
+    throw new IntegrityDomainError(
+      'CONFLICT',
+      'This finding must be active and available before you can rebuild its projection.',
+    );
+  }
+  return finding;
 }
 
 export async function previewIntegrityRepair(
   db: Kysely<DatabaseSchema>,
   input: { organizationId: string; actorId: string; findingId: string },
-) {
-  const row = await sql<{
-    id: string;
-    check_id: string;
-    issue_type: string;
-    entity_id: string | null;
-    status: string;
-    version: string;
-  }>`select id::text,check_id,issue_type,entity_id::text,status,version::text from platform.integrity_issues where organization_id=${input.organizationId} and id=${input.findingId}::uuid`.execute(
-    db,
-  );
-  const finding = row.rows[0];
-  if (!finding) throw new IntegrityDomainError('NOT_FOUND', 'Integrity finding was not found.');
-  const repair = repairFor({
-    check_id: finding.check_id,
-    code: finding.issue_type,
-    entity_id: finding.entity_id,
-  });
-  if (!repair)
-    throw new IntegrityDomainError(
-      'VALIDATION_FAILED',
-      'This finding is diagnosis-only and has no allow-listed repair.',
-    );
-  const preview = {
-    ...repair,
-    findingId: finding.id,
-    findingVersion: Number(finding.version),
-    preconditions: [
-      'Finding is still open and unchanged.',
-      'The authoritative source query still reports this discrepancy.',
-    ],
-    verification: 'The owning Integrity check runs again after the rebuild.',
-  };
-  return preview;
+): Promise<IntegrityRepairPreviewDto> {
+  return repairFor(await getRepairFinding(db, input));
 }
 
 export async function executeIntegrityRepair(
@@ -1376,99 +1380,144 @@ export async function executeIntegrityRepair(
     actorId: string;
     findingId: string;
     findingVersion: number;
-    repairKey: 'ANALYTICS' | 'REVIEW_RATINGS';
+    repairKey: IntegrityRepairKeyDto;
     idempotencyKey: string;
   },
-) {
-  const preview = await previewIntegrityRepair(db, input);
-  if (preview.key !== input.repairKey)
-    throw new IntegrityDomainError('VALIDATION_FAILED', 'Repair key does not match the finding.');
+): Promise<IntegrityRepairReceiptDto> {
   const requestFingerprint = createHash('sha256')
     .update(`${input.findingId}|${input.findingVersion}|${input.repairKey}`)
     .digest('hex');
-  const existing = await sql<{
-    id: string;
-    status: string;
-    request_fingerprint: string;
-  }>`select id::text,status,request_fingerprint from platform.integrity_repair_runs where organization_id=${input.organizationId} and idempotency_key=${input.idempotencyKey}`.execute(
-    db,
-  );
-  if (existing.rows[0]) {
-    if (existing.rows[0].request_fingerprint !== requestFingerprint)
-      throw new IntegrityDomainError(
-        'VALIDATION_FAILED',
-        'Idempotency key was reused with a different repair request.',
-      );
-    return existing.rows[0];
-  }
-  const claimed = await db.transaction().execute(async (tx) => {
-    const finding = await sql<{
-      entity_id: string | null;
-    }>`update platform.integrity_issues set status='REPAIRING',version=version+1 where organization_id=${input.organizationId} and id=${input.findingId}::uuid and version=${input.findingVersion} and status in ('OPEN','INVESTIGATING','REPAIR_PENDING') returning entity_id::text`.execute(
+  const claim = await db.transaction().execute(async (tx) => {
+    // Serialize retries of the same command even if the first request is still claiming the finding.
+    await sql`select pg_advisory_xact_lock(hashtextextended(${`${input.organizationId}:integrity-repair:${input.idempotencyKey}`},0))`.execute(
       tx,
     );
-    if (!finding.rows[0])
+    const existing = await sql<IntegrityRepairReceiptDto & { request_fingerprint: string }>`
+      select id::text,status,request_fingerprint,verification_run_id::text as "verificationRunId",
+        result->>'verificationOutcome' as "verificationOutcome"
+      from platform.integrity_repair_runs where organization_id=${input.organizationId} and idempotency_key=${input.idempotencyKey}`.execute(
+      tx,
+    );
+    const prior = existing.rows[0];
+    if (prior) {
+      if (prior.request_fingerprint !== requestFingerprint)
+        throw new IntegrityDomainError(
+          'VALIDATION_FAILED',
+          'Idempotency key was reused with a different repair request.',
+        );
+      return {
+        receipt: {
+          id: prior.id,
+          status: prior.status,
+          verificationRunId: prior.verificationRunId,
+          verificationOutcome: prior.verificationOutcome,
+        },
+      };
+    }
+
+    const finding = await getRepairFinding(tx, input);
+    const preview = repairFor(finding);
+    if (preview.key !== input.repairKey)
+      throw new IntegrityDomainError('VALIDATION_FAILED', 'Repair key does not match the finding.');
+    const claimed =
+      await sql`update platform.integrity_issues set status='REPAIRING',version=version+1
+      where organization_id=${input.organizationId} and id=${input.findingId}::uuid
+        and version=${input.findingVersion} and status in ('OPEN','INVESTIGATING','REPAIR_PENDING')
+      returning id`.execute(tx);
+    if (!claimed.rows.length)
       throw new IntegrityDomainError(
         'STALE_VERSION',
-        'Finding changed or is no longer repairable; reload before retrying.',
+        'Finding changed. Reload the repair preview before continuing.',
       );
-    const run = await sql<{
-      id: string;
-    }>`insert into platform.integrity_repair_runs(organization_id,finding_id,repair_key,idempotency_key,request_fingerprint,requested_by,status,preview,started_at) values(${input.organizationId},${input.findingId}::uuid,${input.repairKey},${input.idempotencyKey},${requestFingerprint},${input.actorId}::uuid,'RUNNING',${JSON.stringify(preview)}::jsonb,now()) returning id::text`.execute(
+
+    const run = await sql<{ id: string }>`insert into platform.integrity_repair_runs
+      (organization_id,finding_id,repair_key,idempotency_key,request_fingerprint,requested_by,status,preview,started_at)
+      values (${input.organizationId},${input.findingId}::uuid,${input.repairKey},${input.idempotencyKey},${requestFingerprint},${input.actorId}::uuid,'RUNNING',${JSON.stringify(preview)}::jsonb,now())
+      returning id::text`.execute(tx);
+    const repairRunId = run.rows[0]!.id;
+    await sql`insert into platform.integrity_finding_events (organization_id,finding_id,event_type,actor_id,from_status,to_status,metadata)
+      values (${input.organizationId},${input.findingId}::uuid,'REPAIR_STARTED',${input.actorId}::uuid,${finding.status},'REPAIRING',${JSON.stringify({ repairRunId, repairKey: input.repairKey })}::jsonb)`.execute(
       tx,
     );
-    await sql`insert into platform.integrity_finding_events(organization_id,finding_id,event_type,actor_id,from_status,to_status,metadata) values(${input.organizationId},${input.findingId}::uuid,'REPAIR_STARTED',${input.actorId}::uuid,'OPEN','REPAIRING',${JSON.stringify({ repairKey: input.repairKey, repairRunId: run.rows[0]!.id })}::jsonb)`.execute(
-      tx,
-    );
-    return { repairRunId: run.rows[0]!.id, entityId: finding.rows[0].entity_id };
+    return { repairRunId, finding };
   });
+  if (claim.receipt) return claim.receipt;
+
+  let verificationRunId: string | null = null;
+  let verificationOutcome: IntegrityRepairOutcomeDto | null = null;
+  let verificationStatus: string | null = null;
+  let status: 'SUCCEEDED' | 'VERIFICATION_FAILED' | 'FAILED' = 'FAILED';
   try {
-    if (input.repairKey === 'ANALYTICS')
+    if (input.repairKey === 'ANALYTICS') {
       await rebuildAnalyticsProjections(db, input.organizationId);
-    else if (claimed.entityId)
-      await rebuildRatingSummary(db, input.organizationId, claimed.entityId);
-    else
-      throw new IntegrityDomainError('STALE_VERSION', 'The Product target is no longer available.');
-    const checkId = input.repairKey === 'ANALYTICS' ? 'analytics.projection' : 'reviews.projection';
+    } else {
+      await rebuildRatingSummary(db, input.organizationId, claim.finding.entity_id!);
+    }
+
+    status = 'VERIFICATION_FAILED';
+    verificationOutcome = 'CHECK_INCOMPLETE';
     const verification = await requestIntegrityRun(db, {
       organizationId: input.organizationId,
       actorId: input.actorId,
       triggerType: 'VERIFICATION',
-      checkIds: [checkId],
-      executionKey: `verification:${claimed.repairRunId}`,
+      checkIds: [claim.finding.check_id],
+      executionKey: `verification:${claim.repairRunId}`,
     });
-    const result = await executeIntegrityRun(db, verification.id, `repair:${claimed.repairRunId}`);
-    const stillOpen =
-      await sql`select 1 from platform.integrity_issues where organization_id=${input.organizationId} and id=${input.findingId}::uuid and last_seen_run_id=${verification.id}::uuid`.execute(
-        db,
-      );
-    const status = stillOpen.rows[0] ? 'VERIFICATION_FAILED' : 'SUCCEEDED';
-    await sql`update platform.integrity_repair_runs set status=${status},verification_run_id=${verification.id}::uuid,result=${JSON.stringify({ verificationStatus: result?.status ?? 'FAILED' })}::jsonb,completed_at=now() where id=${claimed.repairRunId}::uuid`.execute(
+    verificationRunId = verification.id;
+    await executeIntegrityRun(db, verification.id, `repair:${claim.repairRunId}`);
+    const result = await sql<{ status: string; finding_detected: boolean }>`
+      select run.status, exists (
+        select 1 from platform.integrity_finding_events event
+        where event.organization_id=run.organization_id and event.finding_id=${input.findingId}::uuid
+          and event.run_id=run.id and event.event_type in ('DETECTED','RECURRED','REOPENED')
+      ) as finding_detected
+      from platform.integrity_runs run where run.organization_id=${input.organizationId} and run.id=${verification.id}::uuid`.execute(
       db,
     );
-    await sql`update platform.integrity_issues set status=${stillOpen.rows[0] ? 'OPEN' : 'RESOLVED'},resolved_at=${stillOpen.rows[0] ? null : new Date()},resolved_by=${stillOpen.rows[0] ? null : input.actorId}::uuid,version=version+1 where id=${input.findingId}::uuid`.execute(
-      db,
+    verificationStatus = result.rows[0]?.status ?? null;
+    if (verificationStatus === 'SUCCEEDED') {
+      verificationOutcome = result.rows[0]?.finding_detected ? 'STILL_DETECTED' : 'CLEARED';
+      if (verificationOutcome === 'CLEARED') status = 'SUCCEEDED';
+    }
+  } catch {
+    // Record a durable failed rebuild or incomplete verification without exposing provider or SQL errors.
+  }
+
+  const verified = status === 'SUCCEEDED';
+  const finalFindingStatus = verified ? 'RESOLVED' : claim.finding.status;
+  const receipt = { id: claim.repairRunId, status, verificationRunId, verificationOutcome };
+  await db.transaction().execute(async (tx) => {
+    const details = { verificationStatus, verificationOutcome };
+    await sql`update platform.integrity_repair_runs set status=${status},verification_run_id=${verificationRunId}::uuid,
+      result=${JSON.stringify(details)}::jsonb,completed_at=now()
+      where organization_id=${input.organizationId} and id=${claim.repairRunId}::uuid`.execute(tx);
+    await sql`update platform.integrity_issues set status=${finalFindingStatus},resolved_at=${verified ? new Date() : null},
+      resolved_by=${verified ? input.actorId : null}::uuid,version=version+1
+      where organization_id=${input.organizationId} and id=${input.findingId}::uuid and status='REPAIRING'`.execute(
+      tx,
     );
-    await appendAuditEvent(db, {
+    const metadata = {
+      repairRunId: claim.repairRunId,
+      repairKey: input.repairKey,
+      status,
+      verificationRunId,
+      verificationOutcome,
+    };
+    await sql`insert into platform.integrity_finding_events
+      (organization_id,finding_id,run_id,event_type,actor_id,from_status,to_status,metadata)
+      values (${input.organizationId},${input.findingId}::uuid,${verificationRunId}::uuid,${verified ? 'REPAIR_SUCCEEDED' : 'REPAIR_FAILED'},
+        ${input.actorId}::uuid,'REPAIRING',${finalFindingStatus},${JSON.stringify(metadata)}::jsonb)`.execute(
+      tx,
+    );
+    await appendAuditEvent(tx, {
       organizationId: input.organizationId,
       actorType: 'USER',
       actorId: input.actorId,
       action: 'integrity.repair.completed',
       targetType: 'platform.integrity_issue',
       targetId: input.findingId,
-      metadata: { repairRunId: claimed.repairRunId, repairKey: input.repairKey, status },
+      metadata,
     });
-    return { id: claimed.repairRunId, status, verificationRunId: verification.id };
-  } catch (error) {
-    await sql`update platform.integrity_repair_runs set status='FAILED',result=${JSON.stringify({ errorCode: 'DOMAIN_COMMAND_REJECTED' })}::jsonb,completed_at=now() where id=${claimed.repairRunId}::uuid`.execute(
-      db,
-    );
-    await sql`update platform.integrity_issues set status='OPEN',version=version+1 where id=${input.findingId}::uuid`.execute(
-      db,
-    );
-    await sql`insert into platform.integrity_finding_events(organization_id,finding_id,event_type,actor_id,metadata) values(${input.organizationId},${input.findingId}::uuid,'REPAIR_FAILED',${input.actorId}::uuid,${JSON.stringify({ repairRunId: claimed.repairRunId, errorCode: 'DOMAIN_COMMAND_REJECTED' })}::jsonb)`.execute(
-      db,
-    );
-    throw error;
-  }
+  });
+  return receipt;
 }

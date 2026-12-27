@@ -43,6 +43,7 @@ import { isTransactionalSmsTemplateKey, renderTransactionalSms } from './sms-tem
 import { buildOrderTrackingUrl } from './order-tracking-url.js';
 import {
   customerDefinitionFor,
+  notificationEventCatalog,
   notificationDefinitionsFor,
   type NotificationCategory,
   type NotificationPriority,
@@ -2575,8 +2576,25 @@ export async function verifyNotificationIntegrationIntegrity(
   db: Kysely<DatabaseSchema>,
   organizationId: string,
 ) {
+  const staffDefinitions = notificationEventCatalog.filter(
+    (definition) => definition.audience === 'STAFF',
+  );
   const issues = await sql<{ code: string; entity_id: string | null }>`
-    select 'NOTIFICATION_TEMPLATE_REVISION_MISSING' code,n.id entity_id from notifications.notifications n where n.organization_id=${organizationId} and n.status<>'SUPPRESSED' and n.template_revision_id is null and n.template_key is null
+    select 'NOTIFICATION_TEMPLATE_REVISION_MISSING' code,n.id entity_id
+    from notifications.notifications n
+    where n.organization_id=${organizationId} and n.status<>'SUPPRESSED'
+      and n.template_revision_id is null and n.template_key is null
+      -- Staff inbox copy comes directly from its catalog event, without a stored template.
+      and not (
+        n.channel='IN_APP' and n.recipient_type='MEMBERSHIP' and btrim(n.rendered_body)<>''
+        and exists (
+          select 1 from platform.outbox_events event
+          join unnest(${staffDefinitions.map((definition) => definition.eventType)}::text[],
+            ${staffDefinitions.map((definition) => definition.notificationType)}::text[]) as staff(event_type,notification_type)
+            on staff.event_type=event.event_type and staff.notification_type=n.notification_type
+          where event.event_id=n.source_event_id and event.organization_id=n.organization_id
+        )
+      )
     union all select 'DUPLICATE_SUCCESSFUL_NOTIFICATION_DELIVERY',n.id from notifications.notifications n join notifications.delivery_attempts a on a.notification_id=n.id and a.status='SENT' where n.organization_id=${organizationId} group by n.id having count(*)>1
     union all select 'REQUIRED_NOTIFICATION_SUPPRESSED',n.id from notifications.notifications n join notifications.notification_policies p on p.notification_type=n.notification_type and p.delivery_requirement='REQUIRED_OPERATIONAL' where n.organization_id=${organizationId} and n.status='SUPPRESSED'
     union all select 'DUPLICATE_CANONICAL_WEBHOOK_EVENT',min(w.id::text)::uuid from integrations.webhook_events w where w.organization_id=${organizationId} and w.source_outbox_event_id is not null group by w.source_outbox_event_id,w.event_type,w.event_version having count(*)>1

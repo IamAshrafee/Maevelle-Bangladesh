@@ -63,7 +63,9 @@ Collections are server-paginated. Mutations validate at the HTTP boundary, use s
 
 The existing PostgreSQL-backed Worker queues frequent lightweight scans and nightly moderate/heavy scans. Active equivalent scopes are deduplicated. Runs use `SKIP LOCKED`, a renewable lease, and bounded concurrency. Expired run leases become `INTERRUPTED`; findings from failed checks are not auto-resolved.
 
-Scheduled buckets are deterministic, so multiple Workers cannot create duplicate hourly/nightly scans. Manual and targeted scans are separately concurrency-protected.
+Nightly scans are due at midnight in Asia/Dhaka. At startup and on regular ticks, the Worker uses the database clock to queue the latest due nightly bucket and the current hourly bucket for each active organization. Older missed windows are skipped. A queued, completed, failed, or canceled run still owns its scheduled bucket. Operators can request a manual rescan. The Worker reports only rows added by that tick.
+
+Migration `3264_integrity_schedule_buckets` enforces one canonical scheduled run per organization and bucket. It keeps prior duplicates and their evidence, preferring an active run as canonical when one exists. Apply the migration before deploying the catch-up Worker. The preceding Worker can use the expanded schema with its original scheduling policy, so leave the migration applied during an image rollback. Manual and targeted scans retain their existing concurrency control.
 
 ## Finding semantics
 

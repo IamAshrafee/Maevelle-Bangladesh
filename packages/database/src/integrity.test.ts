@@ -4,11 +4,14 @@ import { sql } from 'kysely';
 import { createDatabase } from './index.js';
 import { createOrganization } from './platform.js';
 import {
+  executeIntegrityRepair,
   executeIntegrityRun,
   getIntegrityFinding,
   getIntegrityOverview,
   getIntegrityRun,
   listIntegrityFindings,
+  processIntegrityRuns,
+  previewIntegrityRepair,
   requestIntegrityRun,
 } from './integrity.js';
 
@@ -29,7 +32,284 @@ async function organization(label: string) {
   });
 }
 
+async function rejectSuccessfulCheck<T>(organizationId: string, run: () => Promise<T>) {
+  await sql`alter table platform.integrity_run_checks add constraint test_integrity_outcome_failure
+    check (organization_id<>${sql.lit(organizationId)}::uuid or status<>'SUCCEEDED')`.execute(
+    database.db,
+  );
+  try {
+    return await run();
+  } finally {
+    await sql`alter table platform.integrity_run_checks drop constraint test_integrity_outcome_failure`.execute(
+      database.db,
+    );
+  }
+}
+
+async function detectFinding(organizationId: string, checkId: string, code: string) {
+  const run = await requestIntegrityRun(database.db, {
+    organizationId,
+    triggerType: 'TARGETED',
+    checkIds: [checkId],
+  });
+  expect(await executeIntegrityRun(database.db, run.id)).toMatchObject({ status: 'SUCCEEDED' });
+  const findings = await listIntegrityFindings(database.db, {
+    organizationId,
+    checkId,
+    query: code,
+    page: 1,
+    pageSize: 10,
+  });
+  expect(findings.items).toHaveLength(1);
+  const id = (findings.items[0] as { id: string }).id;
+  return getIntegrityFinding(database.db, organizationId, id);
+}
+
 describe('durable System Integrity orchestration', () => {
+  it.each([false, true])(
+    'prevents an expired worker from publishing (recovery ran before it resumed: %s)',
+    async (recoverBeforeResume) => {
+      const tenant = await organization('lease-expiry');
+      await sql`insert into platform.jobs
+        (organization_id,queue_name,job_type,payload_version,payload,status,initiator_type,authorization_mode)
+        values(${tenant.id},'default','test.integrity.lease',1,'{}'::jsonb,'DEAD_LETTER','SYSTEM','SYSTEM')`.execute(
+        database.db,
+      );
+      const run = await requestIntegrityRun(database.db, {
+        organizationId: tenant.id,
+        triggerType: 'TARGETED',
+        checkIds: ['payments.core', 'platform.recovery'],
+      });
+
+      let oldWorker: ReturnType<typeof executeIntegrityRun> | undefined;
+      try {
+        await database.db.transaction().execute(async (blocker) => {
+          await sql`lock table platform.jobs in access exclusive mode`.execute(blocker);
+          oldWorker = executeIntegrityRun(database.db, run.id, 'old-worker');
+          await expect
+            .poll(() => getIntegrityRun(database.db, tenant.id, run.id))
+            .toMatchObject({
+              status: 'RUNNING',
+              checks_completed: 1,
+              checks: [
+                { check_id: 'payments.core', status: 'SUCCEEDED' },
+                { check_id: 'platform.recovery', status: 'RUNNING' },
+              ],
+            });
+          await sql`update platform.integrity_runs set lease_expires_at=clock_timestamp()-interval '1 second'
+            where id=${run.id}::uuid`.execute(database.db);
+          if (recoverBeforeResume) await processIntegrityRuns(database.db, 'replacement-worker');
+        });
+      } finally {
+        expect(await oldWorker).toBeUndefined();
+      }
+      await processIntegrityRuns(database.db, 'replacement-worker');
+      expect(await getIntegrityRun(database.db, tenant.id, run.id)).toMatchObject({
+        status: 'INTERRUPTED',
+        checks_completed: 1,
+        checks_failed: 0,
+        findings_detected: 0,
+        checks: [
+          { check_id: 'payments.core', status: 'SUCCEEDED' },
+          { check_id: 'platform.recovery', status: 'SKIPPED', error_code: 'RUN_LEASE_EXPIRED' },
+        ],
+      });
+      expect(
+        await listIntegrityFindings(database.db, {
+          organizationId: tenant.id,
+          page: 1,
+          pageSize: 25,
+        }),
+      ).toMatchObject({ items: [] });
+    },
+  );
+
+  it('rolls back findings, timeline events and outbox alerts if the check outcome fails to persist', async () => {
+    const tenant = await organization('atomic-result');
+    await sql`with integration as (
+      insert into integrations.integrations(organization_id,provider_code,integration_type,name)
+      values(${tenant.id},'TEST','COURIER','Test integration') returning id
+    ), account as (
+      insert into integrations.integration_accounts(organization_id,integration_id,name)
+      select ${tenant.id}::uuid,id,'Test account' from integration returning id
+    ) insert into integrations.integration_operations
+      (organization_id,integration_account_id,operation_type,operation_key,local_entity_type,local_entity_id,request_fingerprint,status)
+      select ${tenant.id}::uuid,id,'TEST','integrity-audit','test.order',${crypto.randomUUID()}::uuid,'test','UNKNOWN_OUTCOME' from account`.execute(
+      database.db,
+    );
+
+    const scan = () =>
+      requestIntegrityRun(database.db, {
+        organizationId: tenant.id,
+        triggerType: 'TARGETED',
+        checkIds: ['platform.recovery'],
+      });
+    const failed = await scan();
+    await rejectSuccessfulCheck(tenant.id, () => executeIntegrityRun(database.db, failed.id));
+
+    expect(await getIntegrityRun(database.db, tenant.id, failed.id)).toMatchObject({
+      status: 'FAILED',
+      checks_completed: 0,
+      checks_failed: 1,
+      findings_detected: 0,
+      checks: [{ status: 'FAILED', error_code: 'CHECK_EXECUTION_FAILED' }],
+    });
+    const records = () =>
+      sql`select
+      (select count(*)::int from platform.integrity_issues where organization_id=${tenant.id}) as findings,
+      (select count(*)::int from platform.integrity_finding_events where organization_id=${tenant.id}) as events,
+      (select count(*)::int from platform.outbox_events where organization_id=${tenant.id}
+        and event_type='integrity.critical_finding.detected') as alerts`.execute(database.db);
+    expect((await records()).rows).toEqual([{ findings: 0, events: 0, alerts: 0 }]);
+
+    const retry = await scan();
+    expect(await executeIntegrityRun(database.db, retry.id)).toMatchObject({
+      status: 'SUCCEEDED',
+      checksCompleted: 1,
+      findingsDetected: 1,
+    });
+    expect((await records()).rows).toEqual([{ findings: 1, events: 1, alerts: 1 }]);
+  });
+
+  it('keeps an Analytics finding open when repair verification cannot commit', async () => {
+    const tenant = await organization('repair-verification');
+    const finding = await sql<{ id: string }>`insert into platform.integrity_issues
+      (organization_id,check_id,check_version,fingerprint,domain,category,issue_type,severity,confidence,status,summary)
+      values(${tenant.id},'analytics.projection',1,'test-analytics-drift','Analytics','PROJECTION','TEST_DRIFT','WARNING','HIGH','OPEN','Test Analytics drift')
+      returning id::text`.execute(database.db);
+    const findingId = finding.rows[0]!.id;
+    const repair = await rejectSuccessfulCheck(tenant.id, () =>
+      executeIntegrityRepair(database.db, {
+        organizationId: tenant.id,
+        actorId: crypto.randomUUID(),
+        findingId,
+        findingVersion: 1,
+        repairKey: 'ANALYTICS',
+        idempotencyKey: 'test-verification-failure',
+      }),
+    );
+    expect(repair).toMatchObject({
+      status: 'VERIFICATION_FAILED',
+      verificationOutcome: 'CHECK_INCOMPLETE',
+      verificationRunId: expect.any(String),
+    });
+    expect(await getIntegrityFinding(database.db, tenant.id, findingId)).toMatchObject({
+      status: 'OPEN',
+    });
+  });
+
+  it('previews an Analytics rebuild, repairs an actual missing Order fact, and replays the same receipt', async () => {
+    const tenant = await organization('analytics-rebuild');
+    const order = await sql<{ id: string }>`insert into orders.orders
+      (organization_id,order_number,currency_code,payment_method,subtotal_amount,discount_amount,total_amount)
+      values (${tenant.id},'INTEGRITY-TEST-ORDER','BDT','COD',100,0,100) returning id::text`.execute(
+      database.db,
+    );
+    const finding = await detectFinding(tenant.id, 'analytics.projection', 'MISSING_ORDER_FACT');
+    const input = {
+      organizationId: tenant.id,
+      findingId: finding.id,
+      actorId: crypto.randomUUID(),
+    };
+    const preview = await previewIntegrityRepair(database.db, input);
+    expect(preview).toMatchObject({ key: 'ANALYTICS', target: { scope: 'ORGANIZATION' } });
+    const facts = () =>
+      sql`select source_order_id::text from analytics.order_facts where organization_id=${tenant.id}`.execute(
+        database.db,
+      );
+    expect((await facts()).rows).toEqual([]);
+    const request = {
+      ...input,
+      findingVersion: preview.findingVersion,
+      repairKey: preview.key,
+      idempotencyKey: 'analytics-confirmed-preview',
+    };
+    const receipt = await executeIntegrityRepair(database.db, request);
+    expect(receipt).toMatchObject({
+      status: 'SUCCEEDED',
+      verificationOutcome: 'CLEARED',
+      verificationRunId: expect.any(String),
+    });
+    expect(await executeIntegrityRepair(database.db, request)).toEqual(receipt);
+    expect((await facts()).rows).toEqual([{ source_order_id: order.rows[0]!.id }]);
+    expect(await getIntegrityFinding(database.db, tenant.id, finding.id)).toMatchObject({
+      status: 'RESOLVED',
+      events: expect.arrayContaining([expect.objectContaining({ event_type: 'REPAIR_SUCCEEDED' })]),
+      repairs: [{ id: receipt.id, verification_run_id: receipt.verificationRunId }],
+    });
+  });
+
+  it('previews and verifies a product rating rebuild when the count matches and the score differs', async () => {
+    const tenant = await organization('ratings-rebuild');
+    const product = await sql<{ id: string }>`with product_type as (
+      insert into catalog.product_types(organization_id,code,name) values(${tenant.id},'test-type','Test type') returning id
+    ) insert into catalog.products(organization_id,product_type_id,handle,title)
+      select ${tenant.id}::uuid,id,'test-ratings','Test ratings' from product_type returning id::text`.execute(
+      database.db,
+    );
+    const productId = product.rows[0]!.id;
+    const review = await sql<{ id: string }>`with customer as (
+      insert into customers.customers(organization_id,customer_number,display_name) values(${tenant.id},'TEST-RATINGS','Test customer') returning id
+    ) insert into reviews.reviews(organization_id,product_id,customer_id,visibility_status)
+      select ${tenant.id}::uuid,${productId}::uuid,id,'VISIBLE' from customer returning id::text`.execute(
+      database.db,
+    );
+    const reviewId = review.rows[0]!.id;
+    await sql`with approved as (
+      insert into reviews.review_revisions(organization_id,review_id,revision_number,rating,public_display_name,moderation_status)
+      values(${tenant.id},${reviewId},1,5,'Test customer','APPROVED') returning id
+    ) update reviews.reviews set published_revision_id=approved.id from approved where reviews.id=${reviewId}`.execute(
+      database.db,
+    );
+    await sql`insert into reviews.product_rating_summary(organization_id,product_id,rating_count,rating_sum,rating_2_count)
+      values(${tenant.id},${productId},1,2,1)`.execute(database.db);
+
+    const finding = await detectFinding(tenant.id, 'reviews.projection', 'RATING_SUMMARY_DRIFT');
+    expect(finding).toMatchObject({
+      entity_id: productId,
+      repairability: 'REBUILDABLE_PROJECTION',
+      details: {
+        expected: 'Rating count 1 · Total stars 5',
+        observed: 'Rating count 1 · Total stars 2',
+      },
+    });
+    const input = {
+      organizationId: tenant.id,
+      findingId: finding.id,
+      actorId: crypto.randomUUID(),
+    };
+    const preview = await previewIntegrityRepair(database.db, input);
+    expect(preview).toMatchObject({
+      key: 'REVIEW_RATINGS',
+      target: { scope: 'PRODUCT', entityId: productId },
+    });
+    const request = {
+      ...input,
+      findingVersion: preview.findingVersion,
+      repairKey: preview.key,
+      idempotencyKey: 'ratings-confirmed-preview',
+    };
+    await expect(
+      executeIntegrityRepair(database.db, {
+        ...request,
+        findingVersion: preview.findingVersion + 1,
+      }),
+    ).rejects.toMatchObject({ code: 'STALE_VERSION' });
+    expect(await executeIntegrityRepair(database.db, request)).toMatchObject({
+      status: 'SUCCEEDED',
+      verificationOutcome: 'CLEARED',
+    });
+    expect(
+      (
+        await sql`select rating_count,rating_sum from reviews.product_rating_summary
+      where organization_id=${tenant.id} and product_id=${productId}`.execute(database.db)
+      ).rows,
+    ).toEqual([{ rating_count: 1, rating_sum: 5 }]);
+    expect(await getIntegrityFinding(database.db, tenant.id, finding.id)).toMatchObject({
+      status: 'RESOLVED',
+    });
+  });
+
   it('executes every registered check against a clean Organization without failed coverage', async () => {
     const tenant = await organization('catalog');
     const run = await requestIntegrityRun(database.db, {
@@ -191,5 +471,84 @@ describe('durable System Integrity orchestration', () => {
       repairableOnly: true,
     });
     expect(repairableList.items.length).toBe(0);
+  });
+
+  it('reports stale, never-run and outdated checks independently of critical findings and scan activity', async () => {
+    const tenant = await organization('dashboard-coverage');
+    const run = await requestIntegrityRun(database.db, {
+      organizationId: tenant.id,
+      triggerType: 'TARGETED',
+      checkIds: ['payments.core', 'finance.core'],
+    });
+    await executeIntegrityRun(database.db, run.id);
+    const current = await getIntegrityOverview(database.db, tenant.id);
+    expect(current.overallStatus).toBe('CHECKS_INCOMPLETE');
+    expect(current.checkCoverage).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ checkId: 'payments.core', status: 'CURRENT' }),
+        expect.objectContaining({
+          checkId: 'inventory.core',
+          status: 'NOT_RUN',
+          lastSuccessfulAt: null,
+        }),
+      ]),
+    );
+
+    await sql`update platform.integrity_run_checks set completed_at=now()-interval '3 hours'
+      where run_id=${run.id}::uuid and check_id='payments.core'`.execute(database.db);
+    await sql`update platform.integrity_run_checks set check_version=check_version-1
+      where run_id=${run.id}::uuid and check_id='finance.core'`.execute(database.db);
+    await sql`insert into platform.integrity_issues
+      (organization_id,check_id,check_version,fingerprint,domain,category,issue_type,severity,confidence,status,summary)
+      values(${tenant.id},'finance.core',1,'test-critical','Finance','FINANCIAL','TEST_CRITICAL','CRITICAL','HIGH','INVESTIGATING','Critical finding under investigation')`.execute(
+      database.db,
+    );
+    const queued = await requestIntegrityRun(database.db, {
+      organizationId: tenant.id,
+      triggerType: 'TARGETED',
+      checkIds: ['payments.core', 'inventory.core'],
+    });
+
+    const overview = await getIntegrityOverview(database.db, tenant.id);
+    expect(overview).toMatchObject({
+      overallStatus: 'CRITICAL_ISSUES_DETECTED',
+      findingsCounts: { critical: 1 },
+      activeRun: { id: queued.id, status: 'QUEUED' },
+      queueHealth: { queuedRuns: 1, runningRuns: 0 },
+      checkCoverage: expect.arrayContaining([
+        expect.objectContaining({
+          checkId: 'payments.core',
+          status: 'STALE',
+          lastSuccessfulAt: expect.any(String),
+        }),
+        expect.objectContaining({
+          checkId: 'finance.core',
+          status: 'OUTDATED',
+          lastSuccessfulAt: expect.any(String),
+        }),
+        expect.objectContaining({ checkId: 'inventory.core', status: 'NOT_RUN' }),
+      ]),
+    });
+    expect(
+      await listIntegrityFindings(database.db, {
+        organizationId: tenant.id,
+        status: 'ACTIVE',
+        page: 1,
+        pageSize: 25,
+      }),
+    ).toMatchObject({
+      items: [{ severity: 'CRITICAL', status: 'INVESTIGATING' }],
+      pagination: { totalItems: 1 },
+    });
+
+    await executeIntegrityRun(database.db, queued.id);
+    expect(await getIntegrityOverview(database.db, tenant.id)).toMatchObject({
+      overallStatus: 'CRITICAL_ISSUES_DETECTED',
+      queueHealth: { queuedRuns: 0, runningRuns: 0 },
+      checkCoverage: expect.arrayContaining([
+        expect.objectContaining({ checkId: 'payments.core', status: 'CURRENT' }),
+        expect.objectContaining({ checkId: 'inventory.core', status: 'CURRENT' }),
+      ]),
+    });
   });
 });

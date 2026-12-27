@@ -6,6 +6,7 @@ import type { DatabaseClient } from '@maevelle/database';
 import { createDatabase, sql } from '@maevelle/database';
 import { runMigrations } from '@maevelle/database/migrate';
 import { createOrganization } from '@maevelle/database/platform';
+import { isolatedCartDatabase } from '@maevelle/database/testing/cart';
 
 import { createWorker } from './worker.js';
 
@@ -68,6 +69,59 @@ describe('worker lifecycle', () => {
 });
 
 const testUrl = process.env.TEST_DATABASE_URL;
+it.skipIf(!testUrl)(
+  'queues the latest nightly scan once when two Workers start after downtime',
+  async () => {
+    const isolated = await isolatedCartDatabase();
+    const db = isolated.database.db;
+    const workers = Array.from({ length: 2 }, () =>
+      createWorker({
+        database: createDatabase({ connectionString: isolated.url, maxConnections: 8 }),
+        heartbeatIntervalMs: 60_000,
+      }),
+    );
+    try {
+      await runMigrations(db);
+      const organization = await createOrganization(db, {
+        code: 'integrity-restart',
+        displayName: 'Integrity restart',
+        timezone: 'Asia/Dhaka',
+        defaultLocale: 'en',
+        defaultCurrency: 'BDT',
+      });
+      const bucket = () =>
+        sql<{ key: string }>`select 'nightly:' || to_char(
+      (statement_timestamp() at time zone 'UTC') - interval '18 hours', 'YYYY-MM-DD') as key`.execute(
+          db,
+        );
+      const before = (await bucket()).rows[0]!.key;
+      await sql`insert into platform.integrity_runs (organization_id,trigger_type,scope_type,execution_key,status,created_at)
+      values (${organization.id},'SCHEDULED','ORGANIZATION','nightly:' || to_char(
+        (statement_timestamp() at time zone 'UTC') - interval '7 days 18 hours','YYYY-MM-DD'),
+        'SUCCEEDED',now()-interval '7 days')`.execute(db);
+
+      await Promise.all(workers.map((worker) => worker.start()));
+
+      const after = (await bucket()).rows[0]!.key;
+      const queued = await sql<{ execution_key: string; count: number }>`
+      select execution_key,count(*)::int as count from platform.integrity_runs
+      where organization_id=${organization.id} and trigger_type='SCHEDULED'
+        and execution_key like 'nightly:%' and created_at>=now()-interval '1 day'
+      group by execution_key`.execute(db);
+      expect(queued.rows.length).toBeGreaterThan(0);
+      for (const row of queued.rows) {
+        expect([before, after]).toContain(row.execution_key);
+        expect(row.count).toBe(1);
+      }
+      if (before === after) expect(queued.rows).toEqual([{ execution_key: before, count: 1 }]);
+    } finally {
+      await Promise.all(workers.map((worker) => worker.close()));
+      await isolated.close();
+    }
+  },
+  30_000,
+);
+
 describe('wishlist retention worker integration', () => {
   it.skipIf(!testUrl)(
     'purges an expired share during the startup tick in an isolated database',

@@ -16,8 +16,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import {
+  canPreviewIntegrityRepair,
   resolveEntityLink,
-  type IntegrityFindingDetailDto,
   type IntegrityFindingListItemDto,
 } from '@/lib/integrity/types';
 
@@ -25,8 +25,7 @@ interface RecoveryTabProps {
   repairableFindings: readonly IntegrityFindingListItemDto[];
   loading: boolean;
   onRefresh: () => void;
-  onStartRepair: (finding: IntegrityFindingDetailDto) => void;
-  onStartRepairFromListItem?: (finding: IntegrityFindingListItemDto) => void;
+  onStartRepair: (finding: IntegrityFindingListItemDto) => void;
   onOpenFinding: (finding: IntegrityFindingListItemDto) => void;
   canRepair?: boolean;
 }
@@ -35,7 +34,7 @@ export function RecoveryTab({
   repairableFindings,
   loading,
   onRefresh,
-  onStartRepairFromListItem,
+  onStartRepair,
   onOpenFinding,
   canRepair = false,
 }: RecoveryTabProps) {
@@ -76,8 +75,8 @@ export function RecoveryTab({
           </div>
         ) : repairableFindings.length === 0 ? (
           <EmptyState
-            title="No repairable projection drift detected"
-            description="All review rating summaries and analytics facts are in full agreement with underlying transactional records."
+            title="No open rebuildable findings"
+            description="Check coverage shows when these projections were last assessed."
             icon={CheckCircle2}
             className="p-8 border border-border bg-card"
           />
@@ -157,15 +156,15 @@ export function RecoveryTab({
                         </TableCell>
                         <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center justify-end gap-1.5">
-                            {canRepair && onStartRepairFromListItem && (
+                            {canRepair && canPreviewIntegrityRepair(finding) && (
                               <Button
                                 size="xs"
                                 variant="default"
                                 className="cursor-pointer"
-                                onClick={() => onStartRepairFromListItem(finding)}
+                                onClick={() => onStartRepair(finding)}
                               >
                                 <Wrench className="size-3 mr-1" />
-                                Rebuild & Verify
+                                Preview rebuild
                               </Button>
                             )}
                             <Button
@@ -246,15 +245,15 @@ export function RecoveryTab({
                       >
                         Investigate
                       </Button>
-                      {canRepair && onStartRepairFromListItem && (
+                      {canRepair && canPreviewIntegrityRepair(finding) && (
                         <Button
                           size="sm"
                           variant="default"
                           className="h-8 text-xs cursor-pointer"
-                          onClick={() => onStartRepairFromListItem(finding)}
+                          onClick={() => onStartRepair(finding)}
                         >
                           <Wrench className="size-3 mr-1" />
-                          Rebuild & Verify
+                          Preview rebuild
                         </Button>
                       )}
                     </div>

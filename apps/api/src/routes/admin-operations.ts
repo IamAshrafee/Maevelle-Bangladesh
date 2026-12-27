@@ -7,6 +7,7 @@ import * as integrity from '@maevelle/database/integrity';
 import { findActiveAdminContext } from '@maevelle/database/platform';
 
 import type { createAuth } from '../auth/auth.js';
+import { presentIntegrityFinding } from './integrity-finding-evidence.js';
 
 type Auth = ReturnType<typeof createAuth>;
 function headers(source: Record<string, string | string[] | undefined>) {
@@ -162,7 +163,15 @@ export function registerAdminOperationsRoutes(
     const active = await context(database, auth, request.headers, 'admin.integrity.view');
     if (!active)
       return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Access denied.' } });
-    return { data: await integrity.getIntegrityOverview(database.db, active.organizationId) };
+    const overview = await integrity.getIntegrityOverview(database.db, active.organizationId);
+    return {
+      data: {
+        ...overview,
+        recentFindings: overview.recentFindings.map((finding) =>
+          presentIntegrityFinding(finding, active),
+        ),
+      },
+    };
   });
   app.get('/admin/integrity/checks', async (request, reply) => {
     const active = await context(database, auth, request.headers, 'admin.integrity.view');
@@ -205,7 +214,10 @@ export function registerAdminOperationsRoutes(
       ...(query.repairableOnly ? { repairableOnly: query.repairableOnly } : {}),
       ...(query.q ? { query: query.q } : {}),
     });
-    return { data: result.items, meta: { pagination: result.pagination } };
+    return {
+      data: result.items.map((finding) => presentIntegrityFinding(finding, active)),
+      meta: { pagination: result.pagination },
+    };
   });
   app.get(
     '/admin/integrity/findings/:findingId',
@@ -216,10 +228,13 @@ export function registerAdminOperationsRoutes(
         return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Access denied.' } });
       try {
         return {
-          data: await integrity.getIntegrityFinding(
-            database.db,
-            active.organizationId,
-            (request.params as { findingId: string }).findingId,
+          data: presentIntegrityFinding(
+            await integrity.getIntegrityFinding(
+              database.db,
+              active.organizationId,
+              (request.params as { findingId: string }).findingId,
+            ),
+            active,
           ),
         };
       } catch (error) {
@@ -327,7 +342,11 @@ export function registerAdminOperationsRoutes(
       if (!active)
         return reply.code(403).send({ error: { code: 'FORBIDDEN', message: 'Access denied.' } });
       try {
-        const body = request.body as { module?: string; checkIds?: string[]; executeInline?: boolean };
+        const body = request.body as {
+          module?: string;
+          checkIds?: string[];
+          executeInline?: boolean;
+        };
         const run = await integrity.requestIntegrityRun(database.db, {
           organizationId: active.organizationId,
           actorId: active.actorId,

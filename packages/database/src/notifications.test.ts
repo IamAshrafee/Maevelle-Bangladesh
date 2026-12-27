@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { sql } from 'kysely';
 import { createDatabase } from './index.js';
+import { executeIntegrityRun, listIntegrityFindings, requestIntegrityRun } from './integrity.js';
 import { createOrganization } from './platform.js';
 import * as notifications from './notifications.js';
 
@@ -926,6 +927,43 @@ describe('notifications and integrations', () => {
       database.db,
     );
     expect(intents.rows[0]?.count).toBe('2');
+
+    const missingTemplates = async () =>
+      (await notifications.verifyNotificationIntegrationIntegrity(database.db, data.organizationId))
+        .filter((finding) => finding.code === 'NOTIFICATION_TEMPLATE_REVISION_MISSING')
+        .map((finding) => finding.entity_id);
+    expect(await missingTemplates()).toEqual([]);
+
+    const missing = await sql<{ id: string }>`insert into notifications.notifications
+      (organization_id,notification_type,recipient_type,customer_id,membership_id,channel,rendered_body,status,source_domain,source_id)
+      values
+        (${data.organizationId},'ORDER_PLACED','CUSTOMER',${data.customerId}::uuid,null,'EMAIL','Missing email template','QUEUED','orders.order',${data.orderId}::uuid),
+        (${data.organizationId},'ORDER_PLACED','CUSTOMER',${data.customerId}::uuid,null,'IN_APP','Missing inbox template','QUEUED','orders.order',${data.orderId}::uuid),
+        (${data.organizationId},'ORDER_AWAITING_REVIEW','MEMBERSHIP',null,${membership.rows[0]!.id}::uuid,'IN_APP','Missing template and catalog event','QUEUED','orders.order',${data.orderId}::uuid)
+      returning id::text`.execute(database.db);
+    expect((await missingTemplates()).sort()).toEqual(missing.rows.map((row) => row.id).sort());
+    const scan = await requestIntegrityRun(database.db, {
+      organizationId: data.organizationId,
+      triggerType: 'TARGETED',
+      checkIds: ['notifications.integrations'],
+    });
+    expect(await executeIntegrityRun(database.db, scan.id)).toMatchObject({
+      status: 'SUCCEEDED',
+      findingsDetected: 3,
+    });
+    const { items } = await listIntegrityFindings(database.db, {
+      organizationId: data.organizationId,
+      checkId: 'notifications.integrations',
+      status: 'OPEN',
+      page: 1,
+      pageSize: 10,
+    });
+    expect(items.map((finding) => finding.entity_id).sort()).toEqual(
+      missing.rows.map((row) => row.id).sort(),
+    );
+    expect(
+      items.every((finding) => finding.code === 'NOTIFICATION_TEMPLATE_REVISION_MISSING'),
+    ).toBe(true);
 
     await sql`update iam.organization_memberships set status='REMOVED',removed_at=now() where id=${membership.rows[0]!.id}::uuid`.execute(
       database.db,

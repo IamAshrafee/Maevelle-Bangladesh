@@ -4,89 +4,83 @@ import * as React from 'react';
 import Link from 'next/link';
 import { Bell, Calendar, Clock, ExternalLink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { PagePanel, PageSection } from '@/components/ui/page-shell';
+import { ErrorState, LoadingState, PagePanel, PageSection } from '@/components/ui/page-shell';
+import type { IntegrityCheckDto } from '@/lib/integrity/types';
 
-export function SettingsTab() {
+const cadences = [
+  { schedule: 'FREQUENT', title: 'Hourly', label: 'Every hour', icon: Clock },
+  { schedule: 'NIGHTLY', title: 'Nightly', label: 'Midnight in Asia/Dhaka', icon: Calendar },
+] as const;
+
+function ScheduledChecks({ checks }: { checks: readonly IntegrityCheckDto[] }) {
+  return (
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      {cadences.map(({ schedule, title, label, icon: Icon }) => {
+        const scheduledChecks = checks.filter((check) => check.schedule === schedule);
+        return (
+          <PagePanel key={schedule} className="space-y-3 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-semibold">
+                <Icon aria-hidden="true" className="size-4 text-primary" />
+                {title}
+              </h3>
+              <span className="text-xs text-muted-foreground">{label}</span>
+            </div>
+            {scheduledChecks.length > 0 ? (
+              <ul className="divide-y divide-border border-t border-border">
+                {scheduledChecks.map((check) => (
+                  <li key={check.id} className="space-y-0.5 py-2">
+                    <p className="text-sm font-medium">{check.name}</p>
+                    <code className="break-all font-mono text-xs text-muted-foreground">
+                      {check.id}
+                    </code>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">No checks use this schedule.</p>
+            )}
+          </PagePanel>
+        );
+      })}
+    </div>
+  );
+}
+
+export function SettingsTab({
+  checks,
+  loading,
+  unavailable,
+  onRetry,
+}: {
+  checks: readonly IntegrityCheckDto[];
+  loading: boolean;
+  unavailable: boolean;
+  onRetry: () => void;
+}) {
   return (
     <div className="space-y-6">
       {/* 1. Scheduled Cadences Overview */}
       <PageSection
         title="Automated Integrity Scan Cadence"
-        description="Automated schedules run deterministically in the background via the leased Worker service."
+        description="Checks the background worker queues automatically."
       >
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-          <PagePanel className="p-5 space-y-3 border-border bg-card">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-sm text-foreground flex items-center gap-1.5">
-                <Clock className="size-4 text-info" /> Hourly Frequent Checks
-              </span>
-              <span className="px-2 py-0.5 rounded bg-info/10 text-info font-semibold font-mono text-2xs">
-                EVERY 1 HOUR
-              </span>
-            </div>
-            <p className="text-muted-foreground leading-relaxed">
-              Lightweight checks that evaluate high-velocity operational state, dead-letter jobs,
-              notification webhooks, and payment allocations.
-            </p>
-            <div className="pt-2 border-t border-border/60 space-y-1">
-              <p className="font-semibold text-foreground">Included Checks:</p>
-              <ul className="list-disc pl-4 space-y-0.5 text-muted-foreground font-mono text-2xs">
-                <li>payments.core (Payment & Refund allocation totals)</li>
-                <li>notifications.integrations (Template & webhook evidence)</li>
-                <li>platform.recovery (Dead-letter jobs & unknown integration outcomes)</li>
-              </ul>
-            </div>
-          </PagePanel>
-
-          <PagePanel className="p-5 space-y-3 border-border bg-card">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-sm text-foreground flex items-center gap-1.5">
-                <Calendar className="size-4 text-primary" /> Nightly Comprehensive Scans
-              </span>
-              <span className="px-2 py-0.5 rounded bg-primary-subtle text-primary font-semibold font-mono text-2xs">
-                00:00 ASIA/DHAKA
-              </span>
-            </div>
-            <p className="text-muted-foreground leading-relaxed">
-              Deep invariant cross-checks evaluating costing layers, double-entry finance, inventory
-              condition ledgers, and catalog relationships.
-            </p>
-            <div className="pt-2 border-t border-border/60 space-y-1">
-              <p className="font-semibold text-foreground">Included Checks:</p>
-              <ul className="list-disc pl-4 space-y-0.5 text-muted-foreground font-mono text-2xs">
-                <li>inventory.core, costing.core, returns.core</li>
-                <li>finance.core, commerce.relationships, reviews.projection</li>
-                <li>analytics.projection, supply.assets.provenance, media.metadata</li>
-              </ul>
-            </div>
-          </PagePanel>
-        </div>
+        {loading ? (
+          <LoadingState message="Loading scheduled checks…" />
+        ) : unavailable ? (
+          <ErrorState title="Could not load scheduled checks" onRetry={onRetry} />
+        ) : (
+          <ScheduledChecks checks={checks} />
+        )}
       </PageSection>
 
-      {/* 2. Deduplication & Concurrency Policy */}
-      <PageSection
-        title="Concurrency & Execution Architecture"
-        description="Deterministic bucket keys prevent overlapping duplicate scans across distributed workers."
-      >
-        <PagePanel className="p-5 space-y-3 text-xs border-border bg-card">
-          <div className="space-y-1">
-            <h4 className="font-semibold text-foreground">Deterministic Execution Keys</h4>
-            <p className="text-muted-foreground leading-relaxed">
-              Hourly scans use keys matching{' '}
-              <code className="font-mono text-primary">frequent:YYYY-MM-DDTHH</code>, and nightly
-              scans use <code className="font-mono text-primary">nightly:YYYY-MM-DD</code>. If
-              multiple workers trigger at the same time, the unique PostgreSQL index rejects
-              duplicate jobs with conflict avoidance.
-            </p>
-          </div>
-
-          <div className="space-y-1 pt-2 border-t border-border/60">
-            <h4 className="font-semibold text-foreground">Timezone Alignment</h4>
-            <p className="text-muted-foreground leading-relaxed">
-              All nightly schedules trigger at 18:00 UTC, which corresponds to midnight (00:00 BST)
-              in the configured organizational timezone (<strong>Asia/Dhaka, UTC+6</strong>).
-            </p>
-          </div>
+      <PageSection title="Nightly catch-up">
+        <PagePanel className="space-y-2 p-5 text-sm text-muted-foreground">
+          <p>Nightly scans are due at midnight in Asia/Dhaka.</p>
+          <p>
+            After downtime, the worker queues the most recent due nightly scan. Each scheduled
+            window can queue once.
+          </p>
         </PagePanel>
       </PageSection>
 

@@ -65,7 +65,7 @@ export function resolveEntityLink(
       };
     case 'catalog.product':
       return {
-        href: entityId ? `/products?product=${entityId}` : '/products',
+        href: entityId ? `/products/${encodeURIComponent(entityId)}` : '/products',
         label: entityId ? `Product ${idSlice}` : 'Product in Catalog',
         shortLabel: entityId ? `Product ${idSlice}` : 'Product',
       };
