@@ -1,4 +1,5 @@
 export type ChannelKind = 'WEBSITE' | 'FACEBOOK' | 'INSTAGRAM';
+export const MAX_MESSAGING_BULK_ITEMS = 100;
 export type ConversationStatus = 'NEW' | 'OPEN' | 'PENDING' | 'RESOLVED' | 'CLOSED';
 export type ConversationPriority = 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
 export type MessageDirection = 'INBOUND' | 'OUTBOUND' | 'INTERNAL';
@@ -171,6 +172,11 @@ export interface InboxCounts {
   readonly needingReply: number;
   readonly pendingFollowUps: number;
   readonly overdueFollowUps: number;
+  readonly myOverdueFollowUps: number;
+}
+
+export interface InboxConversationPage extends CursorPage<ConversationSummary> {
+  readonly scopeCounts?: Pick<InboxCounts, 'all' | 'mine' | 'unassigned'>;
 }
 
 export type ConversationFeedbackRating = 'HELPFUL' | 'NEEDS_FOLLOW_UP' | 'UNHELPFUL';
@@ -213,6 +219,25 @@ export interface MessagingReportFeedbackSummary {
   readonly helpfulRatePercent: number | null;
 }
 
+export const MESSAGING_REPORT_TIMEZONE = 'Asia/Dhaka';
+export const MAX_MESSAGING_REPORT_DAYS = 366;
+
+export interface MessagingReportDay {
+  readonly date: string;
+  readonly inboundMessages: number;
+  readonly outboundMessages: number;
+}
+
+export interface MessagingReportChannel {
+  readonly channelKind: ChannelKind;
+  readonly count: number;
+  readonly inboundMessages: number;
+  readonly outboundMessages: number;
+  readonly providerReplies: number;
+  readonly firstResponseCount: number;
+  readonly averageFirstResponseSeconds: number | null;
+}
+
 export interface MessagingReportSummary {
   readonly from: string;
   readonly to: string;
@@ -223,7 +248,9 @@ export interface MessagingReportSummary {
     readonly resolutionCount: number;
     readonly averageResolutionSeconds: number | null;
   };
-  readonly byChannel: readonly { readonly channelKind: ChannelKind; readonly count: number }[];
+  readonly byChannel: readonly MessagingReportChannel[];
+  readonly dailyActivity: readonly MessagingReportDay[];
+  readonly assigneeOptions: readonly { readonly membershipId: string; readonly displayName: string }[];
   readonly byAgent: readonly {
     readonly membershipId: string;
     readonly displayName: string;

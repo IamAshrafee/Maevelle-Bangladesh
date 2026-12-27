@@ -14,7 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { resolveShopperPartition } from '@/lib/auth/shopper-session';
 import { ChatApiError, chatApi, streamChatEvents } from './api';
-import { mergeCanonicalMessages, messageItems } from './model';
+import { loadMessageCatchup, mergeCanonicalMessages, messageItems } from './model';
 import { useChatSend } from './use-chat-send';
 import type {
   AttachmentDraft,
@@ -93,7 +93,7 @@ export function useChat(input: {
   const currentConversationId = useRef<string | undefined>(undefined);
   const refreshingConversation = useRef<string | undefined>(undefined);
   const refreshAgain = useRef<string | undefined>(undefined);
-  const historyExtended = useRef(false);
+  const lastSyncedSequence = useRef<string | undefined>(undefined);
   const selectingConversation = useRef(0);
   const supportRequest = input.supportRequest;
   const invalidateUnread = input.onUnreadInvalidated;
@@ -139,10 +139,16 @@ export function useChat(input: {
   currentContext.current = input.context;
 
   const loadLatest = useCallback(async (target: StorefrontConversationView) => {
-    const page = await chatApi.messages(target.id);
-    if (!mounted.current || currentConversationId.current !== target.id) return;
+    const previous = lastSyncedSequence.current;
+    const page = await loadMessageCatchup(
+      (before) => chatApi.messages(target.id, before),
+      previous,
+      () => mounted.current && currentConversationId.current === target.id,
+    );
+    if (!page) return;
+    lastSyncedSequence.current = page.data.at(-1)?.sequence ?? previous;
     setMessages((existing) => mergeCanonicalMessages(existing, page.data));
-    if (!historyExtended.current) {
+    if (previous === undefined) {
       setNextCursor(page.pagination.nextCursor);
       setHasMore(page.pagination.hasMore);
     }
@@ -159,7 +165,7 @@ export function useChat(input: {
       setBootstrap(next);
       setConfig(next.config);
       currentConversationId.current = next.conversation?.id;
-      historyExtended.current = false;
+      lastSyncedSequence.current = undefined;
       setConversation(next.conversation);
       readSequence.current = next.conversation?.lastReadSequence ?? '0';
       lastContextSignature.current = JSON.stringify(currentContext.current);
@@ -292,7 +298,9 @@ export function useChat(input: {
     const locks = channel ? navigator.locks : undefined;
     let cursor = readChatCursor(scope);
     const refreshSelected = () => scheduleSelectedRefresh.current();
-    const onSiblingEvent = ({ data }: MessageEvent<{ conversationId: string | null; unreadChanged: boolean }>) => {
+    const onSiblingEvent = ({
+      data,
+    }: MessageEvent<{ conversationId: string | null; unreadChanged: boolean }>) => {
       if (data.conversationId === currentConversationId.current) refreshSelected();
       if (data.unreadChanged) invalidateUnread();
     };
@@ -472,7 +480,6 @@ export function useChat(input: {
     try {
       const page = await chatApi.messages(conversation.id, nextCursor);
       if (currentConversationId.current !== conversation.id) return;
-      historyExtended.current = true;
       setMessages((existing) => mergeCanonicalMessages(page.data, existing));
       setNextCursor(page.pagination.nextCursor);
       setHasMore(page.pagination.hasMore);
@@ -589,7 +596,7 @@ export function useChat(input: {
       ]);
       if (!mounted.current || selectingConversation.current !== selection) return false;
       currentConversationId.current = next.id;
-      historyExtended.current = false;
+      lastSyncedSequence.current = page.data.at(-1)?.sequence;
       readSequence.current = next.lastReadSequence;
       setConversation(next);
       setMessages(page.data);
@@ -611,7 +618,7 @@ export function useChat(input: {
       if (!mounted.current || selectingConversation.current !== selection) return false;
       if (currentConversationId.current !== next.id) {
         currentConversationId.current = next.id;
-        historyExtended.current = false;
+        lastSyncedSequence.current = undefined;
         readSequence.current = next.lastReadSequence;
         lastContextSignature.current = JSON.stringify(currentContext.current);
         setMessages([]);

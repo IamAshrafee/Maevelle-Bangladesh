@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { Type } from 'typebox';
+import { MAX_MESSAGING_BULK_ITEMS } from '@maevelle/contracts/messaging';
 
 import type { DatabaseClient } from '@maevelle/database';
 import * as messaging from '@maevelle/database/messaging';
@@ -36,7 +37,7 @@ type BusinessHoursBody = {
 };
 type CreateAssignmentRuleBody = {
   name: string;
-  position: number;
+  position?: number;
   isEnabled?: boolean;
   conditions: Record<string, unknown>;
   actions: Record<string, unknown>;
@@ -109,11 +110,11 @@ export function registerOperationalMessagingRoutes(
       try {
         return {
           data: await messaging.setAgentAvailability(database.db, {
-            actor: actor(context),
             ...(request.body as {
               status: 'ONLINE' | 'BUSY' | 'AWAY' | 'OFFLINE';
               capacity: number;
             }),
+            actor: actor(context),
           }),
         };
       } catch (error) {
@@ -284,12 +285,13 @@ export function registerOperationalMessagingRoutes(
     },
     async (request, reply) => {
       const context = await authenticate(database, auth, request.headers, 'messaging.notes.create');
-      if (!context) return forbidden(reply, request.id);
+      if (!context || !hasInboxAccess(context)) return forbidden(reply, request.id);
       const body = request.body as { body: string; revision: number };
       try {
         return {
           data: await messaging.updateInternalNote(database.db, {
             actor: actor(context),
+            access: access(context),
             noteId: (request.params as { noteId: string }).noteId,
             body: body.body,
             expectedRevision: body.revision,
@@ -311,10 +313,11 @@ export function registerOperationalMessagingRoutes(
     },
     async (request, reply) => {
       const context = await authenticate(database, auth, request.headers, 'messaging.notes.create');
-      if (!context) return forbidden(reply, request.id);
+      if (!context || !hasInboxAccess(context)) return forbidden(reply, request.id);
       try {
         await messaging.deleteInternalNote(database.db, {
           actor: actor(context),
+          access: access(context),
           noteId: (request.params as { noteId: string }).noteId,
           reason: (request.body as { reason: string }).reason,
         });
@@ -325,7 +328,9 @@ export function registerOperationalMessagingRoutes(
     },
   );
 
-  app.get('/admin/messaging/tags', async (request, reply) => {
+  app.get('/admin/messaging/tags', {
+    schema: { querystring: Type.Object({ includeArchived: Type.Optional(Type.Boolean()) }) },
+  }, async (request, reply) => {
     const context = await authenticate(database, auth, request.headers);
     if (!context || !hasInboxAccess(context)) return forbidden(reply, request.id);
     return {
@@ -352,8 +357,8 @@ export function registerOperationalMessagingRoutes(
       try {
         return reply.code(201).send({
           data: await messaging.createMessagingTag(database.db, {
-            actor: actor(context),
             ...(request.body as { label: string; colorToken?: string }),
+            actor: actor(context),
           }),
         });
       } catch (error) {
@@ -381,10 +386,10 @@ export function registerOperationalMessagingRoutes(
       try {
         return {
           data: await messaging.updateMessagingTag(database.db, {
+            ...(request.body as object),
             actor: actor(context),
             tagId: (request.params as { tagId: string }).tagId,
             expectedVersion: expectedVersion(request.headers['if-match']),
-            ...(request.body as object),
           }),
         };
       } catch (error) {
@@ -455,8 +460,8 @@ export function registerOperationalMessagingRoutes(
       if (!context) return forbidden(reply, request.id);
       return {
         data: await messaging.listSavedReplies(database.db, {
-          organizationId: context.organizationId,
           ...(request.query as { query?: string; includeArchived?: boolean; limit?: number }),
+          organizationId: context.organizationId,
         }),
       };
     },
@@ -484,13 +489,13 @@ export function registerOperationalMessagingRoutes(
       try {
         return reply.code(201).send({
           data: await messaging.createSavedReply(database.db, {
-            actor: actor(context),
             ...(request.body as {
               title: string;
               body: string;
               shortcut?: string;
               category?: string;
             }),
+            actor: actor(context),
           }),
         });
       } catch (error) {
@@ -527,10 +532,10 @@ export function registerOperationalMessagingRoutes(
       try {
         return {
           data: await messaging.updateSavedReply(database.db, {
+            ...(request.body as object),
             actor: actor(context),
             savedReplyId: (request.params as { savedReplyId: string }).savedReplyId,
             expectedVersion: expectedVersion(request.headers['if-match']),
-            ...(request.body as object),
           }),
         };
       } catch (error) {
@@ -564,14 +569,14 @@ export function registerOperationalMessagingRoutes(
       try {
         return {
           data: await messaging.listFollowUps(database.db, {
-            actor: actor(context),
-            access: access(context),
             ...(request.query as {
               conversationId?: string;
               status?: 'PENDING' | 'COMPLETED' | 'CANCELLED';
               mine?: boolean;
               limit?: number;
             }),
+            actor: actor(context),
+            access: access(context),
           }),
         };
       } catch (error) {
@@ -602,14 +607,14 @@ export function registerOperationalMessagingRoutes(
       try {
         return reply.code(201).send({
           data: await messaging.createFollowUp(database.db, {
-            actor: actor(context),
-            access: access(context),
-            conversationId: (request.params as { conversationId: string }).conversationId,
             ...(request.body as {
               responsibleMembershipId: string;
               dueAt: string;
               note?: string;
             }),
+            actor: actor(context),
+            access: access(context),
+            conversationId: (request.params as { conversationId: string }).conversationId,
           }),
         });
       } catch (error) {
@@ -634,11 +639,12 @@ export function registerOperationalMessagingRoutes(
         request.headers,
         'messaging.follow_ups.manage',
       );
-      if (!context) return forbidden(reply, request.id);
+      if (!context || !hasInboxAccess(context)) return forbidden(reply, request.id);
       try {
         return {
           data: await messaging.transitionFollowUp(database.db, {
             actor: actor(context),
+            access: access(context),
             followUpId: (request.params as { followUpId: string }).followUpId,
             status: (request.body as { status: 'COMPLETED' | 'CANCELLED' }).status,
             expectedVersion: expectedVersion(request.headers['if-match']),
@@ -670,18 +676,19 @@ export function registerOperationalMessagingRoutes(
         request.headers,
         'messaging.follow_ups.manage',
       );
-      if (!context) return forbidden(reply, request.id);
+      if (!context || !hasInboxAccess(context)) return forbidden(reply, request.id);
       try {
         return {
           data: await messaging.updateFollowUp(database.db, {
-            actor: actor(context),
-            followUpId: (request.params as { followUpId: string }).followUpId,
-            expectedVersion: expectedVersion(request.headers['if-match']),
             ...(request.body as {
               responsibleMembershipId: string;
               dueAt: string;
               note?: string | null;
             }),
+            actor: actor(context),
+            access: access(context),
+            followUpId: (request.params as { followUpId: string }).followUpId,
+            expectedVersion: expectedVersion(request.headers['if-match']),
           }),
         };
       } catch (error) {
@@ -700,7 +707,7 @@ export function registerOperationalMessagingRoutes(
               conversationId: Type.String({ format: 'uuid' }),
               version: Type.String({ pattern: '^[0-9]+$' }),
             }),
-            { minItems: 1, maxItems: 100 },
+            { minItems: 1, maxItems: MAX_MESSAGING_BULK_ITEMS },
           ),
           action: Type.Union([
             Type.Object({
@@ -831,8 +838,8 @@ export function registerOperationalMessagingRoutes(
       try {
         return {
           data: await messaging.searchMessagingContacts(database.db, {
-            organizationId: context.organizationId,
             ...(request.query as { query: string; limit?: number }),
+            organizationId: context.organizationId,
           }),
         };
       } catch (error) {
@@ -868,14 +875,14 @@ export function registerOperationalMessagingRoutes(
       try {
         return {
           data: await messaging.linkMessagingContactToCustomer(database.db, {
-            actor: actor(context),
-            contactId: (request.params as { contactId: string }).contactId,
             ...(request.body as {
               customerId: string;
               method: 'VERIFIED_EMAIL' | 'VERIFIED_PHONE' | 'STAFF_REVIEW';
               evidenceReference?: string;
               reason: string;
             }),
+            actor: actor(context),
+            contactId: (request.params as { contactId: string }).contactId,
           }),
         };
       } catch (error) {
@@ -995,15 +1002,15 @@ export function registerOperationalMessagingRoutes(
       try {
         return {
           data: await messaging.updateChannelSettings(database.db, {
-            actor: actor(context),
-            connectionId: (request.params as { connectionId: string }).connectionId,
-            expectedVersion: expectedVersion(request.headers['if-match']),
             ...(request.body as {
               enabled: boolean;
               acceptsOfflineMessages: boolean;
               greeting: string;
               offlineMessage: string;
             }),
+            actor: actor(context),
+            connectionId: (request.params as { connectionId: string }).connectionId,
+            expectedVersion: expectedVersion(request.headers['if-match']),
           }),
         };
       } catch (error) {
@@ -1039,7 +1046,7 @@ export function registerOperationalMessagingRoutes(
               { maxItems: 366 },
             ),
           ),
-        }),
+        }, { additionalProperties: false }),
       },
     },
     async (request, reply) => {
@@ -1057,9 +1064,9 @@ export function registerOperationalMessagingRoutes(
             : undefined;
         return {
           data: await messaging.upsertBusinessHours(database.db, {
+            ...(request.body as BusinessHoursBody),
             actor: actor(context),
             ...(version ? { expectedVersion: version } : {}),
-            ...(request.body as BusinessHoursBody),
           }),
         };
       } catch (error) {
@@ -1083,7 +1090,7 @@ export function registerOperationalMessagingRoutes(
       schema: {
         body: Type.Object({
           name: Type.String({ minLength: 1, maxLength: 160 }),
-          position: Type.Integer({ minimum: 0 }),
+          position: Type.Optional(Type.Integer({ minimum: 0, maximum: 2_147_483_647 })),
           isEnabled: Type.Optional(Type.Boolean()),
           conditions: Type.Record(Type.String(), Type.Unknown()),
           actions: Type.Record(Type.String(), Type.Unknown()),
@@ -1101,10 +1108,37 @@ export function registerOperationalMessagingRoutes(
       try {
         return reply.code(201).send({
           data: await messaging.createAssignmentRule(database.db, {
-            actor: actor(context),
             ...(request.body as CreateAssignmentRuleBody),
+            actor: actor(context),
           }),
         });
+      } catch (error) {
+        return fail(reply, error, request.id);
+      }
+    },
+  );
+  app.patch(
+    '/admin/messaging/settings/assignment-rules/:ruleId/order',
+    {
+      schema: {
+        params: Type.Object({ ruleId: Type.String({ format: 'uuid' }) }),
+        body: Type.Object({
+          otherRuleId: Type.String({ format: 'uuid' }),
+          otherExpectedVersion: Type.String({ pattern: '^[0-9]+$' }),
+        }),
+      },
+    },
+    async (request, reply) => {
+      const context = await authenticate(database, auth, request.headers, 'messaging.settings.manage');
+      if (!context) return forbidden(reply, request.id);
+      try {
+        await messaging.swapAssignmentRules(database.db, {
+          ...(request.body as { otherRuleId: string; otherExpectedVersion: string }),
+          actor: actor(context),
+          ruleId: (request.params as { ruleId: string }).ruleId,
+          expectedVersion: expectedVersion(request.headers['if-match']),
+        });
+        return reply.code(204).send();
       } catch (error) {
         return fail(reply, error, request.id);
       }
@@ -1117,7 +1151,7 @@ export function registerOperationalMessagingRoutes(
         params: Type.Object({ ruleId: Type.String({ format: 'uuid' }) }),
         body: Type.Object({
           name: Type.Optional(Type.String({ minLength: 1, maxLength: 160 })),
-          position: Type.Optional(Type.Integer({ minimum: 0 })),
+          position: Type.Optional(Type.Integer({ minimum: 0, maximum: 2_147_483_647 })),
           isEnabled: Type.Optional(Type.Boolean()),
           conditions: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
           actions: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
@@ -1135,10 +1169,10 @@ export function registerOperationalMessagingRoutes(
       try {
         return {
           data: await messaging.updateAssignmentRule(database.db, {
+            ...(request.body as UpdateAssignmentRuleBody),
             actor: actor(context),
             ruleId: (request.params as { ruleId: string }).ruleId,
             expectedVersion: expectedVersion(request.headers['if-match']),
-            ...(request.body as UpdateAssignmentRuleBody),
           }),
         };
       } catch (error) {
@@ -1151,8 +1185,8 @@ export function registerOperationalMessagingRoutes(
     {
       schema: {
         querystring: Type.Object({
-          from: Type.String({ format: 'date-time' }),
-          to: Type.String({ format: 'date-time' }),
+          from: Type.Union([Type.String({ format: 'date-time' }), Type.String({ format: 'date' })]),
+          to: Type.Union([Type.String({ format: 'date-time' }), Type.String({ format: 'date' })]),
           channelKind: Type.Optional(
             Type.Union(['WEBSITE', 'FACEBOOK', 'INSTAGRAM'].map((value) => Type.Literal(value))),
           ),
@@ -1166,13 +1200,13 @@ export function registerOperationalMessagingRoutes(
       try {
         return {
           data: await messaging.getMessagingReportSummary(database.db, {
-            organizationId: context.organizationId,
             ...(request.query as {
               from: string;
               to: string;
               channelKind?: 'WEBSITE' | 'FACEBOOK' | 'INSTAGRAM';
               assigneeMembershipId?: string;
             }),
+            organizationId: context.organizationId,
           }),
         };
       } catch (error) {

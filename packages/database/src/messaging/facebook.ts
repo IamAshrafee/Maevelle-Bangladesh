@@ -17,6 +17,9 @@ import {
 import type { DatabaseSchema } from '../index.js';
 import { appendAuditEvent } from '../platform.js';
 import { acceptInboundMessage, appendRealtimeEvent, MessagingDomainError } from './index.js';
+import { storeMetaOutboundReply, type MetaOutboundReply } from './meta-outbound.js';
+import { hasMetaMessageReference, lockMetaMessageReference } from './meta-references.js';
+import { metaMessagingEvents } from './meta-webhook-events.js';
 
 type Db = Kysely<DatabaseSchema>;
 export const FACEBOOK_REQUIRED_SCOPES = [
@@ -27,11 +30,11 @@ export const FACEBOOK_REQUIRED_SCOPES = [
 ] as const;
 export const FACEBOOK_WEBHOOK_FIELDS = [
   'messages',
+  'message_echoes',
   'messaging_postbacks',
   'message_deliveries',
   'message_reads',
 ] as const;
-const WINDOW_MS = 24 * 60 * 60 * 1_000;
 
 function digest(value: string): string {
   return createHash('sha256').update(value).digest('hex');
@@ -725,7 +728,9 @@ export async function acceptFacebookWebhookEvents(
     unknownPages = 0;
   for (const entry of entries) {
     const pageId = typeof entry.id === 'string' ? entry.id : '';
-    if (!pageId || !Array.isArray(entry.messaging)) continue;
+    if (!pageId) continue;
+    const events = metaMessagingEvents(entry, pageId);
+    if (!events.length) continue;
     const connection = await sql<{
       organization_id: string;
       id: string;
@@ -736,9 +741,7 @@ export async function acceptFacebookWebhookEvents(
       unknownPages++;
       continue;
     }
-    for (const raw of entry.messaging) {
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
-      const event = raw as Record<string, unknown>;
+    for (const event of events) {
       const key = facebookEventKey(pageId, event);
       const eventType = event.message
         ? 'MESSAGE'
@@ -771,6 +774,7 @@ export interface ClaimedFacebookEvent {
   readonly pageId: string;
   readonly eventType: string;
   readonly payload: Record<string, unknown>;
+  readonly receivedAt: Date;
   readonly attemptCount: number;
   readonly maxAttempts: number;
   readonly leaseOwner: string;
@@ -786,9 +790,10 @@ export async function claimFacebookProviderEvent(
     provider_account_id: string;
     event_type: string;
     payload: Record<string, unknown>;
+    received_at: Date;
     attempt_count: number;
     max_attempts: number;
-  }>`with candidate as(select event.id from messaging.provider_events event join messaging.facebook_connection_state state on state.organization_id=event.organization_id and state.channel_connection_id=event.channel_connection_id where event.provider='META_MESSENGER' and state.status not in('SUSPENDED','DISCONNECTED') and ((event.status in('PENDING','RETRY_WAIT') and event.available_at<=now()) or (event.status='PROCESSING' and event.lease_expires_at<=now())) and event.attempt_count<event.max_attempts order by event.available_at,event.id for update of event skip locked limit 1) update messaging.provider_events event set status='PROCESSING',lease_owner=${workerId},lease_expires_at=now()+interval '60 seconds',attempt_count=attempt_count+1 from candidate where event.id=candidate.id returning event.id::text,event.organization_id,event.channel_connection_id,event.provider_account_id,event.event_type,event.payload,event.attempt_count,event.max_attempts`.execute(
+  }>`with candidate as(select event.id from messaging.provider_events event join messaging.facebook_connection_state state on state.organization_id=event.organization_id and state.channel_connection_id=event.channel_connection_id where event.provider='META_MESSENGER' and state.status not in('SUSPENDED','DISCONNECTED') and ((event.status in('PENDING','RETRY_WAIT') and event.available_at<=now()) or (event.status='PROCESSING' and event.lease_expires_at<=now())) and event.attempt_count<event.max_attempts order by event.available_at,event.id for update of event skip locked limit 1) update messaging.provider_events event set status='PROCESSING',lease_owner=${workerId},lease_expires_at=now()+interval '60 seconds',attempt_count=attempt_count+1 from candidate where event.id=candidate.id returning event.id::text,event.organization_id,event.channel_connection_id,event.provider_account_id,event.event_type,event.payload,event.received_at,event.attempt_count,event.max_attempts`.execute(
     db,
   );
   const row = result.rows[0];
@@ -800,6 +805,7 @@ export async function claimFacebookProviderEvent(
         pageId: row.provider_account_id,
         eventType: row.event_type,
         payload: row.payload,
+        receivedAt: row.received_at,
         attemptCount: row.attempt_count,
         maxAttempts: row.max_attempts,
         leaseOwner: workerId,
@@ -895,6 +901,7 @@ export async function ingestFacebookMessage(
     }[];
   },
 ): Promise<void> {
+  if (await hasMetaMessageReference(db, input)) return;
   const target = await resolveFacebookConversation(db, input);
   await acceptInboundMessage(db, {
     organizationId: input.organizationId,
@@ -904,12 +911,9 @@ export async function ingestFacebookMessage(
     externalMessageId: input.messageId,
     ...(input.text ? { text: input.text } : {}),
     ...(input.attachments ? { providerAttachments: input.attachments } : {}),
+    ...(input.structuredPayload ? { providerContext: input.structuredPayload } : {}),
     ...(input.providerCreatedAt ? { providerCreatedAt: input.providerCreatedAt } : {}),
   });
-  const eligibleUntil = new Date((input.providerCreatedAt ?? new Date()).getTime() + WINDOW_MS);
-  await sql`update messaging.conversations set reply_eligible_until=${eligibleUntil},context=context || ${JSON.stringify(input.structuredPayload ?? {})}::jsonb where organization_id=${input.organizationId} and id=${target.conversationId}::uuid`.execute(
-    db,
-  );
   await sql`update messaging.facebook_connection_state set last_inbound_at=now(),updated_at=now() where organization_id=${input.organizationId} and channel_connection_id=${input.connectionId}::uuid`.execute(
     db,
   );
@@ -933,6 +937,7 @@ export async function ingestHistoricalFacebookMessage(
     }[];
   },
 ): Promise<boolean> {
+  if (await hasMetaMessageReference(db, input)) return false;
   const target = await resolveFacebookConversation(db, {
     organizationId: input.organizationId,
     connectionId: input.connectionId,
@@ -954,34 +959,20 @@ export async function ingestHistoricalFacebookMessage(
     });
     return !accepted.replayed;
   }
-  return db.transaction().execute(async (tx) => {
-    const existing =
-      await sql`select 1 from messaging.message_external_references where organization_id=${input.organizationId} and channel_connection_id=${input.connectionId}::uuid and reference_type='PROVIDER_MESSAGE' and external_id=${input.messageId}`.execute(
-        tx,
-      );
-    if (existing.rows[0]) return false;
-    const allocation = await sql<{
-      sequence: string;
-    }>`update messaging.conversations set next_message_sequence=next_message_sequence+1,last_message_sequence=next_message_sequence,last_outbound_at=greatest(coalesce(last_outbound_at,'-infinity'::timestamptz),${input.providerCreatedAt}),updated_at=now(),version=version+1 where organization_id=${input.organizationId} and id=${target.conversationId}::uuid returning (next_message_sequence-1)::text sequence`.execute(
-      tx,
-    );
-    const message = await sql<{
-      id: string;
-    }>`insert into messaging.messages(organization_id,conversation_id,sequence,direction,sender_type,message_type,text_body,provider_message_id,delivery_state,provider_created_at,sent_at,created_at) values(${input.organizationId},${target.conversationId},${allocation.rows[0]!.sequence}::bigint,'OUTBOUND','PROVIDER',${input.attachments?.length ? (input.text ? 'MIXED' : 'ATTACHMENT') : 'TEXT'},${input.text ?? null},${input.messageId},'SENT',${input.providerCreatedAt},${input.providerCreatedAt},${input.providerCreatedAt}) returning id`.execute(
-      tx,
-    );
-    for (const [position, attachment] of (input.attachments ?? []).entries())
-      await sql`insert into messaging.message_attachments(organization_id,message_id,position,kind,mime_type,security_status,provider_metadata) values(${input.organizationId},${message.rows[0]!.id},${position},${attachment.kind},${attachment.mimeType ?? null},'REMOTE_ONLY',${JSON.stringify({ externalId: attachment.externalId ?? null, historical: true })}::jsonb)`.execute(
-        tx,
-      );
-    await sql`insert into messaging.message_external_references(organization_id,message_id,channel_connection_id,reference_type,external_id) values(${input.organizationId},${message.rows[0]!.id},${input.connectionId},'PROVIDER_MESSAGE',${input.messageId})`.execute(
-      tx,
-    );
-    await sql`update messaging.conversations set last_message_id=case when last_message_at is null or last_message_at<=${input.providerCreatedAt} then ${message.rows[0]!.id} else last_message_id end,last_message_at=greatest(coalesce(last_message_at,'-infinity'::timestamptz),${input.providerCreatedAt}) where organization_id=${input.organizationId} and id=${target.conversationId}`.execute(
-      tx,
-    );
-    return true;
+  return storeMetaOutboundReply(db, { ...input, conversationId: target.conversationId, live: false });
+}
+
+export async function ingestFacebookNativeReply(
+  db: Db,
+  input: MetaOutboundReply & { recipientId: string; sourceAppId?: string },
+): Promise<boolean> {
+  if (await hasMetaMessageReference(db, input)) return false;
+  const target = await resolveFacebookConversation(db, {
+    ...input,
+    senderId: input.recipientId,
+    reuseClosed: true,
   });
+  return storeMetaOutboundReply(db, { ...input, conversationId: target.conversationId, live: true });
 }
 
 export async function reconcileFacebookEcho(
@@ -989,6 +980,7 @@ export async function reconcileFacebookEcho(
   input: { organizationId: string; connectionId: string; providerMessageId: string },
 ): Promise<boolean> {
   return db.transaction().execute(async (tx) => {
+    await lockMetaMessageReference(tx, { ...input, messageId: input.providerMessageId });
     const result = await sql<{
       message_id: string;
       conversation_id: string;
@@ -997,9 +989,15 @@ export async function reconcileFacebookEcho(
        from messaging.message_external_references ref
        join messaging.messages message on message.organization_id=ref.organization_id and message.id=ref.message_id
        where ref.organization_id=${input.organizationId} and ref.channel_connection_id=${input.connectionId}::uuid
-         and ref.reference_type='PROVIDER_MESSAGE' and ref.external_id=${input.providerMessageId}`.execute(tx);
+         and ref.reference_type='PROVIDER_MESSAGE' and ref.external_id=${input.providerMessageId}
+         and message.direction='OUTBOUND' and message.sender_type='STAFF'`.execute(tx);
     const message = result.rows[0];
     if (!message) return false;
+
+    await sql`update messaging.delivery_intents set
+        status='SUCCEEDED',completed_at=coalesce(completed_at,now()),lease_owner=null,lease_expires_at=null,
+        last_error_code=null,updated_at=now()
+      where organization_id=${input.organizationId} and message_id=${message.message_id} and status in ('PROCESSING','RECONCILIATION_REQUIRED','RETRY_WAIT','PENDING')`.execute(tx);
 
     await sql`update messaging.messages set
         delivery_state=case when delivery_state in('QUEUED','SENDING','UNKNOWN') then 'SENT' else delivery_state end,
@@ -1008,11 +1006,6 @@ export async function reconcileFacebookEcho(
         failure_code=case when delivery_state='UNKNOWN' then null else failure_code end,
         updated_at=now()
       where organization_id=${input.organizationId} and id=${message.message_id}`.execute(tx);
-
-    await sql`update messaging.delivery_intents set
-        status='SUCCEEDED',completed_at=coalesce(completed_at,now()),lease_owner=null,lease_expires_at=null,
-        last_error_code=null,updated_at=now()
-      where organization_id=${input.organizationId} and message_id=${message.message_id} and status in ('PROCESSING','RECONCILIATION_REQUIRED','RETRY_WAIT','PENDING')`.execute(tx);
 
     if (['QUEUED', 'SENDING', 'UNKNOWN'].includes(message.previous_state)) {
       const payload = {
@@ -1286,9 +1279,20 @@ export async function advanceFacebookSyncJob(
     errorCode?: string;
   },
 ): Promise<void> {
-  await sql`update messaging.facebook_sync_jobs set status=case when ${input.complete ?? false} then 'COMPLETED' else 'PROCESSING' end,cursor=${input.cursor ? JSON.stringify(input.cursor) : null},imported_conversations=imported_conversations+${input.importedConversations ?? 0},imported_messages=imported_messages+${input.importedMessages ?? 0},duplicate_messages=duplicate_messages+${input.duplicateMessages ?? 0},attachment_failures=attachment_failures+${input.attachmentFailures ?? 0},coverage_status=case when ${input.complete ?? false} then 'PROVIDER_EXHAUSTED' when coverage_status='UNKNOWN' then 'PARTIAL' else coverage_status end,error_count=error_count+${input.errorCode ? 1 : 0},last_error_code=${input.errorCode ?? null},available_at=now()+interval '5 seconds',lease_owner=null,lease_expires_at=null,completed_at=case when ${input.complete ?? false} then now() else null end,last_successful_at=now(),updated_at=now() where id=${input.id}::uuid and status='PROCESSING' and lease_owner=${input.leaseOwner}`.execute(
-    db,
-  );
+  await db.transaction().execute(async (tx) => {
+    const updated = await sql<{ organization_id: string; imported_messages: number }>`update messaging.facebook_sync_jobs set status=case when ${input.complete ?? false} then 'COMPLETED' else 'PROCESSING' end,cursor=${input.cursor ? JSON.stringify(input.cursor) : null},imported_conversations=imported_conversations+${input.importedConversations ?? 0},imported_messages=imported_messages+${input.importedMessages ?? 0},duplicate_messages=duplicate_messages+${input.duplicateMessages ?? 0},attachment_failures=attachment_failures+${input.attachmentFailures ?? 0},coverage_status=case when ${input.complete ?? false} then 'PROVIDER_EXHAUSTED' when coverage_status='UNKNOWN' then 'PARTIAL' else coverage_status end,error_count=error_count+${input.errorCode ? 1 : 0},last_error_code=${input.errorCode ?? null},available_at=now()+interval '5 seconds',lease_owner=null,lease_expires_at=null,completed_at=case when ${input.complete ?? false} then now() else null end,last_successful_at=now(),updated_at=now() where id=${input.id}::uuid and status='PROCESSING' and lease_owner=${input.leaseOwner} returning organization_id,imported_messages`.execute(tx);
+    const job = updated.rows[0];
+    if (job && input.importedMessages) {
+      await appendRealtimeEvent(tx, {
+        organizationId: job.organization_id,
+        audienceType: 'ORGANIZATION',
+        eventType: 'messaging.inbox.invalidated.v1',
+        aggregateId: input.id,
+        aggregateVersion: job.imported_messages,
+        payload: {},
+      });
+    }
+  });
 }
 export async function failFacebookSyncJob(
   db: Db,

@@ -4,24 +4,18 @@ import {
   CalendarClock,
   CheckCircle2,
   Clock3,
-  Facebook,
   HelpCircle,
   Inbox,
-  Instagram,
-  MessageSquare,
   MessageSquareReply,
   MessageSquareText,
   RefreshCw,
   UsersRound,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import { format, subDays } from 'date-fns';
+import { useEffect, useState } from 'react';
 import type { MessagingReportSummary } from '@maevelle/contracts/messaging';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import { ErrorState } from '@/components/ui/page-shell';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Stats, StatsCard, StatsDescription, StatsTitle, StatsValue } from '@/components/ui/stats';
@@ -35,126 +29,75 @@ import {
 } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 import * as api from './api';
+import { defaultReportFilters, reportChannels, ReportsControls, type ReportFilters } from './reports-controls';
+import { MessagingActivityChart } from './reports-activity-chart';
+import { ReportsChannelBreakdown } from './reports-channel-breakdown';
+import { formatMessagingDuration } from './format';
 
 export function ReportsView() {
-  const defaults = useMemo(
-    () => ({
-      from: format(subDays(new Date(), 30), 'yyyy-MM-dd'),
-      to: format(new Date(), 'yyyy-MM-dd'),
-    }),
-    [],
-  );
-  const [range, setRange] = useState(defaults);
-  const [report, setReport] = useState<MessagingReportSummary | null>(null);
+  const [draft, setDraft] = useState(defaultReportFilters);
+  const [applied, setApplied] = useState(draft);
+  const [result, setResult] = useState<{ report: MessagingReportSummary; filters: ReportFilters } | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
-
-  async function load(customRange?: { from: string; to: string }) {
-    const activeRange = customRange ?? range;
-    setState('loading');
-    try {
-      const summary = await api.getReport({
-        from: new Date(`${activeRange.from}T00:00:00`).toISOString(),
-        to: new Date(`${activeRange.to}T23:59:59.999`).toISOString(),
-      });
-      setReport(summary);
-      setState('ready');
-    } catch {
-      setState('error');
-    }
-  }
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    void load();
-  }, []);
+    const controller = new AbortController();
+    setState('loading');
+    void api.getReport(applied, controller.signal)
+      .then((report) => {
+        if (controller.signal.aborted) return;
+        setResult({ report, filters: applied });
+        setState('ready');
+      })
+      .catch((failure: unknown) => {
+        if (controller.signal.aborted) return;
+        setError(failure instanceof Error ? failure.message : 'Try loading the messaging report again.');
+        setState('error');
+      });
+    return () => controller.abort();
+  }, [applied, refreshKey]);
 
-  function setPresetDays(days: number) {
-    const next = {
-      from: format(subDays(new Date(), days), 'yyyy-MM-dd'),
-      to: format(new Date(), 'yyyy-MM-dd'),
-    };
-    setRange(next);
-    void load(next);
+  function applyFilters(next: ReportFilters) {
+    setDraft(next);
+    setApplied({ ...next });
   }
 
-  if (state === 'error' && !report) {
-    return (
-      <ErrorState
-        title="Report unavailable"
-        message="The messaging report could not be loaded."
-        onRetry={() => void load()}
-        className="m-4"
-      />
-    );
-  }
-
+  const report = result?.report;
   const totals = report?.totals;
 
   return (
     <div className="h-full overflow-y-auto p-4 sm:p-6 bg-background">
       <div className="mx-auto max-w-6xl space-y-6">
-        {/* Header & Date Controls */}
-        <div className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between shadow-2xs">
-          <div>
-            <h2 className="text-xl font-bold tracking-tight">Messaging Analytics</h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Service velocity, volume distribution, team workload, and resolution performance.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1.5 bg-muted/40 p-1 rounded-lg border border-border">
-              <label className="text-xs text-muted-foreground pl-1.5 font-medium">From</label>
-              <Input
-                type="date"
-                value={range.from}
-                onChange={(event) => setRange({ ...range, from: event.target.value })}
-                className="h-8 text-xs font-mono w-32 border-0 bg-transparent shadow-none"
-              />
-              <span className="text-xs text-muted-foreground font-mono">→</span>
-              <label className="text-xs text-muted-foreground font-medium">To</label>
-              <Input
-                type="date"
-                value={range.to}
-                onChange={(event) => setRange({ ...range, to: event.target.value })}
-                className="h-8 text-xs font-mono w-32 border-0 bg-transparent shadow-none"
-              />
-              <Button size="sm" className="h-8 px-3 text-xs" onClick={() => void load()}>
-                Apply
-              </Button>
-            </div>
-
-            <div className="flex items-center gap-1">
-              {[
-                { label: '7d', days: 7 },
-                { label: '30d', days: 30 },
-                { label: '90d', days: 90 },
-              ].map((preset) => (
-                <Button
-                  key={preset.label}
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setPresetDays(preset.days)}
-                  className="h-8 px-2.5 text-xs font-mono"
-                >
-                  {preset.label}
-                </Button>
-              ))}
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={() => void load()}
-                disabled={state === 'loading'}
-                aria-label="Refresh report"
-                className="h-8 w-8"
-              >
-                <RefreshCw className={cn('size-3.5', state === 'loading' && 'animate-spin')} />
-              </Button>
-            </div>
-          </div>
-        </div>
+        <ReportsControls
+          draft={draft}
+          onChange={setDraft}
+          onApply={applyFilters}
+          onRefresh={() => setRefreshKey((key) => key + 1)}
+          assignees={report?.assigneeOptions ?? []}
+          loading={state === 'loading'}
+        />
+        {state === 'error' ? (
+          <ErrorState
+            title="Report unavailable"
+            message={error}
+            onRetry={() => setRefreshKey((key) => key + 1)}
+          />
+        ) : null}
+        {result ? (
+          <p className="text-sm text-muted-foreground" aria-live="polite">
+            {state === 'loading' ? 'Updating report. ' : null}
+            Showing {result.filters.from} through {result.filters.to}
+            {result.filters.channelKind ? ` · ${reportChannels[result.filters.channelKind]}` : ''}
+            {result.filters.assigneeMembershipId
+              ? ` · ${report?.assigneeOptions?.find((agent) => agent.membershipId === result.filters.assigneeMembershipId)?.displayName ?? 'Selected assignee'}`
+              : ''}
+          </p>
+        ) : null}
 
         {!report || !totals ? (
-          <div className="space-y-6">
+          state === 'loading' && <div className="space-y-6" aria-label="Loading messaging report">
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {[1, 2, 3, 4].map((i) => (
                 <div key={i} className="rounded-xl border border-border bg-card p-4 space-y-2">
@@ -184,6 +127,7 @@ export function ReportsView() {
               state === 'loading' && 'opacity-60',
             )}
           >
+            <MessagingActivityChart days={report.dailyActivity ?? []} />
             {/* Primary KPI Stats Grid */}
             <div>
               <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
@@ -196,7 +140,7 @@ export function ReportsView() {
                     Total Conversations
                   </StatsTitle>
                   <StatsValue>{totals.total ?? 0}</StatsValue>
-                  <StatsDescription>Total threads in active range</StatsDescription>
+                  <StatsDescription>Threads first messaged by customers during the period</StatsDescription>
                 </StatsCard>
 
                 <StatsCard>
@@ -204,9 +148,9 @@ export function ReportsView() {
                     <Clock3 className="size-3.5 text-primary" />
                     Avg. First Response
                   </StatsTitle>
-                  <StatsValue>{duration(report.response.averageFirstResponseSeconds)}</StatsValue>
+                  <StatsValue>{formatMessagingDuration(report.response.averageFirstResponseSeconds)}</StatsValue>
                   <StatsDescription>
-                    {report.response.firstResponseCount} responses measured
+                    {report.response.firstResponseCount} threads answered by period end
                   </StatsDescription>
                 </StatsCard>
 
@@ -215,19 +159,19 @@ export function ReportsView() {
                     <CheckCircle2 className="size-3.5 text-success" />
                     Avg. Resolution Time
                   </StatsTitle>
-                  <StatsValue>{duration(report.response.averageResolutionSeconds)}</StatsValue>
+                  <StatsValue>{formatMessagingDuration(report.response.averageResolutionSeconds)}</StatsValue>
                   <StatsDescription>
-                    {report.response.resolutionCount} resolved tickets
+                    {report.response.resolutionCount} threads resolved or closed by period end
                   </StatsDescription>
                 </StatsCard>
 
                 <StatsCard>
                   <StatsTitle className="flex items-center gap-1.5">
                     <UsersRound className="size-3.5 text-primary" />
-                    Active Team Agents
+                    Staff with Activity
                   </StatsTitle>
                   <StatsValue>{report.byAgent.length}</StatsValue>
-                  <StatsDescription>Team members with assignments</StatsDescription>
+                  <StatsDescription>Staff with assignments or sent replies</StatsDescription>
                 </StatsCard>
               </Stats>
             </div>
@@ -253,7 +197,7 @@ export function ReportsView() {
                     Outbound Replies
                   </StatsTitle>
                   <StatsValue>{totals.outboundMessages ?? 0}</StatsValue>
-                  <StatsDescription>Staff replies sent</StatsDescription>
+                  <StatsDescription>Sent via Maevelle or recorded in Meta history</StatsDescription>
                 </StatsCard>
 
                 <StatsCard
@@ -278,7 +222,7 @@ export function ReportsView() {
                   >
                     {totals.unanswered ?? 0}
                   </StatsValue>
-                  <StatsDescription>Awaiting first staff response</StatsDescription>
+                  <StatsDescription>Current queue across all dates</StatsDescription>
                 </StatsCard>
 
                 <StatsCard>
@@ -292,14 +236,14 @@ export function ReportsView() {
               </Stats>
             </div>
 
-            {report.feedback ? (
+            {report.feedback && (!result?.filters.channelKind || result.filters.channelKind === 'WEBSITE') ? (
               <Card className="shadow-2xs border-border">
                 <CardHeader>
                   <CardTitle className="text-sm font-semibold">
                     Customer Satisfaction (CSAT)
                   </CardTitle>
                   <CardDescription className="text-xs">
-                    One-tap post-conversation feedback from resolved and closed chats
+                    Website Live Chat feedback submitted during the selected period
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -346,7 +290,7 @@ export function ReportsView() {
                     Conversation Status Distribution
                   </CardTitle>
                   <CardDescription className="text-xs">
-                    Current lifecycle state of all recorded conversations
+                    Current status of threads first messaged by customers during the selected period
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -405,7 +349,7 @@ export function ReportsView() {
                     </CardTitle>
                   </div>
                   <CardDescription className="text-xs">
-                    Operational task queue status across customer conversations
+                    Current follow-up queue across matching conversations
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -416,7 +360,7 @@ export function ReportsView() {
                         {totals.pendingFollowUps ?? 0}
                       </p>
                       <p className="mt-1 text-[11px] text-muted-foreground">
-                        Scheduled for future action
+                        Includes overdue reminders
                       </p>
                     </div>
 
@@ -446,70 +390,12 @@ export function ReportsView() {
               </Card>
             </div>
 
-            {/* Channel Breakdown & Team Workload Table */}
-            <div className="grid gap-4 lg:grid-cols-2">
-              {/* Channel Breakdown */}
-              <Card className="shadow-2xs border-border">
-                <CardHeader className="flex flex-row items-center justify-between pb-3">
-                  <div>
-                    <CardTitle className="text-sm font-semibold">Volume by Channel</CardTitle>
-                    <CardDescription className="text-xs">
-                      Inbound traffic per connected service
-                    </CardDescription>
-                  </div>
-                  <Badge variant="outline" className="font-mono text-xs tabular-nums">
-                    {report.byChannel.length} channel{report.byChannel.length === 1 ? '' : 's'}
-                  </Badge>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  {report.byChannel.map((item) => {
-                    const max = Math.max(1, ...report.byChannel.map((row) => row.count));
-                    const percentage = Math.round((item.count / (totals.total || 1)) * 100);
+            <ReportsChannelBreakdown
+              channels={report.byChannel}
+              selectedChannel={result?.filters.channelKind ?? ''}
+            />
 
-                    const channelIcon =
-                      item.channelKind === 'FACEBOOK' ? (
-                        <Facebook className="size-4 text-info" />
-                      ) : item.channelKind === 'INSTAGRAM' ? (
-                        <Instagram className="size-4 text-primary" />
-                      ) : (
-                        <MessageSquare className="size-4 text-primary" />
-                      );
-
-                    const channelLabel =
-                      item.channelKind === 'FACEBOOK'
-                        ? 'Facebook Messenger'
-                        : item.channelKind === 'INSTAGRAM'
-                          ? 'Instagram Direct'
-                          : 'Website Live Chat';
-
-                    return (
-                      <div key={item.channelKind} className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="flex items-center gap-2 font-medium">
-                            {channelIcon}
-                            {channelLabel}
-                          </span>
-                          <span className="font-mono tabular-nums text-muted-foreground">
-                            {item.count} threads ({percentage}%)
-                          </span>
-                        </div>
-                        <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-primary transition-[width] duration-300"
-                            style={{ width: `${(item.count / max) * 100}%` }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                  {!report.byChannel.length ? (
-                    <p className="py-8 text-center text-xs text-muted-foreground">
-                      No channel activity in this time range.
-                    </p>
-                  ) : null}
-                </CardContent>
-              </Card>
-
+            <div className="space-y-4">
               {/* Agent Workload Table */}
               <Card className="shadow-2xs border-border">
                 <CardHeader className="flex flex-row items-center justify-between pb-3">
@@ -518,7 +404,7 @@ export function ReportsView() {
                       Staff Workload & Replies
                     </CardTitle>
                     <CardDescription className="text-xs">
-                      Assigned load and response throughput
+                      Current assignments for the selected conversations and replies credited to Maevelle staff
                     </CardDescription>
                   </div>
                   <Badge variant="outline" className="font-mono text-xs tabular-nums">
@@ -577,11 +463,4 @@ export function ReportsView() {
       </div>
     </div>
   );
-}
-
-function duration(seconds: number | null) {
-  if (seconds === null) return '—';
-  if (seconds < 60) return `${Math.round(seconds)}s`;
-  if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
-  return `${(seconds / 3600).toFixed(1)}h`;
 }

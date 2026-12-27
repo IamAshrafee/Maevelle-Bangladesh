@@ -1,3 +1,21 @@
+import type { InboxConversationPage } from '@maevelle/contracts/messaging';
+
+export async function loadInboxWindow(
+  size: number,
+  fetchPage: (cursor: string | undefined, limit: number) => Promise<InboxConversationPage>,
+  isCurrent: () => boolean,
+) {
+  const first = await fetchPage(undefined, Math.min(size, 100));
+  const byId = new Map(first.data.map((item) => [item.id, item]));
+  let cursor = first.pagination.nextCursor;
+  while (isCurrent() && cursor && byId.size < size) {
+    const next = await fetchPage(cursor, Math.min(size - byId.size, 100));
+    for (const item of next.data) byId.set(item.id, item);
+    cursor = next.pagination.nextCursor;
+  }
+  return { data: [...byId.values()], nextCursor: cursor, scopeCounts: first.scopeCounts };
+}
+
 export interface ConversationOperationToken {
   readonly conversationId: string;
   readonly generation: number;

@@ -243,6 +243,12 @@ describe('messaging transactional core', () => {
       contactId,
       contactIdentityId: identityId,
     });
+    const before = await messaging.getConversation(database.db, {
+      organizationId, conversationId, membershipId, access: 'ALL',
+    });
+    await messaging.transitionConversation(database.db, {
+      actor: actor(), access: 'ALL', conversationId, status: 'RESOLVED', expectedVersion: before.version,
+    });
     const key = `out-${crypto.randomUUID()}`;
     const first = await messaging.prepareOutboundMessage(database.db, {
       actor: actor(),
@@ -315,6 +321,11 @@ describe('messaging transactional core', () => {
       database.db,
     );
     expect(evidence.rows[0]).toEqual({ messages: '1', intents: '1', events: '1', outbox: '1' });
+    const reopenEvents = await sql<{ actor_membership_id: string }>`
+      select actor_membership_id from messaging.conversation_events
+      where organization_id=${organizationId} and conversation_id=${conversationId}
+        and event_type='STATUS_CHANGED' and from_value='"RESOLVED"'::jsonb and to_value='"OPEN"'::jsonb`.execute(database.db);
+    expect(reopenEvents.rows).toEqual([{ actor_membership_id: membershipId }]);
   });
 
   it('allocates contiguous conversation sequences under concurrent inbound acceptance', async () => {
@@ -708,6 +719,12 @@ describe('messaging transactional core', () => {
       lease_owner: null,
       imported_messages: 3,
     });
+    const events = await sql<{ event_type: string; aggregate_version: string }>`
+      select event_type,aggregate_version::text from messaging.realtime_events
+      where organization_id=${organizationId} and aggregate_id=${syncId}`.execute(database.db);
+    expect(events.rows).toEqual([
+      { event_type: 'messaging.inbox.invalidated.v1', aggregate_version: '3' },
+    ]);
   });
 
   it('enforces eligible tenant assignment and records auditable assignment history', async () => {
@@ -801,6 +818,7 @@ describe('messaging transactional core', () => {
     expect(leaked.rows[0]!.count).toBe('0');
     const revisedNote = await messaging.updateInternalNote(database.db, {
       actor: actor(),
+      access: 'ALL',
       noteId: note.id,
       body: 'Private staff evidence, corrected',
       expectedRevision: note.revision,
@@ -904,6 +922,23 @@ describe('messaging transactional core', () => {
       dueAt: new Date(Date.now() - 1000).toISOString(),
       note: 'Call customer',
     });
+    await messaging.createFollowUp(database.db, {
+      actor: actor(),
+      access: 'ALL',
+      conversationId,
+      responsibleMembershipId: membershipId,
+      dueAt: new Date(Date.now() - 1000).toISOString(),
+      note: 'Check the response',
+    });
+    const queueContext = { actor: actor(), access: 'ALL' as const, status: 'PENDING' as const };
+    const queue = await messaging.listFollowUps(database.db, queueContext);
+    const mine = await messaging.listFollowUps(database.db, { ...queueContext, mine: true });
+    expect(await messaging.getInboxCounts(database.db, { organizationId, membershipId, access: 'ALL' }))
+      .toMatchObject({
+        pendingFollowUps: queue.length,
+        overdueFollowUps: queue.filter((item) => item.isOverdue).length,
+        myOverdueFollowUps: mine.filter((item) => item.isOverdue).length,
+      });
     expect(await messaging.processDueMessagingFollowUps(database.db)).toBeGreaterThanOrEqual(1);
     expect(await messaging.processDueMessagingFollowUps(database.db)).toBe(0);
     await processNotificationOutbox(database.db, 100);
@@ -1185,6 +1220,219 @@ describe('Facebook messaging provider boundaries', () => {
     expect(state.rows[0]!.last_inbound_at.toISOString()).toBe(currentActivity.toISOString());
   });
 });
+
+it.each(['FACEBOOK', 'INSTAGRAM'] as const)(
+  '%s keeps the newest reply window and deduplicates webhook replays after closure',
+  async (channelKind) => {
+    const connectionId = await messaging.createChannelConnection(database.db, {
+      organizationId, channelKind, displayName: 'Reply window fixture', status: 'ACTIVE',
+    });
+    const senderId = crypto.randomUUID();
+    const ingest = channelKind === 'FACEBOOK' ? messaging.ingestFacebookMessage : messaging.ingestInstagramMessage;
+    const send = (messageId: string, providerCreatedAt: Date) => ingest(database.db, {
+      organizationId, connectionId, senderId, messageId, providerCreatedAt, text: 'Customer message',
+    });
+    const recentId = crypto.randomUUID();
+    const recent = new Date('2026-01-02T10:00:00.000Z');
+    await send(recentId, recent);
+    await send(crypto.randomUUID(), new Date('2026-01-01T12:00:00.000Z'));
+    const conversations = () => sql<{ id: string; reply_eligible_until: Date }>`
+      select id,reply_eligible_until from messaging.conversations where channel_connection_id=${connectionId}
+    `.execute(database.db);
+    const thread = (await conversations()).rows[0]!;
+    expect(thread.reply_eligible_until.toISOString()).toBe('2026-01-03T10:00:00.000Z');
+    await sql`update messaging.conversations set status='CLOSED',closed_at=now() where id=${thread.id}`.execute(database.db);
+    await send(recentId, recent);
+    expect((await conversations()).rows).toHaveLength(1);
+    expect((await messaging.listMessages(database.db, {
+      organizationId, conversationId: thread.id, membershipId, access: 'ALL',
+    })).data).toHaveLength(2);
+  },
+);
+
+it('syncs an Instagram thread that already links to a closed Inbox conversation', async () => {
+  const connectionId = await messaging.createChannelConnection(database.db, {
+    organizationId,
+    channelKind: 'INSTAGRAM',
+    displayName: 'Instagram history fixture',
+    status: 'ACTIVE',
+  });
+  const customer = { organizationId, connectionId, senderId: crypto.randomUUID() };
+  const providerConversationId = crypto.randomUUID();
+  const importHistory = () => messaging.ingestHistoricalInstagramMessage(database.db, {
+    ...customer,
+    providerConversationId,
+    messageId: crypto.randomUUID(),
+    providerCreatedAt: new Date(),
+    text: 'Message from history',
+    fromAccount: false,
+  });
+  expect(await importHistory()).toBe(true);
+  await sql`update messaging.conversations set status='CLOSED',closed_at=now()
+    where channel_connection_id=${connectionId}`.execute(database.db);
+  await messaging.ingestInstagramMessage(database.db, {
+    ...customer, messageId: crypto.randomUUID(), text: 'New conversation',
+  });
+
+  expect(await importHistory()).toBe(true);
+  const active = await sql<{ last_message_sequence: string }>`
+    select last_message_sequence::text from messaging.conversations
+    where channel_connection_id=${connectionId} and status='NEW'`.execute(database.db);
+  expect(active.rows).toEqual([{ last_message_sequence: '2' }]);
+});
+
+it.each(['FACEBOOK', 'INSTAGRAM'] as const)(
+  'reports %s imports on the customer date and counts provider replies without staff attribution',
+  async (channelKind) => {
+    const connectionId = await messaging.createChannelConnection(database.db, {
+      organizationId, channelKind, displayName: 'Reporting fixture', status: 'ACTIVE',
+    });
+    const senderId = crypto.randomUUID();
+    const providerConversationId = crypto.randomUUID();
+    const importMessage = (outbound: boolean, messageId: string, providerCreatedAt: string) => {
+      const message = {
+        organizationId, connectionId, senderId, providerConversationId, messageId,
+        providerCreatedAt: new Date(providerCreatedAt),
+        text: outbound ? 'Reply sent in Meta' : 'Customer message',
+      };
+      return channelKind === 'FACEBOOK'
+        ? messaging.ingestHistoricalFacebookMessage(database.db, { ...message, fromPage: outbound })
+        : messaging.ingestHistoricalInstagramMessage(database.db, { ...message, fromAccount: outbound });
+    };
+    const inboundId = crypto.randomUUID();
+    const outboundId = crypto.randomUUID();
+    await expect(importMessage(false, inboundId, '2025-08-01T05:00:00Z')).resolves.toBe(true);
+    const imported = await Promise.all([
+      importMessage(true, outboundId, '2025-08-01T05:03:00Z'),
+      importMessage(true, outboundId, '2025-08-01T05:03:00Z'),
+    ]);
+    expect(imported.sort()).toEqual([false, true]);
+
+    const report = await messaging.getMessagingReportSummary(database.db, {
+      organizationId, channelKind, from: '2025-08-01', to: '2025-08-01',
+    });
+    expect(report).toMatchObject({
+      totals: { total: 1, inboundMessages: 1, outboundMessages: 1, providerReplies: 1 },
+      response: { firstResponseCount: 1, averageFirstResponseSeconds: 180 },
+      dailyActivity: [{ date: '2025-08-01', inboundMessages: 1, outboundMessages: 1 }],
+      byChannel: [{ channelKind, count: 1, inboundMessages: 1, outboundMessages: 1, providerReplies: 1 }],
+      byAgent: [],
+    });
+    const earlierEnd = await messaging.getMessagingReportSummary(database.db, {
+      organizationId, channelKind, from: '2025-08-01T05:00:00Z', to: '2025-08-01T05:02:00Z',
+    });
+    expect(earlierEnd).toMatchObject({
+      totals: { total: 1, outboundMessages: 0 },
+      response: { firstResponseCount: 0, averageFirstResponseSeconds: null },
+    });
+  },
+);
+
+it.each(['FACEBOOK', 'INSTAGRAM'] as const)(
+  'stores a native %s reply once across webhook and history replays',
+  async (channelKind) => {
+    const connectionId = await messaging.createChannelConnection(database.db, {
+      organizationId, channelKind, displayName: 'Native reply fixture', status: 'ACTIVE',
+    });
+    const providerAccountId = crypto.randomUUID();
+    await sql`update messaging.channel_connections set provider_account_id=${providerAccountId}
+      where id=${connectionId}`.execute(database.db);
+    const common = {
+      organizationId,
+      connectionId,
+      messageId: crypto.randomUUID(),
+      providerCreatedAt: new Date(),
+      recipientId: crypto.randomUUID(),
+      text: 'Sent outside Maevelle',
+    };
+    const webhook = {
+      sender: { id: providerAccountId },
+      recipient: { id: common.recipientId },
+      timestamp: common.providerCreatedAt.getTime(),
+      message: { mid: common.messageId, text: common.text },
+    };
+    const accept = channelKind === 'FACEBOOK'
+      ? messaging.acceptFacebookWebhookEvents
+      : messaging.acceptInstagramWebhookEvents;
+    expect(await accept(database.db, [{
+      id: providerAccountId,
+      changes: [{ field: channelKind === 'FACEBOOK' ? 'message_echoes' : 'messages', value: webhook }],
+      standby: [webhook, { ...webhook, sender: { id: common.recipientId }, message: { mid: 'unowned' } }],
+    }])).toMatchObject({ accepted: 1, duplicates: 1 });
+    const ingest = channelKind === 'FACEBOOK'
+      ? messaging.ingestFacebookNativeReply
+      : messaging.ingestInstagramNativeReply;
+    const results = await Promise.all([ingest(database.db, common), ingest(database.db, common)]);
+    expect(results.sort()).toEqual([false, true]);
+
+    const historical = {
+      ...common, senderId: common.recipientId, providerConversationId: crypto.randomUUID(),
+    };
+    const importReply = channelKind === 'FACEBOOK'
+      ? (input: typeof historical) => messaging.ingestHistoricalFacebookMessage(database.db, { ...input, fromPage: true })
+      : (input: typeof historical) => messaging.ingestHistoricalInstagramMessage(database.db, { ...input, fromAccount: true });
+    expect(await importReply(historical)).toBe(false);
+    const historyFirst = { ...historical, messageId: crypto.randomUUID() };
+    expect(await importReply(historyFirst)).toBe(true);
+    expect(await ingest(database.db, historyFirst)).toBe(false);
+
+    const conversation = await sql<{ id: string; reply_eligible_until: Date | null }>`
+      select id,reply_eligible_until from messaging.conversations where channel_connection_id=${connectionId}
+    `.execute(database.db);
+    expect(conversation.rows).toHaveLength(1);
+    expect(conversation.rows[0]!.reply_eligible_until).toBeNull();
+    const page = await messaging.listMessages(database.db, {
+      organizationId, membershipId, conversationId: conversation.rows[0]!.id, access: 'ALL',
+    });
+    expect(page.data).toHaveLength(2);
+    expect(page.data[0]).toMatchObject({
+      direction: 'OUTBOUND', sender: { type: 'PROVIDER' }, text: common.text, delivery: { state: 'SENT' },
+    });
+    const events = await sql<{ direction: string }>`
+      select payload->>'direction' direction from messaging.realtime_events
+      where conversation_id=${conversation.rows[0]!.id} and event_type='messaging.message.created.v1'
+    `.execute(database.db);
+    expect(events.rows).toEqual([{ direction: 'OUTBOUND' }]);
+  },
+);
+
+it.each(['FACEBOOK', 'INSTAGRAM'] as const)(
+  'waits for the provider ID when a %s webhook races a Maevelle send',
+  async (channelKind) => {
+    const connectionId = await messaging.createChannelConnection(database.db, {
+      organizationId, channelKind, displayName: 'Send race fixture', status: 'ACTIVE',
+    });
+    const recipientId = crypto.randomUUID();
+    const resolve = channelKind === 'FACEBOOK' ? messaging.resolveFacebookConversation : messaging.resolveInstagramConversation;
+    const ingest = channelKind === 'FACEBOOK' ? messaging.ingestFacebookNativeReply : messaging.ingestInstagramNativeReply;
+    const reconcile = channelKind === 'FACEBOOK' ? messaging.reconcileFacebookEcho : messaging.reconcileInstagramEcho;
+    const { conversationId } = await resolve(database.db, { organizationId, connectionId, senderId: recipientId });
+    const staff = await sql<{ id: string }>`insert into messaging.messages(
+      organization_id,conversation_id,sequence,direction,sender_type,sender_membership_id,message_type,text_body,delivery_state)
+      values(${organizationId},${conversationId},1,'OUTBOUND','STAFF',${membershipId},'TEXT','Sending','QUEUED') returning id`.execute(database.db);
+    const staffId = staff.rows[0]!.id;
+    await sql`insert into messaging.delivery_intents(organization_id,message_id,channel_connection_id,status,provider_request_key,available_at)
+      values(${organizationId},${staffId},${connectionId},'PENDING',${crypto.randomUUID()},'-infinity')`.execute(database.db);
+    const reply = { organizationId, connectionId, recipientId, messageId: crypto.randomUUID(),
+      providerCreatedAt: new Date(), text: 'Sending' };
+    const registry = new messaging.ChannelAdapterRegistry();
+    registry.register({
+      kind: channelKind,
+      deliver: async (command) => {
+        expect(command.messageId).toBe(staffId);
+        await expect(ingest(database.db, reply)).rejects.toBeInstanceOf(messaging.MetaReplyPendingError);
+        return { type: 'UNKNOWN', code: 'POST_SEND_BOOKKEEPING_FAILED', reconciliationKey: reply.messageId };
+      },
+    });
+    expect(await messaging.processMessagingDeliveries(database.db, registry, 'native-reply-test', 1)).toBe(1);
+    expect(await reconcile(database.db, { organizationId, connectionId, providerMessageId: reply.messageId })).toBe(true);
+    expect(await ingest(database.db, reply)).toBe(false);
+    const messages = await messaging.listMessages(database.db, {
+      organizationId, membershipId, conversationId, access: 'ALL',
+    });
+    expect(messages.data).toMatchObject([{ id: staffId, sender: { type: 'STAFF' }, delivery: { state: 'SENT' } }]);
+  },
+);
 
 describe('Instagram messaging provider boundaries', () => {
   it('deduplicates account-scoped webhooks and prevents duplicate active conversations', async () => {

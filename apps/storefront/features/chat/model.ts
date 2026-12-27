@@ -1,4 +1,4 @@
-import type { MessageView } from '@maevelle/contracts';
+import type { CursorPage, MessageView } from '@maevelle/contracts';
 
 import type { ChatMessageItem, PendingMessage } from './types';
 
@@ -17,12 +17,32 @@ export function mergeCanonicalMessages(
   );
 }
 
+export async function loadMessageCatchup(
+  loadPage: (before?: string) => Promise<CursorPage<MessageView>>,
+  lastSyncedSequence: string | undefined,
+  isCurrent: () => boolean,
+): Promise<CursorPage<MessageView> | undefined> {
+  let page = await loadPage();
+  const pages = [page.data];
+  const boundary = lastSyncedSequence === undefined ? undefined : BigInt(lastSyncedSequence);
+  while (isCurrent() && boundary !== undefined && page.pagination.nextCursor) {
+    const oldest = page.data[0];
+    if (oldest && sequence(oldest) <= boundary + 1n) break;
+    page = await loadPage(page.pagination.nextCursor);
+    pages.push(page.data);
+  }
+  if (!isCurrent()) return undefined;
+  return { data: pages.reverse().flat(), pagination: page.pagination };
+}
+
 export function reconcilePending(
   pending: readonly PendingMessage[],
   canonical: readonly MessageView[],
 ): readonly PendingMessage[] {
   const accepted = new Set(
-    canonical.flatMap((message) => (message.clientMessageId ? [message.clientMessageId] : [])),
+    canonical.flatMap((message) =>
+      message.direction === 'INBOUND' && message.clientMessageId ? [message.clientMessageId] : [],
+    ),
   );
   return pending.filter((message) => !accepted.has(message.clientMessageId));
 }
@@ -81,4 +101,3 @@ export function countUnreadStaffMessages(
   }
   return count;
 }
-

@@ -27,6 +27,39 @@ cursors, including before the chat panel opens. Pending sends preserve their ori
 identity across reloads. Storefront recovery keeps selected images for the retry window.
 Migration 3263 repairs Website delivery states where an existing visitor cursor proves a reply was read.
 
+Live Inbox tab totals use the same visibility, assignment, search, and filters
+as the lists. Website chats enter the staff inbox and conversation reports after
+the first visitor message. Inbox and visitor-history cursors preserve timestamp
+precision. Live refreshes retain the loaded inbox window. Follow-up badges count
+individual tasks and respect the selected scope.
+
+Messaging assignment rules append in server order and swap positions in one
+transaction. Follow-up scheduling searches authorized conversations. Follow-up
+and note edits require access to their conversation.
+
+Business Hours opens an editable schedule when none exists. Saving the first
+schedule checks that another operator has not already configured it.
+
+Messaging Analytics uses inclusive Bangladesh dates and shows separate figures
+for Website Live Chat (Storefront and Checkout), Facebook, and Instagram.
+Conversation counts use the first recorded customer message, including imported
+history. Response and first-resolution measurements stop at the report end.
+Imported Meta replies count toward channel activity without staff attribution.
+Unanswered conversations and follow-ups reflect the current queue. Live Meta
+connection and import coverage remain environment-specific.
+
+Storefront reconnects fill missed transcript pages before updating the chat.
+Visitor send retries preserve the original product selection. Facebook and
+Instagram use provider message times for reply eligibility and deduplicate
+webhook replays across closed threads. History sync follows Meta's next-page
+links and refreshes the open Inbox after importing a page.
+
+Facebook and Instagram replies sent from the connected account appear as
+outbound messages in the Live Inbox when Meta delivers the webhook. History
+and delivery reconciliation share the provider message reference. Existing
+Facebook connections that lack `message_echoes` can enable it in Routing
+Assurance without disabling their current subscription.
+
 ## Storefront Profile & Security
 
 The account area supports contact details, password changes, verified sign-in email changes, and

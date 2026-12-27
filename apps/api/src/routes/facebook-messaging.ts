@@ -461,7 +461,9 @@ export function registerFacebookMessagingRoutes(
         );
         const healthy =
           subscription.subscribed &&
-          facebook.FACEBOOK_WEBHOOK_FIELDS.every((field) => subscription.fields.includes(field));
+          facebook.FACEBOOK_WEBHOOK_FIELDS.every(
+            (field) => field === 'message_echoes' || subscription.fields.includes(field),
+          );
         await facebook.markFacebookSubscription(database.db, {
           organizationId: context.organizationId,
           connectionId,

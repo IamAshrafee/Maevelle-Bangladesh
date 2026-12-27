@@ -63,33 +63,43 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
   const [editingItem, setEditingItem] = useState<FollowUpView | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [agents, setAgents] = useState<readonly AgentAvailabilityView[]>([]);
+  const [reloadKey, setReloadKey] = useState(0);
 
   const canManageFollowUps = messaging.capabilities.includes('messaging.follow_ups.manage');
+  const canViewAgents = messaging.capabilities.includes('messaging.availability.view');
+  const pendingCount = messaging.counts?.pendingFollowUps;
+  const overdueCount = mineOnly
+    ? (messaging.counts?.myOverdueFollowUps ?? 0)
+    : (messaging.counts?.overdueFollowUps ?? 0);
 
-  async function load() {
+  const reload = () => setReloadKey((key) => key + 1);
+
+  function changeScope(status: FollowUpStatusFilter, mine: boolean) {
+    if (status === statusFilter && mine === mineOnly) return;
+    setStatusFilter(status);
+    setMineOnly(mine);
+    setItems([]);
     setState('loading');
-    try {
-      const [nextItems, eligibleAgents] = await Promise.all([
-        api.listFollowUps({
-          status: statusFilter,
-          mine: mineOnly,
-          limit: 200,
-        }),
-        messaging.capabilities.includes('messaging.availability.view')
-          ? api.listEligibleAgents().catch(() => [])
-          : Promise.resolve([]),
-      ]);
-      setItems(nextItems);
-      setAgents(eligibleAgents);
-      setState('ready');
-    } catch {
-      setState('error');
-    }
   }
 
   useEffect(() => {
-    void load();
-  }, [statusFilter, mineOnly, messaging.counts?.pendingFollowUps]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    setState('loading');
+    void Promise.all([
+      api.listFollowUps({ status: statusFilter, mine: mineOnly, limit: 200 }, signal),
+      (canViewAgents ? api.listEligibleAgents(signal) : api.getOwnAvailability(signal)
+        .then((agent) => agent ? [agent] : [])).catch(() => []),
+    ]).then(([nextItems, eligibleAgents]) => {
+      if (signal.aborted) return;
+      setItems(nextItems);
+      setAgents(eligibleAgents);
+      setState('ready');
+    }).catch(() => {
+      if (!signal.aborted) setState('error');
+    });
+    return () => controller.abort();
+  }, [statusFilter, mineOnly, canViewAgents, pendingCount, reloadKey]);
 
   async function transition(item: FollowUpView, status: 'COMPLETED' | 'CANCELLED') {
     try {
@@ -98,7 +108,7 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
         title: status === 'COMPLETED' ? 'Follow-up completed' : 'Follow-up cancelled',
         type: 'success',
       });
-      await load();
+      reload();
       await messaging.refreshInbox();
     } catch (error) {
       toast.add({
@@ -122,11 +132,6 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
     });
   }, [items, searchQuery, agents]);
 
-  const overdueCount = useMemo(
-    () => items.filter((i) => i.status === 'PENDING' && i.isOverdue).length,
-    [items],
-  );
-
   return (
     <div className="h-full overflow-y-auto p-4 sm:p-6 bg-background">
       <div className="mx-auto max-w-6xl space-y-4">
@@ -136,7 +141,7 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
             <div className="flex items-center gap-2">
               <h2 className="text-xl font-bold tracking-tight">Follow-up Queue</h2>
               {overdueCount > 0 && statusFilter === 'PENDING' ? (
-                <Badge variant="destructive" className="font-mono text-[11px] tabular-nums">
+                <Badge variant="destructive" className="min-w-[2ch] font-mono text-[11px] tabular-nums">
                   {overdueCount} overdue
                 </Badge>
               ) : null}
@@ -149,7 +154,7 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
             <Button
               variant="outline"
               size="icon"
-              onClick={() => void load()}
+              onClick={reload}
               disabled={state === 'loading'}
               aria-label="Refresh follow-ups"
               title="Refresh follow-ups"
@@ -177,16 +182,17 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
                   key={status}
                   variant={statusFilter === status ? 'secondary' : 'ghost'}
                   size="sm"
-                  onClick={() => setStatusFilter(status)}
+                  onClick={() => changeScope(status, mineOnly)}
                   className="capitalize h-8 shrink-0 text-xs font-medium"
                 >
                   {status.toLowerCase()}
-                  {status === 'PENDING' && messaging.counts?.overdueFollowUps ? (
+                  {status === 'PENDING' && overdueCount > 0 ? (
                     <Badge
                       variant="destructive"
-                      className="ml-1 px-1 py-0 text-[10px] tabular-nums font-mono"
+                      className="ml-1 min-w-[2ch] px-1 py-0 text-[10px] tabular-nums font-mono"
                     >
-                      {messaging.counts.overdueFollowUps}
+                      {overdueCount}
+                      <span className="sr-only"> overdue</span>
                     </Badge>
                   ) : null}
                 </Button>
@@ -200,7 +206,7 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
               <Button
                 variant={mineOnly ? 'secondary' : 'ghost'}
                 size="sm"
-                onClick={() => setMineOnly(true)}
+                onClick={() => changeScope(statusFilter, true)}
                 className="h-8 shrink-0 text-xs font-medium"
               >
                 My follow-ups
@@ -208,7 +214,7 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
               <Button
                 variant={!mineOnly ? 'secondary' : 'ghost'}
                 size="sm"
-                onClick={() => setMineOnly(false)}
+                onClick={() => changeScope(statusFilter, false)}
                 className="h-8 shrink-0 text-xs font-medium"
               >
                 All team
@@ -245,11 +251,11 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
         ) : null}
 
         {/* Error state */}
-        {state === 'error' && !items.length ? (
+        {state === 'error' ? (
           <ErrorState
             title="Follow-ups unavailable"
             message="The follow-up queue could not be loaded."
-            onRetry={() => void load()}
+            onRetry={reload}
             className="m-4"
           />
         ) : null}
@@ -583,7 +589,7 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
             }}
             onSaved={async () => {
               setEditingItem(null);
-              await load();
+              reload();
               await messaging.refreshInbox();
             }}
           />
@@ -597,7 +603,7 @@ export function FollowUpsView({ onOpenConversation }: { onOpenConversation: () =
             agents={agents}
             onCreated={async () => {
               setCreateOpen(false);
-              await load();
+              reload();
               await messaging.refreshInbox();
             }}
           />
@@ -619,6 +625,9 @@ function ScheduleFollowUpDialog({
   onCreated: () => Promise<void>;
 }) {
   const [conversations, setConversations] = useState<readonly ConversationSummary[]>([]);
+  const [conversationSearch, setConversationSearch] = useState('');
+  const [conversationState, setConversationState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [retry, setRetry] = useState(0);
   const [conversationId, setConversationId] = useState('');
   const [responsibleId, setResponsibleId] = useState(agents[0]?.membershipId ?? '');
   const [dueAt, setDueAt] = useState('');
@@ -628,13 +637,28 @@ function ScheduleFollowUpDialog({
 
   useEffect(() => {
     if (!open) return;
-    void api
-      .listConversations({ scope: 'all', sort: 'newest' })
-      .then((page) => {
-        setConversations(page.data);
-        if (page.data[0]) setConversationId(page.data[0].id);
-      })
-      .catch(() => undefined);
+    const controller = new AbortController();
+    setConversationState('loading');
+    const timer = setTimeout(() => {
+      const search = conversationSearch.trim();
+      void api.listConversations({ sort: 'newest', ...(search ? { search } : {}) }, undefined, controller.signal)
+        .then((page) => {
+          if (controller.signal.aborted) return;
+          setConversations(page.data);
+          setConversationState('ready');
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setConversationState('error');
+        });
+    }, conversationSearch ? 250 : 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, conversationSearch, retry]);
+
+  useEffect(() => {
+    if (!open) return;
     if (!dueAt && presets[1]) setDueAt(presets[1].value);
   }, [open, presets]);
 
@@ -678,19 +702,39 @@ function ScheduleFollowUpDialog({
 
         <div className="space-y-4 py-2">
           {/* Conversation select */}
-          <label className="block space-y-1.5 text-sm font-medium">
-            <span>Linked conversation</span>
+          <div className="space-y-1.5 text-sm">
+            <label htmlFor="follow-up-conversation" className="font-medium">Linked conversation</label>
+            <SearchInput
+              aria-label="Search conversations"
+              placeholder="Search by customer, order, or message"
+              value={conversationSearch}
+              onChange={(value) => {
+                setConversationId('');
+                setConversationSearch(value);
+              }}
+            />
             <NativeSelect
+              id="follow-up-conversation"
               value={conversationId}
+              disabled={conversationState !== 'ready' || !conversations.length}
               onChange={(e) => setConversationId(e.target.value)}
             >
+              <NativeSelectOption value="">
+                {conversationState === 'loading' ? 'Loading conversations…' :
+                  conversations.length ? 'Choose a conversation' : 'No matching conversations'}
+              </NativeSelectOption>
               {conversations.map((c) => (
                 <NativeSelectOption key={c.id} value={c.id}>
                   {c.contact.displayName ?? c.channel.name} ({c.channel.kind.toLowerCase()})
                 </NativeSelectOption>
               ))}
             </NativeSelect>
-          </label>
+            {conversationState === 'error' ? (
+              <Button type="button" variant="outline" size="sm" onClick={() => setRetry((value) => value + 1)}>
+                Retry loading conversations
+              </Button>
+            ) : null}
+          </div>
 
           {/* Responsible agent */}
           {agents.length ? (

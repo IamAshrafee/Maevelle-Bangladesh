@@ -4,8 +4,13 @@ import { sql } from 'kysely';
 
 import { createDatabase } from './index.js';
 import { createOrganization } from './platform.js';
-import { createNotificationFromOutbox, deliverPendingEmails, deliverPendingSms } from './notifications.js';
-import type { SmsProvider, SmsRuntimeOptions } from './sms.js';
+import {
+  createNotificationFromOutbox,
+  deliverPendingEmails,
+  deliverPendingSms,
+  type SmsRuntimeOptions,
+} from './notifications.js';
+import type { SmsProvider } from './sms.js';
 import {
   formatSafeAuthorName,
   getCustomerReviewHistory,

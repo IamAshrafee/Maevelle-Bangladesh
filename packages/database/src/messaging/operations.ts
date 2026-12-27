@@ -1,4 +1,5 @@
 import { sql, type Kysely } from 'kysely';
+import { MAX_MESSAGING_BULK_ITEMS } from '@maevelle/contracts/messaging';
 
 import type {
   AgentAvailabilityView,
@@ -12,6 +13,7 @@ import type {
 } from '@maevelle/contracts/messaging';
 import type { DatabaseSchema } from '../index.js';
 import { appendAuditEvent } from '../platform.js';
+import { conversationAccessSql, inboxScopeSql, inboxVisibilitySql } from './inbox-query.js';
 import {
   appendRealtimeEvent,
   getConversation,
@@ -458,7 +460,13 @@ export async function createInternalNote(
 
 export async function updateInternalNote(
   db: Db,
-  input: { actor: MessagingActorContext; noteId: string; body: string; expectedRevision: number },
+  input: {
+    actor: MessagingActorContext;
+    access: ConversationAccess;
+    noteId: string;
+    body: string;
+    expectedRevision: number;
+  },
 ): Promise<InternalNoteView> {
   const body = input.body.trim();
   if (!body || body.length > 10_000)
@@ -478,6 +486,8 @@ export async function updateInternalNote(
     where note.organization_id=${input.actor.organizationId} and note.id=${input.noteId}
       and note.deleted_at is null and note.superseded_by_note_id is null
       and note.revision=${input.expectedRevision} and (${canManageAll} or note.author_membership_id=${input.actor.membershipId})
+      and exists(select 1 from messaging.conversations c where c.organization_id=note.organization_id
+        and c.id=note.conversation_id and ${conversationAccessSql(input.access, input.actor.membershipId)} for share)
     for update`.execute(tx);
     const previous = current.rows[0];
     if (!previous)
@@ -534,15 +544,18 @@ export async function updateInternalNote(
 
 export async function deleteInternalNote(
   db: Db,
-  input: { actor: MessagingActorContext; noteId: string; reason: string },
+  input: { actor: MessagingActorContext; access: ConversationAccess; noteId: string; reason: string },
 ): Promise<void> {
   const canManageAll = hasCapability(input.actor, 'messaging.notes.manage_all');
   await db.transaction().execute(async (tx) => {
     const deleted = await sql<{
       conversation_id: string;
-    }>`update messaging.internal_notes set deleted_at=now(),deleted_by_membership_id=${input.actor.membershipId},deletion_reason=${input.reason.trim()},updated_at=now()
+    }>`update messaging.internal_notes note set deleted_at=now(),deleted_by_membership_id=${input.actor.membershipId},deletion_reason=${input.reason.trim()},updated_at=now()
     where organization_id=${input.actor.organizationId} and id=${input.noteId} and deleted_at is null and superseded_by_note_id is null
-      and (${canManageAll} or author_membership_id=${input.actor.membershipId}) returning conversation_id`.execute(
+      and (${canManageAll} or author_membership_id=${input.actor.membershipId})
+      and exists(select 1 from messaging.conversations c where c.organization_id=note.organization_id
+        and c.id=note.conversation_id and ${conversationAccessSql(input.access, input.actor.membershipId)} for share)
+      returning conversation_id`.execute(
       tx,
     );
     if (!deleted.rows[0])
@@ -922,10 +935,7 @@ export async function listFollowUps(
   if (input.conversationId)
     await ensureConversationAccess(db, input.actor, input.access, input.conversationId);
   const limit = Math.min(Math.max(input.limit ?? 50, 1), 250);
-  const accessFilter =
-    input.access === 'ALL'
-      ? sql`true`
-      : sql`(conversation.assignee_membership_id is null or conversation.assignee_membership_id=${input.actor.membershipId})`;
+  const accessFilter = conversationAccessSql(input.access, input.actor.membershipId);
   const result = await sql<{
     id: string;
     conversation_id: string;
@@ -942,7 +952,7 @@ export async function listFollowUps(
     created_at: Date;
     updated_at: Date;
   }>`select follow_up.id,follow_up.conversation_id,follow_up.responsible_membership_id,follow_up.created_by_membership_id,follow_up.source,follow_up.due_at,follow_up.note,follow_up.status,follow_up.completed_at,follow_up.cancelled_at,follow_up.reminder_sent_at,follow_up.version::text,follow_up.created_at,follow_up.updated_at
-    from messaging.conversation_follow_ups follow_up join messaging.conversations conversation on conversation.organization_id=follow_up.organization_id and conversation.id=follow_up.conversation_id
+    from messaging.conversation_follow_ups follow_up join messaging.conversations c on c.organization_id=follow_up.organization_id and c.id=follow_up.conversation_id
     where follow_up.organization_id=${input.actor.organizationId} and ${accessFilter} and (${input.conversationId ?? null}::uuid is null or follow_up.conversation_id=${input.conversationId ?? null}::uuid)
       and (${input.status ?? null}::text is null or follow_up.status=${input.status ?? null}) and (${input.mine ?? false}=false or follow_up.responsible_membership_id=${input.actor.membershipId})
     order by case when follow_up.status='PENDING' then 0 else 1 end,follow_up.due_at,follow_up.id limit ${limit}`.execute(
@@ -1024,6 +1034,7 @@ export async function transitionFollowUp(
   db: Db,
   input: {
     actor: MessagingActorContext;
+    access: ConversationAccess;
     followUpId: string;
     status: 'COMPLETED' | 'CANCELLED';
     expectedVersion: string;
@@ -1045,10 +1056,12 @@ export async function transitionFollowUp(
       version: string;
       created_at: Date;
       updated_at: Date;
-    }>`update messaging.conversation_follow_ups set status=${input.status},
+    }>`update messaging.conversation_follow_ups follow_up set status=${input.status},
     completed_at=case when ${input.status}='COMPLETED' then now() else null end,completed_by_membership_id=case when ${input.status}='COMPLETED' then ${input.actor.membershipId}::uuid else null end,
     cancelled_at=case when ${input.status}='CANCELLED' then now() else null end,cancelled_by_membership_id=case when ${input.status}='CANCELLED' then ${input.actor.membershipId}::uuid else null end,
     updated_at=now(),version=version+1 where organization_id=${input.actor.organizationId} and id=${input.followUpId} and status='PENDING' and version=${input.expectedVersion}::bigint
+    and exists(select 1 from messaging.conversations c where c.organization_id=follow_up.organization_id
+      and c.id=follow_up.conversation_id and ${conversationAccessSql(input.access, input.actor.membershipId)} for share)
     returning id,conversation_id,responsible_membership_id,created_by_membership_id,source,due_at,note,status,completed_at,cancelled_at,reminder_sent_at,version::text,created_at,updated_at`.execute(
       tx,
     );
@@ -1087,6 +1100,7 @@ export async function updateFollowUp(
   db: Db,
   input: {
     actor: MessagingActorContext;
+    access: ConversationAccess;
     followUpId: string;
     responsibleMembershipId: string;
     dueAt: string;
@@ -1118,9 +1132,11 @@ export async function updateFollowUp(
       version: string;
       created_at: Date;
       updated_at: Date;
-    }>`update messaging.conversation_follow_ups set responsible_membership_id=${input.responsibleMembershipId},due_at=${dueAt},
+    }>`update messaging.conversation_follow_ups follow_up set responsible_membership_id=${input.responsibleMembershipId},due_at=${dueAt},
     note=${input.note?.trim() ?? null},reminder_sent_at=null,updated_at=now(),version=version+1
     where organization_id=${input.actor.organizationId} and id=${input.followUpId} and status='PENDING' and version=${input.expectedVersion}::bigint
+    and exists(select 1 from messaging.conversations c where c.organization_id=follow_up.organization_id
+      and c.id=follow_up.conversation_id and ${conversationAccessSql(input.access, input.actor.membershipId)} for share)
     returning id,conversation_id,responsible_membership_id,created_by_membership_id,source,due_at,note,status,completed_at,cancelled_at,reminder_sent_at,version::text,created_at,updated_at`.execute(
       tx,
     );
@@ -1173,12 +1189,12 @@ export async function bulkUpdateConversations(
 ): Promise<readonly { conversationId: string; ok: boolean; code?: string; version?: string }[]> {
   if (
     input.items.length < 1 ||
-    input.items.length > 100 ||
+    input.items.length > MAX_MESSAGING_BULK_ITEMS ||
     new Set(input.items.map((item) => item.conversationId)).size !== input.items.length
   )
     throw new MessagingDomainError(
       'VALIDATION_FAILED',
-      'Bulk operations require 1 to 100 unique conversations.',
+      `Bulk operations require 1 to ${MAX_MESSAGING_BULK_ITEMS} unique conversations.`,
     );
   const outcomes: { conversationId: string; ok: boolean; code?: string; version?: string }[] = [];
   for (const item of input.items) {
@@ -1283,21 +1299,25 @@ export async function getInboxCounts(
   db: Db,
   input: { organizationId: string; membershipId: string; access: ConversationAccess },
 ): Promise<InboxCounts> {
-  const allowed =
-    input.access === 'ALL'
-      ? sql`true`
-      : sql`(conversation.assignee_membership_id is null or conversation.assignee_membership_id=${input.membershipId})`;
-  const result = await sql<Record<string, string>>`select
-    count(*)::text all_count,count(*) filter(where conversation.assignee_membership_id=${input.membershipId})::text mine,
-    count(*) filter(where conversation.assignee_membership_id is null and conversation.status in ('NEW','OPEN','PENDING'))::text unassigned,
-    count(*) filter(where exists(select 1 from messaging.messages message where message.organization_id=conversation.organization_id and message.conversation_id=conversation.id and message.direction='INBOUND' and message.sequence>coalesce(cursor.last_read_sequence,0)))::text unread,
-    count(*) filter(where conversation.status='NEW')::text new_count,count(*) filter(where conversation.status='OPEN')::text open_count,
-    count(*) filter(where conversation.status='PENDING')::text pending,count(*) filter(where conversation.status='RESOLVED')::text resolved,count(*) filter(where conversation.status='CLOSED')::text closed,
-    count(*) filter(where conversation.status in ('NEW','OPEN') and conversation.last_inbound_at is not null and (conversation.last_outbound_at is null or conversation.last_inbound_at>conversation.last_outbound_at))::text needing_reply,
-    count(*) filter(where exists(select 1 from messaging.conversation_follow_ups follow_up where follow_up.organization_id=conversation.organization_id and follow_up.conversation_id=conversation.id and follow_up.status='PENDING'))::text pending_follow_ups,
-    count(*) filter(where exists(select 1 from messaging.conversation_follow_ups follow_up where follow_up.organization_id=conversation.organization_id and follow_up.conversation_id=conversation.id and follow_up.status='PENDING' and follow_up.due_at<now()))::text overdue_follow_ups
-    from messaging.conversations conversation left join messaging.conversation_read_cursors cursor on cursor.organization_id=conversation.organization_id and cursor.conversation_id=conversation.id and cursor.reader_type='MEMBERSHIP' and cursor.reader_id=${input.membershipId}
-    where conversation.organization_id=${input.organizationId} and ${allowed}`.execute(db);
+  const allowed = conversationAccessSql(input.access, input.membershipId);
+  const result = await sql<Record<string, string>>`with inbox_counts as (select
+    count(*)::text all_count,
+    count(*) filter(where ${inboxScopeSql('mine', input.membershipId)})::text mine,
+    count(*) filter(where ${inboxScopeSql('unassigned', input.membershipId)})::text unassigned,
+    count(*) filter(where exists(select 1 from messaging.messages message where message.organization_id=c.organization_id and message.conversation_id=c.id and message.direction='INBOUND' and message.sequence>coalesce(cursor.last_read_sequence,0)))::text unread,
+    count(*) filter(where c.status='NEW')::text new_count,count(*) filter(where c.status='OPEN')::text open_count,
+    count(*) filter(where c.status='PENDING')::text pending,count(*) filter(where c.status='RESOLVED')::text resolved,count(*) filter(where c.status='CLOSED')::text closed,
+    count(*) filter(where c.status in ('NEW','OPEN') and c.last_inbound_at is not null and (c.last_outbound_at is null or c.last_inbound_at>c.last_outbound_at))::text needing_reply
+    from messaging.conversations c left join messaging.conversation_read_cursors cursor on cursor.organization_id=c.organization_id and cursor.conversation_id=c.id and cursor.reader_type='MEMBERSHIP' and cursor.reader_id=${input.membershipId}
+    where c.organization_id=${input.organizationId} and ${allowed} and ${inboxVisibilitySql}
+  ), follow_up_counts as (select
+    count(*)::text pending_follow_ups,
+    count(*) filter(where follow_up.due_at<now())::text overdue_follow_ups,
+    count(*) filter(where follow_up.due_at<now() and follow_up.responsible_membership_id=${input.membershipId})::text my_overdue_follow_ups
+    from messaging.conversation_follow_ups follow_up
+    join messaging.conversations c on c.organization_id=follow_up.organization_id and c.id=follow_up.conversation_id
+    where follow_up.organization_id=${input.organizationId} and follow_up.status='PENDING' and ${allowed}
+  ) select * from inbox_counts cross join follow_up_counts`.execute(db);
   const row = result.rows[0] ?? {};
   const n = (key: string) => Number(row[key] ?? 0);
   return {
@@ -1313,6 +1333,7 @@ export async function getInboxCounts(
     needingReply: n('needing_reply'),
     pendingFollowUps: n('pending_follow_ups'),
     overdueFollowUps: n('overdue_follow_ups'),
+    myOverdueFollowUps: n('my_overdue_follow_ups'),
   };
 }
 

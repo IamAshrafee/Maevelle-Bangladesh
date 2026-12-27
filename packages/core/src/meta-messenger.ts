@@ -94,6 +94,23 @@ function requiredText(value: unknown, field: string): string {
   return value;
 }
 
+function nextPageCursor(response: Record<string, unknown>, previous?: string): string | null {
+  const paging = object(response.paging ?? {});
+  if (typeof paging.next !== 'string' || !paging.next) return null;
+  const cursors = object(paging.cursors ?? {});
+  const cursor =
+    typeof cursors.after === 'string' && cursors.after
+      ? cursors.after
+      : URL.parse(paging.next)?.searchParams.get('after');
+  if (!cursor || cursor === previous)
+    throw new MetaGraphError(
+      'PROVIDER',
+      'META_PAGINATION_INVALID',
+      'Meta returned an invalid next page cursor.',
+    );
+  return cursor;
+}
+
 function classifyError(payload: unknown, status: number, retryAfter?: string): MetaGraphError {
   const root = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
   const rawError = (root as Record<string, unknown>).error;
@@ -374,8 +391,6 @@ export class MetaMessengerClient {
     if (after) url.searchParams.set('after', after);
     const response = object(await this.request(url, { headers: this.auth(pageToken) }));
     const data = Array.isArray(response.data) ? response.data : [];
-    const paging = object(response.paging ?? {});
-    const cursors = object(paging.cursors ?? {});
     return {
       conversations: data.map((item) => {
         const conversation = object(item);
@@ -393,7 +408,7 @@ export class MetaMessengerClient {
             : [],
         };
       }),
-      nextCursor: typeof cursors.after === 'string' ? cursors.after : null,
+      nextCursor: nextPageCursor(response, after),
     };
   }
 
@@ -409,8 +424,6 @@ export class MetaMessengerClient {
     if (after) url.searchParams.set('after', after);
     const response = object(await this.request(url, { headers: this.auth(pageToken) }));
     const data = Array.isArray(response.data) ? response.data : [];
-    const paging = object(response.paging ?? {});
-    const cursors = object(paging.cursors ?? {});
     return {
       conversations: data.map((item) => {
         const conversation = object(item);
@@ -429,7 +442,7 @@ export class MetaMessengerClient {
           }),
         };
       }),
-      nextCursor: typeof cursors.after === 'string' ? cursors.after : null,
+      nextCursor: nextPageCursor(response, after),
     };
   }
 
@@ -444,8 +457,6 @@ export class MetaMessengerClient {
     if (after) url.searchParams.set('after', after);
     const response = object(await this.request(url, { headers: this.auth(pageToken) }));
     const data = Array.isArray(response.data) ? response.data : [];
-    const paging = object(response.paging ?? {});
-    const cursors = object(paging.cursors ?? {});
     return {
       messages: data.map((item) => {
         const message = object(item);
@@ -468,7 +479,7 @@ export class MetaMessengerClient {
           }),
         };
       }),
-      nextCursor: typeof cursors.after === 'string' ? cursors.after : null,
+      nextCursor: nextPageCursor(response, after),
     };
   }
 

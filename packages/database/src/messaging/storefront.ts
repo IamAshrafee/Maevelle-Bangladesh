@@ -19,6 +19,7 @@ import type {
   StorefrontVisitorSessionView,
 } from '@maevelle/contracts/messaging';
 import type { DatabaseSchema } from '../index.js';
+import { isConversationCursorId, isTimestampCursor, timestampCursorSql } from './inbox-query.js';
 import {
   acceptInboundMessage,
   appendRealtimeEvent,
@@ -942,12 +943,7 @@ export async function listVisitorConversations(
         at?: string;
         id?: string;
       };
-      if (
-        typeof parsed.at === 'string' &&
-        typeof parsed.id === 'string' &&
-        /^[0-9a-f-]{36}$/i.test(parsed.id) &&
-        !Number.isNaN(Date.parse(parsed.at))
-      ) {
+      if (isTimestampCursor(parsed?.at) && isConversationCursorId(parsed?.id)) {
         decodedCursor = { at: parsed.at, id: parsed.id };
       } else {
         throw new Error('Invalid cursor');
@@ -962,7 +958,7 @@ export async function listVisitorConversations(
     last_message_preview: string | null;
     last_message_direction: MessageDirection | null;
     last_message_at: Date | null;
-    activity_at: Date;
+    activity_cursor: string;
     unread_count: string;
     context_type: StorefrontConversationContext['pageType'] | null;
     url_path: string | null;
@@ -973,7 +969,7 @@ export async function listVisitorConversations(
     created_at: Date;
     updated_at: Date;
   }>`select c.id,c.status,left(lm.text_body,120) last_message_preview,lm.direction last_message_direction,
-      c.last_message_at,coalesce(c.last_message_at,c.created_at) activity_at,
+      c.last_message_at,${timestampCursorSql(sql`coalesce(c.last_message_at,c.created_at)`)} activity_cursor,
       (select count(*)::text from messaging.messages unread
         where unread.organization_id=c.organization_id and unread.conversation_id=c.id
           and unread.direction='OUTBOUND' and unread.sequence>coalesce(rc.last_read_sequence,0)) unread_count,
@@ -1027,7 +1023,7 @@ export async function listVisitorConversations(
       nextCursor:
         hasMore && last
           ? Buffer.from(
-              JSON.stringify({ at: last.activity_at.toISOString(), id: last.id }),
+              JSON.stringify({ at: last.activity_cursor, id: last.id }),
               'utf8',
             ).toString('base64url')
           : null,

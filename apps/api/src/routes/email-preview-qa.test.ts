@@ -29,8 +29,10 @@ describe('admin email preview QA metadata', () => {
       organizationId: '11111111-1111-4111-8111-111111111111',
       membershipId: 'membership-1',
       membershipType: 'OWNER',
+      accessVersion: 1,
       capabilities: ['notifications.view'],
-    } as Awaited<ReturnType<typeof platform.findActiveAdminContext>>);
+      scopes: [],
+    });
     const versionSpy = vi.spyOn(notifications, 'securityEmailVersion').mockResolvedValue({
       id: null,
       version: 1,
@@ -52,17 +54,22 @@ describe('admin email preview QA metadata', () => {
         allowedTestRecipients: [],
       },
       readiness: {
+        provider: 'resend',
         environment: 'production',
+        enabled: true,
         effectiveEnabled: true,
         providerConfigured: true,
         webhookConfigured: true,
         status: 'ready',
         reasons: [],
       },
-    } as Awaited<ReturnType<typeof settings.resolveEmailSettings>>);
+    });
     const storefrontSettingsSpy = vi.spyOn(settings, 'resolveStorefrontSettings').mockResolvedValue({
       publicBaseUrl: 'https://maevelle.bd',
-    } as Awaited<ReturnType<typeof settings.resolveStorefrontSettings>>);
+      storeName: 'Maevelle',
+      supportEmail: 'support@maevelle.bd',
+      supportPhone: '',
+    });
 
     const app = fastify();
     registerNotificationRoutes(

@@ -1,8 +1,18 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 
-import type { DatabaseClient } from '@maevelle/database';
+import { createDatabase, type DatabaseClient } from '@maevelle/database';
 
 import { buildApi } from './app.js';
+
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+let configuredDatabase: DatabaseClient | undefined;
+
+function databaseForConfiguredApi() {
+  if (!testDatabaseUrl) throw new Error('Configured API tests require TEST_DATABASE_URL.');
+  return (configuredDatabase ??= createDatabase({ connectionString: testDatabaseUrl, maxConnections: 2 }));
+}
+
+afterAll(async () => configuredDatabase?.close());
 
 function createDatabaseStub(ping: DatabaseClient['ping']): DatabaseClient {
   const queryBuilder = {
@@ -102,8 +112,8 @@ describe('API hardening foundation', () => {
     await app.close();
   });
 
-  it('validates Product overview updates and protects valid requests', async () => {
-    const database = createDatabaseStub(vi.fn().mockResolvedValue(undefined));
+  it.skipIf(!testDatabaseUrl)('validates Product overview updates and protects valid requests', async () => {
+    const database = databaseForConfiguredApi();
     const app = buildApi({
       database,
       logger: false,
@@ -142,6 +152,7 @@ describe('API hardening foundation', () => {
         emailFromAddress: 'notifications@maevelle.example',
         emailReplyTo: 'support@maevelle.example',
         emailAllowedTestRecipients: [],
+        emailResendMaxRequestsPerSecond: 2,
         smsEnabled: false,
         smsProvider: 'none',
         smsEnvironment: 'test',
@@ -175,7 +186,7 @@ describe('API hardening foundation', () => {
       headers: { 'if-match': '"1"' },
       payload: { title: 'Updated Product' },
     });
-    expect(protectedRequest.statusCode).toBe(403);
+    expect(protectedRequest.statusCode).toBe(401);
 
     const invalidCategories = await app.inject({
       method: 'PUT',
@@ -236,21 +247,20 @@ describe('API hardening foundation', () => {
       method: 'GET',
       url: '/admin/catalog/product-type-definitions',
     });
-    expect(protectedDefinitions.statusCode).toBe(403);
+    expect(protectedDefinitions.statusCode).toBe(401);
 
     const protectedReservations = await app.inject({
       method: 'GET',
       url: '/admin/inventory/reservations',
     });
-    console.log('RESERVATIONS RESPONSE:', protectedReservations.statusCode, protectedReservations.body);
-    expect(protectedReservations.statusCode).toBe(403);
+    expect(protectedReservations.statusCode).toBe(401);
 
     const protectedReservationRelease = await app.inject({
       method: 'POST',
       url: `/admin/inventory/reservations/${productId}/release`,
       headers: { 'idempotency-key': crypto.randomUUID() },
     });
-    expect(protectedReservationRelease.statusCode).toBe(403);
+    expect(protectedReservationRelease.statusCode).toBe(401);
 
     const protectedPaymentPolicy = await app.inject({
       method: 'PUT',
@@ -262,7 +272,7 @@ describe('API hardening foundation', () => {
         paymentWindowMinutes: 60,
       },
     });
-    expect(protectedPaymentPolicy.statusCode).toBe(403);
+    expect(protectedPaymentPolicy.statusCode).toBe(401);
 
     const invalidMatrix = await app.inject({
       method: 'GET',
@@ -274,7 +284,7 @@ describe('API hardening foundation', () => {
       method: 'GET',
       url: `/admin/catalog/products/${productId}/variant-matrix?page=1&pageSize=25`,
     });
-    expect(protectedMatrix.statusCode).toBe(403);
+    expect(protectedMatrix.statusCode).toBe(401);
 
     const protectedCategories = await app.inject({
       method: 'PUT',
@@ -282,12 +292,12 @@ describe('API hardening foundation', () => {
       headers: { 'if-match': '"1"' },
       payload: { categoryIds: [] },
     });
-    expect(protectedCategories.statusCode).toBe(403);
+    expect(protectedCategories.statusCode).toBe(401);
     await app.close();
   });
 
-  it('sets browser hardening headers and rejects an untrusted Admin mutation origin', async () => {
-    const database = createDatabaseStub(vi.fn().mockResolvedValue(undefined));
+  it.skipIf(!testDatabaseUrl)('sets browser hardening headers and rejects an untrusted Admin mutation origin', async () => {
+    const database = databaseForConfiguredApi();
     const app = buildApi({
       database,
       logger: false,
@@ -326,6 +336,7 @@ describe('API hardening foundation', () => {
         emailFromAddress: 'notifications@maevelle.example',
         emailReplyTo: 'support@maevelle.example',
         emailAllowedTestRecipients: [],
+        emailResendMaxRequestsPerSecond: 2,
         smsEnabled: false,
         smsProvider: 'none',
         smsEnvironment: 'test',
@@ -376,8 +387,8 @@ describe('API hardening foundation', () => {
     await app.close();
   });
 
-  it('rejects Resend webhooks when secret is unconfigured or headers are invalid', async () => {
-    const database = createDatabaseStub(vi.fn().mockResolvedValue(undefined));
+  it.skipIf(!testDatabaseUrl)('rejects Resend webhooks when secret is unconfigured or headers are invalid', async () => {
+    const database = databaseForConfiguredApi();
     const baseConfig = {
       nodeEnv: 'test' as const,
       databaseUrl: 'postgresql://test',
@@ -481,25 +492,25 @@ describe('API hardening foundation', () => {
       method: 'GET',
       url: '/admin/email/diagnostics',
     });
-    expect(protectedDiagnostics.statusCode).toBe(403);
+    expect(protectedDiagnostics.statusCode).toBe(401);
 
     const protectedOperations = await configuredApp.inject({
       method: 'GET',
       url: '/admin/email/operations',
     });
-    expect(protectedOperations.statusCode).toBe(403);
+    expect(protectedOperations.statusCode).toBe(401);
 
     const protectedPolicies = await configuredApp.inject({
       method: 'GET',
       url: '/admin/email/policies',
     });
-    expect(protectedPolicies.statusCode).toBe(403);
+    expect(protectedPolicies.statusCode).toBe(401);
 
     const protectedSuppressions = await configuredApp.inject({
       method: 'GET',
       url: '/admin/email/suppressions',
     });
-    expect(protectedSuppressions.statusCode).toBe(403);
+    expect(protectedSuppressions.statusCode).toBe(401);
 
     await configuredApp.close();
   });

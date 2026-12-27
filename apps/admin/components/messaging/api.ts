@@ -7,9 +7,9 @@ import type {
   ConversationDetail,
   ConversationPriority,
   ConversationStatus,
-  ConversationSummary,
   CursorPage,
   FollowUpView,
+  InboxConversationPage,
   InboxCounts,
   InternalNoteView,
   MessageView,
@@ -43,9 +43,16 @@ function queryString(values: Readonly<Record<string, string | number | boolean |
   return query.toString();
 }
 
-export function listConversations(filters: InboxFilters, cursor?: string, signal?: AbortSignal) {
-  const query = queryString({ ...filters, cursor, limit: 30 });
-  return apiRequest<CursorPage<ConversationSummary>>(
+export const inboxPageSize = 30;
+
+export function listConversations(
+  filters: Omit<InboxFilters, 'scope'> & Partial<Pick<InboxFilters, 'scope'>>,
+  cursor?: string,
+  signal?: AbortSignal,
+  limit = inboxPageSize,
+) {
+  const query = queryString({ ...filters, cursor, limit });
+  return apiRequest<InboxConversationPage>(
     `${base}/conversations?${query}`,
     signalInit(signal),
   );
@@ -107,9 +114,10 @@ export const searchCatalogCards = (query: string, signal?: AbortSignal) =>
     signalInit(signal),
   );
 
-export const claimConversation = (conversationId: string) =>
+export const claimConversation = (conversationId: string, version: string) =>
   fetchApiData<ConversationDetail>(`${base}/conversations/${conversationId}/claim`, {
     method: 'POST',
+    headers: { 'If-Match': `"${version}"` },
   });
 
 export const assignConversation = (
@@ -340,12 +348,12 @@ export const unlinkCustomer = (contactId: string, reason: string) =>
   );
 
 export const getBusinessHours = (connectionId?: string, signal?: AbortSignal) =>
-  fetchApiData<BusinessHoursView>(
+  fetchApiData<BusinessHoursView | null>(
     `${base}/settings/business-hours?${queryString({ connectionId })}`,
     signalInit(signal),
   );
 
-export const updateBusinessHours = (value: BusinessHoursView) =>
+export const updateBusinessHours = (value: Omit<BusinessHoursView, 'id'>) =>
   fetchApiData<BusinessHoursView>(`${base}/settings/business-hours`, {
     method: 'PATCH',
     headers: { 'If-Match': `"${value.version}"` },
@@ -387,10 +395,9 @@ export const listAssignmentRules = (signal?: AbortSignal) =>
 
 export const createAssignmentRule = (input: {
   name: string;
-  position: number;
   isEnabled: boolean;
   conditions: Readonly<Record<string, unknown>>;
-  actions: Readonly<Record<string, unknown>>;
+  actions: { assign: 'DEFAULT'; membershipId: string };
 }) =>
   fetchApiData<{ id: string; version: string }>(`${base}/settings/assignment-rules`, {
     method: 'POST',
@@ -403,11 +410,17 @@ export const updateAssignmentRule = (rule: AssignmentRuleView) =>
     headers: { 'If-Match': `"${rule.version}"` },
     body: JSON.stringify({
       name: rule.name,
-      position: rule.position,
       isEnabled: rule.isEnabled,
       conditions: rule.conditions,
       actions: rule.actions,
     }),
+  });
+
+export const swapAssignmentRules = (rule: AssignmentRuleView, otherRule: AssignmentRuleView) =>
+  apiRequest<void>(`${base}/settings/assignment-rules/${rule.id}/order`, {
+    method: 'PATCH',
+    headers: { 'If-Match': `"${rule.version}"` },
+    body: JSON.stringify({ otherRuleId: otherRule.id, otherExpectedVersion: otherRule.version }),
   });
 
 export const getReport = (

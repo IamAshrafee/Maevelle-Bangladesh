@@ -1,10 +1,41 @@
 import { sql, type Kysely } from 'kysely';
 
-import type { ChannelKind, MessagingReportSummary } from '@maevelle/contracts/messaging';
+import {
+  MAX_MESSAGING_REPORT_DAYS,
+  MESSAGING_REPORT_TIMEZONE,
+  type ChannelKind,
+  type MessagingReportSummary,
+} from '@maevelle/contracts/messaging';
 import type { DatabaseSchema } from '../index.js';
 import { MessagingDomainError } from './index.js';
+import { getMessagingActivity, replySentAtSql, recordedReplySentSql } from './reporting-activity.js';
+import { getMessagingConversationCohort } from './reporting-cohort.js';
 
 type Db = Kysely<DatabaseSchema>;
+
+async function resolveReportBounds(db: Db, input: { from: string; to: string }) {
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/;
+  let from = new Date(input.from);
+  let to = new Date(input.to);
+  const invalid = () => new MessagingDomainError(
+    'VALIDATION_FAILED',
+    `Choose a valid reporting range of up to ${MAX_MESSAGING_REPORT_DAYS} days.`,
+  );
+  if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime())) throw invalid();
+  if (dateOnly.test(input.from) || dateOnly.test(input.to)) {
+    if (from.getUTCFullYear() < 1 || to.getUTCFullYear() < 1 ||
+      from.toISOString().slice(0, 10) !== input.from || to.toISOString().slice(0, 10) !== input.to ||
+      from > to || to.getTime() - from.getTime() >= MAX_MESSAGING_REPORT_DAYS * 86_400_000)
+      throw invalid();
+    const { rows } = await sql<{ from_at: Date; to_at: Date }>`select
+      ${input.from}::date::timestamp at time zone ${MESSAGING_REPORT_TIMEZONE} from_at,
+      (${input.to}::date + 1)::timestamp at time zone ${MESSAGING_REPORT_TIMEZONE} to_at`.execute(db);
+    ({ from_at: from, to_at: to } = rows[0]!);
+  } else if (from >= to || to.getTime() - from.getTime() > MAX_MESSAGING_REPORT_DAYS * 86_400_000) {
+    throw invalid();
+  }
+  return { from, to };
+}
 
 export async function getMessagingReportSummary(
   db: Db,
@@ -16,134 +47,130 @@ export async function getMessagingReportSummary(
     assigneeMembershipId?: string;
   },
 ): Promise<MessagingReportSummary> {
-  const from = new Date(input.from),
-    to = new Date(input.to);
-  if (
-    Number.isNaN(from.getTime()) ||
-    Number.isNaN(to.getTime()) ||
-    from >= to ||
-    to.getTime() - from.getTime() > 366 * 24 * 60 * 60 * 1000
-  )
-    throw new MessagingDomainError(
-      'VALIDATION_FAILED',
-      'Reporting range must be valid, ordered, and no longer than 366 days.',
-    );
-  const filters = sql`conversation.organization_id=${input.organizationId} and conversation.created_at>=${from} and conversation.created_at<${to}
-    and (${input.channelKind ?? null}::text is null or conversation.channel_kind=${input.channelKind ?? null})
-    and (${input.assigneeMembershipId ?? null}::uuid is null or conversation.assignee_membership_id=${input.assigneeMembershipId ?? null}::uuid)`;
-  const [totals, channels, agents, response, feedback] = await Promise.all([
-    sql<
-      Record<string, string>
-    >`select count(*)::text total,count(*) filter(where conversation.status='NEW')::text new_count,count(*) filter(where conversation.status='OPEN')::text open_count,count(*) filter(where conversation.status='PENDING')::text pending,count(*) filter(where conversation.status='RESOLVED')::text resolved,count(*) filter(where conversation.status='CLOSED')::text closed,count(*) filter(where conversation.last_inbound_at is not null and (conversation.last_outbound_at is null or conversation.last_inbound_at>conversation.last_outbound_at))::text unanswered,
-      (select count(*)::text from messaging.messages message join messaging.conversations related on related.organization_id=message.organization_id and related.id=message.conversation_id where message.organization_id=${input.organizationId} and message.created_at>=${from} and message.created_at<${to} and message.direction='INBOUND' and (${input.channelKind ?? null}::text is null or related.channel_kind=${input.channelKind ?? null})) inbound_messages,
-      (select count(*)::text from messaging.messages message join messaging.conversations related on related.organization_id=message.organization_id and related.id=message.conversation_id where message.organization_id=${input.organizationId} and message.created_at>=${from} and message.created_at<${to} and message.direction='OUTBOUND' and message.sender_type='STAFF' and (${input.channelKind ?? null}::text is null or related.channel_kind=${input.channelKind ?? null})) outbound_messages,
-      (select count(*)::text from messaging.conversation_events event where event.organization_id=${input.organizationId} and event.created_at>=${from} and event.created_at<${to} and event.event_type='STATUS_CHANGED' and event.to_value='"OPEN"'::jsonb and event.from_value='"RESOLVED"'::jsonb) reopened,
-      (select count(*)::text from messaging.conversation_follow_ups follow_up where follow_up.organization_id=${input.organizationId} and follow_up.status='PENDING') pending_follow_ups,
-      (select count(*)::text from messaging.conversation_follow_ups follow_up where follow_up.organization_id=${input.organizationId} and follow_up.status='PENDING' and follow_up.due_at<now()) overdue_follow_ups
-      from messaging.conversations conversation where ${filters}`.execute(db),
-    sql<{
-      channel_kind: ChannelKind;
-      count: string;
-    }>`select conversation.channel_kind,count(*)::text count from messaging.conversations conversation where ${filters} group by conversation.channel_kind order by conversation.channel_kind`.execute(
-      db,
-    ),
-    sql<{
-      membership_id: string;
-      display_name: string | null;
-      assigned: string;
-      outbound_messages: string;
-    }>`select membership.id membership_id,membership.display_name,
-      (select count(*)::text from messaging.conversations conversation
-        where conversation.organization_id=membership.organization_id and conversation.assignee_membership_id=membership.id
-          and conversation.created_at>=${from} and conversation.created_at<${to}
-          and (${input.channelKind ?? null}::text is null or conversation.channel_kind=${input.channelKind ?? null})) assigned,
-      (select count(*)::text from messaging.messages message
-        join messaging.conversations conversation on conversation.organization_id=message.organization_id and conversation.id=message.conversation_id
-        where message.organization_id=membership.organization_id and message.sender_membership_id=membership.id
-          and message.direction='OUTBOUND' and message.sender_type='STAFF' and message.created_at>=${from} and message.created_at<${to}
-          and (${input.channelKind ?? null}::text is null or conversation.channel_kind=${input.channelKind ?? null})) outbound_messages
-      from iam.organization_memberships membership
-      where membership.organization_id=${input.organizationId} and membership.status='ACTIVE' and (${input.assigneeMembershipId ?? null}::uuid is null or membership.id=${input.assigneeMembershipId ?? null}::uuid)
-      order by membership.id`.execute(db),
-    sql<{
-      first_response_count: string;
-      average_first_response_seconds: string | null;
-      resolution_count: string;
-      average_resolution_seconds: string | null;
-    }>`with measurements as (
-      select conversation.id,extract(epoch from (first_reply.created_at-conversation.created_at)) first_response_seconds,
-        extract(epoch from (conversation.resolved_at-conversation.created_at)) resolution_seconds
-      from messaging.conversations conversation left join lateral(select message.created_at from messaging.messages message where message.organization_id=conversation.organization_id and message.conversation_id=conversation.id and message.direction='OUTBOUND' and message.sender_type='STAFF' order by message.sequence limit 1) first_reply on true
-      where ${filters})
-      select count(first_response_seconds)::text first_response_count,avg(first_response_seconds)::text average_first_response_seconds,count(resolution_seconds)::text resolution_count,avg(resolution_seconds)::text average_resolution_seconds from measurements`.execute(
-      db,
-    ),
-    sql<{
-      total: string;
-      helpful: string;
-      needs_follow_up: string;
-      unhelpful: string;
-    }>`select count(*)::text total,
-      count(*) filter(where f.rating='HELPFUL')::text helpful,
-      count(*) filter(where f.rating='NEEDS_FOLLOW_UP')::text needs_follow_up,
-      count(*) filter(where f.rating='UNHELPFUL')::text unhelpful
-      from messaging.conversation_feedback f
-      join messaging.conversations conversation
-        on conversation.organization_id=f.organization_id and conversation.id=f.conversation_id
-      where ${filters}`.execute(db),
-  ]);
-  const row = totals.rows[0] ?? {},
-    number = (key: string) => Number(row[key] ?? 0),
-    responseRow = response.rows[0]!,
-    feedbackRow = feedback.rows[0]!,
-    totalFeedback = Number(feedbackRow.total),
-    helpfulCount = Number(feedbackRow.helpful);
+  const { from, to } = await resolveReportBounds(db, input);
+  const channelFilter = sql`(${input.channelKind ?? null}::text is null or c.channel_kind=${input.channelKind ?? null})`;
+  const dimensions = sql`c.organization_id=${input.organizationId} and ${channelFilter}
+    and (${input.assigneeMembershipId ?? null}::uuid is null or c.assignee_membership_id=${input.assigneeMembershipId ?? null}::uuid)`;
+  const { queue, agents, feedback, activity, cohort } = await db
+    .transaction()
+    .setIsolationLevel('repeatable read')
+    .setAccessMode('read only')
+    .execute(async (tx) => {
+      const queue = await sql<{
+        unanswered: string;
+        reopened: string;
+        pending_follow_ups: string;
+        overdue_follow_ups: string;
+      }>`select
+        (select count(*)::text from messaging.conversations c where ${dimensions}
+          and c.status in ('NEW','OPEN','PENDING') and c.last_inbound_at is not null
+          and not exists(select 1 from messaging.messages message
+            where message.organization_id=c.organization_id and message.conversation_id=c.id
+              and ${recordedReplySentSql} and ${replySentAtSql}>=c.last_inbound_at)) unanswered,
+        (select count(distinct event.conversation_id)::text from messaging.conversation_events event
+          join messaging.conversations c on c.organization_id=event.organization_id and c.id=event.conversation_id
+          where ${dimensions} and event.created_at>=${from} and event.created_at<${to} and event.event_type='STATUS_CHANGED'
+            and event.to_value='"OPEN"'::jsonb and event.from_value in ('"RESOLVED"'::jsonb,'"CLOSED"'::jsonb)) reopened,
+        (select count(*)::text from messaging.conversation_follow_ups follow_up
+          join messaging.conversations c on c.organization_id=follow_up.organization_id and c.id=follow_up.conversation_id
+          where ${dimensions} and follow_up.status='PENDING') pending_follow_ups,
+        (select count(*)::text from messaging.conversation_follow_ups follow_up
+          join messaging.conversations c on c.organization_id=follow_up.organization_id and c.id=follow_up.conversation_id
+          where ${dimensions} and follow_up.status='PENDING' and follow_up.due_at<now()) overdue_follow_ups`.execute(tx);
+      const agents = await sql<{ membership_id: string; display_name: string | null; eligible: boolean }>`
+        select membership.id membership_id,membership.display_name,
+        (membership.status='ACTIVE' and (membership.membership_type='OWNER' or exists(
+          select 1 from iam.membership_capability_grants grant_record where grant_record.membership_id=membership.id
+            and grant_record.capability_code in ('messaging.inbox.view_assigned','messaging.inbox.view_all','messaging.reply')
+        ))) eligible
+        from iam.organization_memberships membership where membership.organization_id=${input.organizationId}
+        order by membership.display_name nulls last,membership.id`.execute(tx);
+      const feedback = await sql<{ total: string; helpful: string; needs_follow_up: string; unhelpful: string }>`
+        select count(*)::text total,
+          count(*) filter(where f.rating='HELPFUL')::text helpful,
+          count(*) filter(where f.rating='NEEDS_FOLLOW_UP')::text needs_follow_up,
+          count(*) filter(where f.rating='UNHELPFUL')::text unhelpful
+        from messaging.conversation_feedback f
+        join messaging.conversations c on c.organization_id=f.organization_id and c.id=f.conversation_id
+        where ${dimensions} and f.created_at>=${from} and f.created_at<${to}`.execute(tx);
+      return {
+        queue: queue.rows[0]!,
+        agents: agents.rows,
+        feedback: feedback.rows[0]!,
+        activity: await getMessagingActivity(tx, dimensions, from, to),
+        cohort: await getMessagingConversationCohort(tx, dimensions, from, to),
+      };
+    });
+
+  const senderCounts = new Map(activity.by_sender.map((entry) => [entry.membershipId, entry.count]));
+  const assignmentCounts = new Map(cohort.assignments.map((entry) => [entry.membershipId, entry.count]));
+  const agentRows = agents.map((item) => ({
+    membershipId: item.membership_id,
+    displayName: item.display_name ?? 'Team member',
+    assigned: assignmentCounts.get(item.membership_id) ?? 0,
+    outboundMessages: senderCounts.get(item.membership_id) ?? 0,
+    eligible: item.eligible,
+  }));
+  const channelActivity = new Map(activity.by_channel.map((entry) => [entry.channelKind, entry]));
+  const channelCohorts = new Map(cohort.channels.map((entry) => [entry.channelKind, entry]));
+  const channelKinds = new Set([...channelActivity.keys(), ...channelCohorts.keys()]);
+  const byChannel = [...channelKinds].sort().map((channelKind) => {
+    const messageCounts = channelActivity.get(channelKind);
+    const conversationCounts = channelCohorts.get(channelKind);
+    return {
+      channelKind,
+      count: conversationCounts?.count ?? 0,
+      inboundMessages: messageCounts?.inboundMessages ?? 0,
+      outboundMessages: messageCounts?.outboundMessages ?? 0,
+      providerReplies: messageCounts?.providerReplies ?? 0,
+      firstResponseCount: conversationCounts?.firstResponseCount ?? 0,
+      averageFirstResponseSeconds: conversationCounts?.averageFirstResponseSeconds ?? null,
+    };
+  });
+  const totalFeedback = Number(feedback.total);
+  const helpfulCount = Number(feedback.helpful);
+
   return {
     from: from.toISOString(),
     to: to.toISOString(),
     totals: {
-      total: number('total'),
-      new: number('new_count'),
-      open: number('open_count'),
-      pending: number('pending'),
-      resolved: number('resolved'),
-      closed: number('closed'),
-      unanswered: number('unanswered'),
-      inboundMessages: number('inbound_messages'),
-      outboundMessages: number('outbound_messages'),
-      reopened: number('reopened'),
-      pendingFollowUps: number('pending_follow_ups'),
-      overdueFollowUps: number('overdue_follow_ups'),
+      total: Number(cohort.total),
+      new: Number(cohort.new_count),
+      open: Number(cohort.open_count),
+      pending: Number(cohort.pending),
+      resolved: Number(cohort.resolved),
+      closed: Number(cohort.closed),
+      unanswered: Number(queue.unanswered),
+      inboundMessages: byChannel.reduce((total, channel) => total + channel.inboundMessages, 0),
+      outboundMessages: byChannel.reduce((total, channel) => total + channel.outboundMessages, 0),
+      providerReplies: byChannel.reduce((total, channel) => total + channel.providerReplies, 0),
+      reopened: Number(queue.reopened),
+      pendingFollowUps: Number(queue.pending_follow_ups),
+      overdueFollowUps: Number(queue.overdue_follow_ups),
     },
     response: {
-      firstResponseCount: Number(responseRow.first_response_count),
-      averageFirstResponseSeconds:
-        responseRow.average_first_response_seconds === null
-          ? null
-          : Math.round(Number(responseRow.average_first_response_seconds)),
-      resolutionCount: Number(responseRow.resolution_count),
-      averageResolutionSeconds:
-        responseRow.average_resolution_seconds === null
-          ? null
-          : Math.round(Number(responseRow.average_resolution_seconds)),
+      firstResponseCount: Number(cohort.first_response_count),
+      averageFirstResponseSeconds: cohort.average_first_response_seconds === null
+        ? null : Number(cohort.average_first_response_seconds),
+      resolutionCount: Number(cohort.resolution_count),
+      averageResolutionSeconds: cohort.average_resolution_seconds === null
+        ? null : Number(cohort.average_resolution_seconds),
     },
-    byChannel: channels.rows.map((item) => ({
-      channelKind: item.channel_kind,
-      count: Number(item.count),
-    })),
-    byAgent: agents.rows.map((item) => ({
-      membershipId: item.membership_id,
-      displayName: item.display_name ?? 'Team member',
-      assigned: Number(item.assigned),
-      outboundMessages: Number(item.outbound_messages),
-    })),
+    byChannel,
+    dailyActivity: activity.daily_activity,
+    assigneeOptions: agentRows
+      .filter((agent) => agent.eligible || agent.assigned || agent.membershipId === input.assigneeMembershipId)
+      .map(({ membershipId, displayName }) => ({ membershipId, displayName })),
+    byAgent: agentRows.filter((agent) => agent.assigned > 0 || agent.outboundMessages > 0)
+      .map(({ membershipId, displayName, assigned, outboundMessages }) => ({
+        membershipId, displayName, assigned, outboundMessages,
+      })),
     feedback: {
       totalResponses: totalFeedback,
       helpfulCount,
-      needsFollowUpCount: Number(feedbackRow.needs_follow_up),
-      unhelpfulCount: Number(feedbackRow.unhelpful),
-      helpfulRatePercent:
-        totalFeedback > 0 ? Math.round((helpfulCount / totalFeedback) * 100) : null,
+      needsFollowUpCount: Number(feedback.needs_follow_up),
+      unhelpfulCount: Number(feedback.unhelpful),
+      helpfulRatePercent: totalFeedback > 0 ? Math.round((helpfulCount / totalFeedback) * 100) : null,
     },
   };
 }

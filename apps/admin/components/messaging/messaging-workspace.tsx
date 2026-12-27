@@ -149,7 +149,7 @@ function MessagingWorkspaceContent() {
                 <ConversationPane onOpenContext={() => setContextOpen(true)} />
               </div>
               <div className="hidden min-h-0 border-l border-border xl:block">
-                <CollaborationPanel />
+                <CollaborationPanel key={messaging.selectedConversationId} />
               </div>
             </motion.div>
           ) : view === 'follow-ups' ? (
@@ -196,7 +196,7 @@ function MessagingWorkspaceContent() {
               Customer commerce history and internal collaboration.
             </SheetDescription>
           </SheetHeader>
-          <CollaborationPanel />
+          <CollaborationPanel key={messaging.selectedConversationId} />
         </SheetContent>
       </Sheet>
     </ImmersiveWorkspace>

@@ -251,15 +251,12 @@ export async function upsertBusinessHours(
     }>`select id,version::text from messaging.business_hours where organization_id=${input.actor.organizationId} and connection_id is not distinct from ${input.connectionId ?? null}::uuid for update`.execute(
       tx,
     );
-    if (
-      existing.rows[0] &&
-      input.expectedVersion &&
-      existing.rows[0].version !== input.expectedVersion
-    )
+    const currentVersion = existing.rows[0]?.version ?? '0';
+    if (input.expectedVersion !== undefined && currentVersion !== input.expectedVersion)
       throw new MessagingDomainError(
         'STALE_VERSION',
         'Business hours changed before this request.',
-        { currentVersion: existing.rows[0].version },
+        { currentVersion },
       );
     let id: string;
     if (existing.rows[0]) {
@@ -273,10 +270,14 @@ export async function upsertBusinessHours(
     } else {
       const created = await sql<{
         id: string;
-      }>`insert into messaging.business_hours(organization_id,connection_id,timezone,weekly_schedule,offline_accepts_messages,manual_closure_until,created_by_membership_id,updated_by_membership_id) values(${input.actor.organizationId},${input.connectionId ?? null},${input.timezone},${JSON.stringify(schedule)}::jsonb,${input.offlineAcceptsMessages},${manualClosure},${input.actor.membershipId},${input.actor.membershipId}) returning id`.execute(
+      }>`insert into messaging.business_hours(organization_id,connection_id,timezone,weekly_schedule,offline_accepts_messages,manual_closure_until,created_by_membership_id,updated_by_membership_id)
+        values(${input.actor.organizationId},${input.connectionId ?? null},${input.timezone},${JSON.stringify(schedule)}::jsonb,${input.offlineAcceptsMessages},${manualClosure},${input.actor.membershipId},${input.actor.membershipId})
+        on conflict (organization_id,connection_id) do nothing returning id`.execute(
         tx,
       );
-      id = created.rows[0]!.id;
+      if (!created.rows[0])
+        throw new MessagingDomainError('STALE_VERSION', 'Business hours were saved by another operator.');
+      id = created.rows[0].id;
     }
     for (const exception of input.exceptions ?? []) {
       await sql`insert into messaging.business_hour_exceptions(organization_id,business_hours_id,local_date,intervals,is_closed,label) values(${input.actor.organizationId},${id},${exception.localDate}::date,${JSON.stringify(exception.intervals)}::jsonb,${exception.isClosed},${exception.label ?? null})`.execute(
@@ -507,25 +508,83 @@ export async function createAssignmentRule(
   input: {
     actor: MessagingActorContext;
     name: string;
-    position: number;
+    position?: number;
     isEnabled?: boolean;
     conditions: Record<string, unknown>;
     actions: Record<string, unknown>;
   },
 ) {
-  if (!Number.isInteger(input.position) || input.position < 0)
+  if (input.position !== undefined && (
+    !Number.isInteger(input.position) || input.position < 0 || input.position > 2_147_483_647
+  ))
     throw new MessagingDomainError(
       'VALIDATION_FAILED',
       'Rule position must be a non-negative integer.',
     );
   validateAssignmentRule(input.conditions, input.actions);
-  const result = await sql<{
+  return db.transaction().execute(async (tx) => {
+    await lockRuleOrder(tx as Db, input.actor.organizationId);
+    const last = await sql<{ position: number }>`select position from messaging.assignment_rules
+      where organization_id=${input.actor.organizationId} order by position desc limit 1`.execute(tx);
+    const position = input.position ?? ((last.rows[0]?.position ?? -1) + 1);
+    if (position > 2_147_483_647)
+      throw new MessagingDomainError('VALIDATION_FAILED', 'There is no position after the last assignment rule.');
+    const result = await sql<{
     id: string;
     version: string;
-  }>`insert into messaging.assignment_rules(organization_id,name,position,is_enabled,conditions,actions,created_by_membership_id,updated_by_membership_id) values(${input.actor.organizationId},${input.name.trim()},${input.position},${input.isEnabled ?? true},${JSON.stringify(input.conditions)}::jsonb,${JSON.stringify(input.actions)}::jsonb,${input.actor.membershipId},${input.actor.membershipId}) returning id,version::text`.execute(
-    db,
-  );
-  return { id: result.rows[0]!.id, version: result.rows[0]!.version };
+    }>`insert into messaging.assignment_rules(organization_id,name,position,is_enabled,conditions,actions,created_by_membership_id,updated_by_membership_id)
+      values(${input.actor.organizationId},${input.name.trim()},${position},${input.isEnabled ?? true},${JSON.stringify(input.conditions)}::jsonb,${JSON.stringify(input.actions)}::jsonb,${input.actor.membershipId},${input.actor.membershipId})
+      on conflict (organization_id,position) do nothing returning id,version::text`.execute(tx);
+    if (!result.rows[0])
+      throw new MessagingDomainError('STALE_VERSION', 'That assignment rule position is already in use.');
+    return result.rows[0];
+  });
+}
+
+async function lockRuleOrder(db: Db, organizationId: string) {
+  await sql`select pg_advisory_xact_lock(hashtextextended(${`messaging:assignment-rules:${organizationId}`},0))`.execute(db);
+}
+
+export async function swapAssignmentRules(
+  db: Db,
+  input: {
+    actor: MessagingActorContext;
+    ruleId: string;
+    expectedVersion: string;
+    otherRuleId: string;
+    otherExpectedVersion: string;
+  },
+): Promise<void> {
+  const { organizationId, membershipId } = input.actor;
+  if (input.ruleId === input.otherRuleId)
+    throw new MessagingDomainError('VALIDATION_FAILED', 'Select two different assignment rules.');
+  await db.transaction().execute(async (tx) => {
+    await lockRuleOrder(tx as Db, organizationId);
+    const { rows } = await sql<{ id: string; position: number; version: string }>`
+      select id,position,version::text from messaging.assignment_rules
+      where organization_id=${organizationId} order by position for update`.execute(tx);
+    const rule = rows.find((item) => item.id === input.ruleId);
+    const other = rows.find((item) => item.id === input.otherRuleId);
+    if (!rule || !other)
+      throw new MessagingDomainError('CONVERSATION_NOT_FOUND', 'Assignment rule was not found.');
+    if (rule.version !== input.expectedVersion || other.version !== input.otherExpectedVersion)
+      throw new MessagingDomainError('STALE_VERSION', 'Assignment rules changed. Refresh the rule list and try again.');
+
+    // The unique position constraint applies after each update, so stage one rule in a free slot.
+    let freePosition = 0;
+    for (const item of rows) {
+      if (item.position !== freePosition) break;
+      freePosition += 1;
+    }
+    await sql`update messaging.assignment_rules set position=${freePosition}
+      where organization_id=${organizationId} and id=${rule.id}`.execute(tx);
+    await sql`update messaging.assignment_rules set position=${rule.position},
+      updated_at=now(),updated_by_membership_id=${membershipId},version=version+1
+      where organization_id=${organizationId} and id=${other.id}`.execute(tx);
+    await sql`update messaging.assignment_rules set position=${other.position},
+      updated_at=now(),updated_by_membership_id=${membershipId},version=version+1
+      where organization_id=${organizationId} and id=${rule.id}`.execute(tx);
+  });
 }
 
 function validateAssignmentRule(
@@ -588,29 +647,40 @@ export async function updateAssignmentRule(
     expectedVersion: string;
   },
 ) {
-  if (input.conditions || input.actions) {
-    const current = await sql<{
-      conditions: Record<string, unknown>;
-      actions: Record<string, unknown>;
-    }>`select conditions,actions from messaging.assignment_rules where organization_id=${input.actor.organizationId} and id=${input.ruleId}`.execute(
-      db,
-    );
-    if (!current.rows[0])
-      throw new MessagingDomainError('CONVERSATION_NOT_FOUND', 'Assignment rule was not found.');
-    validateAssignmentRule(
-      input.conditions ?? current.rows[0].conditions,
-      input.actions ?? current.rows[0].actions,
-    );
-  }
-  const result = await sql<{
-    id: string;
-    version: string;
-  }>`update messaging.assignment_rules set name=coalesce(${input.name?.trim() ?? null},name),position=coalesce(${input.position ?? null},position),is_enabled=coalesce(${input.isEnabled ?? null},is_enabled),conditions=coalesce(${input.conditions ? JSON.stringify(input.conditions) : null}::jsonb,conditions),actions=coalesce(${input.actions ? JSON.stringify(input.actions) : null}::jsonb,actions),updated_by_membership_id=${input.actor.membershipId},updated_at=now(),version=version+1 where organization_id=${input.actor.organizationId} and id=${input.ruleId} and version=${input.expectedVersion}::bigint returning id,version::text`.execute(
-    db,
-  );
-  if (!result.rows[0])
-    throw new MessagingDomainError('STALE_VERSION', 'Assignment rule changed before this request.');
-  return result.rows[0];
+  return db.transaction().execute(async (tx) => {
+    const { organizationId } = input.actor;
+    if (input.position !== undefined) {
+      await lockRuleOrder(tx as Db, organizationId);
+      const collision = await sql`select 1 from messaging.assignment_rules
+        where organization_id=${organizationId} and position=${input.position} and id<>${input.ruleId}`.execute(tx);
+      if (collision.rows.length)
+        throw new MessagingDomainError('STALE_VERSION', 'That assignment rule position is already in use.');
+    }
+    if (input.conditions || input.actions) {
+      const current = await sql<{
+        conditions: Record<string, unknown>;
+        actions: Record<string, unknown>;
+      }>`select conditions,actions from messaging.assignment_rules
+        where organization_id=${organizationId} and id=${input.ruleId}`.execute(tx);
+      if (!current.rows[0])
+        throw new MessagingDomainError('CONVERSATION_NOT_FOUND', 'Assignment rule was not found.');
+      validateAssignmentRule(
+        input.conditions ?? current.rows[0].conditions,
+        input.actions ?? current.rows[0].actions,
+      );
+    }
+    const result = await sql<{ id: string; version: string }>`update messaging.assignment_rules
+      set name=coalesce(${input.name?.trim() ?? null},name),position=coalesce(${input.position ?? null},position),
+        is_enabled=coalesce(${input.isEnabled ?? null},is_enabled),
+        conditions=coalesce(${input.conditions ? JSON.stringify(input.conditions) : null}::jsonb,conditions),
+        actions=coalesce(${input.actions ? JSON.stringify(input.actions) : null}::jsonb,actions),
+        updated_by_membership_id=${input.actor.membershipId},updated_at=now(),version=version+1
+      where organization_id=${organizationId} and id=${input.ruleId} and version=${input.expectedVersion}::bigint
+      returning id,version::text`.execute(tx);
+    if (!result.rows[0])
+      throw new MessagingDomainError('STALE_VERSION', 'Assignment rule changed before this request.');
+    return result.rows[0];
+  });
 }
 
 export async function processMessagingAssignmentRules(db: Db, limit = 25): Promise<number> {

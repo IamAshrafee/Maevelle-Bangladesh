@@ -25,6 +25,7 @@ import {
   formatEmailMoney,
   formatEmailQuantity,
   isSafeHtml,
+  joinSafeHtml,
   presentEmailMoney,
   renderEmailDocument,
   renderEmailText,
@@ -40,6 +41,7 @@ import {
   textLineItemList,
   textSection,
   textTotals,
+  toSafeHtml,
 } from './index.js';
 
 function relativeLuminance(hex: string): number {
@@ -194,7 +196,10 @@ describe('email-ui document shell, inbox compatibility & byte budgets', () => {
       body: emailStack([
         emailEyebrow('Order confirmed'),
         emailHeading('Thank you for your order'),
-        emailParagraph(emailStack([emailStrong('Ayesha'), ' — your parcel is being prepared.'])),
+        emailParagraph(joinSafeHtml(
+          [emailStrong('Ayesha'), toSafeHtml('— your parcel is being prepared.')],
+          ' ',
+        )),
         emailButton({ label: 'Track order', href: 'https://maevelle.bd/orders/track?orderNumber=MV-10248' }),
       ]),
       footerNote: 'This is a transactional email about order MV-10248.',

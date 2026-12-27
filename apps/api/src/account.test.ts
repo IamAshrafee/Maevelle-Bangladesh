@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 import type { RuntimeConfig } from '@maevelle/config';
 import { createDatabase } from '@maevelle/database';
-import { findUserAuthVerificationValue } from '@maevelle/database/iam';
+import { deliverPendingEmails } from '@maevelle/database/notifications';
 import {
   createOrganization,
   createOwnerMembership,
@@ -49,6 +49,7 @@ const config: RuntimeConfig = {
   emailFromAddress: 'notifications@maevelle.example',
   emailReplyTo: 'support@maevelle.example',
   emailAllowedTestRecipients: [],
+  emailResendMaxRequestsPerSecond: 2,
   smsEnabled: false,
   smsProvider: 'none',
   smsEnvironment: 'test',
@@ -97,6 +98,28 @@ async function signIn(app: ReturnType<typeof buildApi>, email: string, password:
     url: '/auth/sign-in/email',
     payload: { email, password },
   });
+}
+
+async function deliveredVerificationToken(organizationId: string, recipient: string) {
+  let token: string | undefined;
+  await deliverPendingEmails(
+    database.db,
+    {
+      name: 'resend',
+      effectiveRecipient: (email) => email,
+      async send(message) {
+        if (message.recipient === recipient) {
+          token = /^Verification code: ([\w-]+)$/m.exec(message.text)?.[1] ?? token;
+        }
+        return { status: 'SENT' };
+      },
+    },
+    20,
+    organizationId,
+    { id: 'runtime-auth-key', value: Buffer.from(config.authEncryptionKey, 'base64') },
+  );
+  if (!token) throw new Error('Expected to receive a verification code in the test mailbox.');
+  return token;
 }
 
 // 1x1 valid PNG buffer
@@ -276,9 +299,8 @@ describe('My Account / Self-Service Account Management API', () => {
     expect(reqRes.statusCode).toBe(200);
     expect(reqRes.json().data.expiresAt).toBeDefined();
 
-    // 2. Fetch token from database directly (simulating clicking link sent to email)
-    const token = await findUserAuthVerificationValue(database.db, `email-verification:${user.id}`);
-    expect(token).toBeDefined();
+    // 2. Read the verification code through the delivery worker and test mailbox.
+    const token = await deliveredVerificationToken(orgId, user.email);
 
     // 3. Confirm verification
     const verifyRes = await app.inject({
@@ -338,16 +360,14 @@ describe('My Account / Self-Service Account Management API', () => {
     expect(overviewPending.json().data.pendingEmailChange?.pendingEmail).toBe(newEmail);
 
     // 4. Retrieve verification token for the pending email change
-    const tokenVal = await findUserAuthVerificationValue(database.db, `email-change:${user.id}`);
-    expect(tokenVal).toBeDefined();
-    const parsed = JSON.parse(tokenVal!) as { token: string };
+    const token = await deliveredVerificationToken(orgId, newEmail);
 
     // 5. Confirm change with verification token
     const confirmRes = await app.inject({
       method: 'POST',
       url: '/admin/account/email/change/confirm',
       headers: { cookie },
-      payload: { token: parsed.token },
+      payload: { token },
     });
     expect(confirmRes.statusCode).toBe(200);
     expect(confirmRes.json().data.newEmail).toBe(newEmail);

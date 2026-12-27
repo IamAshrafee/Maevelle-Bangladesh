@@ -429,10 +429,11 @@ export function registerMessagingRoutes(
         });
       try {
         return await messaging.listConversations(database.db, {
+          ...query,
           organizationId: context.organizationId,
           membershipId: context.membershipId,
           access: access(context),
-          ...query,
+          includeScopeCounts: true,
         });
       } catch (error) {
         return fail(reply, error, request.id);
@@ -493,11 +494,11 @@ export function registerMessagingRoutes(
       const query = request.query as { before?: string; limit?: number };
       try {
         return await messaging.listMessages(database.db, {
+          ...query,
           organizationId: context.organizationId,
           conversationId: params.conversationId,
           membershipId: context.membershipId,
           access: access(context),
-          ...query,
         });
       } catch (error) {
         return fail(reply, error, request.id);

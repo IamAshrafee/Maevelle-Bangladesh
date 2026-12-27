@@ -187,8 +187,12 @@ export async function processInstagramProviderEvents(
       const payload = event.payload;
       const senderId = identifier(payload.sender);
       const recipientId = identifier(payload.recipient);
+      const providerTimestamp =
+        typeof payload.timestamp === 'number' ? new Date(payload.timestamp) : undefined;
       const timestamp =
-        typeof payload.timestamp === 'number' ? new Date(payload.timestamp) : new Date();
+        providerTimestamp && Number.isFinite(providerTimestamp.getTime())
+          ? providerTimestamp
+          : event.receivedAt;
       if (event.eventType === 'MESSAGE') {
         const message = record(payload.message);
         const mid = typeof message?.mid === 'string' ? message.mid : undefined;
@@ -203,18 +207,31 @@ export async function processInstagramProviderEvents(
           processed++;
           continue;
         }
-        if (message.is_echo === true) {
-          const matched = await instagram.reconcileInstagramEcho(database.db, {
-            organizationId: event.organizationId,
-            connectionId: event.connectionId,
-            providerMessageId: mid,
-          });
+        const outgoing = senderId === event.accountId && recipientId !== senderId;
+        if (
+          ((message.is_echo === true || message.is_self === true) && !outgoing) ||
+          message.is_deleted === true
+        ) {
           await instagram.completeInstagramProviderEvent(database.db, {
             id: event.id,
             leaseOwner: event.leaseOwner,
             attemptCount: event.attemptCount,
-            outcome: matched ? 'PROCESSED' : event.attemptCount < 3 ? 'RETRY' : 'IGNORED',
-            ...(!matched ? { errorCode: 'UNMATCHED_ECHO' } : {}),
+            outcome: 'IGNORED',
+          });
+          processed++;
+          continue;
+        }
+        const reply = {
+          organizationId: event.organizationId,
+          connectionId: event.connectionId,
+          providerMessageId: mid,
+        };
+        if (outgoing && (await instagram.reconcileInstagramEcho(database.db, reply))) {
+          await instagram.completeInstagramProviderEvent(database.db, {
+            id: event.id,
+            leaseOwner: event.leaseOwner,
+            attemptCount: event.attemptCount,
+            outcome: 'PROCESSED',
           });
           processed++;
           continue;
@@ -266,6 +283,26 @@ export async function processInstagramProviderEvents(
               }),
             )
           : [];
+        if (outgoing) {
+          const inserted = await instagram.ingestInstagramNativeReply(database.db, {
+            organizationId: reply.organizationId,
+            connectionId: reply.connectionId,
+            messageId: mid,
+            recipientId,
+            text: typeof message.text === 'string' ? message.text : null,
+            providerCreatedAt: timestamp,
+            attachments,
+          });
+          if (!inserted) await instagram.reconcileInstagramEcho(database.db, reply);
+          await instagram.completeInstagramProviderEvent(database.db, {
+            id: event.id,
+            leaseOwner: event.leaseOwner,
+            attemptCount: event.attemptCount,
+            outcome: 'PROCESSED',
+          });
+          processed++;
+          continue;
+        }
         await instagram.ingestInstagramMessage(database.db, {
           organizationId: event.organizationId,
           connectionId: event.connectionId,
@@ -289,7 +326,9 @@ export async function processInstagramProviderEvents(
           connectionId: event.connectionId,
           senderId,
           messageId: typeof postback?.mid === 'string' ? postback.mid : `postback:${event.id}`,
-          text: typeof postback?.title === 'string' ? postback.title : null,
+          text:
+            (typeof postback?.title === 'string' && postback.title.trim()) ||
+            'Customer tapped a chat button.',
           providerCreatedAt: timestamp,
           structuredPayload: {
             instagram: {
@@ -395,8 +434,8 @@ export async function processInstagramHistoricalSyncs(input: {
         await instagram.advanceInstagramSyncJob(input.database.db, {
           id: job.id,
           leaseOwner: job.leaseOwner,
-          cursor: null,
-          complete: true,
+          cursor: page.nextCursor ? { conversationAfter: page.nextCursor } : null,
+          complete: !page.nextCursor,
         });
         return 1;
       }
@@ -432,32 +471,52 @@ export async function processInstagramHistoricalSyncs(input: {
     );
     let imported = 0,
       duplicates = 0;
+    let reconciliationRequired = false;
     for (const message of messages.messages) {
-      if (!cursor.participantId) continue;
-      const inserted = await instagram.ingestHistoricalInstagramMessage(input.database.db, {
-        organizationId: job.organizationId,
-        connectionId: job.connectionId,
-        senderId: cursor.participantId,
-        fromAccount: message.fromId === credential.instagramAccountId,
-        messageId: message.id,
-        text: message.text,
-        providerCreatedAt: new Date(message.createdAt),
-        providerConversationId: cursor.conversationId,
-        attachments: message.attachments.map((attachment) => ({
-          kind: attachment.mimeType?.startsWith('image/')
-            ? ('IMAGE' as const)
-            : ('PROVIDER_SHARE' as const),
-          ...(attachment.id ? { externalId: attachment.id } : {}),
-          ...(attachment.mimeType ? { mimeType: attachment.mimeType } : {}),
-        })),
-      });
-      if (inserted) imported++;
-      else duplicates++;
+      if (
+        !cursor.participantId ||
+        (message.fromId !== cursor.participantId &&
+          message.fromId !== credential.instagramAccountId)
+      )
+        continue;
+      const providerCreatedAt = new Date(message.createdAt);
+      if (!Number.isFinite(providerCreatedAt.getTime())) continue;
+      try {
+        const inserted = await instagram.ingestHistoricalInstagramMessage(input.database.db, {
+          organizationId: job.organizationId,
+          connectionId: job.connectionId,
+          senderId: cursor.participantId,
+          fromAccount: message.fromId === credential.instagramAccountId,
+          messageId: message.id,
+          text:
+            message.text ??
+            (message.attachments.length ? null : '[Message content unavailable from Meta]'),
+          providerCreatedAt,
+          providerConversationId: cursor.conversationId,
+          attachments: message.attachments.map((attachment) => ({
+            kind: attachment.mimeType?.startsWith('image/')
+              ? ('IMAGE' as const)
+              : ('PROVIDER_SHARE' as const),
+            ...(attachment.id ? { externalId: attachment.id } : {}),
+            ...(attachment.mimeType ? { mimeType: attachment.mimeType } : {}),
+          })),
+        });
+        if (inserted) imported++;
+        else duplicates++;
+      } catch (error) {
+        if (!(error instanceof instagram.MetaReplyPendingError) || error.sendInProgress)
+          throw error;
+        reconciliationRequired = true;
+      }
     }
+    const diagnostics = reconciliationRequired
+      ? { errorCode: 'META_REPLY_RECONCILIATION_REQUIRED' }
+      : {};
     if (messages.nextCursor)
       await instagram.advanceInstagramSyncJob(input.database.db, {
         id: job.id,
         leaseOwner: job.leaseOwner,
+        ...diagnostics,
         cursor: { ...cursor, messageAfter: messages.nextCursor },
         importedMessages: imported,
         duplicateMessages: duplicates,
@@ -466,6 +525,7 @@ export async function processInstagramHistoricalSyncs(input: {
       await instagram.advanceInstagramSyncJob(input.database.db, {
         id: job.id,
         leaseOwner: job.leaseOwner,
+        ...diagnostics,
         cursor: null,
         importedMessages: imported,
         duplicateMessages: duplicates,
@@ -475,12 +535,17 @@ export async function processInstagramHistoricalSyncs(input: {
       await instagram.advanceInstagramSyncJob(input.database.db, {
         id: job.id,
         leaseOwner: job.leaseOwner,
+        ...diagnostics,
         cursor: cursor.conversationAfter ? { conversationAfter: cursor.conversationAfter } : null,
         importedMessages: imported,
         duplicateMessages: duplicates,
         complete: !cursor.conversationAfter,
       });
   } catch (error) {
+    if (error instanceof instagram.MetaReplyPendingError) {
+      await instagram.failInstagramSyncJob(input.database.db, job, error.name, true);
+      return 1;
+    }
     const retry =
       error instanceof MetaGraphError && ['RATE_LIMIT', 'TEMPORARY'].includes(error.category);
     await instagram.failInstagramSyncJob(

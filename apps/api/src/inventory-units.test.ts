@@ -50,6 +50,7 @@ const config: RuntimeConfig = {
   emailFromAddress: 'notifications@maevelle.example',
   emailReplyTo: 'support@maevelle.example',
   emailAllowedTestRecipients: [],
+  emailResendMaxRequestsPerSecond: 2,
   smsEnabled: false,
   smsProvider: 'none',
   smsEnvironment: 'test',
@@ -148,15 +149,15 @@ async function setupTestContext() {
 }
 
 describe('Inventory Units & Traceability API Routes', () => {
-  it('enforces authentication and authorization on admin unit endpoints', async () => {
+  it('requires an authenticated session to list admin inventory units', async () => {
     const app = buildApi({ database, config, logger: false });
 
-    // Unauthenticated request must return 403
     const unauthenticated = await app.inject({
       method: 'GET',
       url: '/admin/inventory/units',
     });
-    expect(unauthenticated.statusCode).toBe(403);
+    expect(unauthenticated.statusCode).toBe(401);
+    expect(unauthenticated.json()).toMatchObject({ error: { code: 'AUTH_REQUIRED' } });
 
     await app.close();
   });

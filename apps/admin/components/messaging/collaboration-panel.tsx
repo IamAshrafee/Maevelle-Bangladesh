@@ -20,7 +20,7 @@ import {
   Trash2,
   Unlink,
 } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import type {
   AgentAvailabilityView,
@@ -161,10 +161,17 @@ export function CollaborationPanel() {
   const [followUps, setFollowUps] = useState<readonly FollowUpView[]>([]);
   const [agents, setAgents] = useState<readonly AgentAvailabilityView[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
-  const conversation = messaging.conversation;
+  const conversation = messaging.conversation?.id === messaging.selectedConversationId
+    ? messaging.conversation
+    : null;
+  const loadController = useRef<AbortController | null>(null);
 
   async function refresh() {
     if (!conversation) return;
+    loadController.current?.abort();
+    const controller = new AbortController();
+    loadController.current = controller;
+    const { signal } = controller;
     setState('loading');
     const canContext = messaging.capabilities.includes('messaging.customer_context.view');
     const canFollowUp = messaging.capabilities.includes('messaging.follow_ups.manage');
@@ -172,16 +179,18 @@ export function CollaborationPanel() {
     try {
       const [context, nextNotes, nextTimeline, nextHistory, nextTags, nextFollowUps, nextAgents] =
         await Promise.all([
-          canContext ? api.getCustomerContext(conversation.id) : Promise.resolve(null),
-          api.listNotes(conversation.id),
-          api.listTimeline(conversation.id),
-          api.listAssignmentHistory(conversation.id),
-          api.listTags(),
+          canContext ? api.getCustomerContext(conversation.id, signal) : Promise.resolve(null),
+          api.listNotes(conversation.id, signal),
+          api.listTimeline(conversation.id, signal),
+          api.listAssignmentHistory(conversation.id, signal),
+          api.listTags(false, signal),
           canFollowUp
-            ? api.listFollowUps({ conversationId: conversation.id })
+            ? api.listFollowUps({ conversationId: conversation.id }, signal)
             : Promise.resolve([]),
-          canViewAvailability ? api.listEligibleAgents() : Promise.resolve([]),
+          canViewAvailability ? api.listEligibleAgents(signal) :
+            canFollowUp ? api.getOwnAvailability(signal).then((agent) => agent ? [agent] : []) : Promise.resolve([]),
         ]);
+      if (signal.aborted) return;
       setCustomerContext(context);
       setNotes(nextNotes);
       setTimeline(nextTimeline);
@@ -191,12 +200,13 @@ export function CollaborationPanel() {
       setAgents(nextAgents);
       setState('ready');
     } catch {
-      setState('error');
+      if (!signal.aborted) setState('error');
     }
   }
 
   useEffect(() => {
     void refresh();
+    return () => loadController.current?.abort();
   }, [
     conversation?.id,
     conversation?.contact.customerId,

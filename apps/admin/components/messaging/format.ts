@@ -19,6 +19,13 @@ export function formatTime(value: string | Date) {
   return timeFormatter.format(typeof value === 'string' ? new Date(value) : value);
 }
 
+export function formatMessagingDuration(seconds: number | null) {
+  if (seconds === null) return '—';
+  if (seconds < 60) return `${Math.round(seconds)}s`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
+  return `${(seconds / 3600).toFixed(1)}h`;
+}
+
 export function isSameDay(a: string | Date, b: string | Date): boolean {
   const dateA = typeof a === 'string' ? new Date(a) : a;
   const dateB = typeof b === 'string' ? new Date(b) : b;

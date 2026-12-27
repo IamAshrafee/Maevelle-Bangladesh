@@ -12,8 +12,9 @@ import {
   listOrderEmailTemplateVersions,
   deliverPendingSms,
   type EmailAdapter,
+  type SmsRuntimeOptions,
 } from './notifications.js';
-import type { SmsProvider, SmsRuntimeOptions, SmsSendRequest } from './sms.js';
+import type { SmsProvider, SmsSendRequest } from './sms.js';
 
 const database = createDatabase({
   connectionString: process.env.TEST_DATABASE_URL!,

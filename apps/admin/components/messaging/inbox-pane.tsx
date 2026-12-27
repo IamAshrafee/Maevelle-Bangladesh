@@ -19,7 +19,11 @@ import {
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { formatDistanceToNowStrict } from 'date-fns';
 
-import type { ConversationPriority, ConversationStatus } from '@maevelle/contracts/messaging';
+import {
+  MAX_MESSAGING_BULK_ITEMS,
+  type ConversationPriority,
+  type ConversationStatus,
+} from '@maevelle/contracts/messaging';
 
 import { StatusBadge } from '@/components/status-badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -91,8 +95,13 @@ export function InboxPane() {
   const canViewAll = messaging.capabilities.includes('messaging.inbox.view_all');
   const canBulkStatus = messaging.capabilities.includes('messaging.status.manage');
   const canBulkPriority = messaging.capabilities.includes('messaging.priority.manage');
+  const selectedVisibleCount = messaging.conversations.filter((item) => selected.has(item.id)).length;
+  const bulkSelectionSize = Math.min(messaging.conversations.length, MAX_MESSAGING_BULK_ITEMS);
+
+  useEffect(() => setSelected(new Set()), [messaging.filters]);
 
   useEffect(() => {
+    if (messaging.filters.search === (deferredQuery || undefined)) return;
     const next = { ...messaging.filters };
     if (deferredQuery) next.search = deferredQuery;
     else delete next.search;
@@ -116,15 +125,19 @@ export function InboxPane() {
   );
 
   function setScope(scope: ConversationScope) {
+    if (scope === messaging.filters.scope) return;
     messaging.setFilters({ ...messaging.filters, scope });
-    setSelected(new Set());
   }
 
   function toggleSelection(id: string) {
+    if (!selected.has(id) && selectedVisibleCount >= MAX_MESSAGING_BULK_ITEMS) {
+      toast.add({ title: `Select up to ${MAX_MESSAGING_BULK_ITEMS} conversations at a time`, type: 'warning' });
+      return;
+    }
     setSelected((current) => {
-      const next = new Set(current);
+      const next = new Set(messaging.conversations.filter((item) => current.has(item.id)).map((item) => item.id));
       if (next.has(id)) next.delete(id);
-      else next.add(id);
+      else if (next.size < MAX_MESSAGING_BULK_ITEMS) next.add(id);
       return next;
     });
   }
@@ -218,7 +231,7 @@ export function InboxPane() {
               >
                 {option.label}
                 {typeof count === 'number' ? (
-                  <Badge variant="outline" className="ml-1 tabular-nums font-mono">
+                  <Badge variant="outline" className="ml-1 min-w-[2ch] tabular-nums font-mono">
                     {count}
                   </Badge>
                 ) : null}
@@ -352,22 +365,24 @@ export function InboxPane() {
               size="sm"
               onClick={() =>
                 setSelected(
-                  selected.size === messaging.conversations.length
+                  selectedVisibleCount === bulkSelectionSize
                     ? new Set()
-                    : new Set(messaging.conversations.map((item) => item.id)),
+                    : new Set(messaging.conversations.slice(0, bulkSelectionSize).map((item) => item.id)),
                 )
               }
             >
               <CheckSquare2 className="size-4" />
-              Select
+              {messaging.conversations.length > bulkSelectionSize ? `Select first ${bulkSelectionSize}` : 'Select'}
             </Button>
           </div>
         </div>
       </div>
 
-      {selected.size ? (
+      {selectedVisibleCount ? (
         <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-border bg-primary-subtle p-2">
-          <span className="px-1 text-xs font-medium tabular-nums">{selected.size} selected</span>
+          <span className="min-w-[10ch] px-1 text-xs font-medium tabular-nums">
+            {selectedVisibleCount} selected
+          </span>
           {canBulkStatus ? (
             <Button
               size="sm"
@@ -416,7 +431,7 @@ export function InboxPane() {
             ))}
           </div>
         ) : null}
-        {messaging.inboxState === 'error' && !messaging.conversations.length ? (
+        {messaging.inboxState === 'error' ? (
           <ErrorState
             title="Inbox unavailable"
             message={messaging.inboxError}
@@ -459,7 +474,7 @@ export function InboxPane() {
                 )}
                 role="listitem"
               >
-                {selected.size ? (
+                {selectedVisibleCount ? (
                   <div className="flex items-center pl-3">
                     <Checkbox
                       checked={isSelected}

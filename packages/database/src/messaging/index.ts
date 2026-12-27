@@ -10,6 +10,7 @@ import type {
   ConversationSummary,
   CursorPage,
   DeliveryOutcome,
+  InboxConversationPage,
   MessageView,
   MessagingEvent,
   MessagingTag,
@@ -17,6 +18,15 @@ import type {
 } from '@maevelle/contracts/messaging';
 import type { DatabaseSchema } from '../index.js';
 import { appendAuditEvent, claimIdempotencyRecord } from '../platform.js';
+import {
+  conversationAccessSql,
+  inboxScopeSql,
+  inboxVisibilitySql,
+  isConversationCursorId,
+  isTimestampCursor,
+  timestampCursorSql,
+} from './inbox-query.js';
+import { lockMetaMessageReference } from './meta-references.js';
 import { appendWebsiteConversationContext, requireWebsiteMessageIntake, type StorefrontContextInput } from './storefront.js';
 
 type Db = Kysely<DatabaseSchema>;
@@ -128,9 +138,10 @@ interface ConversationRow {
   tags: unknown;
   follow_up: unknown;
   needs_reply: boolean;
-  activity_at: Date;
+  activity_cursor: string;
+  created_cursor: string;
   priority_rank: number;
-  follow_up_due_at: Date | null;
+  follow_up_cursor: string | null;
   customer_follow_up_requested: boolean;
 }
 
@@ -215,7 +226,7 @@ function mapConversation(row: ConversationRow): ConversationDetail {
   };
 }
 
-const conversationSelect = sql.raw(`
+const conversationSelect = sql`
   select c.id, cc.channel_kind, c.channel_connection_id, cc.display_name channel_name,cc.status channel_status,
     facebook.status facebook_status,facebook.granted_scopes facebook_granted_scopes,facebook.page_tasks facebook_page_tasks,
     instagram.status instagram_status,instagram.granted_scopes instagram_granted_scopes,instagram.page_tasks instagram_page_tasks,
@@ -229,22 +240,28 @@ const conversationSelect = sql.raw(`
     coalesce((select jsonb_agg(jsonb_build_object('id',tag.id,'label',tag.label,'colorToken',tag.color_token,'status',tag.status,'version',tag.version::text) order by tag.label,tag.id) from messaging.conversation_tag_assignments assignment join messaging.tags tag on tag.organization_id=assignment.organization_id and tag.id=assignment.tag_id where assignment.organization_id=c.organization_id and assignment.conversation_id=c.id),'[]'::jsonb) tags,
     case when follow_up.id is null then null else jsonb_build_object('id',follow_up.id,'dueAt',follow_up.due_at,'status',follow_up.status,'responsibleMembershipId',follow_up.responsible_membership_id,'isOverdue',follow_up.due_at<now()) end follow_up,
     (c.status in ('NEW','OPEN') and c.last_inbound_at is not null and (c.last_outbound_at is null or c.last_inbound_at>c.last_outbound_at)) needs_reply,
-    coalesce(c.last_message_at,c.created_at) activity_at,
+    ${timestampCursorSql(sql`coalesce(c.last_message_at,c.created_at)`)} activity_cursor,
+    ${timestampCursorSql(sql`c.created_at`)} created_cursor,
     case c.priority when 'URGENT' then 4 when 'HIGH' then 3 when 'NORMAL' then 2 else 1 end priority_rank,
-    follow_up.due_at follow_up_due_at,
+    ${timestampCursorSql(sql`follow_up.due_at`)} follow_up_cursor,
     exists(select 1 from messaging.conversation_follow_ups customer_task where customer_task.organization_id=c.organization_id and customer_task.conversation_id=c.id and customer_task.source='CUSTOMER_FEEDBACK' and customer_task.status='PENDING') customer_follow_up_requested
+`;
+
+const conversationInboxJoins = (membershipId: string) => sql`
   from messaging.conversations c
   join messaging.channel_connections cc on cc.organization_id=c.organization_id and cc.id=c.channel_connection_id
-  left join messaging.facebook_connection_state facebook on facebook.organization_id=cc.organization_id and facebook.channel_connection_id=cc.id
-  left join messaging.instagram_connection_state instagram on instagram.organization_id=cc.organization_id and instagram.channel_connection_id=cc.id
   join messaging.contacts ct on ct.organization_id=c.organization_id and ct.id=c.contact_id
-  left join customers.customers cust on cust.organization_id=ct.organization_id and cust.id=ct.customer_id
   join messaging.contact_identities ci on ci.organization_id=c.organization_id and ci.id=c.contact_identity_id
-  left join iam.organization_memberships am on am.organization_id=c.organization_id and am.id=c.assignee_membership_id
-  left join messaging.messages lm on lm.organization_id=c.organization_id and lm.id=c.last_message_id
   left join lateral(select follow_up.id,follow_up.due_at,follow_up.status,follow_up.responsible_membership_id from messaging.conversation_follow_ups follow_up where follow_up.organization_id=c.organization_id and follow_up.conversation_id=c.id and follow_up.status='PENDING' order by follow_up.due_at,follow_up.id limit 1) follow_up on true
   left join messaging.conversation_read_cursors rc on rc.organization_id=c.organization_id and rc.conversation_id=c.id
-    and rc.reader_type='MEMBERSHIP' and rc.reader_id=`);
+    and rc.reader_type='MEMBERSHIP' and rc.reader_id=${membershipId}::uuid`;
+
+const conversationDetailJoins = sql`
+  left join messaging.facebook_connection_state facebook on facebook.organization_id=cc.organization_id and facebook.channel_connection_id=cc.id
+  left join messaging.instagram_connection_state instagram on instagram.organization_id=cc.organization_id and instagram.channel_connection_id=cc.id
+  left join customers.customers cust on cust.organization_id=ct.organization_id and cust.id=ct.customer_id
+  left join iam.organization_memberships am on am.organization_id=c.organization_id and am.id=c.assignee_membership_id
+  left join messaging.messages lm on lm.organization_id=c.organization_id and lm.id=c.last_message_id`;
 
 export async function createChannelConnection(
   db: Db,
@@ -327,12 +344,6 @@ export async function createConversation(
   });
 }
 
-function accessSql(access: ConversationAccess, membershipId: string) {
-  return access === 'ALL'
-    ? sql`true`
-    : sql`(c.assignee_membership_id is null or c.assignee_membership_id=${membershipId}::uuid)`;
-}
-
 async function selectConversation(
   db: Db,
   organizationId: string,
@@ -340,8 +351,8 @@ async function selectConversation(
   membershipId: string,
   access: ConversationAccess,
 ): Promise<ConversationDetail | undefined> {
-  const allowed = accessSql(access, membershipId);
-  const result = await sql<ConversationRow>`${conversationSelect}${membershipId}::uuid
+  const allowed = conversationAccessSql(access, membershipId);
+  const result = await sql<ConversationRow>`${conversationSelect}${conversationInboxJoins(membershipId)}${conversationDetailJoins}
     where c.organization_id=${organizationId}::uuid and c.id=${conversationId}::uuid and ${allowed}`.execute(
     db,
   );
@@ -433,8 +444,9 @@ export async function listConversations(
     sort?: 'newest' | 'oldest' | 'created_newest' | 'created_oldest' | 'priority' | 'follow_up';
     cursor?: string;
     limit?: number;
+    includeScopeCounts?: boolean;
   },
-): Promise<CursorPage<ConversationSummary>> {
+): Promise<InboxConversationPage> {
   const limit = Math.min(Math.max(input.limit ?? 30, 1), 100);
   const cursor = decodeCursor<{
     key: string;
@@ -442,11 +454,10 @@ export async function listConversations(
     sort: NonNullable<typeof input.sort>;
     filter: string;
   }>(input.cursor);
-  const allowed = accessSql(input.access, input.membershipId);
+  const allowed = conversationAccessSql(input.access, input.membershipId);
   const scope = input.scope ?? 'all';
   const sort = input.sort ?? 'newest';
-  const filter = fingerprint({
-    scope,
+  const filterValues = {
     status: input.status ?? null,
     channelKind: input.channelKind ?? null,
     customerType: input.customerType ?? null,
@@ -462,15 +473,24 @@ export async function listConversations(
     activityFrom: input.activityFrom ?? null,
     activityTo: input.activityTo ?? null,
     search: input.search ?? null,
-  });
-  if (cursor && (cursor.sort !== sort || cursor.filter !== filter))
+  };
+  const filter = fingerprint({ scope, ...filterValues });
+  if (
+    input.cursor && (
+      !cursor || cursor.sort !== sort || cursor.filter !== filter || !isConversationCursorId(cursor.id)
+      || !(sort === 'priority'
+        ? typeof cursor.key === 'string' && /^[1-4]$/.test(cursor.key)
+        : isTimestampCursor(cursor.key) || (sort === 'follow_up' && cursor.key === 'infinity'))
+    )
+  )
     throw new MessagingDomainError(
       'VALIDATION_FAILED',
-      'The cursor does not match the sort order.',
+      'The cursor is invalid for this inbox view.',
     );
-  const result = await sql<ConversationRow>`${conversationSelect}${input.membershipId}::uuid
-    where c.organization_id=${input.organizationId}::uuid and ${allowed}
-      and (c.channel_kind<>'WEBSITE' or c.last_inbound_at is not null)
+  const timestampKey = sort === 'priority' ? null : (cursor?.key ?? null);
+  const priorityKey = sort === 'priority' ? (cursor?.key ?? null) : null;
+  const matching = sql`c.organization_id=${input.organizationId}::uuid and ${allowed}
+      and ${inboxVisibilitySql}
       and (${input.status ?? null}::text is null or c.status=${input.status ?? null})
       and (${input.channelKind ?? null}::text is null or cc.channel_kind=${input.channelKind ?? null})
       and (${input.customerType ?? null}::text is null or (${input.customerType ?? null}='CUSTOMER' and ct.customer_id is not null) or (${input.customerType ?? null}='GUEST' and ct.customer_id is null))
@@ -486,22 +506,36 @@ export async function listConversations(
       and (${input.activityFrom ?? null}::timestamptz is null or coalesce(c.last_message_at,c.created_at)>=${input.activityFrom ?? null}::timestamptz)
       and (${input.activityTo ?? null}::timestamptz is null or coalesce(c.last_message_at,c.created_at)<${input.activityTo ?? null}::timestamptz)
       and (${input.search ?? null}::text is null or c.id::text=${input.search ?? null} or ct.display_name ilike ${input.search ? `%${input.search}%` : ''} or exists(select 1 from messaging.contact_identities identity where identity.organization_id=c.organization_id and identity.id=c.contact_identity_id and (identity.display_name ilike ${input.search ? `%${input.search}%` : ''} or identity.username ilike ${input.search ? `%${input.search}%` : ''})) or exists(select 1 from messaging.messages searched_message where searched_message.organization_id=c.organization_id and searched_message.conversation_id=c.id and searched_message.direction<>'INTERNAL' and searched_message.text_body ilike ${input.search ? `%${input.search}%` : ''} limit 1) or exists(select 1 from orders.orders searched_order where searched_order.organization_id=c.organization_id and searched_order.customer_id=ct.customer_id and searched_order.order_number ilike ${input.search ? `${input.search}%` : ''}))
-      and (${scope}='all' or (${scope}='mine' and c.assignee_membership_id=${input.membershipId}::uuid) or (${scope}='unassigned' and c.assignee_membership_id is null))
+  `;
+  const rowsQuery = sql<ConversationRow>`${conversationSelect}${conversationInboxJoins(input.membershipId)}${conversationDetailJoins}
+    where ${matching} and ${inboxScopeSql(scope, input.membershipId)}
       and (${cursor?.key ?? null}::text is null
-        or (${sort}='newest' and (coalesce(c.last_message_at,c.created_at),c.id)<(${cursor?.key ?? null}::timestamptz,${cursor?.id ?? null}::uuid))
-        or (${sort}='oldest' and (coalesce(c.last_message_at,c.created_at),c.id)>(${cursor?.key ?? null}::timestamptz,${cursor?.id ?? null}::uuid))
-        or (${sort}='created_newest' and (c.created_at,c.id)<(${cursor?.key ?? null}::timestamptz,${cursor?.id ?? null}::uuid))
-        or (${sort}='created_oldest' and (c.created_at,c.id)>(${cursor?.key ?? null}::timestamptz,${cursor?.id ?? null}::uuid))
-        or (${sort}='priority' and ((case c.priority when 'URGENT' then 4 when 'HIGH' then 3 when 'NORMAL' then 2 else 1 end),c.id)<(${cursor?.key ?? null}::int,${cursor?.id ?? null}::uuid))
-        or (${sort}='follow_up' and (coalesce(follow_up.due_at,'infinity'::timestamptz),c.id)>(${cursor?.key ?? null}::timestamptz,${cursor?.id ?? null}::uuid)))
+        or (${sort}='newest' and (coalesce(c.last_message_at,c.created_at),c.id)<(${timestampKey}::timestamptz,${cursor?.id ?? null}::uuid))
+        or (${sort}='oldest' and (coalesce(c.last_message_at,c.created_at),c.id)>(${timestampKey}::timestamptz,${cursor?.id ?? null}::uuid))
+        or (${sort}='created_newest' and (c.created_at,c.id)<(${timestampKey}::timestamptz,${cursor?.id ?? null}::uuid))
+        or (${sort}='created_oldest' and (c.created_at,c.id)>(${timestampKey}::timestamptz,${cursor?.id ?? null}::uuid))
+        or (${sort}='priority' and ((case c.priority when 'URGENT' then 4 when 'HIGH' then 3 when 'NORMAL' then 2 else 1 end),c.id)<(${priorityKey}::int,${cursor?.id ?? null}::uuid))
+        or (${sort}='follow_up' and (coalesce(follow_up.due_at,'infinity'::timestamptz),c.id)>(${timestampKey}::timestamptz,${cursor?.id ?? null}::uuid)))
     order by case when ${sort}='newest' then coalesce(c.last_message_at,c.created_at) end desc,case when ${sort}='newest' then c.id end desc,
       case when ${sort}='oldest' then coalesce(c.last_message_at,c.created_at) end asc,case when ${sort}='oldest' then c.id end asc,
       case when ${sort}='created_newest' then c.created_at end desc,case when ${sort}='created_newest' then c.id end desc,
       case when ${sort}='created_oldest' then c.created_at end asc,case when ${sort}='created_oldest' then c.id end asc,
       case when ${sort}='priority' then case c.priority when 'URGENT' then 4 when 'HIGH' then 3 when 'NORMAL' then 2 else 1 end end desc,case when ${sort}='priority' then c.id end desc,
-      case when ${sort}='follow_up' then coalesce(follow_up.due_at,'infinity'::timestamptz) end asc,case when ${sort}='follow_up' then c.id end asc limit ${limit + 1}`.execute(
-    db,
-  );
+      case when ${sort}='follow_up' then coalesce(follow_up.due_at,'infinity'::timestamptz) end asc,case when ${sort}='follow_up' then c.id end asc limit ${limit + 1}`;
+  const shouldCount = input.includeScopeCounts && !cursor
+    && Object.values(filterValues).some((value) => value !== null);
+  const [result, filteredCounts] = await Promise.all([
+    rowsQuery.execute(db),
+    shouldCount
+      ? sql<{ all_count: string; mine: string; unassigned: string }>`select
+          count(*)::text all_count,
+          count(*) filter(where ${inboxScopeSql('mine', input.membershipId)})::text mine,
+          count(*) filter(where ${inboxScopeSql('unassigned', input.membershipId)})::text unassigned
+        ${conversationInboxJoins(input.membershipId)}
+        where ${matching}`.execute(db)
+      : undefined,
+  ]);
+  const totals = filteredCounts?.rows[0];
   const hasMore = result.rows.length > limit;
   const rows = result.rows.slice(0, limit);
   const last = rows.at(-1);
@@ -509,13 +543,20 @@ export async function listConversations(
     ? sort === 'priority'
       ? String(last.priority_rank)
       : sort === 'created_newest' || sort === 'created_oldest'
-        ? last.created_at.toISOString()
+        ? last.created_cursor
         : sort === 'follow_up'
-          ? (last.follow_up_due_at?.toISOString() ?? 'infinity')
-          : last.activity_at.toISOString()
+          ? (last.follow_up_cursor ?? 'infinity')
+          : last.activity_cursor
     : null;
   return {
     data: rows.map(mapConversation),
+    ...(totals ? {
+      scopeCounts: {
+        all: Number(totals.all_count),
+        mine: Number(totals.mine),
+        unassigned: Number(totals.unassigned),
+      },
+    } : {}),
     pagination: {
       hasMore,
       nextCursor: hasMore && last && key ? encodeCursor({ key, id: last.id, sort, filter }) : null,
@@ -886,8 +927,18 @@ export async function prepareOutboundMessage(
         sequence: string;
         version: string;
         connection_id: string;
-      }>`update messaging.conversations c set next_message_sequence=next_message_sequence+1,last_message_sequence=next_message_sequence,updated_at=now(),version=version+1,status=case when status in ('NEW','RESOLVED') then 'OPEN' else status end,resolved_at=null
-        where organization_id=${input.actor.organizationId}::uuid and id=${input.conversationId}::uuid and status<>'CLOSED' and exists(select 1 from messaging.channel_connections cc where cc.organization_id=c.organization_id and cc.id=c.channel_connection_id and cc.status in('ACTIVE','DEGRADED')) returning (next_message_sequence-1)::text sequence,version::text,channel_connection_id connection_id`.execute(
+        previous_status: ConversationStatus;
+      }>`with previous as (
+        select id,status from messaging.conversations where organization_id=${input.actor.organizationId}::uuid
+          and id=${input.conversationId}::uuid for update
+      ) update messaging.conversations c set next_message_sequence=c.next_message_sequence+1,
+        last_message_sequence=c.next_message_sequence,updated_at=now(),version=c.version+1,
+        status=case when previous.status in ('NEW','RESOLVED') then 'OPEN' else previous.status end,resolved_at=null
+        from previous where c.organization_id=${input.actor.organizationId}::uuid and c.id=previous.id
+          and previous.status<>'CLOSED' and exists(select 1 from messaging.channel_connections cc
+            where cc.organization_id=c.organization_id and cc.id=c.channel_connection_id and cc.status in('ACTIVE','DEGRADED'))
+        returning (c.next_message_sequence-1)::text sequence,c.version::text,c.channel_connection_id connection_id,
+          previous.status previous_status`.execute(
         tx,
       );
       const allocation = allocated.rows[0];
@@ -907,6 +958,11 @@ export async function prepareOutboundMessage(
           'CONNECTION_UNAVAILABLE',
           'The channel connection is unavailable.',
         );
+      }
+      if (allocation.previous_status === 'RESOLVED') {
+        await sql`insert into messaging.conversation_events(organization_id,conversation_id,event_type,actor_membership_id,from_value,to_value,reason)
+          values(${input.actor.organizationId},${input.conversationId},'STATUS_CHANGED',${input.actor.membershipId},
+            '"RESOLVED"'::jsonb,'"OPEN"'::jsonb,'Staff reply reopened the conversation.')`.execute(tx);
       }
       const inserted = await sql<{
         id: string;
@@ -1005,6 +1061,7 @@ export async function acceptInboundMessage(
     }[];
     providerCreatedAt?: Date;
     historical?: boolean;
+    providerContext?: Record<string, unknown>;
     websiteContext?: StorefrontContextInput & { productTitle?: string };
   },
 ): Promise<{ message: MessageView; replayed: boolean }> {
@@ -1022,6 +1079,14 @@ export async function acceptInboundMessage(
       'VALIDATION_FAILED',
       'A message requires text or up to five attachments; text cannot exceed 10,000 characters.',
     );
+  const productCard = input.structuredPayload?.productCard;
+  const matchesProduct = (prior: MessageView) => {
+    const accepted = prior.structuredPayload?.productCard;
+    return (
+      (accepted?.productId ?? null) === (productCard?.productId ?? null) &&
+      (accepted?.variantId ?? null) === (productCard?.variantId ?? null)
+    );
+  };
   try {
     return await db.transaction().execute(async (tx) => {
       const conversation = await sql<{
@@ -1063,14 +1128,13 @@ export async function acceptInboundMessage(
         }>`select result_entity_id from platform.idempotency_records where id=${record.id}`.execute(
           tx,
         );
-        return {
-          message: await loadMessage(
-            tx as Db,
-            input.organizationId,
-            prior.rows[0]!.result_entity_id,
-          ),
-          replayed: true,
-        };
+        const message = await loadMessage(tx, input.organizationId, prior.rows[0]!.result_entity_id);
+        if (row.channel_kind === 'WEBSITE' && !matchesProduct(message))
+          throw new MessagingDomainError(
+            'IDEMPOTENCY_KEY_REUSED',
+            'The idempotency key was already used for a different product selection.',
+          );
+        return { message, replayed: true };
       }
       const priorExternal = await sql<{
         message_id: string;
@@ -1089,10 +1153,12 @@ export async function acceptInboundMessage(
         group by r.message_id,m.conversation_id,m.text_body`.execute(tx);
       if (priorExternal.rows[0]) {
         const prior = priorExternal.rows[0];
+        const message = await loadMessage(tx, input.organizationId, prior.message_id);
         if (
           prior.conversation_id !== input.conversationId ||
           (row.channel_kind === 'WEBSITE' &&
-            ((prior.text_body ?? '') !== text ||
+            (!matchesProduct(message) ||
+              (prior.text_body ?? '') !== (text || productCard?.title || '') ||
               prior.attachment_ids.length !== attachmentIds.length ||
               prior.attachment_ids.some((id, index) => id !== attachmentIds[index])))
         )
@@ -1103,10 +1169,7 @@ export async function acceptInboundMessage(
         await sql`update platform.idempotency_records set status='SUCCEEDED',result_entity_type='messaging.message',
           result_entity_id=${prior.message_id},safe_response=${JSON.stringify({ messageId: prior.message_id })}::jsonb,
           completed_at=now() where id=${record.id}`.execute(tx);
-        return {
-          message: await loadMessage(tx as Db, input.organizationId, prior.message_id),
-          replayed: true,
-        };
+        return { message, replayed: true };
       }
       if (row.status === 'CLOSED' && !input.historical)
         throw new MessagingDomainError('CONVERSATION_CLOSED', 'Closed conversations cannot receive messages.');
@@ -1146,7 +1209,13 @@ export async function acceptInboundMessage(
       const allocated = await sql<{
         sequence: string;
         version: string;
-      }>`update messaging.conversations set next_message_sequence=next_message_sequence+1,last_message_sequence=next_message_sequence,status=case when not ${input.historical ?? false} and status='RESOLVED' then 'OPEN' else status end,resolved_at=case when not ${input.historical ?? false} then null else resolved_at end,last_inbound_at=greatest(coalesce(last_inbound_at,'-infinity'::timestamptz),${occurredAt}),updated_at=now(),version=version+1 where organization_id=${input.organizationId} and id=${input.conversationId} and (status<>'CLOSED' or ${input.historical ?? false}) returning (next_message_sequence-1)::text sequence,version::text`.execute(
+      }>`update messaging.conversations set next_message_sequence=next_message_sequence+1,last_message_sequence=next_message_sequence,status=case when not ${input.historical ?? false} and status='RESOLVED' then 'OPEN' else status end,resolved_at=case when not ${input.historical ?? false} then null else resolved_at end,last_inbound_at=greatest(last_inbound_at,${occurredAt}),
+        reply_eligible_until=case when channel_kind in ('FACEBOOK','INSTAGRAM')
+          then greatest(reply_eligible_until,${occurredAt}::timestamptz+interval '24 hours')
+          else reply_eligible_until end,
+        context=case when last_inbound_at is null or last_inbound_at<=${occurredAt}
+          then context || ${JSON.stringify(input.providerContext ?? {})}::jsonb else context end,
+        updated_at=now(),version=version+1 where organization_id=${input.organizationId} and id=${input.conversationId} and (status<>'CLOSED' or ${input.historical ?? false}) returning (next_message_sequence-1)::text sequence,version::text`.execute(
         tx,
       );
       const allocation = allocated.rows[0]!;
@@ -1624,6 +1693,19 @@ async function completeDelivery(
   started: number,
 ): Promise<void> {
   await db.transaction().execute(async (tx) => {
+    const providerMessageId =
+      outcome.type === 'ACCEPTED'
+        ? outcome.providerMessageId
+        : outcome.type === 'UNKNOWN' && ['FACEBOOK', 'INSTAGRAM'].includes(claim.channel_kind)
+          ? outcome.reconciliationKey
+          : undefined;
+    if (providerMessageId && ['FACEBOOK', 'INSTAGRAM'].includes(claim.channel_kind)) {
+      await lockMetaMessageReference(tx, {
+        organizationId: claim.organization_id,
+        connectionId: claim.channel_connection_id,
+        messageId: providerMessageId,
+      });
+    }
     const exhausted =
       outcome.type === 'TRANSIENT_FAILURE' && claim.attempt_count >= claim.max_attempts;
     const intentStatus =
@@ -1667,11 +1749,11 @@ async function completeDelivery(
       websiteReadAt = cursor.rows[0]?.read_at ?? null;
       if (websiteReadAt) messageState = 'READ';
     }
-    await sql`update messaging.messages set delivery_state=${messageState},provider_message_id=case when ${outcome.type}='ACCEPTED' then ${(outcome as { providerMessageId?: string }).providerMessageId ?? null} else provider_message_id end,sent_at=case when ${outcome.type}='ACCEPTED' then now() else sent_at end,read_at=coalesce(read_at,${websiteReadAt}::timestamptz),delivered_at=coalesce(delivered_at,${websiteReadAt}::timestamptz),failed_at=case when ${messageState} in('FAILED_TRANSIENT','FAILED_PERMANENT','UNKNOWN') then now() else failed_at end,failure_code=${code},updated_at=now() where organization_id=${claim.organization_id} and id=${claim.message_id}`.execute(
+    await sql`update messaging.messages set delivery_state=${messageState},provider_message_id=coalesce(${providerMessageId ?? null},provider_message_id),sent_at=case when ${outcome.type}='ACCEPTED' then now() else sent_at end,read_at=coalesce(read_at,${websiteReadAt}::timestamptz),delivered_at=coalesce(delivered_at,${websiteReadAt}::timestamptz),failed_at=case when ${messageState} in('FAILED_TRANSIENT','FAILED_PERMANENT','UNKNOWN') then now() else failed_at end,failure_code=${code},updated_at=now() where organization_id=${claim.organization_id} and id=${claim.message_id}`.execute(
       tx,
     );
-    if (outcome.type === 'ACCEPTED')
-      await sql`insert into messaging.message_external_references(organization_id,message_id,channel_connection_id,reference_type,external_id) values(${claim.organization_id},${claim.message_id},${claim.channel_connection_id},'PROVIDER_MESSAGE',${outcome.providerMessageId}) on conflict do nothing`.execute(
+    if (providerMessageId)
+      await sql`insert into messaging.message_external_references(organization_id,message_id,channel_connection_id,reference_type,external_id) values(${claim.organization_id},${claim.message_id},${claim.channel_connection_id},'PROVIDER_MESSAGE',${providerMessageId}) on conflict do nothing`.execute(
         tx,
       );
     await sql`insert into messaging.delivery_attempts(organization_id,intent_id,message_id,attempt_number,outcome,provider_code,provider_request_id,started_at,completed_at,latency_ms) values(${claim.organization_id},${claim.id},${claim.message_id},${claim.attempt_count},${outcome.type},${code},${outcome.type === 'ACCEPTED' ? (outcome.providerRequestId ?? null) : null},${new Date(started)},now(),${Math.max(0, Date.now() - started)})`.execute(
@@ -1753,3 +1835,5 @@ export * from './reporting.js';
 export * from './facebook.js';
 export * from './instagram.js';
 export * from './unread-reply-email.js';
+
+export { MetaReplyPendingError } from './meta-outbound.js';

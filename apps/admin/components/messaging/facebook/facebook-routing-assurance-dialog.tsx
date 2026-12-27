@@ -64,6 +64,7 @@ export function FacebookRoutingAssuranceDialog({
   const [savingAssurance, setSavingAssurance] = useState(false);
   const [savingSubscription, setSavingSubscription] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const hasReplySync = connection.subscribedFields.includes('message_echoes');
 
   async function handleSaveAssurance() {
     if (!canManage) return;
@@ -262,7 +263,7 @@ export function FacebookRoutingAssuranceDialog({
                   Live Webhook Subscription
                 </h4>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Subscribes this Page to receive customer messages and delivery watermarks.
+                  Receives customer messages, replies sent from Facebook, and delivery receipts.
                 </p>
               </div>
               <Badge
@@ -303,7 +304,7 @@ export function FacebookRoutingAssuranceDialog({
             </div>
 
             {canManage ? (
-              <div className="pt-1 flex items-center justify-end gap-2">
+              <div className="pt-1 flex flex-wrap items-center justify-end gap-2">
                 {connection.webhookSubscriptionHealthy ? (
                   <Button
                     variant="outline"
@@ -315,7 +316,8 @@ export function FacebookRoutingAssuranceDialog({
                     {savingSubscription ? <Loader2 className="size-3.5 animate-spin" /> : null}
                     Disable Webhook Subscription
                   </Button>
-                ) : (
+                ) : null}
+                {!connection.webhookSubscriptionHealthy || !hasReplySync ? (
                   <Button
                     variant="default"
                     size="sm"
@@ -329,9 +331,9 @@ export function FacebookRoutingAssuranceDialog({
                     className="text-xs gap-1.5"
                   >
                     {savingSubscription ? <Loader2 className="size-3.5 animate-spin" /> : <Wifi className="size-3.5" />}
-                    Enable Live Webhook Subscription
+                    {connection.webhookSubscriptionHealthy ? 'Enable Facebook Reply Sync' : 'Enable Live Webhook Subscription'}
                   </Button>
-                )}
+                ) : null}
               </div>
             ) : null}
           </div>

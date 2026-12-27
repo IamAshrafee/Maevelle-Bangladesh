@@ -72,6 +72,7 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
   const [agents, setAgents] = useState<readonly AgentAvailabilityView[]>([]);
   const [savedReplies, setSavedReplies] = useState<readonly SavedReplyView[]>([]);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [claimingConversationId, setClaimingConversationId] = useState<string | null>(null);
   const canAssign = messaging.capabilities.includes('messaging.assign');
   const canReply = messaging.capabilities.includes('messaging.reply');
   const canManageStatus = messaging.capabilities.includes('messaging.status.manage');
@@ -151,6 +152,16 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
       />
     );
   if (!conversation) return null;
+  const isClaiming = claimingConversationId === conversation.id;
+
+  async function claimConversation(conversationId: string) {
+    setClaimingConversationId(conversationId);
+    try {
+      await messaging.claim();
+    } finally {
+      setClaimingConversationId((current) => current === conversationId ? null : current);
+    }
+  }
 
   return (
     <section
@@ -239,8 +250,15 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
           </p>
         </div>
         {!conversation.assignee && messaging.capabilities.includes('messaging.claim') ? (
-          <Button variant="outline" size="sm" onClick={() => void messaging.claim()}>
-            <UserRoundCheck className="size-4" /> Claim
+          <Button
+            variant="outline"
+            size="sm"
+            aria-busy={isClaiming}
+            disabled={isClaiming}
+            onClick={() => void claimConversation(conversation.id)}
+          >
+            {isClaiming ? <Loader2 className="size-4 animate-spin" /> : <UserRoundCheck className="size-4" />}
+            Claim
           </Button>
         ) : null}
         {canManageStatus ? (

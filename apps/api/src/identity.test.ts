@@ -50,6 +50,7 @@ const config: RuntimeConfig = {
   emailFromAddress: 'notifications@maevelle.example',
   emailReplyTo: 'support@maevelle.example',
   emailAllowedTestRecipients: [],
+  emailResendMaxRequestsPerSecond: 2,
   smsEnabled: false,
   smsProvider: 'none',
   smsEnvironment: 'test',

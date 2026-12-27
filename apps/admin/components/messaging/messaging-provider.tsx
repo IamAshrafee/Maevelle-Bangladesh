@@ -39,6 +39,7 @@ import { useMessagingRealtime, type MessagingTypingEvent } from './use-messaging
 import {
   isConversationOperationCurrent,
   latestReadSequence,
+  loadInboxWindow,
   type ConversationOperationToken,
 } from './client-state';
 
@@ -121,6 +122,8 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
   const currentInboxScope = useRef(inboxScope);
   currentInboxScope.current = inboxScope;
   const inboxRequest = useRef(0);
+  const inboxWindow = useRef({ scope: inboxScope, size: api.inboxPageSize });
+  const refreshingInbox = useRef<number | null>(null);
   const pagingInbox = useRef(false);
   const olderHistoryLoaded = useRef(false);
   const [counts, setCounts] = useState<InboxCounts | null>(null);
@@ -211,6 +214,7 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
     if (value === currentInboxScope.current.filters) return;
     inboxRequest.current += 1;
     setFiltersState(value);
+    setConversations([]);
     setNextCursor(null);
     setInboxState('loading');
   }, []);
@@ -219,26 +223,36 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
     async (signal?: AbortSignal) => {
       if (currentInboxScope.current !== inboxScope) return;
       const request = ++inboxRequest.current;
+      refreshingInbox.current = request;
       const isCurrent = () =>
         !signal?.aborted &&
         request === inboxRequest.current &&
         currentInboxScope.current === inboxScope;
       if (signal) setInboxState('loading');
       try {
+        const size = inboxWindow.current.scope === inboxScope
+          ? inboxWindow.current.size
+          : api.inboxPageSize;
         const [page, nextCounts] = await Promise.all([
-          api.listConversations(inboxScope.filters, undefined, signal),
+          loadInboxWindow(
+            size,
+            (cursor, limit) => api.listConversations(inboxScope.filters, cursor, signal, limit),
+            isCurrent,
+          ),
           api.getInboxCounts(signal),
         ]);
         if (!isCurrent()) return;
         setConversations(page.data);
-        setNextCursor(page.pagination.nextCursor);
-        setCounts(nextCounts);
+        setNextCursor(page.nextCursor);
+        setCounts({ ...nextCounts, ...page.scopeCounts });
         setInboxError('');
         setInboxState('ready');
       } catch (error) {
         if (!isCurrent()) return;
         setInboxError(friendlyError(error, 'The inbox could not be loaded.'));
         setInboxState('error');
+      } finally {
+        if (refreshingInbox.current === request) refreshingInbox.current = null;
       }
     },
     [inboxScope],
@@ -422,10 +436,17 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
   );
 
   const loadMoreConversations = useCallback(async () => {
-    if (!nextCursor || pagingInbox.current) return;
+    if (!nextCursor || pagingInbox.current || currentInboxScope.current !== inboxScope) return;
     pagingInbox.current = true;
     const request = inboxRequest.current;
+    const previousWindow = inboxWindow.current;
+    const size = previousWindow.scope === inboxScope ? previousWindow.size : api.inboxPageSize;
+    inboxWindow.current = { scope: inboxScope, size: size + api.inboxPageSize };
     try {
+      if (refreshingInbox.current !== null) {
+        await refreshInbox();
+        return;
+      }
       const page = await api.listConversations(inboxScope.filters, nextCursor);
       if (request !== inboxRequest.current || currentInboxScope.current !== inboxScope) return;
       setConversations((current) => {
@@ -436,6 +457,7 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
       setNextCursor(page.pagination.nextCursor);
     } catch (error) {
       if (request !== inboxRequest.current || currentInboxScope.current !== inboxScope) return;
+      inboxWindow.current = previousWindow;
       toast.add({
         title: 'Could not load more conversations',
         description: friendlyError(error, 'Try again.'),
@@ -444,7 +466,7 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
     } finally {
       pagingInbox.current = false;
     }
-  }, [inboxScope, nextCursor]);
+  }, [inboxScope, nextCursor, refreshInbox]);
 
   const loadOlderMessages = useCallback(async () => {
     if (!selectedConversationId || !messageCursor) return;
@@ -603,18 +625,17 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
   }, [journalKey, updateJournal]);
 
   const canonicalMutation = useCallback(
-    async (operation: () => Promise<ConversationDetail>, success: string) => {
+    async (conversationId: string, operation: () => Promise<ConversationDetail>, success: string) => {
+      const token = operationFor(conversationId);
       try {
         const updated = await operation();
-        setConversation(updated);
-        setConversations((current) =>
-          current.map((item) => (item.id === updated.id ? updated : item)),
-        );
+        if (operationIsCurrent(token)) setConversation(updated);
+        void refreshCurrentInbox.current();
         toast.add({ title: success, type: 'success' });
       } catch (error) {
         if (error instanceof ApiRequestError && [409, 403, 404].includes(error.status)) {
-          await refreshConversation();
-          await refreshInbox();
+          if (operationIsCurrent(token)) void refreshConversation();
+          void refreshCurrentInbox.current();
         }
         toast.add({
           title: 'Conversation was not updated',
@@ -623,7 +644,7 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
         });
       }
     },
-    [refreshConversation, refreshInbox],
+    [operationFor, operationIsCurrent, refreshConversation],
   );
 
   const value = useMemo<MessagingContextValue>(
@@ -654,15 +675,18 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
       retryPending,
       removePending,
       claim: async () => {
-        if (!selectedConversationId) return;
+        if (!conversation || conversation.id !== selectedConversationId || conversation.assignee)
+          return;
         await canonicalMutation(
-          () => api.claimConversation(selectedConversationId),
+          conversation.id,
+          () => api.claimConversation(conversation.id, conversation.version),
           'Conversation claimed',
         );
       },
       assign: async (membershipId, reason) => {
         if (!conversation) return;
         await canonicalMutation(
+          conversation.id,
           () => api.assignConversation(conversation.id, conversation.version, membershipId, reason),
           membershipId ? 'Conversation assigned' : 'Conversation released',
         );
@@ -670,6 +694,7 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
       setStatus: async (status, reason) => {
         if (!conversation) return;
         await canonicalMutation(
+          conversation.id,
           () => api.updateConversationStatus(conversation.id, conversation.version, status, reason),
           `Conversation marked ${status.toLowerCase()}`,
         );
@@ -677,6 +702,7 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
       setPriority: async (priority, isStarred) => {
         if (!conversation) return;
         await canonicalMutation(
+          conversation.id,
           () =>
             api.updateConversationPriority(
               conversation.id,

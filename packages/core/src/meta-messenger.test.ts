@@ -11,6 +11,30 @@ const config = {
 };
 
 describe('MetaMessengerClient', () => {
+  it.each(['listConversations', 'listInstagramConversations', 'listConversationMessages'] as const)(
+    '%s follows empty pages and stops at the final page',
+    async (method) => {
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockImplementationOnce(async () =>
+          Response.json({
+            data: [],
+            paging: { next: 'https://graph.facebook.com/next?after=next-page' },
+          }),
+        )
+        .mockImplementationOnce(async (url) => {
+          expect(new URL(String(url)).searchParams.get('after')).toBe('next-page');
+          return Response.json({ data: [], paging: { cursors: { after: 'unused' } } });
+        });
+      const client = new MetaMessengerClient(config, fetcher);
+      const first = await client[method]('account', 'token');
+      expect(first.nextCursor).toBe('next-page');
+      await expect(client[method]('account', 'token', first.nextCursor!)).resolves.toMatchObject({
+        nextCursor: null,
+      });
+    },
+  );
+
   it('builds versioned OAuth URLs without exposing the app secret', () => {
     const url = new URL(
       new MetaMessengerClient(config).authorizationUrl('state-token', ['pages_messaging']),

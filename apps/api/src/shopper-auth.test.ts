@@ -78,6 +78,7 @@ function config(databaseUrl: string, versionedRecovery = false): RuntimeConfig {
     emailFromAddress: 'test@example.test',
     emailReplyTo: 'test@example.test',
     emailAllowedTestRecipients: [],
+    emailResendMaxRequestsPerSecond: 2,
     smsEnabled: false,
     smsProvider: 'none',
     smsEnvironment: 'test',

@@ -5,8 +5,14 @@ import type { DatabaseClient } from '@maevelle/database';
 import * as messaging from '@maevelle/database/messaging';
 import type { ObjectStoragePort } from '@maevelle/media';
 
-import { createFacebookMessagingAdapter } from './facebook-messaging-adapter.js';
-import { createInstagramMessagingAdapter } from './instagram-messaging-adapter.js';
+import {
+  createFacebookMessagingAdapter,
+  processFacebookProviderEvents,
+} from './facebook-messaging-adapter.js';
+import {
+  createInstagramMessagingAdapter,
+  processInstagramProviderEvents,
+} from './instagram-messaging-adapter.js';
 
 const facebook = messaging;
 const instagram = messaging;
@@ -102,7 +108,9 @@ describe('Meta messaging delivery ambiguity', () => {
     );
 
     await expect(
-      createInstagramMessagingAdapter({ database, encryptionKey, storage, config }).deliver(command),
+      createInstagramMessagingAdapter({ database, encryptionKey, storage, config }).deliver(
+        command,
+      ),
     ).resolves.toEqual({
       type: 'UNKNOWN',
       code: 'POST_SEND_BOOKKEEPING_FAILED',
@@ -110,3 +118,118 @@ describe('Meta messaging delivery ambiguity', () => {
     });
   });
 });
+
+it.each(['Facebook', 'Instagram'] as const)(
+  'processes a titleless %s postback using the original receipt time',
+  async (channel) => {
+    const receivedAt = new Date('2026-01-02T10:00:00.000Z');
+    const event = {
+      id: '1',
+      organizationId: command.organizationId,
+      connectionId: command.connectionId,
+      pageId: 'account',
+      accountId: 'account',
+      eventType: 'POSTBACK',
+      payload: { sender: { id: 'customer' }, postback: { payload: 'START' } },
+      receivedAt,
+      attemptCount: 2,
+      maxAttempts: 5,
+      leaseOwner: 'worker',
+    };
+    const facebookChannel = channel === 'Facebook';
+    const claim = facebookChannel
+      ? vi.spyOn(facebook, 'claimFacebookProviderEvent').mockResolvedValueOnce(event)
+      : vi.spyOn(instagram, 'claimInstagramProviderEvent').mockResolvedValueOnce(event);
+    const ingest = facebookChannel
+      ? vi.spyOn(facebook, 'ingestFacebookMessage').mockResolvedValue()
+      : vi.spyOn(instagram, 'ingestInstagramMessage').mockResolvedValue();
+    const complete = facebookChannel
+      ? vi.spyOn(facebook, 'completeFacebookProviderEvent').mockResolvedValue()
+      : vi.spyOn(instagram, 'completeInstagramProviderEvent').mockResolvedValue();
+    const process = facebookChannel
+      ? processFacebookProviderEvents
+      : processInstagramProviderEvents;
+    await expect(process(database, 'worker', 1)).resolves.toBe(1);
+    expect(claim).toHaveBeenCalledOnce();
+    expect(ingest).toHaveBeenCalledWith(
+      database.db,
+      expect.objectContaining({
+        senderId: 'customer',
+        text: 'Customer tapped a chat button.',
+        providerCreatedAt: receivedAt,
+      }),
+    );
+    expect(complete).toHaveBeenCalledWith(
+      database.db,
+      expect.objectContaining({ outcome: 'PROCESSED' }),
+    );
+  },
+);
+
+it.each(['Facebook', 'Instagram'] as const)(
+  'routes a %s business reply to outbound sync and keeps known staff sends on the existing row',
+  async (channel) => {
+    const receivedAt = new Date('2026-01-02T10:00:00.000Z');
+    const event = {
+      id: '1',
+      organizationId: command.organizationId,
+      connectionId: command.connectionId,
+      pageId: 'account',
+      accountId: 'account',
+      eventType: 'MESSAGE',
+      payload: {
+        sender: { id: 'account' },
+        recipient: { id: 'customer' },
+        message: {
+          mid: 'mid.native',
+          text: 'Native reply',
+          ...(channel === 'Facebook' ? { is_echo: true, app_id: 'native-app' } : { is_self: true }),
+          attachments: [{ type: 'image', payload: { url: 'https://media.example.test/image' } }],
+        },
+      },
+      receivedAt,
+      attemptCount: 1,
+      maxAttempts: 8,
+      leaseOwner: 'worker',
+    };
+    const facebookChannel = channel === 'Facebook';
+    if (facebookChannel) vi.spyOn(facebook, 'claimFacebookProviderEvent').mockResolvedValue(event);
+    else vi.spyOn(instagram, 'claimInstagramProviderEvent').mockResolvedValue(event);
+    const reconcile = facebookChannel
+      ? vi
+          .spyOn(facebook, 'reconcileFacebookEcho')
+          .mockResolvedValueOnce(false)
+          .mockResolvedValueOnce(true)
+      : vi
+          .spyOn(instagram, 'reconcileInstagramEcho')
+          .mockResolvedValueOnce(false)
+          .mockResolvedValueOnce(true);
+    const ingest = facebookChannel
+      ? vi.spyOn(facebook, 'ingestFacebookNativeReply').mockResolvedValue(true)
+      : vi.spyOn(instagram, 'ingestInstagramNativeReply').mockResolvedValue(true);
+    const complete = facebookChannel
+      ? vi.spyOn(facebook, 'completeFacebookProviderEvent').mockResolvedValue()
+      : vi.spyOn(instagram, 'completeInstagramProviderEvent').mockResolvedValue();
+    const process = facebookChannel
+      ? processFacebookProviderEvents
+      : processInstagramProviderEvents;
+
+    await expect(process(database, 'worker', 2)).resolves.toBe(2);
+    expect(reconcile).toHaveBeenCalledTimes(2);
+    expect(ingest).toHaveBeenCalledExactlyOnceWith(
+      database.db,
+      expect.objectContaining({
+        messageId: 'mid.native',
+        recipientId: 'customer',
+        text: 'Native reply',
+        providerCreatedAt: receivedAt,
+        attachments: [{ kind: 'IMAGE', sourceUrl: 'https://media.example.test/image' }],
+        ...(facebookChannel ? { sourceAppId: 'native-app' } : {}),
+      }),
+    );
+    expect(complete.mock.calls.map(([, input]) => input.outcome)).toEqual([
+      'PROCESSED',
+      'PROCESSED',
+    ]);
+  },
+);

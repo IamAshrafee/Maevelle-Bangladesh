@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { afterAll, expect, it } from 'vitest';
 import Fastify from 'fastify';
 import { parseConfig } from '@maevelle/config';
@@ -40,10 +41,12 @@ it('returns Finance evidence only to operators who also have Finance access', as
   const email = `integrity-evidence-${crypto.randomUUID()}@test.local`;
   const password = 'synthetic-integrity-operator-password';
   const { user } = await auth.api.signUpEmail({ body: { email, password, name: 'Test Operator' } });
-  await createStandardMembership(database.db, organization.id, user.id, 'Test Operator');
+  const userId = user?.id;
+  assert.ok(userId, 'Expected signup to create the test operator');
+  await createStandardMembership(database.db, organization.id, userId, 'Test Operator');
   const grant = (capability: string) =>
     sql`insert into iam.membership_capability_grants (membership_id,capability_code)
-    select id,${capability} from iam.organization_memberships where organization_id=${organization.id} and user_id=${user.id}`.execute(
+    select id,${capability} from iam.organization_memberships where organization_id=${organization.id} and user_id=${userId}`.execute(
       database.db,
     );
   await grant('admin.integrity.view');

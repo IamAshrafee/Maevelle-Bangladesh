@@ -1,7 +1,12 @@
 import type { MessageView } from '@maevelle/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { latestStaffSequence, mergeCanonicalMessages, reconcilePending } from './model';
+import {
+  latestStaffSequence,
+  loadMessageCatchup,
+  mergeCanonicalMessages,
+  reconcilePending,
+} from './model';
 import type { PendingMessage } from './types';
 
 function message(input: Partial<MessageView> & Pick<MessageView, 'id' | 'sequence'>): MessageView {
@@ -43,6 +48,21 @@ describe('chat message reconciliation', () => {
 
     expect(result.map((item) => item.id)).toEqual(['one', 'two']);
     expect(result[1]?.text).toBe('new');
+  });
+
+  it('recovers every missed page before merging the latest replies after a reconnect', async () => {
+    const page = (sequences: number[], nextCursor: string | null) => ({
+      data: sequences.map((number) => message({ id: String(number), sequence: String(number) })),
+      pagination: { hasMore: nextCursor !== null, nextCursor },
+    });
+    const load = vi
+      .fn<(before?: string) => Promise<ReturnType<typeof page>>>()
+      .mockResolvedValueOnce(page([7, 8], 'before-7'))
+      .mockResolvedValueOnce(page([5, 6], 'before-5'))
+      .mockResolvedValueOnce(page([3, 4], 'before-3'));
+    const caughtUp = await loadMessageCatchup(load, '2', () => true);
+    expect(caughtUp?.data.map(({ sequence }) => sequence)).toEqual(['3', '4', '5', '6', '7', '8']);
+    expect(load.mock.calls).toEqual([[], ['before-7'], ['before-5']]);
   });
 
   it('removes an optimistic item when its canonical client id arrives', () => {

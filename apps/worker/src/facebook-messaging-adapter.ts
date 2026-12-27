@@ -122,8 +122,8 @@ export function createFacebookMessagingAdapter(input: {
           return {
             type: 'PERMANENT_FAILURE',
             code: 'MESSAGE_CONTENT_UNAVAILABLE',
-              safeMessage: 'Message content is unavailable.',
-            };
+            safeMessage: 'Message content is unavailable.',
+          };
         acceptedProviderMessageId = sent.messageId;
         await facebook.recordFacebookSendSuccess(input.database.db, {
           organizationId: command.organizationId,
@@ -317,8 +317,12 @@ export async function processFacebookProviderEvents(
       const payload = event.payload;
       const senderId = identifier(payload.sender);
       const recipientId = identifier(payload.recipient);
+      const providerTimestamp =
+        typeof payload.timestamp === 'number' ? new Date(payload.timestamp) : undefined;
       const timestamp =
-        typeof payload.timestamp === 'number' ? new Date(payload.timestamp) : new Date();
+        providerTimestamp && Number.isFinite(providerTimestamp.getTime())
+          ? providerTimestamp
+          : event.receivedAt;
       if (event.eventType === 'MESSAGE') {
         const message = record(payload.message);
         const mid = typeof message?.mid === 'string' ? message.mid : undefined;
@@ -333,18 +337,28 @@ export async function processFacebookProviderEvents(
           processed++;
           continue;
         }
-        if (message.is_echo === true) {
-          const matched = await facebook.reconcileFacebookEcho(database.db, {
-            organizationId: event.organizationId,
-            connectionId: event.connectionId,
-            providerMessageId: mid,
-          });
+        const outgoing = senderId === event.pageId && recipientId !== senderId;
+        if (message.is_echo === true && !outgoing) {
           await facebook.completeFacebookProviderEvent(database.db, {
             id: event.id,
             leaseOwner: event.leaseOwner,
             attemptCount: event.attemptCount,
-            outcome: matched ? 'PROCESSED' : event.attemptCount < 3 ? 'RETRY' : 'IGNORED',
-            ...(!matched ? { errorCode: 'UNMATCHED_ECHO' } : {}),
+            outcome: 'IGNORED',
+          });
+          processed++;
+          continue;
+        }
+        const reply = {
+          organizationId: event.organizationId,
+          connectionId: event.connectionId,
+          providerMessageId: mid,
+        };
+        if (outgoing && (await facebook.reconcileFacebookEcho(database.db, reply))) {
+          await facebook.completeFacebookProviderEvent(database.db, {
+            id: event.id,
+            leaseOwner: event.leaseOwner,
+            attemptCount: event.attemptCount,
+            outcome: 'PROCESSED',
           });
           processed++;
           continue;
@@ -396,6 +410,29 @@ export async function processFacebookProviderEvents(
               }),
             )
           : [];
+        if (outgoing) {
+          const inserted = await facebook.ingestFacebookNativeReply(database.db, {
+            organizationId: reply.organizationId,
+            connectionId: reply.connectionId,
+            messageId: mid,
+            recipientId,
+            text: typeof message.text === 'string' ? message.text : null,
+            providerCreatedAt: timestamp,
+            attachments,
+            ...(typeof message.app_id === 'string' || typeof message.app_id === 'number'
+              ? { sourceAppId: String(message.app_id) }
+              : {}),
+          });
+          if (!inserted) await facebook.reconcileFacebookEcho(database.db, reply);
+          await facebook.completeFacebookProviderEvent(database.db, {
+            id: event.id,
+            leaseOwner: event.leaseOwner,
+            attemptCount: event.attemptCount,
+            outcome: 'PROCESSED',
+          });
+          processed++;
+          continue;
+        }
         const quickReply = record(message.quick_reply);
         await facebook.ingestFacebookMessage(database.db, {
           organizationId: event.organizationId,
@@ -433,7 +470,9 @@ export async function processFacebookProviderEvents(
             connectionId: event.connectionId,
             senderId,
             messageId: mid,
-            text: typeof postback.title === 'string' ? postback.title : null,
+            text:
+              (typeof postback.title === 'string' && postback.title.trim()) ||
+              'Customer tapped a chat button.',
             providerCreatedAt: timestamp,
             structuredPayload: {
               facebook: {
@@ -543,8 +582,8 @@ export async function processFacebookHistoricalSyncs(input: {
         await facebook.advanceFacebookSyncJob(input.database.db, {
           id: job.id,
           leaseOwner: job.leaseOwner,
-          cursor: null,
-          complete: true,
+          cursor: page.nextCursor ? { conversationAfter: page.nextCursor } : null,
+          complete: !page.nextCursor,
         });
         return 1;
       }
@@ -576,10 +615,17 @@ export async function processFacebookHistoricalSyncs(input: {
     );
     let importedMessages = 0;
     let duplicateMessages = 0;
+    let reconciliationRequired = false;
     for (const message of [...messages.messages].sort((left, right) =>
       left.createdAt.localeCompare(right.createdAt),
     )) {
-      if (!participantId) continue;
+      if (
+        !participantId ||
+        (message.fromId !== participantId && message.fromId !== credential.pageId)
+      )
+        continue;
+      const providerCreatedAt = new Date(message.createdAt);
+      if (!Number.isFinite(providerCreatedAt.getTime())) continue;
       const attachments = message.attachments.map((attachment) => ({
         kind: (attachment.mimeType?.startsWith('image/')
           ? 'IMAGE'
@@ -591,24 +637,34 @@ export async function processFacebookHistoricalSyncs(input: {
         ...(attachment.id ? { externalId: attachment.id } : {}),
         ...(attachment.mimeType ? { mimeType: attachment.mimeType } : {}),
       }));
-      const inserted = await facebook.ingestHistoricalFacebookMessage(input.database.db, {
-        organizationId: job.organizationId,
-        connectionId: job.connectionId,
-        senderId: participantId,
-        fromPage: message.fromId === credential.pageId,
-        messageId: message.id,
-        ...(message.text ? { text: message.text } : {}),
-        providerCreatedAt: new Date(message.createdAt),
-        providerConversationId: conversationId!,
-        ...(attachments.length ? { attachments } : {}),
-      });
-      if (inserted) importedMessages++;
-      else duplicateMessages++;
+      try {
+        const inserted = await facebook.ingestHistoricalFacebookMessage(input.database.db, {
+          organizationId: job.organizationId,
+          connectionId: job.connectionId,
+          senderId: participantId,
+          fromPage: message.fromId === credential.pageId,
+          messageId: message.id,
+          text:
+            message.text ?? (attachments.length ? null : '[Message content unavailable from Meta]'),
+          providerCreatedAt,
+          providerConversationId: conversationId!,
+          ...(attachments.length ? { attachments } : {}),
+        });
+        if (inserted) importedMessages++;
+        else duplicateMessages++;
+      } catch (error) {
+        if (!(error instanceof facebook.MetaReplyPendingError) || error.sendInProgress) throw error;
+        reconciliationRequired = true;
+      }
     }
+    const diagnostics = reconciliationRequired
+      ? { errorCode: 'META_REPLY_RECONCILIATION_REQUIRED' }
+      : {};
     if (messages.nextCursor)
       await facebook.advanceFacebookSyncJob(input.database.db, {
         id: job.id,
         leaseOwner: job.leaseOwner,
+        ...diagnostics,
         cursor: { ...cursor, messageAfter: messages.nextCursor },
         importedConversations,
         importedMessages,
@@ -618,6 +674,7 @@ export async function processFacebookHistoricalSyncs(input: {
       await facebook.advanceFacebookSyncJob(input.database.db, {
         id: job.id,
         leaseOwner: job.leaseOwner,
+        ...diagnostics,
         cursor: null,
         importedConversations,
         importedMessages,
@@ -628,6 +685,7 @@ export async function processFacebookHistoricalSyncs(input: {
       await facebook.advanceFacebookSyncJob(input.database.db, {
         id: job.id,
         leaseOwner: job.leaseOwner,
+        ...diagnostics,
         cursor: cursor.conversationAfter ? { conversationAfter: cursor.conversationAfter } : null,
         importedConversations,
         importedMessages,
@@ -635,6 +693,10 @@ export async function processFacebookHistoricalSyncs(input: {
       });
     return 1;
   } catch (error) {
+    if (error instanceof facebook.MetaReplyPendingError) {
+      await facebook.failFacebookSyncJob(input.database.db, job, error.name, true);
+      return 1;
+    }
     const graph = error instanceof MetaGraphError ? error : undefined;
     if (graph)
       await facebook.recordFacebookProviderFailure(input.database.db, {

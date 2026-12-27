@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sql } from 'kysely';
 
@@ -66,6 +67,30 @@ async function issueVisitor() {
 }
 
 describe('storefront website chat', () => {
+  it('replays the same product card and rejects changes to the selected variant', async () => {
+    const { issued, visitor } = await issueVisitor();
+    const input = {
+      visitor,
+      conversationId: issued.conversation.id,
+      idempotencyKey: crypto.randomUUID(),
+      clientMessageId: crypto.randomUUID(),
+      productCard: {
+        productId: crypto.randomUUID(), variantId: crypto.randomUUID(), title: 'Test product',
+        slug: 'test-product', priceAmount: null, currency: 'BDT', imageUrl: null, inStock: null,
+      },
+    };
+    const send = (request: typeof input) => messaging.sendVisitorMessage(database.db, request);
+    const accepted = await send(input);
+    expect(accepted.replayed).toBe(false);
+    const nextKey = crypto.randomUUID();
+    expect(await send({ ...input, idempotencyKey: nextKey })).toMatchObject({
+      message: { id: accepted.message.id }, replayed: true,
+    });
+    const changed = { ...input, productCard: { ...input.productCard, variantId: crypto.randomUUID() } };
+    for (const idempotencyKey of [input.idempotencyKey, nextKey, crypto.randomUUID()])
+      await expect(send({ ...changed, idempotencyKey })).rejects.toMatchObject({ code: 'IDEMPOTENCY_KEY_REUSED' });
+  });
+
   it('applies offline intake policy without hiding existing history or blocking send replay', async () => {
     const { issued, visitor } = await issueVisitor();
     const conversationId = issued.conversation.id;
@@ -143,27 +168,241 @@ describe('storefront website chat', () => {
     expect(await status('OPEN')).toMatchObject({ status: 'OPEN', customerFollowUpRequested: true });
   });
 
-  it('shows a website conversation in the inbox only after the first visitor message', async () => {
+  it('lists and counts a website conversation in the inbox only after the first visitor message', async () => {
+    const inboxContext = { organizationId, membershipId, access: 'ALL' as const };
+    const counts = () => messaging.getInboxCounts(database.db, inboxContext);
+    const report = (assigneeMembershipId?: string) => messaging.getMessagingReportSummary(database.db, {
+      organizationId,
+      channelKind: 'WEBSITE',
+      from: new Date(Date.now() - 60_000).toISOString(),
+      to: new Date(Date.now() + 60_000).toISOString(),
+      ...(assigneeMembershipId ? { assigneeMembershipId } : {}),
+    });
+    const before = await counts();
+    const beforeReport = await report();
+    const beforeMine = await report(membershipId);
+    const { total, inboundMessages } = beforeReport.totals;
+    const myInboundMessages = beforeMine.totals.inboundMessages;
+    assert.ok(total !== undefined && inboundMessages !== undefined && myInboundMessages !== undefined);
     const { issued, visitor } = await issueVisitor();
-    const inbox = () =>
+    const conversationId = issued.conversation.id;
+    const inbox = (scope: 'all' | 'mine' | 'unassigned' = 'all') =>
       messaging.listConversations(database.db, {
-        organizationId,
-        membershipId,
-        access: 'ALL',
-        search: issued.conversation.id,
+        ...inboxContext,
+        scope,
+        search: conversationId,
+        includeScopeCounts: true,
       });
 
-    expect((await inbox()).data).toHaveLength(0);
+    expect(await inbox()).toMatchObject({
+      data: [],
+      scopeCounts: { all: 0, mine: 0, unassigned: 0 },
+    });
+    expect(await counts()).toEqual(before);
+    expect(await report()).toMatchObject({
+      totals: { total },
+      byChannel: beforeReport.byChannel,
+    });
     await messaging.sendVisitorMessage(database.db, {
       visitor,
-      conversationId: issued.conversation.id,
+      conversationId,
       idempotencyKey: crypto.randomUUID(),
       clientMessageId: crypto.randomUUID(),
       text: 'Hello',
     });
-    expect((await inbox()).data.map((conversation) => conversation.id)).toEqual([
-      issued.conversation.id,
-    ]);
+    expect((await inbox()).data).toMatchObject([{ id: conversationId }]);
+    expect((await inbox('unassigned')).data).toMatchObject([{ id: conversationId }]);
+    expect(await counts()).toMatchObject({
+      all: before.all + 1,
+      unassigned: before.unassigned + 1,
+      mine: before.mine,
+    });
+    expect(await report()).toMatchObject({
+      totals: {
+        total: total + 1,
+        inboundMessages: inboundMessages + 1,
+      },
+      byChannel: [{ channelKind: 'WEBSITE', count: total + 1 }],
+    });
+    expect(await report(membershipId)).toMatchObject({
+      totals: { inboundMessages: myInboundMessages },
+    });
+
+    const detail = await messaging.getConversation(database.db, { ...inboxContext, conversationId });
+    const closed = await messaging.transitionConversation(database.db, {
+      actor: actor(),
+      access: 'ALL',
+      conversationId,
+      status: 'CLOSED',
+      expectedVersion: detail.version,
+    });
+    expect((await inbox('unassigned')).data).toMatchObject([{ id: conversationId, status: 'CLOSED' }]);
+    expect(await counts()).toMatchObject({ unassigned: before.unassigned + 1 });
+
+    await messaging.assignConversation(database.db, {
+      actor: actor(),
+      access: 'ALL',
+      conversationId,
+      assigneeMembershipId: membershipId,
+      expectedVersion: closed.version,
+    });
+    expect(await inbox('mine')).toMatchObject({
+      data: [{ id: conversationId }],
+      scopeCounts: { all: 1, mine: 1, unassigned: 0 },
+    });
+    expect(await inbox('unassigned')).toMatchObject({
+      data: [],
+      scopeCounts: { all: 1, mine: 1, unassigned: 0 },
+    });
+    expect(await counts()).toMatchObject({
+      all: before.all + 1,
+      unassigned: before.unassigned,
+      mine: before.mine + 1,
+    });
+    expect(await report(membershipId)).toMatchObject({
+      totals: { inboundMessages: myInboundMessages + 1 },
+    });
+  });
+
+  it('reports Dhaka calendar days and only counts staff replies after they are sent', async () => {
+    const { issued, visitor } = await issueVisitor();
+    const conversationId = issued.conversation.id;
+    const older = await issueVisitor();
+    const send = (sender: typeof visitor, threadId: string) => messaging.sendVisitorMessage(database.db, {
+      visitor: sender, conversationId: threadId, idempotencyKey: crypto.randomUUID(), clientMessageId: crypto.randomUUID(),
+      text: 'Analytics fixture message',
+    });
+    const first = await send(visitor, conversationId);
+    const olderStart = await send(older.visitor, older.issued.conversation.id);
+    const finalInRange = await send(older.visitor, older.issued.conversation.id);
+    const nextDay = await send(older.visitor, older.issued.conversation.id);
+    const outbound = await messaging.prepareOutboundMessage(database.db, {
+      actor: actor(), access: 'ALL', conversationId, idempotencyKey: crypto.randomUUID(),
+      clientMessageId: crypto.randomUUID(), text: 'Analytics fixture reply',
+    });
+    await sql`update messaging.conversations set created_at='2025-01-01T18:00:00Z',
+      last_inbound_at='2025-01-01T18:00:45Z',assignee_membership_id=${membershipId}
+      where organization_id=${organizationId} and id=${conversationId}`.execute(database.db);
+    await sql`update messaging.conversations set created_at='2024-12-20T00:00:00Z',status='CLOSED',
+      closed_at='2025-01-02T18:01:00Z',
+      last_inbound_at='2025-01-02T18:00:00Z',assignee_membership_id=${membershipId}
+      where organization_id=${organizationId} and id=${older.issued.conversation.id}`.execute(database.db);
+    for (const [messageId, timestamp] of [
+      [first.message.id, '2025-01-01T18:00:45Z'],
+      [olderStart.message.id, '2024-12-20T00:00:00Z'],
+      [finalInRange.message.id, '2025-01-02T17:59:59.999999Z'],
+      [nextDay.message.id, '2025-01-02T18:00:00Z'],
+      [outbound.message.id, '2025-01-01T18:01:00Z'],
+    ] as const) {
+      await sql`update messaging.messages set created_at=${timestamp}::timestamptz
+        where organization_id=${organizationId} and id=${messageId}`.execute(database.db);
+    }
+    const scope = {
+      organizationId, from: '2025-01-01', to: '2025-01-02',
+      channelKind: 'WEBSITE' as const, assigneeMembershipId: membershipId,
+    };
+    const queued = await messaging.getMessagingReportSummary(database.db, scope);
+    expect(queued).toMatchObject({
+      from: '2024-12-31T18:00:00.000Z',
+      to: '2025-01-02T18:00:00.000Z',
+      totals: { total: 1, inboundMessages: 2, outboundMessages: 0, unanswered: 1 },
+      response: { firstResponseCount: 0, averageFirstResponseSeconds: null },
+      dailyActivity: [
+        { date: '2025-01-01', inboundMessages: 0, outboundMessages: 0 },
+        { date: '2025-01-02', inboundMessages: 2, outboundMessages: 0 },
+      ],
+    });
+
+    const registry = new messaging.ChannelAdapterRegistry();
+    registry.register({
+      kind: 'WEBSITE',
+      deliver: async ({ messageId }) => ({ type: 'ACCEPTED', providerMessageId: `website:${messageId}` }),
+    });
+    await messaging.processMessagingDeliveries(database.db, registry, 'reporting-fixture', 100);
+    await sql`update messaging.messages set sent_at='2025-01-01T18:10:00Z'
+      where organization_id=${organizationId} and id=${outbound.message.id}`.execute(database.db);
+    await sql`insert into messaging.conversation_events (organization_id,conversation_id,event_type,from_value,to_value,created_at)
+      values (${organizationId},${conversationId},'STATUS_CHANGED','"OPEN"'::jsonb,'"RESOLVED"'::jsonb,'2025-01-01T18:20:00Z'),
+      (${organizationId},${conversationId},'STATUS_CHANGED','"RESOLVED"'::jsonb,'"OPEN"'::jsonb,'2025-01-01T18:30:00Z'),
+      (${organizationId},${conversationId},'STATUS_CHANGED','"RESOLVED"'::jsonb,'"OPEN"'::jsonb,'2025-01-01T18:35:00Z')`.execute(database.db);
+    const sent = await messaging.getMessagingReportSummary(database.db, scope);
+    expect(sent).toMatchObject({
+      totals: { outboundMessages: 1, unanswered: 0, reopened: 1 },
+      response: {
+        firstResponseCount: 1, averageFirstResponseSeconds: 555,
+        resolutionCount: 1, averageResolutionSeconds: 1155,
+      },
+      byAgent: [{ membershipId, assigned: 1, outboundMessages: 1 }],
+    });
+    expect(sent.dailyActivity[1]).toMatchObject({ outboundMessages: 1 });
+    const otherChannel = await messaging.getMessagingReportSummary(database.db, { ...scope, channelKind: 'FACEBOOK' });
+    expect(otherChannel.totals).toMatchObject({ total: 0, inboundMessages: 0, outboundMessages: 0 });
+    expect(otherChannel.byAgent).toEqual([]);
+    await expect(messaging.getMessagingReportSummary(database.db, { ...scope, from: '2025-02-30' }))
+      .rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  });
+
+  it('pages through conversations created or updated within the same millisecond', async () => {
+    const { issued, visitor } = await issueVisitor();
+    const firstId = issued.conversation.id;
+    const text = `Same-millisecond history ${crypto.randomUUID()}`;
+    const send = (conversationId: string) => messaging.sendVisitorMessage(database.db, {
+      visitor,
+      conversationId,
+      idempotencyKey: crypto.randomUUID(),
+      clientMessageId: crypto.randomUUID(),
+      text,
+    });
+    await send(firstId);
+    const context = { organizationId, membershipId, access: 'ALL' as const };
+    const first = await messaging.getConversation(database.db, { ...context, conversationId: firstId });
+    await messaging.transitionConversation(database.db, {
+      actor: actor(), access: 'ALL', conversationId: firstId, status: 'CLOSED', expectedVersion: first.version,
+    });
+    const second = await messaging.startVisitorConversation(database.db, visitor);
+    await send(second.id);
+
+    for (const [id, timestamp, priority] of [
+      [firstId, '2026-01-01T00:00:00.000111Z', 'NORMAL'],
+      [second.id, '2026-01-01T00:00:00.000222Z', 'HIGH'],
+    ] as const) {
+      await sql`update messaging.conversations set created_at=${timestamp}::timestamptz,
+        last_message_at=${timestamp}::timestamptz,priority=${priority}
+        where organization_id=${organizationId} and id=${id}`.execute(database.db);
+      const followUp = await messaging.createFollowUp(database.db, {
+        actor: actor(),
+        access: 'ALL',
+        conversationId: id,
+        responsibleMembershipId: membershipId,
+        dueAt: timestamp,
+      });
+      await sql`update messaging.conversation_follow_ups set due_at=${timestamp}::timestamptz
+        where organization_id=${organizationId} and id=${followUp.id}`.execute(database.db);
+    }
+
+    for (const sort of ['newest', 'oldest', 'created_newest', 'created_oldest', 'priority', 'follow_up'] as const) {
+      const list = (cursor?: string) => messaging.listConversations(database.db, {
+        ...context, search: text, sort, limit: 1, ...(cursor ? { cursor } : {}),
+      });
+      const ordered = sort.endsWith('newest') || sort === 'priority'
+        ? [second.id, firstId]
+        : [firstId, second.id];
+      const page = await list();
+      expect(page.data.map((item) => item.id)).toEqual([ordered[0]]);
+      expect(page.pagination.nextCursor).toBeTruthy();
+      const next = await list(page.pagination.nextCursor!);
+      expect(next.data.map((item) => item.id)).toEqual([ordered[1]]);
+      expect(next.pagination.hasMore).toBe(false);
+    }
+
+    const history = await messaging.listVisitorConversations(database.db, { visitor, limit: 1 });
+    expect(history.data.map((item) => item.id)).toEqual([second.id]);
+    expect(history.pagination.nextCursor).toBeTruthy();
+    const older = await messaging.listVisitorConversations(database.db, {
+      visitor, limit: 1, cursor: history.pagination.nextCursor!,
+    });
+    expect(older.data.map((item) => item.id)).toEqual([firstId]);
+    expect(older.pagination.hasMore).toBe(false);
   });
 
   it('resumes a durable visitor and converges concurrent starts on one active conversation', async () => {
