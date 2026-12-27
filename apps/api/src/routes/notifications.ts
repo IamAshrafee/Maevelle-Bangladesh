@@ -11,7 +11,7 @@ import type { RuntimeConfig } from '@maevelle/config';
 import type { DatabaseClient } from '@maevelle/database';
 import * as notifications from '@maevelle/database/notifications';
 import { shopperEmailReady } from '../auth/shopper-email.js';
-import { resolveEmailSettings, resolveStorefrontSettings } from '@maevelle/database/settings';
+import { resolveEmailSettings, resolveOrganizationEmailSender, resolveStorefrontSettings } from '@maevelle/database/settings';
 import { findActiveAdminContext } from '@maevelle/database/platform';
 import type { createAuth } from '../auth/auth.js';
 import { Resend } from 'resend';
@@ -723,13 +723,14 @@ export function registerNotificationRoutes(
     },
   );
 
-  async function getRenderOptions(organizationId: string) {
+  async function getRenderOptions(organizationId: string, identity: 'accounts' | 'orders' | 'team' | 'support' = 'orders') {
     const emailRes = await resolveEmailSettings(database.db, organizationId, config);
     const storefront = await resolveStorefrontSettings(database.db, organizationId, config);
+    const sender = await resolveOrganizationEmailSender(database.db, organizationId, { fromName: config.emailFromName, fromAddress: config.emailFromAddress, replyTo: config.emailReplyTo }, identity);
     return {
       storefrontBaseUrl: storefront.publicBaseUrl,
-      supportEmail: emailRes.settings.replyTo,
-      senderFrom: `${emailRes.settings.fromName} <${emailRes.settings.fromAddress}>`,
+      supportEmail: sender.replyTo,
+      senderFrom: sender.senderFrom,
       ...(emailRes.readiness.environment !== 'production'
         ? { environmentLabel: emailRes.readiness.environment.toUpperCase() }
         : {}),
@@ -1140,6 +1141,7 @@ export function registerNotificationRoutes(
         body: Type.Object({
           notificationType: Type.String(),
           testRecipient: Type.String(),
+          senderIdentity: Type.Optional(Type.Union([Type.Literal('accounts'), Type.Literal('orders'), Type.Literal('team'), Type.Literal('support')])),
           orderId: Type.Optional(Type.String({ maxLength: 80 })),
           fixtureKey: Type.Optional(Type.String({ maxLength: 80 })),
           reason: Type.Optional(Type.String({ maxLength: 500 })),
@@ -1152,6 +1154,7 @@ export function registerNotificationRoutes(
       const body = req.body as {
         notificationType: string;
         testRecipient: string;
+        senderIdentity?: 'accounts' | 'orders' | 'team' | 'support';
         orderId?: string;
         fixtureKey?: string;
         reason?: string;
@@ -1196,7 +1199,7 @@ export function registerNotificationRoutes(
           ...(body.fixtureKey?.trim() ? { fixtureKey: body.fixtureKey.trim() } : {}),
           testRecipient,
           ...(body.reason?.trim() ? { reason: body.reason.trim() } : {}),
-          options: await getRenderOptions(a.organizationId),
+          options: await getRenderOptions(a.organizationId, body.senderIdentity ?? 'orders'),
         });
         return reply.code(201).send({ data: result });
       } catch (error) {

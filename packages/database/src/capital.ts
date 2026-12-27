@@ -1,3 +1,4 @@
+import { nextFinanceNumber } from './finance/document-numbers.js';
 import { sql, type Kysely } from 'kysely';
 import type { DatabaseSchema } from './index.js';
 import { FinanceDomainError } from './finance.js';
@@ -65,20 +66,6 @@ async function finishIdempotency(
     safe_response=${JSON.stringify(response)}::jsonb,completed_at=now() where id=${recordId}`.execute(
     db,
   );
-}
-
-async function nextTransactionNumber(
-  db: Kysely<DatabaseSchema>,
-  organizationId: string,
-): Promise<string> {
-  await sql`select pg_advisory_xact_lock(hashtextextended(${`finance-number:${organizationId}`},0))`.execute(
-    db,
-  );
-  const result = await sql<{
-    number: string;
-  }>`select 'FIN-' || lpad((count(*)+1)::text,6,'0') as number
-    from finance.finance_transactions where organization_id=${organizationId}`.execute(db);
-  return result.rows[0]?.number ?? 'FIN-000001';
 }
 
 async function contributor(
@@ -540,7 +527,7 @@ export async function recordCapitalAccountMovement(
     const amountDelta = input.type === 'CONTRIBUTION' ? amount : `-${amount}`;
     const transactionType =
       input.type === 'CONTRIBUTION' ? 'CAPITAL_CONTRIBUTION' : 'CAPITAL_WITHDRAWAL';
-    const number = await nextTransactionNumber(tx, input.organizationId);
+    const number = await nextFinanceNumber(tx, input.organizationId, 'FIN');
     const capitalEventId = crypto.randomUUID();
     const transaction = await sql<{ id: string }>`insert into finance.finance_transactions
       (organization_id,transaction_number,transaction_type,occurred_at,description,source_domain,source_id,created_by)
@@ -645,7 +632,7 @@ export async function recordOwnerFundedExpense(
       );
     if (moneyUnits(amount) > moneyUnits(expense.remaining))
       throw new FinanceDomainError('CONFLICT', 'Payment exceeds the outstanding Expense amount.');
-    const number = await nextTransactionNumber(tx, input.organizationId);
+    const number = await nextFinanceNumber(tx, input.organizationId, 'FIN');
     const transaction = await sql<{ id: string }>`insert into finance.finance_transactions
       (organization_id,transaction_number,transaction_type,occurred_at,description,source_domain,source_id,created_by)
       values (${input.organizationId},${number},'OWNER_FUNDED_EXPENSE',${input.occurredAt}::timestamptz,
@@ -783,7 +770,7 @@ export async function reverseCapitalEvent(
           'Financial account has insufficient balance to reverse this contribution.',
         );
     }
-    const number = await nextTransactionNumber(tx, input.organizationId);
+    const number = await nextFinanceNumber(tx, input.organizationId, 'FIN');
     const transaction = await sql<{ id: string }>`insert into finance.finance_transactions
       (organization_id,transaction_number,transaction_type,description,source_domain,source_id,created_by)
       values (${input.organizationId},${number},'CAPITAL_REVERSAL',${`Reversal: ${reason}`},

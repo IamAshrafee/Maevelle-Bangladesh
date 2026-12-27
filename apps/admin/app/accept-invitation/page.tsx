@@ -1,111 +1,124 @@
 'use client';
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
-import { Suspense, type FormEvent, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Clock, KeyRound, ShieldAlert, UserCheck } from 'lucide-react';
-import { AuthBrandMark, AuthGateCard, AuthSplitShell } from '@/components/auth/auth-split-shell';
+import { useEffect, useState, type FormEvent } from 'react';
+import { CheckCircle2, KeyRound } from 'lucide-react';
+
+import { AuthSplitShell } from '@/components/auth/auth-split-shell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ApiRequestError, fetchApiData } from '@/lib/api';
+import type { TeamInvitationAcceptanceDto, TeamInvitationPreviewDto } from '@maevelle/contracts';
 
-type AcceptanceState =
-  | { kind: 'form' }
-  | { kind: 'accepted' }
-  | { kind: 'already_accepted' }
-  | { kind: 'expired'; message: string }
-  | { kind: 'revoked'; message: string }
-  | { kind: 'invalid'; message: string };
+type InvitationState =
+  | { kind: 'loading' }
+  | { kind: 'unavailable'; title: string; message: string; canRetry?: boolean }
+  | {
+      kind: 'ready';
+      token: string;
+      details: Exclude<TeamInvitationPreviewDto, { state: 'ACCEPTED' }>;
+    }
+  | { kind: 'accepted'; alreadyAccepted: boolean };
 
-const INVITE_BULLETS = [
-  'Invite-only administrator membership',
-  'Server-enforced capabilities',
-  'Audited access changes',
-] as const;
+const invalidInvitation = {
+  kind: 'unavailable',
+  title: 'Invalid invitation',
+  message: 'Open the latest invitation email or ask your administrator to send a new link.',
+} as const;
 
-function InvitationAcceptanceForm() {
-  const searchParams = useSearchParams();
-  const token = searchParams.get('token') ?? '';
+function unavailableInvitation(error: unknown): InvitationState {
+  if (error instanceof ApiRequestError) {
+    if (error.code === 'INVITATION_INVALID') return invalidInvitation;
+    if (error.code === 'INVITATION_REVOKED')
+      return { kind: 'unavailable', title: 'Invitation revoked', message: error.message };
+    if (error.code === 'INVITATION_EXPIRED')
+      return { kind: 'unavailable', title: 'Invitation expired', message: error.message };
+  }
+  return {
+    kind: 'unavailable',
+    title: 'Unable to check invitation',
+    message: 'Try again in a moment or open the link from your invitation email.',
+    canRetry: true,
+  };
+}
+
+export default function AcceptInvitationPage() {
+  const [state, setState] = useState<InvitationState>({ kind: 'loading' });
+  const [retry, setRetry] = useState(0);
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [errorMessage, setErrorMessage] = useState<string>();
-  const [state, setState] = useState<AcceptanceState>({ kind: 'form' });
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const token = fragment.get('token') ?? new URLSearchParams(window.location.search).get('token');
+    if (!token || token.length < 32 || token.length > 200) {
+      setState(invalidInvitation);
+      return;
+    }
+
+    const controller = new AbortController();
+    setState({ kind: 'loading' });
+    void fetchApiData<TeamInvitationPreviewDto>(
+      '/invitations/inspect',
+      {
+        method: 'POST',
+        body: JSON.stringify({ token }),
+        signal: controller.signal,
+      },
+      { requireData: true },
+    )
+      .then((details) => {
+        if (controller.signal.aborted) return;
+        setState(
+          details.state === 'ACCEPTED'
+            ? { kind: 'accepted', alreadyAccepted: true }
+            : { kind: 'ready', token, details },
+        );
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setState(unavailableInvitation(error));
+      });
+    return () => controller.abort();
+  }, [retry]);
 
   async function accept(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (state.kind !== 'ready' || submitting) return;
     setErrorMessage(undefined);
-    if (!token) {
-      setState({
-        kind: 'invalid',
-        message:
-          'This invitation link is missing the required security token. Please ask an administrator to resend it.',
-      });
-      return;
-    }
-    if (password && password !== confirmation) {
-      setErrorMessage('The password confirmation does not match.');
+    const needsPassword = state.details.state === 'NEW_ACCOUNT';
+    if (needsPassword && password !== confirmation) {
+      setErrorMessage('The passwords do not match.');
       return;
     }
     setSubmitting(true);
     try {
-      const response = await fetch('/api/invitations/accept', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ token, ...(password ? { password } : {}) }),
-      });
-      const payload = (await response.json().catch(() => ({}))) as {
-        data?: { alreadyAccepted?: boolean; expired?: boolean };
-        error?: { code?: string; message?: string };
-      };
-
-      if (!response.ok) {
-        const code = payload.error?.code;
-        const msg = payload.error?.message ?? 'The invitation could not be accepted.';
-        if (code === 'INVITATION_EXPIRED') {
-          setState({
-            kind: 'expired',
-            message:
-              msg || 'This invitation has passed its validity window and can no longer be used.',
-          });
-          return;
-        }
-        if (code === 'INVITATION_REVOKED') {
-          setState({
-            kind: 'revoked',
-            message:
-              msg || 'This invitation was revoked by an administrator before it was accepted.',
-          });
-          return;
-        }
-        if (code === 'INVITATION_INVALID' || response.status === 404) {
-          setState({
-            kind: 'invalid',
-            message: 'This invitation token is invalid or does not exist.',
-          });
-          return;
-        }
-        setErrorMessage(msg);
-        return;
+      const result = await fetchApiData<TeamInvitationAcceptanceDto>(
+        '/invitations/accept',
+        {
+          method: 'POST',
+          body: JSON.stringify({ token: state.token, ...(needsPassword ? { password } : {}) }),
+        },
+        { requireData: true },
+      );
+      setState({ kind: 'accepted', alreadyAccepted: result.alreadyAccepted });
+      setPassword('');
+      setConfirmation('');
+    } catch (error) {
+      if (
+        error instanceof ApiRequestError &&
+        ['INVITATION_EXPIRED', 'INVITATION_REVOKED', 'INVITATION_INVALID'].includes(error.code)
+      ) {
+        setState(unavailableInvitation(error));
+        setPassword('');
+        setConfirmation('');
+      } else {
+        setErrorMessage(
+          error instanceof ApiRequestError ? error.message : 'Unable to reach Maevelle. Try again.',
+        );
       }
-
-      if (payload.data?.expired) {
-        setState({
-          kind: 'expired',
-          message:
-            'This invitation has expired. Please ask your administrator to send a new invitation.',
-        });
-        return;
-      }
-
-      if (payload.data?.alreadyAccepted) {
-        setState({ kind: 'already_accepted' });
-        return;
-      }
-
-      setState({ kind: 'accepted' });
-    } catch {
-      setErrorMessage('Unable to reach Maevelle. Please check your network and try again.');
     } finally {
       setSubmitting(false);
     }
@@ -114,228 +127,107 @@ function InvitationAcceptanceForm() {
   return (
     <AuthSplitShell
       eyebrow="Team invitation"
-      heading="Join with protected access."
-      summary="Your administrator selected your capabilities and organization access before sending this link."
-      bullets={INVITE_BULLETS}
+      heading="Join your team in Maevelle."
+      summary="Accept your invitation and sign in with your own account to access the workspaces your administrator has assigned."
       securityNote="Invitation links are single-use and expire automatically."
     >
+      {state.kind === 'loading' ? <p role="status">Checking your invitation…</p> : null}
+      {state.kind === 'unavailable' ? (
+        <div className="space-y-4">
+          <h2 className="text-2xl font-semibold">{state.title}</h2>
+          <p className="text-sm text-muted-foreground" role="alert">
+            {state.message}
+          </p>
+          {state.canRetry ? (
+            <Button onClick={() => setRetry((value) => value + 1)}>Try again</Button>
+          ) : null}
+          <Button
+            variant="outline"
+            render={<Link href="/login" />}
+            nativeButton={false}
+            className="w-full"
+          >
+            Go to Admin sign-in
+          </Button>
+        </div>
+      ) : null}
       {state.kind === 'accepted' ? (
         <div className="space-y-4">
-          <div className="size-11 rounded-xl bg-success/15 text-success flex items-center justify-center border border-success/25">
-            <CheckCircle2 className="size-6" aria-hidden="true" />
-          </div>
-          <div className="space-y-1.5">
-            <p className="text-xs font-semibold uppercase tracking-wider text-success">
-              Invitation accepted
-            </p>
-            <h2 className="text-2xl font-bold tracking-tight text-foreground">
-              Your membership is active
-            </h2>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              Sign in with your invited email address to access your organization workspace.
-            </p>
-          </div>
-          <Button
-            variant="default"
-            render={<Link href="/login" />}
-            nativeButton={false}
-            className="w-full h-10"
-          >
-            Continue to sign in
+          <CheckCircle2 className="size-7 text-success" aria-hidden="true" />
+          <h2 className="text-2xl font-semibold">
+            {state.alreadyAccepted ? 'Invitation already accepted' : 'Your membership is active'}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Sign in with the email that received the invitation. If your team requires an
+            authenticator, Admin will guide you through setup.
+          </p>
+          <Button render={<Link href="/login" />} nativeButton={false} className="w-full">
+            Continue to Admin sign-in
           </Button>
         </div>
       ) : null}
-
-      {state.kind === 'already_accepted' ? (
-        <div className="space-y-4">
-          <div className="size-11 rounded-xl bg-info/15 text-info flex items-center justify-center border border-info/25">
-            <UserCheck className="size-6" aria-hidden="true" />
-          </div>
-          <div className="space-y-1.5">
-            <p className="text-xs font-semibold uppercase tracking-wider text-info">
-              Already activated
-            </p>
-            <h2 className="text-2xl font-bold tracking-tight text-foreground">
-              Membership already accepted
-            </h2>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              This invitation was previously accepted. You can sign in directly to your account.
-            </p>
-          </div>
-          <Button
-            variant="default"
-            render={<Link href="/login" />}
-            nativeButton={false}
-            className="w-full h-10"
-          >
-            Sign in to your account
-          </Button>
-        </div>
-      ) : null}
-
-      {state.kind === 'expired' ? (
-        <div className="space-y-4">
-          <div className="size-11 rounded-xl bg-warning/15 text-warning flex items-center justify-center border border-warning/25">
-            <Clock className="size-6" aria-hidden="true" />
-          </div>
-          <div className="space-y-1.5">
-            <p className="text-xs font-semibold uppercase tracking-wider text-warning">
-              Invitation expired
-            </p>
-            <h2 className="text-2xl font-bold tracking-tight text-foreground">
-              Link no longer valid
-            </h2>
-            <p className="text-xs text-muted-foreground leading-relaxed">{state.message}</p>
-          </div>
-          <div className="rounded-lg border border-warning/30 bg-warning/10 p-3.5 text-xs text-foreground">
-            Please ask your organization administrator or Owner to reissue an invitation to your
-            email.
-          </div>
-          <Button
-            variant="outline"
-            render={<Link href="/login" />}
-            nativeButton={false}
-            className="w-full h-10"
-          >
-            Return to sign in
-          </Button>
-        </div>
-      ) : null}
-
-      {state.kind === 'revoked' ? (
-        <div className="space-y-4">
-          <div className="size-11 rounded-xl bg-destructive/15 text-destructive flex items-center justify-center border border-destructive/25">
-            <ShieldAlert className="size-6" aria-hidden="true" />
-          </div>
-          <div className="space-y-1.5">
-            <p className="text-xs font-semibold uppercase tracking-wider text-destructive">
-              Access revoked
-            </p>
-            <h2 className="text-2xl font-bold tracking-tight text-foreground">
-              Invitation was cancelled
-            </h2>
-            <p className="text-xs text-muted-foreground leading-relaxed">{state.message}</p>
-          </div>
-          <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3.5 text-xs text-foreground">
-            This invitation was recalled by an administrator. If you believe this is in error,
-            contact your team lead.
-          </div>
-          <Button
-            variant="outline"
-            render={<Link href="/login" />}
-            nativeButton={false}
-            className="w-full h-10"
-          >
-            Return to sign in
-          </Button>
-        </div>
-      ) : null}
-
-      {state.kind === 'invalid' ? (
-        <div className="space-y-4">
-          <div className="size-11 rounded-xl bg-destructive/15 text-destructive flex items-center justify-center border border-destructive/25">
-            <AlertTriangle className="size-6" aria-hidden="true" />
-          </div>
-          <div className="space-y-1.5">
-            <p className="text-xs font-semibold uppercase tracking-wider text-destructive">
-              Invalid link
-            </p>
-            <h2 className="text-2xl font-bold tracking-tight text-foreground">
-              Invitation not found
-            </h2>
-            <p className="text-xs text-muted-foreground leading-relaxed">{state.message}</p>
-          </div>
-          <Button
-            variant="outline"
-            render={<Link href="/login" />}
-            nativeButton={false}
-            className="w-full h-10"
-          >
-            Return to sign in
-          </Button>
-        </div>
-      ) : null}
-
-      {state.kind === 'form' ? (
+      {state.kind === 'ready' ? (
         <>
-          <div className="space-y-1.5">
-            <div className="size-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center mb-3 border border-primary/20">
-              <KeyRound className="size-5" aria-hidden="true" />
-            </div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-primary">
-              Accept access
-            </p>
-            <h2 className="text-2xl font-bold tracking-tight text-foreground">
-              Activate your membership
+          <div className="space-y-2">
+            <KeyRound className="size-6 text-primary" aria-hidden="true" />
+            <h2 className="break-words text-2xl font-semibold">
+              Join {state.details.organizationName}
             </h2>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              If this is your first Maevelle membership, create a password. Existing Maevelle users
-              can leave both password fields blank.
+            <p className="break-words text-sm text-muted-foreground">
+              Your invitation was sent to <strong>{state.details.email}</strong>.
+              {state.details.state === 'EXISTING_ACCOUNT'
+                ? ' Accept it to add access to your existing Admin account.'
+                : ' Create a password to activate your Admin account.'}
             </p>
           </div>
-
           <form onSubmit={accept} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="password">New password</Label>
-              <Input
-                id="password"
-                type="password"
-                autoComplete="new-password"
-                minLength={12}
-                maxLength={128}
-                value={password}
-                placeholder="At least 12 characters (optional if existing user)"
-                onChange={(event) => setPassword(event.target.value)}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="confirmation">Confirm new password</Label>
-              <Input
-                id="confirmation"
-                type="password"
-                autoComplete="new-password"
-                minLength={12}
-                maxLength={128}
-                value={confirmation}
-                placeholder="Re-enter password"
-                onChange={(event) => setConfirmation(event.target.value)}
-              />
-            </div>
-
-            <Button
-              type="submit"
-              disabled={submitting || !token}
-              className="w-full h-10 mt-2 font-medium"
-            >
-              {submitting ? 'Activating…' : 'Accept invitation securely'}
+            {state.details.state === 'NEW_ACCOUNT' ? (
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor="invite-password">Password</Label>
+                  <Input
+                    id="invite-password"
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={12}
+                    maxLength={128}
+                    required
+                    value={password}
+                    disabled={submitting}
+                    aria-describedby="password-rules"
+                    onChange={(event) => setPassword(event.target.value)}
+                  />
+                  <p id="password-rules" className="text-xs text-muted-foreground">
+                    Use at least 12 characters.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="invite-confirmation">Confirm password</Label>
+                  <Input
+                    id="invite-confirmation"
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={12}
+                    maxLength={128}
+                    required
+                    value={confirmation}
+                    disabled={submitting}
+                    onChange={(event) => setConfirmation(event.target.value)}
+                  />
+                </div>
+              </>
+            ) : null}
+            {errorMessage ? (
+              <p role="alert" className="text-sm text-destructive">
+                {errorMessage}
+              </p>
+            ) : null}
+            <Button type="submit" disabled={submitting} className="w-full">
+              {submitting ? 'Accepting invitation…' : 'Accept invitation'}
             </Button>
           </form>
-
-          {errorMessage ? (
-            <div
-              className="p-3 rounded-lg border border-destructive/30 bg-destructive/10 text-xs text-destructive font-medium"
-              role="alert"
-            >
-              {errorMessage}
-            </div>
-          ) : null}
         </>
       ) : null}
     </AuthSplitShell>
-  );
-}
-
-export default function AcceptInvitationPage() {
-  return (
-    <Suspense
-      fallback={
-        <AuthGateCard headerSlot={<AuthBrandMark subtitle="Workspace Invitation" />}>
-          <p className="text-sm text-muted-foreground text-center py-4">Preparing invitation…</p>
-        </AuthGateCard>
-      }
-    >
-      <InvitationAcceptanceForm />
-    </Suspense>
   );
 }

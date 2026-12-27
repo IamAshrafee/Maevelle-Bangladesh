@@ -24,6 +24,32 @@ depend on stale permission claims in sessions.
 Completion evidence and remaining owner/environment review gates are recorded in
 `docs/product-completion/areas/team-access/`.
 
+## Admin Team and Access
+
+The organization has one protected Owner. Invite each founder or staff member
+with their own email and choose the permissions they need. Standard membership
+can use a role preset or explicitly selected permissions and warehouse scopes.
+
+The Invitations tab shows pending, accepted, revoked, and expired invitations.
+Delivery status distinguishes queued messages, provider acceptance, retries, and
+attempts that need attention. Resend on a pending invitation issues a new link
+and invalidates the previous link. Create a new invitation after expiry or
+revocation. Invitations emailed before the Admin link was corrected can be
+resent while pending.
+
+The email opens `/admin/accept-invitation`. The recipient creates a password
+for a new staff account or accepts with their existing staff identity, then
+signs in to Admin. The deployment uses `ADMIN_PUBLIC_ORIGIN` for this link.
+It defaults to the Better Auth origin in production and to
+`http://localhost:3001` in development. Email delivery requires the configured
+Worker and Resend sender.
+
+The current Owner can search active members from the transfer dialog. The
+successor must have an authenticator enrolled. The Owner confirms with their
+current authenticator code and an audit reason. A successful transfer promotes
+the successor, changes the previous Owner to Standard, and queues security
+notices for both accounts.
+
 ---
 
 # 1. Purpose

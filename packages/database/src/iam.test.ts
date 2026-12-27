@@ -8,11 +8,14 @@ import {
   acceptMembershipInvitation,
   changeMemberLifecycle,
   createMembershipInvitation,
+  inspectMembershipInvitation,
   IamError,
   membershipCanAccessScope,
   replaceMemberPermissions,
   resetMemberTwoFactor,
+  resendMembershipInvitation,
   resolveTwoFactorAccessState,
+  revokeMembershipInvitation,
   transferOwnership,
   updateOrganizationTwoFactorPolicy,
 } from './iam.js';
@@ -177,6 +180,51 @@ describe('organization IAM', () => {
     ).rejects.toMatchObject({ code: 'CONFLICT' });
   });
 
+  it('rejects superseded, revoked and expired invitation links before creating an account', async () => {
+    const fixture = await createFixture('invite-recovery');
+    const createInput = {
+      actor: fixture.actor,
+      email: `recovery-${crypto.randomUUID()}@example.test`,
+      displayName: 'Recovery test',
+      capabilityCodes: ['catalog.view'],
+      scopes: [],
+      encryptionKey: invitationKey,
+    };
+    const created = await createMembershipInvitation(database.db, createInput);
+    const getDeliveryToken = async (id: string) => {
+      const token = await sql<{ encrypted_delivery_token: string }>`
+        select encrypted_delivery_token from iam.membership_invitations where id = ${id}::uuid
+      `.execute(database.db);
+      return decryptSecret(token.rows[0]!.encrypted_delivery_token, invitationKey);
+    };
+    const originalToken = await getDeliveryToken(created.invitationId);
+    const renewed = await resendMembershipInvitation(database.db, {
+      actor: fixture.actor,
+      invitationId: created.invitationId,
+      expectedVersion: created.version,
+      encryptionKey: invitationKey,
+    });
+    await expect(inspectMembershipInvitation(database.db, originalToken))
+      .rejects.toMatchObject({ code: 'INVITATION_INVALID' });
+    const renewedToken = await getDeliveryToken(created.invitationId);
+    await revokeMembershipInvitation(database.db, {
+      actor: fixture.actor, invitationId: created.invitationId, expectedVersion: renewed.version,
+      reason: 'Replaced invitation',
+    });
+    await expect(acceptMembershipInvitation(database.db, { token: renewedToken, passwordHash: 'test-hash' }))
+      .rejects.toMatchObject({ code: 'INVITATION_REVOKED' });
+
+    const expiring = await createMembershipInvitation(database.db, createInput);
+    const expiredToken = await getDeliveryToken(expiring.invitationId);
+    await sql`update iam.membership_invitations set created_at = now() - interval '2 hours',
+      expires_at = now() - interval '1 hour'
+      where id = ${expiring.invitationId}::uuid`.execute(database.db);
+    await expect(inspectMembershipInvitation(database.db, expiredToken))
+      .rejects.toMatchObject({ code: 'INVITATION_EXPIRED' });
+    await expect(createMembershipInvitation(database.db, createInput))
+      .resolves.toMatchObject({ repeated: false });
+  });
+
   it('enforces delegation ceilings and optimistic concurrency for permission changes', async () => {
     const fixture = await createFixture('permissions');
     const delegator = await createStandardMember(fixture.organizationId, 'delegator');
@@ -327,7 +375,7 @@ describe('organization IAM', () => {
       actor: fixture.actor,
       membershipId: member.membership.id,
       expectedVersion: 1,
-      capabilityCodes: ['inventory.view'],
+      capabilityCodes: ['inventory.view', 'admin.team.invite'],
       scopes: [{ capabilityCode: 'inventory.view', scopeType: 'LOCATION', scopeId: allowed.id }],
     });
     await expect(
@@ -348,18 +396,38 @@ describe('organization IAM', () => {
         denied.id,
       ),
     ).resolves.toBe(false);
+    const inviteInput = {
+      actor: { organizationId: fixture.organizationId, userId: member.user.id, membershipId: member.membership.id },
+      email: `warehouse-${crypto.randomUUID()}@example.test`,
+      displayName: 'Warehouse operator',
+      capabilityCodes: ['inventory.view'],
+      encryptionKey: invitationKey,
+    };
+    await expect(createMembershipInvitation(database.db, { ...inviteInput, scopes: [] }))
+      .rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(createMembershipInvitation(database.db, {
+      ...inviteInput,
+      scopes: [{ capabilityCode: 'inventory.view', scopeType: 'LOCATION', scopeId: denied.id }],
+    })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(createMembershipInvitation(database.db, {
+      ...inviteInput,
+      scopes: [{ capabilityCode: 'inventory.view', scopeType: 'LOCATION', scopeId: allowed.id }],
+    })).resolves.toMatchObject({ repeated: false });
   });
 
   it('transfers the single Owner relationship atomically', async () => {
     const fixture = await createFixture('owner-transfer');
     const successor = await createStandardMember(fixture.organizationId, 'successor');
-    const transferred = await transferOwnership(database.db, {
+    const transfer = {
       actor: fixture.actor,
       targetMembershipId: successor.membership.id,
       expectedOwnerVersion: 1,
       expectedTargetVersion: 1,
       reason: 'Planned ownership transition',
-    });
+    };
+    await expect(transferOwnership(database.db, transfer)).rejects.toMatchObject({ code: 'CONFLICT' });
+    await sql`update iam.users set two_factor_enabled = true where id = ${successor.user.id}::uuid`.execute(database.db);
+    const transferred = await transferOwnership(database.db, transfer);
     expect(transferred.ownerMembershipId).toBe(successor.membership.id);
     const owners = await sql<{ id: string; count: string }>`
       select min(id::text) id, count(*)::text count from iam.organization_memberships

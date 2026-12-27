@@ -3,6 +3,7 @@ import { Type } from 'typebox';
 import { hashPassword } from 'better-auth/crypto';
 
 import type { RuntimeConfig } from '@maevelle/config';
+import { teamInvitationStatuses } from '@maevelle/contracts';
 import type { DatabaseClient } from '@maevelle/database';
 import {
   acceptMembershipInvitation,
@@ -13,6 +14,7 @@ import {
   findMembershipUserId,
   findTeamMemberDetail,
   IamError,
+  inspectMembershipInvitation,
   listCapabilityCatalog,
   listIamAuditEvents,
   listMembershipInvitations,
@@ -29,6 +31,7 @@ import {
 import { findActiveAdminContext } from '@maevelle/database/platform';
 
 import type { createAuth } from '../auth/auth.js';
+import { verifyCurrentTotp } from '../auth/current-totp.js';
 import {
   listAuthSessionsForUser,
   revokeAuthSessionsForUser,
@@ -42,6 +45,7 @@ const scopeSchema = Type.Object({
   scopeType: Type.Literal('LOCATION'),
   scopeId: Type.String({ format: 'uuid' }),
 });
+const invitationTokenSchema = Type.String({ minLength: 32, maxLength: 200 });
 
 function webHeaders(source: RequestHeaders) {
   return new Headers(
@@ -134,6 +138,7 @@ export function registerTeamAccessRoutes(
           page: Type.Optional(Type.Integer({ minimum: 1 })),
           pageSize: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
           search: Type.Optional(Type.String({ maxLength: 160 })),
+          membershipType: Type.Optional(Type.Literal('STANDARD')),
           status: Type.Optional(
             Type.Union([Type.Literal('ACTIVE'), Type.Literal('DISABLED'), Type.Literal('REMOVED')]),
           ),
@@ -305,10 +310,25 @@ export function registerTeamAccessRoutes(
     },
   );
 
-  app.get('/admin/team/invitations', async (request, reply) => {
+  app.get('/admin/team/invitations', {
+    schema: {
+      querystring: Type.Object({
+        page: Type.Optional(Type.Integer({ minimum: 1 })),
+        pageSize: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+        search: Type.Optional(Type.String({ maxLength: 160 })),
+        status: Type.Optional(Type.Union(teamInvitationStatuses.map((status) => Type.Literal(status)))),
+      }),
+    },
+  }, async (request, reply) => {
     const context = await requireContext(database, auth, request.headers, 'admin.team.view');
     if ('error' in context) return sendAuthorizationError(reply, context.error);
-    return { data: await listMembershipInvitations(database.db, context.active.organizationId) };
+    return {
+      data: await listMembershipInvitations(
+        database.db,
+        context.active.organizationId,
+        request.query as NonNullable<Parameters<typeof listMembershipInvitations>[2]>,
+      ),
+    };
   });
 
   app.post(
@@ -316,7 +336,7 @@ export function registerTeamAccessRoutes(
     {
       schema: {
         body: Type.Object({
-          email: Type.String({ minLength: 3, maxLength: 320 }),
+          email: Type.String({ format: 'email', maxLength: 320 }),
           displayName: Type.String({ minLength: 1, maxLength: 160 }),
           capabilityCodes: Type.Array(Type.String({ minLength: 3, maxLength: 160 }), { maxItems: 250 }),
           scopes: Type.Array(scopeSchema, { maxItems: 500 }),
@@ -328,18 +348,19 @@ export function registerTeamAccessRoutes(
       const context = await requireContext(database, auth, request.headers, 'admin.team.invite');
       if ('error' in context) return sendAuthorizationError(reply, context.error);
       try {
+        const invitation = await createMembershipInvitation(database.db, {
+          actor: context.actor,
+          ...(request.body as Omit<
+            Parameters<typeof createMembershipInvitation>[1],
+            'actor' | 'encryptionKey' | 'idempotencyKey'
+          >),
+          ...(typeof request.headers['idempotency-key'] === 'string'
+            ? { idempotencyKey: request.headers['idempotency-key'] }
+            : {}),
+          encryptionKey: encryptionKey(config),
+        });
         return reply.code(201).send({
-          data: await createMembershipInvitation(database.db, {
-            actor: context.actor,
-            ...(request.body as Omit<
-              Parameters<typeof createMembershipInvitation>[1],
-              'actor' | 'encryptionKey' | 'idempotencyKey'
-            >),
-            ...(typeof request.headers['idempotency-key'] === 'string'
-              ? { idempotencyKey: request.headers['idempotency-key'] }
-              : {}),
-            encryptionKey: encryptionKey(config),
-          }),
+          data: { ...invitation, emailDeliveryEnabled: config.emailEnabled },
         });
       } catch (error) {
         return sendIamError(reply, error);
@@ -405,16 +426,31 @@ export function registerTeamAccessRoutes(
   );
 
   app.post(
+    '/invitations/inspect',
+    { schema: { body: Type.Object({ token: invitationTokenSchema }) } },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const { token } = request.body as { token: string };
+      try {
+        return { data: await inspectMembershipInvitation(database.db, token) };
+      } catch (error) {
+        return sendIamError(reply, error);
+      }
+    },
+  );
+
+  app.post(
     '/invitations/accept',
     {
       schema: {
         body: Type.Object({
-          token: Type.String({ minLength: 32, maxLength: 200 }),
+          token: invitationTokenSchema,
           password: Type.Optional(Type.String({ minLength: 12, maxLength: 128 })),
         }),
       },
     },
     async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
       const body = request.body as { token: string; password?: string };
       try {
         return {
@@ -515,6 +551,7 @@ export function registerTeamAccessRoutes(
           expectedOwnerVersion: Type.Integer({ minimum: 1 }),
           expectedTargetVersion: Type.Integer({ minimum: 1 }),
           reason: Type.String({ minLength: 3, maxLength: 500 }),
+          code: Type.String({ pattern: '^\\d{6}$' }),
         }),
       },
     },
@@ -526,24 +563,24 @@ export function registerTeamAccessRoutes(
         'admin.team.owner.transfer',
       );
       if ('error' in context) return sendAuthorizationError(reply, context.error);
-      const sessionTimestamp = context.session.session?.createdAt;
-      const authenticatedAt = sessionTimestamp ? new Date(sessionTimestamp).getTime() : 0;
-      if (
-        !context.session.user?.twoFactorEnabled ||
-        !Number.isFinite(authenticatedAt) ||
-        Date.now() - authenticatedAt > 10 * 60 * 1000
-      )
+      if (context.active.membershipType !== 'OWNER') return sendAuthorizationError(reply, 'FORBIDDEN');
+      if (!context.session.user?.twoFactorEnabled)
         return reply.code(403).send({
           error: {
-            code: 'STEP_UP_REQUIRED',
-            message: 'A fresh MFA-authenticated session is required to transfer ownership.',
+            code: 'OWNER_TWO_FACTOR_REQUIRED',
+            message: 'Set up an authenticator in Account Security before transferring ownership.',
           },
         });
+      const { code, ...transfer } = request.body as Omit<
+        Parameters<typeof transferOwnership>[1],
+        'actor'
+      > & { code: string };
+      if (!(await verifyCurrentTotp(auth, request, reply, code, context.actor.userId))) return;
       try {
         return {
           data: await transferOwnership(database.db, {
             actor: context.actor,
-            ...(request.body as Omit<Parameters<typeof transferOwnership>[1], 'actor'>),
+            ...transfer,
           }),
         };
       } catch (error) {

@@ -59,6 +59,7 @@ export interface EmailSettingsDto {
   readonly replyTo: string;
   readonly testRecipientOverride: string | null;
   readonly allowedTestRecipients: readonly string[];
+  readonly senderIdentities?: Record<string, { fromName: string; fromAddress: string; replyTo: string }>;
 }
 
 export interface EmailReadinessDto {
@@ -384,6 +385,25 @@ export const SETTING_DEFINITIONS: Readonly<Record<string, SettingDefinition<unkn
       error: 'email.replyTo must be a valid email address.',
     }),
     coerce: (val) => String(val).trim().toLowerCase(),
+  },
+  'email.senderIdentities': {
+    key: 'email.senderIdentities', module: 'email', label: 'Sender identities',
+    description: 'Sender and reply addresses for accounts, orders, team and support.',
+    type: 'json', defaultValue: {}, sensitive: false, runtimeMutable: true, requiresRestart: false,
+    validate: (val, ctx) => {
+      if (!val || typeof val !== 'object' || Array.isArray(val)) return { valid: false, error: 'Sender identities must be an object.' };
+      for (const [key, entry] of Object.entries(val)) {
+        if (!['accounts', 'orders', 'team', 'support'].includes(key) || !entry || typeof entry !== 'object' || Array.isArray(entry))
+          return { valid: false, error: 'Invalid sender identity.' };
+        const profile = entry as Record<string, unknown>;
+        if (Object.keys(profile).some((field) => !['fromName', 'fromAddress', 'replyTo'].includes(field)) ||
+          typeof profile.fromName !== 'string' || !profile.fromName.trim() || profile.fromName.trim().length > 100 || /[\r\n<>]/.test(profile.fromName) ||
+          !emailAddressValid(profile.fromAddress) || !emailAddressValid(profile.replyTo) ||
+          (ctx?.environment === 'production' && String(profile.fromAddress).trim().toLowerCase().endsWith('.invalid')))
+          return { valid: false, error: `Invalid sender details for ${key}.` };
+      }
+      return { valid: true };
+    },
   },
   'email.testRecipientOverride': {
     key: 'email.testRecipientOverride',
@@ -962,6 +982,7 @@ export async function resolveEmailSettings(
     replyTo: String(get('email.replyTo') || 'support@example.invalid'),
     testRecipientOverride: (get('email.testRecipientOverride') as string | null) ?? null,
     allowedTestRecipients: (get('email.allowedTestRecipients') as readonly string[]) || [],
+    senderIdentities: (get('email.senderIdentities') as EmailSettingsDto['senderIdentities']) ?? {},
   };
 
   const readiness = await calculateEmailReadiness(db, organizationId, settings, deployment);
@@ -1125,6 +1146,7 @@ export interface UpdateModuleSettingsInput {
   readonly actorId: string;
   readonly module: string;
   readonly settings: Readonly<Record<string, unknown>>;
+  readonly expectedSettings?: Readonly<Record<string, unknown>>;
   readonly reason?: string;
   readonly expectedVersion?: number;
   readonly deployment?: DeploymentSettingsFallback;
@@ -1163,6 +1185,8 @@ export async function updateSingleSetting(
   const finalValue = def.coerce ? def.coerce(input.value) : input.value;
 
   await db.transaction().execute(async (tx: MaevelleTransaction) => {
+    if (input.key === 'email.senderIdentities')
+      await sql`select pg_advisory_xact_lock(hashtextextended(${input.organizationId + ':' + input.key}, 0))`.execute(tx);
     const existing = await sql<{ version: string; value_json: unknown }>`
       select version, value_json from settings.runtime_settings
       where organization_id = ${input.organizationId}::uuid and setting_key = ${input.key}
@@ -1269,6 +1293,18 @@ export async function updateModuleSettings(
     const afterDiff: Record<string, unknown> = {};
 
     for (const update of updates) {
+      // A missing row cannot be locked. Serialize every sender identity writer,
+      // including clients that do not supply a comparison value.
+      if (update.def.key === 'email.senderIdentities' || (input.expectedSettings && Object.hasOwn(input.expectedSettings, update.def.key))) {
+        await sql`select pg_advisory_xact_lock(hashtextextended(${input.organizationId + ':' + update.def.key}, 0))`.execute(tx);
+      }
+      if (input.expectedSettings && Object.hasOwn(input.expectedSettings, update.def.key)) {
+        const expected = JSON.stringify(input.expectedSettings[update.def.key]);
+        const match = await sql<{ matches: boolean }>`select coalesce(
+          (select value_json from settings.runtime_settings where organization_id=${input.organizationId}::uuid and setting_key=${update.def.key}),
+          ${JSON.stringify(update.def.defaultValue)}::jsonb) = ${expected}::jsonb as matches`.execute(tx);
+        if (!match.rows[0]?.matches) throw new SettingsDomainError('VERSION_CONFLICT', 'Setting has been modified by another administrator. Refresh and try again.');
+      }
       const existing = await sql<{ version: string; value_json: unknown }>`
         select version, value_json from settings.runtime_settings
         where organization_id = ${input.organizationId}::uuid and setting_key = ${update.def.key}
@@ -1342,6 +1378,8 @@ export async function resetSingleSetting(
   }
 
   await db.transaction().execute(async (tx: MaevelleTransaction) => {
+    if (input.key === 'email.senderIdentities')
+      await sql`select pg_advisory_xact_lock(hashtextextended(${input.organizationId + ':' + input.key}, 0))`.execute(tx);
     const existing = await sql<{ id: string; value_json: unknown; version: string }>`
       select id, value_json, version::text from settings.runtime_settings
       where organization_id = ${input.organizationId}::uuid and setting_key = ${input.key}
@@ -1400,6 +1438,8 @@ export async function resetModuleSettings(
   }
 
   await db.transaction().execute(async (tx: MaevelleTransaction) => {
+    if (input.module === 'email')
+      await sql`select pg_advisory_xact_lock(hashtextextended(${input.organizationId + ':email.senderIdentities'}, 0))`.execute(tx);
     await sql`
       delete from settings.runtime_settings
       where organization_id = ${input.organizationId}::uuid and module = ${input.module}

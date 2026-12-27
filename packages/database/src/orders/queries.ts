@@ -1,3 +1,4 @@
+import { normalizeDisplayReference } from '@maevelle/contracts';
 import { sql, type Kysely } from 'kysely';
 
 import type { DatabaseSchema } from '../index.js';
@@ -554,6 +555,7 @@ export async function listOrders(
   }
 
   const searchTerm = filters?.q?.trim() ?? null;
+  const normalizedReference = searchTerm ? normalizeDisplayReference(searchTerm) : '';
   let normalizedSearchPhone: string | null = null;
   if (searchTerm) {
     try {
@@ -566,6 +568,7 @@ export async function listOrders(
   const result = await sql<{
     id: string;
     order_number: string;
+    display_reference: string | null;
     source: string;
     sales_channel: OrderView['salesChannel'];
     order_status: string;
@@ -587,7 +590,7 @@ export async function listOrders(
   }>`
     with projected as (
       select
-        o.id, o.order_number, o.source, o.sales_channel, o.order_status, o.payment_method,
+        o.id, o.order_number, o.display_reference, o.source, o.sales_channel, o.order_status, o.payment_method,
         o.total_amount::text, o.delivery_amount::text, o.currency_code,
         snap.display_name, snap.customer_id, snap.phone, snap.normalized_phone, snap.email,
         o.created_at,
@@ -693,6 +696,7 @@ export async function listOrders(
       and (
         ${searchTerm ?? null}::text is null
         or order_number ilike ${searchTerm ? `${searchTerm}%` : ''}
+        or (${normalizedReference.length >= 2 && /^[A-Z0-9]+$/.test(normalizedReference)} and replace(display_reference,'-','') like ${`${normalizedReference}%`})
         or lower(display_name) like ${searchTerm ? `%${searchTerm.toLocaleLowerCase()}%` : ''}
         or lower(coalesce(email, '')) like ${searchTerm ? `%${searchTerm.toLocaleLowerCase()}%` : ''}
         or normalized_phone = ${normalizedSearchPhone ?? ''}
@@ -745,6 +749,7 @@ export async function listOrders(
   const data: OrderListItem[] = result.rows.map((row) => ({
     id: row.id,
     orderNumber: row.order_number,
+    displayReference: row.display_reference,
     source: row.source,
     salesChannel: row.sales_channel,
     status: row.order_status,
@@ -892,7 +897,9 @@ function buildPublicTrackingTimeline(input: {
     for (const event of shipment.events) {
       const code = event.normalizedStatus || event.eventType;
       // Skip purely internal/duplicate booking noise in favor of concise shopper milestones.
-      if (['COD_INSTRUCTION_CREATED', 'CHARGE_RECORDED', 'CLAIM_OPENED'].includes(event.eventType)) {
+      if (
+        ['COD_INSTRUCTION_CREATED', 'CHARGE_RECORDED', 'CLAIM_OPENED'].includes(event.eventType)
+      ) {
         continue;
       }
       seenEventStatuses.add(code);
@@ -970,6 +977,10 @@ export async function getOrderPublicTracking(
   input: { organizationId?: string; orderNumber: string; phone: string },
 ): Promise<PublicOrderTrackingView> {
   const cleanOrderNumber = input.orderNumber.trim().replace(/^#/, '');
+  const normalizedReference = normalizeDisplayReference(cleanOrderNumber);
+  const referenceCandidate = /^ORD[BCDFGHJKMNPQRTVWXY346789]{12}$/.test(normalizedReference)
+    ? `ORD-${normalizedReference.slice(3)}`
+    : null;
   const { normalizedPhone, compactCandidates } = trackingPhoneCandidates(input.phone);
   if (!cleanOrderNumber || compactCandidates.length === 0) {
     throw new OrderDomainError(
@@ -1025,13 +1036,14 @@ export async function getOrderPublicTracking(
       on snap.organization_id = o.organization_id and snap.order_id = o.id
     join orders.order_addresses addr
       on addr.organization_id = o.organization_id and addr.order_id = o.id and addr.address_type = 'DELIVERY'
-    where lower(o.order_number) = lower(${cleanOrderNumber})
+    where (lower(o.order_number) = lower(${cleanOrderNumber})
+      or (${referenceCandidate}::text is not null and o.display_reference = ${referenceCandidate}))
       ${orgFilter}
       and ${phoneFilter}
-    limit 1
+    limit 2
   `.execute(db);
   const row = orderResult.rows[0];
-  if (!row) {
+  if (!row || orderResult.rows.length !== 1) {
     throw new OrderDomainError(
       'NOT_FOUND',
       'We could not find an order matching that order number and phone number.',

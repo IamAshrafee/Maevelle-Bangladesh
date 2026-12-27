@@ -51,10 +51,17 @@ describe('admin operations support', () => {
     expect(await globalSearch(database.db, organization.id, 'SEARCH')).toContainEqual(
       expect.objectContaining({
         kind: 'Order',
-        label: 'OPS-SEARCH-001',
+        label: expect.stringMatching(/^ORD-/),
         href: `/orders?order=${order.rows[0]!.id}`,
       }),
     );
+    expect(await globalSearch(database.db, organization.id, 'ops search001')).toContainEqual(
+      expect.objectContaining({ kind: 'Order', label: expect.stringMatching(/^ORD-/) }),
+    );
+    expect(await globalSearch(database.db, organization.id, order.rows[0]!.id)).toContainEqual(
+      expect.objectContaining({ kind: 'Order', label: expect.stringMatching(/^ORD-/) }),
+    );
+    expect(await globalSearch(database.db, organization.id, 'opssearch001', [])).toEqual([]);
     await saveView(database.db, {
       organizationId: organization.id,
       userId: user.rows[0]!.id,
@@ -152,5 +159,4 @@ describe('admin operations support', () => {
     });
     expect(exported.rows).toEqual([]);
   });
-
 });

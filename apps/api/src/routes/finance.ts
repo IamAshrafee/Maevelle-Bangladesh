@@ -28,6 +28,12 @@ export function registerFinanceRoutes(
   auth: Auth,
 ): void {
   registerFinanceCommandRecovery(app, database, auth, failure);
+  registerAccountingRoutes(
+    app,
+    database,
+    (req, capability) => admin(database, auth, req.headers, capability),
+    failure,
+  );
   app.get(
     '/admin/finance/accounts/:id/statement.csv',
     {
@@ -60,12 +66,6 @@ export function registerFinanceRoutes(
           .header('Content-Disposition', `attachment; filename="statement-${from}-${to}.csv"`)
           .send(csv);
       } catch (error) {
-        registerAccountingRoutes(
-          app,
-          database,
-          (req, capability) => admin(database, auth, req.headers, capability),
-          failure,
-        );
         return failure(reply, error);
       }
     },

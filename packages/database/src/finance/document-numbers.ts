@@ -11,7 +11,9 @@ export async function nextFinanceNumber(
   prefix: string,
   table: DocumentTable = prefix === 'EXP' ? 'expenses' : 'finance_transactions',
 ) {
-  const series = `FINANCE:${table}:${prefix}`;
+  // Asset and capital postings previously bypassed the shared counter. Rebootstrap
+  // this series above all retained numbers when the writers are unified.
+  const series = `FINANCE:${table}:${prefix}${table === 'finance_transactions' && prefix === 'FIN' ? ':V2' : ''}`;
   const allocated = await sql<{ n: string }>`update platform.number_sequences
     set counter_value=counter_value+1,version=version+1,updated_at=now()
     where organization_id=${organizationId} and sequence_type=${series} and sequence_year is null

@@ -48,8 +48,10 @@ import {
 import {
   authorizeReturnCase,
   createReturnCase,
+  getReturnCase,
   initiateRto,
   inspectReturnReceiptLine,
+  listReturnCasePage,
   postReturnReceipt,
   verifyReturnIntegrity,
 } from './returns.js';
@@ -357,6 +359,15 @@ describe('reverse logistics', () => {
         { orderLineId: order.orderLineId, deliveryLineId: order.deliveryLineId, quantity: '4' },
       ],
     });
+    const number = await sql<{ return_number: string }>`select return_number from returns.return_cases where id=${created.id}`.execute(database.db);
+    const page = await listReturnCasePage(database.db, input.organizationId, {
+      caseType: 'CUSTOMER_RETURN',
+      search: number.rows[0]!.return_number,
+    });
+    expect(page.items).toEqual([expect.objectContaining({ id: created.id })]);
+    expect(page.pagination.totalItems).toBe(1);
+    await expect(getReturnCase(database.db, { organizationId: input.organizationId, returnCaseId: created.id }))
+      .resolves.toMatchObject({ id: created.id });
     await authorizeReturnCase(database.db, {
       ...input,
       returnCaseId: created.id,

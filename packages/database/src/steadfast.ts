@@ -356,16 +356,19 @@ export async function getActiveSteadfastCredentials(
     id: string;
     config: SteadfastAccountConfig;
     secret_ciphertext: string;
+    secret_key_id: string;
   }>`
-    select id, config, secret_ciphertext
-    from integrations.integration_accounts
-    where organization_id = ${organizationId}
-      and provider_code = ${STEADFAST_PROVIDER_CODE}
-      and status = 'ACTIVE'
-    order by updated_at desc limit 1
+    select account.id, account.non_secret_config as config, credential.secret_ciphertext, credential.secret_key_id
+    from integrations.integration_accounts account
+    join integrations.integrations integration on integration.id = account.integration_id and integration.organization_id = account.organization_id
+    join integrations.provider_credentials credential on credential.integration_account_id = account.id and credential.organization_id = account.organization_id
+    where account.organization_id = ${organizationId}
+      and integration.provider_code = ${STEADFAST_PROVIDER_CODE}
+      and integration.status = 'ACTIVE' and account.status = 'ACTIVE'
+    order by account.updated_at desc, account.id desc limit 1
   `.execute(db);
   const found = row.rows[0];
-  if (!found || !found.secret_ciphertext) return null;
+  if (!found || found.secret_key_id !== encryptionKey.id) return null;
   try {
     const raw = decryptSecret(found.secret_ciphertext, encryptionKey);
     const creds = JSON.parse(raw) as SteadfastCredentials;

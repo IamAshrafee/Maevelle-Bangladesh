@@ -32,7 +32,7 @@ export async function shopperEmailReady(
       fromName: config.emailFromName,
       fromAddress: config.emailFromAddress,
       replyTo: config.emailReplyTo,
-    });
+    }, 'accounts');
   } catch {
     return false;
   }

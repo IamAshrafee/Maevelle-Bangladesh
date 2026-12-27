@@ -15,6 +15,7 @@ import {
   textCallout,
 } from '../email-ui/index.js';
 import type { DatabaseSchema } from '../index.js';
+import { resolveOrganizationEmailSender, type EmailSenderDefaults } from '../email-sender.js';
 
 type Db = Kysely<DatabaseSchema>;
 
@@ -90,6 +91,7 @@ export async function enqueueUnreadMessagingReplyEmails(
   input: {
     readonly storefrontBaseUrl: string;
     readonly senderFrom?: string;
+    readonly senderDefaults?: EmailSenderDefaults;
     readonly supportEmail?: string;
     readonly limit?: number;
   },
@@ -143,12 +145,13 @@ export async function enqueueUnreadMessagingReplyEmails(
   const chatUrl = `${baseUrl}/account`;
 
   for (const row of candidates.rows) {
+    const sender = input.senderDefaults ? await resolveOrganizationEmailSender(db, row.organization_id, input.senderDefaults, 'support') : undefined;
     const firstName = row.display_name.trim().split(/\s+/)[0] || 'there';
     const rendered = renderUnreadMessagingReplyEmail({
       firstName,
       replyPreview: row.reply_preview,
       chatUrl,
-      ...(input.supportEmail ? { supportEmail: input.supportEmail } : {}),
+      ...((sender?.replyTo ?? input.supportEmail) ? { supportEmail: sender?.replyTo ?? input.supportEmail } : {}),
     });
     const idempotencyKey = `messaging-unread-reply:${row.conversation_id}:${row.last_message_sequence}`;
     const didEnqueue = await db.transaction().execute(async (tx) => {
@@ -170,7 +173,7 @@ export async function enqueueUnreadMessagingReplyEmails(
         ) values (
           ${row.organization_id},'MESSAGING_UNREAD_REPLY','CUSTOMER',${row.customer_id}::uuid,'EMAIL',
           'messaging-unread-reply',1,${rendered.subject},${rendered.text},${rendered.html},
-          ${row.email},${row.email},${input.senderFrom ?? null},${input.supportEmail ?? null},'QUEUED',
+          ${row.email},${row.email},${sender?.senderFrom ?? input.senderFrom ?? null},${sender?.replyTo ?? input.supportEmail ?? null},'QUEUED',
           'AUTOMATIC',${idempotencyKey},now(),'messaging.conversation',${row.conversation_id}::uuid
         ) on conflict (idempotency_key) do nothing
         returning id`.execute(tx);

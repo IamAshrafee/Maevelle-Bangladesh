@@ -759,13 +759,15 @@ export function OrdersList() {
                     {/* Order Number & Channel */}
                     <TableCell className="font-medium">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-semibold text-foreground group-hover:text-primary transition-colors">
-                          {order.orderNumber}
+                        <span className="font-mono tabular-nums font-semibold text-foreground group-hover:text-primary transition-colors">
+                          {order.displayReference ?? order.orderNumber}
                         </span>
                         <button
                           type="button"
-                          onClick={(e) => copyText(e, order.orderNumber, order.id)}
-                          className="opacity-0 group-hover:opacity-100 p-0.5 rounded text-muted-foreground hover:text-foreground transition-opacity"
+                          onClick={(e) =>
+                            copyText(e, order.displayReference ?? order.orderNumber, order.id)
+                          }
+                          className="p-2 rounded text-muted-foreground hover:text-foreground transition-colors"
                           title="Copy order number"
                         >
                           {copiedId === order.id ? (
@@ -915,7 +917,24 @@ export function OrdersList() {
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-1.5">
-                      <span className="font-bold text-foreground">{order.orderNumber}</span>
+                      <span className="font-mono tabular-nums font-bold text-foreground">
+                        {order.displayReference ?? order.orderNumber}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-label="Copy order reference"
+                        onClick={(e) =>
+                          copyText(e, order.displayReference ?? order.orderNumber, order.id)
+                        }
+                      >
+                        {copiedId === order.id ? (
+                          <Check className="size-4" />
+                        ) : (
+                          <Copy className="size-4" />
+                        )}
+                      </Button>
                       <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                         {order.salesChannel.replaceAll('_', ' ')}
                       </span>

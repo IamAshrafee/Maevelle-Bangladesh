@@ -1,3 +1,9 @@
+## Business document numbers
+
+Display-reference design, Admin search and shared finance allocation are in progress.
+See [business document numbers](business-document-numbers.md) for the remaining
+scope and deployment compatibility requirements.
+
 ## Deployment transition
 
 The VPS staging environment has been retired. CircleCI validates Checkout and

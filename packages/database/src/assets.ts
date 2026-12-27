@@ -1,3 +1,4 @@
+import { nextFinanceNumber } from './finance/document-numbers.js';
 import { sql, type Kysely } from 'kysely';
 import type { DatabaseSchema } from './index.js';
 import { appendAuditEvent, claimIdempotencyRecord, IdempotencyKeyReuseError } from './platform.js';
@@ -83,18 +84,6 @@ async function nextAssetCode(db: Kysely<DatabaseSchema>, organizationId: string)
     db,
   );
   return result.rows[0]?.code ?? 'AST-000001';
-}
-
-async function nextFinanceNumber(db: Kysely<DatabaseSchema>, organizationId: string) {
-  await sql`select pg_advisory_xact_lock(hashtextextended(${`finance-number:${organizationId}`},0))`.execute(
-    db,
-  );
-  const result = await sql<{
-    number: string;
-  }>`select 'FIN-' || lpad((count(*)+1)::text,6,'0') as number from finance.finance_transactions where organization_id=${organizationId}`.execute(
-    db,
-  );
-  return result.rows[0]?.number ?? 'FIN-000001';
 }
 
 async function lockedAsset(db: Kysely<DatabaseSchema>, organizationId: string, assetId: string) {
@@ -1308,7 +1297,7 @@ export async function sellAsset(
       throw new AssetDomainError('NOT_FOUND', 'Financial Account was not found.');
     if (account.rows[0].status !== 'ACTIVE')
       throw new AssetDomainError('CONFLICT', 'Financial Account is inactive.');
-    const number = await nextFinanceNumber(tx, input.organizationId);
+    const number = await nextFinanceNumber(tx, input.organizationId, 'FIN');
     const transaction = await sql<{
       id: string;
     }>`insert into finance.finance_transactions (organization_id,transaction_number,transaction_type,occurred_at,description,source_domain,source_id,created_by) values (${input.organizationId},${number},'ASSET_SALE',${input.occurredAt}::timestamptz,${`Sale of ${a.asset_code} — ${a.name}`},'assets.asset',${input.assetId}::uuid,${input.actorId}::uuid) returning id`.execute(

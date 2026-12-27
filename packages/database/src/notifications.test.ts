@@ -142,6 +142,22 @@ describe('notifications and integrations', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ senderFrom: 'Custom Shop <orders@shop.example>', replyTo: 'help@shop.example' });
   });
+  it('snapshots the configured Orders sender and Reply-To for an automatic order email', async () => {
+    const data = await fixture('order-identity');
+    const profiles = { orders: { fromName: 'Maevelle Orders', fromAddress: 'orders@shop.example', replyTo: 'orders-help@shop.example' } };
+    await sql`insert into settings.runtime_settings(organization_id,module,setting_key,value_json)
+      values(${data.organizationId}::uuid,'email','email.senderIdentities',${JSON.stringify(profiles)}::jsonb)`.execute(database.db);
+    const defaults = { fromName: 'Default', fromAddress: 'default@example.test', replyTo: 'default-help@example.test' };
+    await notifications.createNotificationFromOutbox(database.db, data.eventId, { emailSenderDefaults: defaults });
+    const updated = { orders: { fromName: 'New Orders', fromAddress: 'new@shop.example', replyTo: 'new-help@shop.example' } };
+    await sql`update settings.runtime_settings set value_json=${JSON.stringify(updated)}::jsonb
+      where organization_id=${data.organizationId}::uuid and setting_key='email.senderIdentities'`.execute(database.db);
+    const sent: Array<{ senderFrom?: string; replyTo?: string }> = [];
+    await notifications.deliverPendingEmails(database.db, { name: 'resend', effectiveRecipient: (recipient) => recipient,
+      async send(request) { sent.push(request); return { status: 'SENT' }; } }, 20, data.organizationId, undefined, false, defaults);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ senderFrom: 'Maevelle Orders <orders@shop.example>', replyTo: 'orders-help@shop.example' });
+  });
   it('creates required notifications once despite duplicate outbox delivery and isolates retry failure from Order truth', async () => {
     const data = await fixture('required');
     await expect(

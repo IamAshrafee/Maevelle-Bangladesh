@@ -304,6 +304,7 @@ export function buildApi(options: BuildApiOptions) {
     const limits = [
       { prefix: '/auth/', maximum: 20 },
       { prefix: '/invitations/', maximum: 12 },
+      { prefix: '/admin/team/owner-transfer', maximum: 8 },
       { prefix: '/storefront/v1/reviews', maximum: 15 },
       { prefix: '/storefront/v1/analytics/events', maximum: 120 },
       { prefix: '/storefront/v1/orders/confirmation', maximum: 60 },

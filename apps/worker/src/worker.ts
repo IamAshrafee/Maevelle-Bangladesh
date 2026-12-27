@@ -405,6 +405,7 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
             options.emailEnabled !== false && options.emailStorefrontBaseUrl
               ? await enqueueUnreadMessagingReplyEmails(options.database.db, {
                   storefrontBaseUrl: options.emailStorefrontBaseUrl,
+                  ...(options.emailSenderDefaults ? { senderDefaults: options.emailSenderDefaults } : {}),
                   ...(options.emailSenderFrom ? { senderFrom: options.emailSenderFrom } : {}),
                   ...(options.emailSupportAddress ? { supportEmail: options.emailSupportAddress } : {}),
                 }).catch(() => 0)

@@ -185,6 +185,26 @@ describe('production email test authorization', () => {
       });
       expect((await getEmailNotification(database.db, organization.id, notificationId)).status)
         .toBe('DELIVERED');
+      const senderProfiles = Object.fromEntries(['accounts', 'orders', 'team', 'support'].map((name) => [name, {
+        fromName: `Maevelle ${name}`, fromAddress: `${name}@example.test`, replyTo: `${name}-replies@example.test`,
+      }]));
+      await sql`insert into settings.runtime_settings(organization_id,module,setting_key,value_json)
+        values(${organization.id}::uuid,'email','email.senderIdentities',${JSON.stringify(senderProfiles)}::jsonb)`.execute(database.db);
+      for (const senderIdentity of Object.keys(senderProfiles)) {
+        const test = await app.inject({ method: 'POST', url: '/admin/email/test-send', payload: { ...payload, senderIdentity } });
+        expect(test.statusCode, test.body).toBe(201);
+      }
+      const invalidIdentity = await app.inject({ method: 'POST', url: '/admin/email/test-send', payload: { ...payload, senderIdentity: 'unknown' } });
+      expect(invalidIdentity.statusCode).toBe(400);
+      const senderRequests: Array<{ senderFrom?: string; replyTo?: string }> = [];
+      await deliverPendingEmails(database.db, {
+        name: 'resend', effectiveRecipient: (recipient) => recipient,
+        async send(request) { senderRequests.push(request); return { status: 'SENT', providerReference: `sender-${crypto.randomUUID()}` }; },
+      }, 20, organization.id);
+      expect(senderRequests).toHaveLength(4);
+      for (const name of Object.keys(senderProfiles)) {
+        expect(senderRequests).toContainEqual(expect.objectContaining({ senderFrom: `Maevelle ${name} <${name}@example.test>`, replyTo: `${name}-replies@example.test` }));
+      }
       await sql`update notifications.notifications set status='FAILED' where id=${notificationId}::uuid`.execute(database.db);
       const issues = await app.inject({ method: 'GET', url: `/admin/notifications/history?issuesOnly=true&search=${notificationId}` });
       expect(issues.statusCode, issues.body).toBe(200);

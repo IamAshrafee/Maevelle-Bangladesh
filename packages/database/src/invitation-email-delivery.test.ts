@@ -161,7 +161,7 @@ describe('team invitation email delivery', () => {
     ).toBe(0);
     expect(calls).toBe(0);
     expect(
-      (await listMembershipInvitations(database.db, data.organizationId))[0]!.delivery_state,
+      (await listMembershipInvitations(database.db, data.organizationId)).items[0]!.delivery_state,
     ).toBe('NEEDS_ATTENTION');
   });
   it('stops permanent or uncertain failures until an operator renews the invitation', async () => {
@@ -202,7 +202,7 @@ describe('team invitation email delivery', () => {
     );
     expect(state.rows[0]!.last_delivery_error_code).toBe('UNKNOWN_OUTCOME');
     expect(
-      (await listMembershipInvitations(database.db, data.organizationId))[0]!.delivery_state,
+      (await listMembershipInvitations(database.db, data.organizationId)).items[0]!.delivery_state,
     ).toBe('NEEDS_ATTENTION');
   });
 
@@ -235,7 +235,7 @@ describe('team invitation email delivery', () => {
       ),
     ).toBe(0);
     expect(
-      (await listMembershipInvitations(database.db, data.organizationId))[0]!.delivery_state,
+      (await listMembershipInvitations(database.db, data.organizationId)).items[0]!.delivery_state,
     ).toBe('RETRY_SCHEDULED');
   });
 
@@ -296,7 +296,7 @@ describe('team invitation email delivery', () => {
       20,
       data.organizationId,
     );
-    const state = (await listMembershipInvitations(database.db, data.organizationId))[0]!;
+    const state = (await listMembershipInvitations(database.db, data.organizationId)).items[0]!;
     expect(state.delivery_state).toBe('NEEDS_ATTENTION');
     expect(state.last_sent_at).toBeNull();
   });

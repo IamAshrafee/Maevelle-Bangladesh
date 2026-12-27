@@ -50,6 +50,23 @@ afterAll(async () => {
   await database.close();
 });
 
+it('registers accounting routes on startup and enforces access', async () => {
+  const headers = { 'x-organization-id': organizationId };
+  for (const path of [
+    '/admin/finance/accounting/accounts?page=1',
+    '/admin/finance/accounting/periods?page=1',
+    '/admin/finance/accounting/journals?page=1',
+    '/admin/finance/accounting/trial-balance?from=2026-01-01&to=2026-12-31&currency=BDT',
+  ]) {
+    const response = await app.inject({ method: 'GET', url: path, headers });
+    expect(response.statusCode, `${path}: ${response.body}`).toBe(200);
+  }
+  actorId = undefined;
+  const denied = await app.inject({ method: 'GET', url: '/admin/finance/accounting/accounts', headers });
+  expect(denied.statusCode).toBe(403);
+  actorId = ownerId;
+});
+
 it('enforces account ownership, validates identifiers, and returns paginated balance checks', async () => {
   const headers = { 'x-organization-id': organizationId };
   const create = (accountNumber: string, openingBalance?: string) =>

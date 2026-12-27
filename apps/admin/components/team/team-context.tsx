@@ -11,6 +11,7 @@ import {
 } from 'react';
 
 import { useAdminContext, type AdminUserContext } from '../admin-capabilities';
+import { apiRequest } from '@/lib/api';
 import {
   groupCapabilitiesByDomain,
   type CapabilityCatalogItemDto,
@@ -43,31 +44,16 @@ export interface TeamContextValue {
 
 const TeamContextInstance = createContext<TeamContextValue | null>(null);
 
-export async function teamApiRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api${path}`, {
-    credentials: 'include',
-    ...init,
-    headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
-  });
-  if (!response.ok) {
-    const payload = (await response.json().catch(() => ({}))) as {
-      error?: string | { code?: string; message?: string };
-    };
-    const errorMessage =
-      typeof payload.error === 'string'
-        ? payload.error
-        : (payload.error?.message ?? `Request failed with status ${response.status}`);
-    const error = new Error(errorMessage);
-    if (typeof payload.error === 'object' && payload.error?.code) {
-      (error as Error & { code?: string }).code = payload.error.code;
-    }
-    throw error;
-  }
-  return response.status === 204 ? (undefined as T) : (response.json() as Promise<T>);
-}
-
 export function TeamProvider({ children }: { readonly children: ReactNode }) {
   const activeActor = useAdminContext();
+  const request = useCallback(
+    <T,>(path: string, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      headers.set('x-organization-id', activeActor.organizationId);
+      return apiRequest<T>(path, { ...init, headers });
+    },
+    [activeActor.organizationId],
+  );
   const [capabilities, setCapabilities] = useState<readonly CapabilityCatalogItemDto[]>([]);
   const [presets, setPresets] = useState<readonly PermissionPresetDto[]>([]);
   const [locations, setLocations] = useState<readonly TeamLocationOptionDto[]>([]);
@@ -97,11 +83,9 @@ export function TeamProvider({ children }: { readonly children: ReactNode }) {
     setMetadataError(null);
     try {
       const [capabilitiesRes, presetsRes, locationsRes] = await Promise.all([
-        teamApiRequest<{ data: readonly CapabilityCatalogItemDto[] }>('/admin/team/capabilities'),
-        teamApiRequest<{ data: readonly PermissionPresetDto[] }>('/admin/team/presets'),
-        teamApiRequest<{ data: readonly TeamLocationOptionDto[] }>('/admin/team/locations').catch(
-          () => ({ data: [] as readonly TeamLocationOptionDto[] }),
-        ),
+        request<{ data: readonly CapabilityCatalogItemDto[] }>('/admin/team/capabilities'),
+        request<{ data: readonly PermissionPresetDto[] }>('/admin/team/presets'),
+        request<{ data: readonly TeamLocationOptionDto[] }>('/admin/team/locations'),
       ]);
       setCapabilities(capabilitiesRes.data);
       setPresets(presetsRes.data);
@@ -111,16 +95,13 @@ export function TeamProvider({ children }: { readonly children: ReactNode }) {
     } finally {
       setLoadingMetadata(false);
     }
-  }, []);
+  }, [request]);
 
   useEffect(() => {
     void reloadMetadata();
   }, [reloadMetadata]);
 
-  const groupedDomains = useMemo(
-    () => groupCapabilitiesByDomain(capabilities),
-    [capabilities],
-  );
+  const groupedDomains = useMemo(() => groupCapabilitiesByDomain(capabilities), [capabilities]);
 
   const value: TeamContextValue = useMemo(
     () => ({
@@ -139,7 +120,7 @@ export function TeamProvider({ children }: { readonly children: ReactNode }) {
       loadingMetadata,
       metadataError,
       reloadMetadata,
-      request: teamApiRequest,
+      request,
     }),
     [
       activeActor,
@@ -157,6 +138,7 @@ export function TeamProvider({ children }: { readonly children: ReactNode }) {
       loadingMetadata,
       metadataError,
       reloadMetadata,
+      request,
     ],
   );
 

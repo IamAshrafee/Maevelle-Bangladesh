@@ -124,6 +124,19 @@ describe('staff verification emails', () => {
     );
     expect(sender).toBe('Staff Mail <default@example.test>');
   });
+  it('uses the configured Team sender and reply address for staff verification', async () => {
+    const data = await fixture();
+    const profiles = { team: { fromName: 'Maevelle Team', fromAddress: 'team@example.test', replyTo: 'team-help@example.test' } };
+    await sql`insert into settings.runtime_settings(organization_id,module,setting_key,value_json)
+      values(${data.organizationId}::uuid,'email','email.senderIdentities',${JSON.stringify(profiles)}::jsonb)`.execute(database.db);
+    await requestUserEmailVerification(database.db, data);
+    const sent: Array<{ senderFrom?: string; replyTo?: string }> = [];
+    await deliverPendingEmails(database.db, { name: 'resend', effectiveRecipient: (recipient) => recipient,
+      async send(message) { sent.push(message); return { status: 'SENT' }; } }, 20, data.organizationId, encryptionKey, false,
+      { fromName: 'Default', fromAddress: 'default@example.test', replyTo: 'default-help@example.test' });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ senderFrom: 'Maevelle Team <team@example.test>', replyTo: 'team-help@example.test' });
+  });
   it('accepts a still-valid token created before token hashing was introduced', async () => {
     const data = await fixture();
     const token = 'legacy-verification-token';

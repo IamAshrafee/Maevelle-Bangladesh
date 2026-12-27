@@ -283,6 +283,7 @@ export type OrderDeliveryStatus =
   | 'CANCELLED';
 
 export interface OrderListItem {
+  readonly displayReference: string | null;
   readonly id: string;
   readonly orderNumber: string;
   readonly source: string;

@@ -196,6 +196,7 @@ export const migrations = {
   '3262_customer_chat_follow_ups': customerChatFollowUps,
   '3263_website_read_receipt_repair': websiteReadReceiptRepair,
   '3264_integrity_schedule_buckets': integrityScheduleBuckets,
+  '3265_display_references': displayReferences,
 } satisfies Record<string, Migration>;
 
 export const migrationProvider: MigrationProvider = {
@@ -239,3 +240,5 @@ import * as statementDate from './3240_statement_date.js';
 import * as financeWriteGuards from './3237_finance_write_guards.js';
 import * as historicalCostPosting from './3238_historical_cost_posting.js';
 import * as reviewedCostPostingAuthorization from './3239_reviewed_cost_posting_authorization.js';
+
+import * as displayReferences from './3265_display_references.js';

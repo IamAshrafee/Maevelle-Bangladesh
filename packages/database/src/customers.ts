@@ -968,7 +968,10 @@ type AddressActor = {
 
 function checkAddressRevision(current: string, expected?: string) {
   if (expected !== undefined && current !== expected)
-    throw new CustomerDomainError('STALE_VERSION', 'This address changed. Reload the address book before trying again.');
+    throw new CustomerDomainError(
+      'STALE_VERSION',
+      'This address changed. Reload the address book before trying again.',
+    );
 }
 
 function addressAudit(source: AddressActor['addressSource'], addressId: string) {
@@ -2594,10 +2597,13 @@ export async function removeCustomerAddress(
     await sql`select id from customers.customers where organization_id=${input.organizationId}
       and id=${input.customerId} for update`.execute(transaction);
     if (input.expectedRevision !== undefined) {
-      const address = await sql<{ version: string }>`select version::text from customers.customer_addresses
+      const address = await sql<{
+        version: string;
+      }>`select version::text from customers.customer_addresses
         where organization_id=${input.organizationId} and customer_id=${input.customerId}
           and id=${input.addressId} and status='ACTIVE' for update`.execute(transaction);
-      if (!address.rows[0]) throw new CustomerDomainError('NOT_FOUND', 'Customer address was not found.');
+      if (!address.rows[0])
+        throw new CustomerDomainError('NOT_FOUND', 'Customer address was not found.');
       checkAddressRevision(address.rows[0].version, input.expectedRevision);
     }
     const removed = await sql<{ id: string }>`

@@ -13,6 +13,7 @@ import {
 } from '@maevelle/database/iam';
 import { findActiveAdminContext } from '@maevelle/database/platform';
 
+import { authFailure, invokeAuth, verifyCurrentTotp } from '../auth/current-totp.js';
 import type { MaevelleAuth } from '../auth/auth.js';
 import { revokeAuthSessionsForUser } from '../auth/secondary-storage.js';
 
@@ -86,56 +87,10 @@ function iamError(reply: FastifyReply, error: unknown) {
   return reply.code(status).send({ error: { code: error.code, message: error.message } });
 }
 
-async function invokeAuth(
-  auth: MaevelleAuth,
-  request: FastifyRequest,
-  path: string,
-  body: unknown,
-): Promise<Response> {
-  const host = request.headers.host ?? 'localhost';
-  const headers = webHeaders(request.headers);
-  headers.set('content-type', 'application/json');
-  return auth.handler(
-    new Request(`${request.protocol}://${host}${path}`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-    }),
-  );
-}
-
-async function authFailure(reply: FastifyReply, response: Response) {
-  const payload = (await response.json().catch(() => undefined)) as
-    { code?: string; message?: string } | undefined;
-  return reply.code(response.status).send({
-    error: {
-      code: payload?.code ?? 'TWO_FACTOR_OPERATION_FAILED',
-      message: payload?.message ?? 'The authenticator operation could not be completed.',
-    },
-  });
-}
-
 function copyAuthHeaders(reply: FastifyReply, response: Response): void {
   for (const [name, value] of response.headers) reply.header(name, value);
   reply.header('cache-control', 'no-store, private');
   reply.header('pragma', 'no-cache');
-}
-
-async function verifyCurrentTotp(
-  auth: MaevelleAuth,
-  request: FastifyRequest,
-  reply: FastifyReply,
-  code: string,
-): Promise<boolean> {
-  const verification = await invokeAuth(auth, request, '/auth/two-factor/verify-totp', {
-    code,
-    trustDevice: false,
-  });
-  if (!verification.ok) {
-    await authFailure(reply, verification);
-    return false;
-  }
-  return true;
 }
 
 function requireFreshMfa(
@@ -281,7 +236,7 @@ export function registerTwoFactorSecurityRoutes(
       if ('error' in context) return authorizationError(reply, context.error);
       if (!requireFreshMfa(reply, context.session)) return;
       const body = request.body as { password: string; code: string };
-      if (!(await verifyCurrentTotp(auth, request, reply, body.code))) return;
+      if (!(await verifyCurrentTotp(auth, request, reply, body.code, context.actor.userId))) return;
       const response = await invokeAuth(auth, request, '/auth/two-factor/generate-backup-codes', {
         password: body.password,
       });
@@ -327,7 +282,7 @@ export function registerTwoFactorSecurityRoutes(
         });
       if (!requireFreshMfa(reply, context.session)) return;
       const body = request.body as { password: string; code: string };
-      if (!(await verifyCurrentTotp(auth, request, reply, body.code))) return;
+      if (!(await verifyCurrentTotp(auth, request, reply, body.code, context.actor.userId))) return;
       const response = await invokeAuth(auth, request, '/auth/two-factor/disable', {
         password: body.password,
       });
@@ -390,7 +345,7 @@ export function registerTwoFactorSecurityRoutes(
         reason: string;
         code: string;
       };
-      if (!(await verifyCurrentTotp(auth, request, reply, body.code))) return;
+      if (!(await verifyCurrentTotp(auth, request, reply, body.code, context.actor.userId))) return;
       try {
         return {
           data: await updateOrganizationTwoFactorPolicy(database.db, {
@@ -428,7 +383,7 @@ export function registerTwoFactorSecurityRoutes(
       if ('error' in context) return authorizationError(reply, context.error);
       if (!requireFreshMfa(reply, context.session)) return;
       const body = request.body as { code: string; reason: string };
-      if (!(await verifyCurrentTotp(auth, request, reply, body.code))) return;
+      if (!(await verifyCurrentTotp(auth, request, reply, body.code, context.actor.userId))) return;
       try {
         const target = await resetMemberTwoFactor(database.db, {
           actor: context.actor,

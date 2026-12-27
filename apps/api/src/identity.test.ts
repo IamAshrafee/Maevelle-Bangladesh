@@ -3,7 +3,11 @@ import { base32 } from '@better-auth/utils/base32';
 
 import type { RuntimeConfig } from '@maevelle/config';
 import { createDatabase } from '@maevelle/database';
-import { listIamAuditEvents, updateOrganizationTwoFactorPolicy } from '@maevelle/database/iam';
+import {
+  deliverPendingInvitationEmails,
+  listIamAuditEvents,
+  updateOrganizationTwoFactorPolicy,
+} from '@maevelle/database/iam';
 import {
   createOrganization,
   createOwnerMembership,
@@ -100,9 +104,124 @@ async function signIn(app: ReturnType<typeof buildApi>, email: string, password:
   });
 }
 
+async function enrollAuthenticator(
+  app: ReturnType<typeof buildApi>,
+  cookie: string,
+  password: string,
+) {
+  const enrollment = await app.inject({
+    method: 'POST',
+    url: '/admin/security/two-factor/enrollment',
+    headers: { cookie },
+    payload: { password },
+  });
+  expect(enrollment.statusCode, enrollment.body).toBe(200);
+  const uri = new URL(enrollment.json<{ data: { totpUri: string } }>().data.totpUri);
+  const secret = new TextDecoder().decode(base32.decode(uri.searchParams.get('secret')!));
+  const currentCode = async () => (await createAuth(config, database).api.generateTOTP({ body: { secret } })).code;
+  const verified = await app.inject({
+    method: 'POST',
+    url: '/admin/security/two-factor/enrollment/verify',
+    headers: { cookie },
+    payload: { code: await currentCode() },
+  });
+  expect(verified.statusCode).toBe(200);
+  return { cookie: cookieHeader(verified.headers['set-cookie']), currentCode };
+}
+
 afterAll(async () => database.close());
 
 describe('central organization context authorization', () => {
+  it('onboards a scoped staff account from its delivered invitation and transfers ownership with a current authenticator code', async () => {
+    const app = buildApi({ database, config: { ...config, emailEnabled: true }, logger: false });
+    const organizationId = await createOrganizationFixture('team-journey');
+    const owner = await createUser('team-owner');
+    await createOwnerMembership(database.db, organizationId, owner.id, 'Founding Owner');
+    const email = `founder-${crypto.randomUUID()}@example.test`;
+    const password = 'Maevelle-fixture-only-password';
+
+    try {
+      const ownerLogin = await signIn(app, owner.email, owner.password);
+      const ownerCookie = cookieHeader(ownerLogin.headers['set-cookie']);
+      const locations = await app.inject({ url: '/admin/team/locations', headers: { cookie: ownerCookie } });
+      expect(locations.statusCode, locations.body).toBe(200);
+      const invited = await app.inject({
+        method: 'POST',
+        url: '/admin/team/invitations',
+        headers: { cookie: ownerCookie, 'idempotency-key': crypto.randomUUID() },
+        payload: { email, displayName: 'Founder', capabilityCodes: ['catalog.view'], scopes: [] },
+      });
+      expect(invited.statusCode, invited.body).toBe(201);
+      expect(invited.json().data).toMatchObject({ emailDeliveryEnabled: true });
+      expect(invited.json().data).not.toHaveProperty('token');
+
+      let invitationLink: URL | undefined;
+      const sent = await deliverPendingInvitationEmails(
+        database.db,
+        {
+          name: 'fixture-mailbox',
+          async send(message) {
+            expect(message.recipient).toBe(email);
+            const url = message.body.match(/https:\/\/admin\.example\.test\/admin\/accept-invitation#token=[\w-]+/);
+            invitationLink = url ? new URL(url[0]) : undefined;
+            expect(message.html).toContain('/admin/accept-invitation#token=');
+            return { status: 'SENT' };
+          },
+        },
+        { id: 'runtime-auth-key', value: Buffer.from(config.authEncryptionKey, 'base64') },
+        'https://admin.example.test',
+        20,
+        organizationId,
+      );
+      expect(sent).toBe(1);
+      expect(invitationLink?.pathname).toBe('/admin/accept-invitation');
+      expect(invitationLink?.search).toBe('');
+      const token = new URLSearchParams(invitationLink!.hash.slice(1)).get('token')!;
+      const inspect = await app.inject({ method: 'POST', url: '/invitations/inspect', payload: { token } });
+      expect(inspect.json().data).toMatchObject({ state: 'NEW_ACCOUNT', email });
+      expect(inspect.headers['cache-control']).toContain('no-store');
+      const accepted = await app.inject({ method: 'POST', url: '/invitations/accept', payload: { token, password } });
+      expect(accepted.statusCode, accepted.body).toBe(200);
+      expect((await app.inject({ method: 'POST', url: '/invitations/inspect', payload: { token } })).json().data)
+        .toEqual({ state: 'ACCEPTED' });
+      const successorLogin = await signIn(app, email, password);
+      const successorCookie = cookieHeader(successorLogin.headers['set-cookie']);
+      const successorContext = await app.inject({ url: '/admin/context', headers: { cookie: successorCookie } });
+      expect(successorContext.json()).toMatchObject({ organizationId, membershipType: 'STANDARD', capabilities: ['catalog.view'] });
+      expect((await app.inject({ url: '/admin/team', headers: { cookie: successorCookie } })).statusCode).toBe(403);
+
+      const listed = await app.inject({ url: '/admin/team?status=ACTIVE&membershipType=STANDARD&search=Founder', headers: { cookie: ownerCookie } });
+      const [successor] = listed.json().data.items;
+      expect(successor.id).toBe(accepted.json().data.membershipId);
+      const ownerContext = await app.inject({ url: '/admin/context', headers: { cookie: ownerCookie } });
+      const ownerRecord = await app.inject({ url: `/admin/team/${ownerContext.json().membershipId}`, headers: { cookie: ownerCookie } });
+
+      const transfer = (cookie: string, code: string) => app.inject({
+        method: 'POST',
+        url: '/admin/team/owner-transfer',
+        headers: { cookie },
+        payload: {
+          code,
+          targetMembershipId: successor.id,
+          expectedOwnerVersion: Number(ownerRecord.json().data.version),
+          expectedTargetVersion: Number(successor.version),
+          reason: 'Planned succession',
+        },
+      });
+      expect((await transfer(ownerCookie, '000000')).json().error.code).toBe('OWNER_TWO_FACTOR_REQUIRED');
+      const securedOwner = await enrollAuthenticator(app, ownerCookie, owner.password);
+      const securedSuccessor = await enrollAuthenticator(app, successorCookie, password);
+      const ownerCode = await securedOwner.currentCode();
+      expect((await transfer(securedSuccessor.cookie, ownerCode)).statusCode).toBe(403);
+      expect((await transfer(securedOwner.cookie, ownerCode === '000000' ? '111111' : '000000')).statusCode).toBe(401);
+      const transferred = await transfer(securedOwner.cookie, await securedOwner.currentCode());
+      expect(transferred.statusCode, transferred.body).toBe(200);
+      expect((await app.inject({ url: '/admin/context', headers: { cookie: securedOwner.cookie } })).json().membershipType).toBe('STANDARD');
+      expect((await app.inject({ url: '/admin/context', headers: { cookie: securedSuccessor.cookie } })).json().membershipType).toBe('OWNER');
+    } finally {
+      await app.close();
+    }
+  });
   it('fails closed across organizations, memberships, and capabilities', async () => {
     const app = buildApi({ database, config, logger: false });
     const organizationA = await createOrganizationFixture('a');

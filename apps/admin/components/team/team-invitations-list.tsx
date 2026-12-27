@@ -1,7 +1,12 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Eye, Mail, RefreshCw, Search, ShieldAlert, Trash2 } from 'lucide-react';
+import {
+  teamInvitationStatuses,
+  type TeamInvitationListDto,
+  type TeamInvitationStatus,
+} from '@maevelle/contracts';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -24,14 +29,24 @@ import { formatIamErrorMessage, getRoleSummary, type MembershipInvitationDto } f
 
 export function TeamInvitationsList({
   invitations,
+  loading,
+  search,
+  status,
+  onSearchChange,
+  onStatusChange,
+  onPageChange,
   onRefresh,
 }: {
-  readonly invitations: readonly MembershipInvitationDto[];
+  readonly invitations: TeamInvitationListDto | undefined;
+  readonly loading: boolean;
+  readonly search: string;
+  readonly status: TeamInvitationStatus | 'ALL';
+  readonly onSearchChange: (search: string) => void;
+  readonly onStatusChange: (status: TeamInvitationStatus | 'ALL') => void;
+  readonly onPageChange: (page: number) => void;
   readonly onRefresh: () => Promise<void>;
 }) {
   const { request, canInvite, presets } = useTeam();
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -46,16 +61,7 @@ export function TeamInvitationsList({
   // Detail View Dialog State
   const [detailTarget, setDetailTarget] = useState<MembershipInvitationDto | null>(null);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return invitations.filter((item) => {
-      const matchesSearch =
-        !q || item.email.toLowerCase().includes(q) || item.display_name.toLowerCase().includes(q);
-      const matchesStatus =
-        statusFilter === 'ALL' || item.status.toUpperCase() === statusFilter.toUpperCase();
-      return matchesSearch && matchesStatus;
-    });
-  }, [invitations, search, statusFilter]);
+  const pagination = invitations?.pagination;
 
   async function handleResend() {
     if (!resendTarget) return;
@@ -119,28 +125,31 @@ export function TeamInvitationsList({
           />
           <Input
             placeholder="Search email or name…"
+            aria-label="Search invitations"
+            maxLength={160}
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => onSearchChange(e.target.value)}
             className="pl-9"
           />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted-foreground">Status:</span>
-          {['ALL', 'PENDING', 'ACCEPTED', 'EXPIRED', 'REVOKED'].map((st) => (
+          {(['ALL', ...teamInvitationStatuses] as const).map((st) => (
             <Button
               key={st}
               type="button"
-              variant={statusFilter === st ? 'default' : 'outline'}
+              variant={status === st ? 'default' : 'outline'}
+              aria-pressed={status === st}
               size="sm"
               className="h-8 text-xs px-2.5"
-              onClick={() => setStatusFilter(st)}
+              onClick={() => onStatusChange(st)}
             >
               {st === 'ALL' ? 'All Invitations' : st.charAt(0) + st.slice(1).toLowerCase()}
-              <span className="ml-1.5 opacity-70 text-[10px]">
+              <span className="ml-1.5 min-w-[2ch] font-mono tabular-nums opacity-70 text-[10px]">
                 {st === 'ALL'
-                  ? invitations.length
-                  : invitations.filter((i) => i.status.toUpperCase() === st).length}
+                  ? Object.values(invitations?.counts ?? {}).reduce((sum, count) => sum + count, 0)
+                  : (invitations?.counts[st] ?? 0)}
               </span>
             </Button>
           ))}
@@ -148,13 +157,26 @@ export function TeamInvitationsList({
       </div>
 
       {/* Invitations Table */}
-      <div className="panel data-table-shell overflow-hidden rounded-lg border border-border">
-        {filtered.length === 0 ? (
+      <div
+        className="panel data-table-shell overflow-hidden rounded-lg border border-border"
+        aria-busy={loading}
+      >
+        {loading && !invitations ? (
+          <p role="status" className="p-8 text-center text-sm text-muted-foreground">
+            Loading invitations…
+          </p>
+        ) : !invitations ? (
+          <div className="p-8 text-center">
+            <Button variant="outline" onClick={() => void onRefresh()}>
+              Retry loading invitations
+            </Button>
+          </div>
+        ) : invitations.items.length === 0 ? (
           <div className="p-8 text-center space-y-2">
             <Mail className="size-8 text-muted-foreground mx-auto opacity-50" />
             <p className="text-sm font-medium text-foreground">No matching invitations found</p>
             <p className="text-xs text-muted-foreground">
-              {search || statusFilter !== 'ALL'
+              {search || status !== 'ALL'
                 ? 'Try clearing the search query or status filter.'
                 : 'Send an invitation to grant administrator or staff access to a colleague.'}
             </p>
@@ -173,7 +195,7 @@ export function TeamInvitationsList({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
-                {filtered.map((inv) => {
+                {invitations.items.map((inv) => {
                   const isExpired =
                     inv.status === 'EXPIRED' ||
                     (inv.status === 'PENDING' && new Date(inv.expires_at).getTime() <= Date.now());
@@ -201,9 +223,13 @@ export function TeamInvitationsList({
                       </td>
                       <td className="py-3 px-4 text-xs">
                         {inv.delivery_state === 'NEEDS_ATTENTION' ? (
-                          <span className="text-destructive">Delivery needs attention. Review and resend.</span>
+                          <span className="text-destructive">
+                            Delivery needs attention. Review and resend.
+                          </span>
                         ) : inv.delivery_state === 'RETRY_SCHEDULED' ? (
-                          <span className="text-warning">Delivery failed. A retry is scheduled.</span>
+                          <span className="text-warning">
+                            Delivery failed. A retry is scheduled.
+                          </span>
                         ) : inv.last_sent_at ? (
                           <span className="text-foreground">
                             Accepted by provider {new Date(inv.last_sent_at).toLocaleDateString()}
@@ -276,6 +302,32 @@ export function TeamInvitationsList({
             </table>
           </div>
         )}
+        {pagination && pagination.totalPages > 1 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border p-3">
+            <span className="font-mono text-xs tabular-nums text-muted-foreground">
+              Page {pagination.page} of {pagination.totalPages} · {pagination.totalItems}{' '}
+              invitations
+            </span>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={loading || pagination.page <= 1}
+                onClick={() => onPageChange(pagination.page - 1)}
+              >
+                Previous
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={loading || pagination.page >= pagination.totalPages}
+                onClick={() => onPageChange(pagination.page + 1)}
+              >
+                Next
+              </Button>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {/* Resend Dialog */}
@@ -312,7 +364,8 @@ export function TeamInvitationsList({
               </p>
               {resendTarget.delivery_state === 'NEEDS_ATTENTION' ? (
                 <p className="text-xs text-warning">
-                  Check the provider activity and recipient inbox first. The earlier send may have succeeded.
+                  Check the provider activity and recipient inbox first. The earlier send may have
+                  succeeded.
                 </p>
               ) : null}
             </div>

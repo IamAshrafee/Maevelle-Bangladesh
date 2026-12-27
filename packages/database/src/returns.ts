@@ -57,10 +57,11 @@ export async function listReturnCasePage(
     or (${queue} = 'RESOLVED' and return_case.case_status = 'RESOLVED'))`;
 
   const [items, total] = await Promise.all([
-    sql`select return_case.id,return_case.return_number,return_case.case_type,return_case.case_status,return_case.authorization_status,return_case.transport_status,return_case.receipt_status,return_case.inspection_status,return_case.commercial_resolution_status,return_case.version::text,return_case.created_at::text,return_case.order_id,orders.order_number,customer.display_name as customer_name,customer.phone as customer_phone,return_case.reason_code
+    sql`select return_case.id,return_case.return_number,return_case.case_type,return_case.case_status,return_case.authorization_status,return_case.transport_status,return_case.receipt_status,return_case.inspection_status,return_case.commercial_resolution_status,return_case.version::text,return_case.created_at::text,return_case.order_id,orders.order_number,customer.display_name as customer_name,customer_phone.raw_value as customer_phone,return_case.reason_code
       from returns.return_cases return_case
       join orders.orders orders on orders.id=return_case.order_id and orders.organization_id=return_case.organization_id
       left join customers.customers customer on customer.id=return_case.customer_id and customer.organization_id=return_case.organization_id
+      left join lateral (select raw_value from customers.customer_phones p where p.organization_id=customer.organization_id and p.customer_id=customer.id order by p.is_primary desc, p.created_at, p.id limit 1) customer_phone on true
       where return_case.organization_id=${organizationId}
         and (${caseType}::text is null or return_case.case_type=${caseType})
         and (${status}::text is null or return_case.case_status=${status})
@@ -68,13 +69,14 @@ export async function listReturnCasePage(
         and (${search}::text is null or return_case.return_number ilike '%'||${search}||'%'
           or orders.order_number ilike '%'||${search}||'%'
           or coalesce(customer.display_name,'') ilike '%'||${search}||'%'
-          or coalesce(customer.phone,'') ilike '%'||${search}||'%')
+          or coalesce(customer_phone.raw_value,'') ilike '%'||${search}||'%')
       order by return_case.created_at desc,return_case.id desc
       limit ${pageSize} offset ${offset}`.execute(db),
     sql<{ total: string }>`select count(*)::text as total
       from returns.return_cases return_case
       join orders.orders orders on orders.id=return_case.order_id and orders.organization_id=return_case.organization_id
       left join customers.customers customer on customer.id=return_case.customer_id and customer.organization_id=return_case.organization_id
+      left join lateral (select raw_value from customers.customer_phones p where p.organization_id=customer.organization_id and p.customer_id=customer.id order by p.is_primary desc, p.created_at, p.id limit 1) customer_phone on true
       where return_case.organization_id=${organizationId}
         and (${caseType}::text is null or return_case.case_type=${caseType})
         and (${status}::text is null or return_case.case_status=${status})
@@ -82,7 +84,7 @@ export async function listReturnCasePage(
         and (${search}::text is null or return_case.return_number ilike '%'||${search}||'%'
           or orders.order_number ilike '%'||${search}||'%'
           or coalesce(customer.display_name,'') ilike '%'||${search}||'%'
-          or coalesce(customer.phone,'') ilike '%'||${search}||'%')`.execute(db),
+          or coalesce(customer_phone.raw_value,'') ilike '%'||${search}||'%')`.execute(db),
   ]);
   const totalItems = Number(total.rows[0]?.total ?? 0);
   return {
@@ -165,10 +167,12 @@ export async function getReturnCase(
       return_case.created_at::text,return_case.authorized_at::text,return_case.resolved_at::text,
       return_case.cancelled_at::text,return_case.rejection_reason,return_case.cancellation_reason,
       return_case.delivery_id,return_case.order_id,orders.order_number,customer.display_name as customer_name,
-      customer.phone as customer_phone,customer.email as customer_email,return_case.reason_code,return_case.reason_text
+      customer_phone.raw_value as customer_phone,customer_email.raw_value as customer_email,return_case.reason_code,return_case.reason_text
     from returns.return_cases return_case
     join orders.orders orders on orders.id=return_case.order_id and orders.organization_id=return_case.organization_id
     left join customers.customers customer on customer.id=return_case.customer_id and customer.organization_id=return_case.organization_id
+    left join lateral (select raw_value from customers.customer_phones p where p.organization_id=customer.organization_id and p.customer_id=customer.id order by p.is_primary desc, p.created_at, p.id limit 1) customer_phone on true
+    left join lateral (select raw_value from customers.customer_emails e where e.organization_id=customer.organization_id and e.customer_id=customer.id order by e.is_primary desc, e.created_at, e.id limit 1) customer_email on true
     where return_case.organization_id=${input.organizationId} and return_case.id=${input.returnCaseId}`.execute(
     db,
   );

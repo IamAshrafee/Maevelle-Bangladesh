@@ -1,4 +1,5 @@
 import { sql } from 'kysely';
+import type { TeamMemberListDto } from '@maevelle/contracts';
 
 import {
   appendIamAudit,
@@ -19,6 +20,7 @@ export interface TeamListQuery {
   readonly pageSize?: number;
   readonly search?: string;
   readonly status?: 'ACTIVE' | 'DISABLED' | 'REMOVED';
+  readonly membershipType?: 'STANDARD';
 }
 
 export async function listTeamMembers(
@@ -28,16 +30,24 @@ export async function listTeamMembers(
 ) {
   const page = Math.max(1, query.page ?? 1);
   const pageSize = Math.min(100, Math.max(1, query.pageSize ?? 25));
-  const search = query.search?.trim() ? `%${query.search.trim().replaceAll('%', '\\%').replaceAll('_', '\\_')}%` : null;
-  const count = await sql<{ count: string }>`
-    select count(*)::text as count
+  const normalizedSearch = query.search?.trim().replace(/[\\%_]/g, '\\$&');
+  const search = normalizedSearch ? `%${normalizedSearch}%` : null;
+  const match = sql`
+    (${query.membershipType ?? null}::text is null or membership.membership_type = ${query.membershipType ?? null})
+    and (${query.status ?? null}::text is null or membership.status = ${query.status ?? null})
+    and (${search}::text is null or user_record.name ilike ${search} or user_record.email ilike ${search})
+  `;
+  const count = await sql<{ count: number } & TeamMemberListDto['summary']>`
+    select count(*) filter (where ${match})::int as count,
+      count(*) filter (where membership.status = 'ACTIVE')::int as active,
+      count(*) filter (where membership.status = 'DISABLED')::int as suspended,
+      count(*) filter (where membership.status = 'ACTIVE' and user_record.two_factor_enabled)::int as "activeWithAuthenticator",
+      count(*) filter (where membership.status = 'ACTIVE' and membership.membership_type = 'OWNER')::int as owners
     from iam.organization_memberships membership
     join iam.users user_record on user_record.id = membership.user_id
     where membership.organization_id = ${organizationId}::uuid
-      and (${query.status ?? null}::text is null or membership.status = ${query.status ?? null})
-      and (${search}::text is null or user_record.name ilike ${search} escape '\\' or user_record.email ilike ${search} escape '\\')
   `.execute(db);
-  const totalItems = Number(count.rows[0]?.count ?? 0);
+  const { count: totalItems, ...summary } = count.rows[0]!;
   const result = await sql<{
     id: string;
     user_id: string;
@@ -84,13 +94,13 @@ export async function listTeamMembers(
     left join iam.organization_two_factor_policies policy
       on policy.organization_id = membership.organization_id
     where membership.organization_id = ${organizationId}::uuid
-      and (${query.status ?? null}::text is null or membership.status = ${query.status ?? null})
-      and (${search}::text is null or user_record.name ilike ${search} escape '\\' or user_record.email ilike ${search} escape '\\')
+      and ${match}
     order by (membership.membership_type = 'OWNER') desc, user_record.name, membership.id
     limit ${pageSize} offset ${(page - 1) * pageSize}
   `.execute(db);
   return {
     items: result.rows,
+    summary,
     pagination: {
       page,
       pageSize,
@@ -379,7 +389,7 @@ export async function listTeamLocations(db: IamDatabase, organizationId: string)
       code: string;
       type: string;
     }>`
-      select id::text, name, code, type
+      select id::text, name, code, location_type as type
       from warehouse.locations
       where organization_id = ${organizationId}::uuid and status = 'ACTIVE'
       order by name
@@ -681,6 +691,11 @@ export async function transferOwnership(
       throw new IamError('CONFLICT', 'The successor must be an active standard member.');
     if (Number(owner.version) !== input.expectedOwnerVersion || Number(target.version) !== input.expectedTargetVersion)
       throw new IamError('VERSION_CONFLICT', 'Ownership records changed; reload before confirming.');
+    const successor = await sql<{ two_factor_enabled: boolean }>`
+      select two_factor_enabled from iam.users where id = ${target.user_id}::uuid for update
+    `.execute(tx);
+    if (!successor.rows[0]?.two_factor_enabled)
+      throw new IamError('CONFLICT', 'The successor must set up an authenticator before becoming Owner.');
 
     await sql`
       update iam.organization_memberships

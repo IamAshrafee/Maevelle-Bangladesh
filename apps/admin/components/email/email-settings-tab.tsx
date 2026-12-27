@@ -1,5 +1,6 @@
 'use client';
 import { ErrorState } from '@/components/ui/page-shell';
+import { EmailSenderIdentities } from './email-sender-identities';
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -53,6 +54,20 @@ interface EmailSettingsState {
   allowedTestRecipients: string[];
 }
 
+function normalizeEmailSettings(response: ModuleSettingsResponseDto<EmailSettingsDto>): ModuleSettingsResponseDto<EmailSettingsDto> {
+  const effective = response.effective as unknown as Record<string, unknown>;
+  return { ...response, settings: {
+    enabled: Boolean(effective['email.enabled']),
+    provider: effective['email.provider'] === 'resend' ? 'resend' : 'local',
+    fromName: String(effective['email.fromName'] ?? 'Maevelle'),
+    fromAddress: String(effective['email.fromAddress'] ?? 'orders@example.invalid'),
+    replyTo: String(effective['email.replyTo'] ?? ''),
+    testRecipientOverride: (effective['email.testRecipientOverride'] as string | null) ?? null,
+    allowedTestRecipients: (effective['email.allowedTestRecipients'] as string[]) ?? [],
+    senderIdentities: (effective['email.senderIdentities'] as EmailSettingsDto['senderIdentities']) ?? {},
+  } };
+}
+
 export interface EmailSettingsTabProps {
   readonly onSettingsSaved?: () => void;
   readonly hideTitle?: boolean;
@@ -94,6 +109,7 @@ export function EmailSettingsTab({
   const [testModalOpen, setTestModalOpen] = useState(false);
   const [testRecipient, setTestRecipient] = useState('');
   const [testNotificationType, setTestNotificationType] = useState('ORDER_PLACED');
+  const [testSenderIdentity, setTestSenderIdentity] = useState('orders');
   const [testSending, setTestSending] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
 
@@ -109,7 +125,9 @@ export function EmailSettingsTab({
       ]);
 
       if (res) {
-        setInitialData(res);
+        const normalized = normalizeEmailSettings(res);
+        Object.assign(res, { settings: normalized.settings });
+        setInitialData(normalized);
         setForm({
           enabled: Boolean(res.settings.enabled),
           provider: (res.settings.provider as 'local' | 'resend') ?? 'local',
@@ -203,7 +221,9 @@ export function EmailSettingsTab({
       );
 
       if (updated) {
-        setInitialData(updated);
+        const normalized = normalizeEmailSettings(updated);
+        Object.assign(updated, { settings: normalized.settings });
+        setInitialData(normalized);
         setForm({
           enabled: Boolean(updated.settings.enabled),
           provider: updated.settings.provider,
@@ -251,7 +271,9 @@ export function EmailSettingsTab({
         },
       );
       if (resetRes) {
-        setInitialData(resetRes);
+        const normalized = normalizeEmailSettings(resetRes);
+        Object.assign(resetRes, { settings: normalized.settings });
+        setInitialData(normalized);
         setForm({
           enabled: Boolean(resetRes.settings.enabled),
           provider: resetRes.settings.provider,
@@ -317,6 +339,7 @@ export function EmailSettingsTab({
           method: 'POST',
           body: JSON.stringify({
             notificationType: testNotificationType,
+            senderIdentity: testSenderIdentity,
             testRecipient: trimmed,
             reason: 'Administrative test email send from Email Settings console',
           }),
@@ -345,6 +368,11 @@ export function EmailSettingsTab({
     );
   }
 
+  const selectedTestSender = initialData?.settings.senderIdentities?.[testSenderIdentity] ?? {
+    fromName: initialData?.settings.fromName ?? '',
+    fromAddress: initialData?.settings.fromAddress ?? '',
+    replyTo: initialData?.settings.replyTo ?? '',
+  };
   const readiness = initialData?.readiness;
   const isResend = form.provider === 'resend';
   const resendApiKeyConfigured = Boolean(
@@ -580,8 +608,8 @@ export function EmailSettingsTab({
 
       {/* 3. Sender Identity */}
       <SettingsSection
-        title="Sender Identity"
-        description="These sender details apply to new automatic, account, team invitation, and Admin emails. Emails already being delivered keep their original sender."
+        title="Default sender"
+        description="Used when an identity below has not been configured. Emails already being delivered keep their original sender."
       >
         <SettingsCard title="Mailbox Addresses" icon={Mail}>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
@@ -638,6 +666,8 @@ export function EmailSettingsTab({
           </div>
         </SettingsCard>
       </SettingsSection>
+
+      {initialData && <EmailSenderIdentities settings={initialData.settings} onSaved={() => { void loadSettings(); onSettingsSaved?.(); }} disabled={isDirty} />}
 
       {/* 4. Development & Testing Safety */}
       <SettingsSection
@@ -864,12 +894,25 @@ export function EmailSettingsTab({
               Send Test Transactional Email
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground pt-1">
-              Queues an authentic email through Maevelle&apos;s real background worker pipeline to
-              verify template rendering and provider delivery.
+              Queues a sample through the email worker. Check Email Activity for delivery status, then reply from the test inbox to verify your mailbox.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-2 text-xs">
+            <div className="space-y-1.5">
+              <label htmlFor="test-sender-identity" className="font-medium text-foreground">Sender identity</label>
+              <NativeSelect id="test-sender-identity" value={testSenderIdentity} onChange={(event) => setTestSenderIdentity(event.target.value)} className="w-full">
+                <NativeSelectOption value="accounts">Accounts</NativeSelectOption>
+                <NativeSelectOption value="orders">Orders</NativeSelectOption>
+                <NativeSelectOption value="team">Team</NativeSelectOption>
+                <NativeSelectOption value="support">Support</NativeSelectOption>
+              </NativeSelect>
+              <div className="rounded-md border border-border bg-muted p-3 text-foreground space-y-1 break-words">
+                <p><span className="text-muted-foreground">From:</span> {selectedTestSender.fromName} &lt;{selectedTestSender.fromAddress}&gt;</p>
+                <p><span className="text-muted-foreground">Reply-To:</span> {selectedTestSender.replyTo}</p>
+              </div>
+              <p className="text-muted-foreground">Uses saved settings and sends an order sample to check the headers. This does not test account or invitation workflows.</p>
+            </div>
             <div className="space-y-1.5">
               <label htmlFor="test-template-select" className="font-medium text-foreground">
                 Notification Template

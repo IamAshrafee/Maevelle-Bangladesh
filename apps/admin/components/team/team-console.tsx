@@ -1,7 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
 import { Activity, Layers, Mail, Shield, Users } from 'lucide-react';
+import type {
+  TeamInvitationListDto,
+  TeamInvitationStatus,
+  TeamMemberListDto,
+} from '@maevelle/contracts';
 
 import { Badge } from '@/components/ui/badge';
 
@@ -18,14 +23,21 @@ import { TeamInviteDialog } from './team-invite-dialog';
 import { TeamMembersList } from './team-members-list';
 import { TeamOwnerTransferDialog } from './team-owner-transfer-dialog';
 import { TeamRolesPresets } from './team-roles-presets';
-import type { MembershipInvitationDto, TeamMemberListItemDto } from './team-types';
+import type { TeamMemberListItemDto } from './team-types';
 
 function TeamConsoleContent() {
   const { activeActor, isReadOnly, request, reloadMetadata } = useTeam();
 
   const [activeTab, setActiveTab] = useState<string>('members');
   const [members, setMembers] = useState<readonly TeamMemberListItemDto[]>([]);
-  const [invitations, setInvitations] = useState<readonly MembershipInvitationDto[]>([]);
+  const [memberSummary, setMemberSummary] = useState<TeamMemberListDto['summary']>();
+  const [invitations, setInvitations] = useState<TeamInvitationListDto>();
+  const [invitationSearch, setInvitationSearch] = useState('');
+  const [invitationStatus, setInvitationStatus] = useState<TeamInvitationStatus | 'ALL'>('ALL');
+  const [invitationPage, setInvitationPage] = useState(1);
+  const [loadingInvitations, setLoadingInvitations] = useState(true);
+  const invitationQuery = useDeferredValue(invitationSearch.trim());
+  const latestInvitationLoad = useRef(0);
   const [loadingMembers, setLoadingMembers] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
   const [tone, setTone] = useState<'success' | 'warning' | 'danger'>('success');
@@ -51,14 +63,10 @@ function TeamConsoleContent() {
       if (memberSearch.trim()) params.set('search', memberSearch.trim());
       if (memberStatus !== 'ALL') params.set('status', memberStatus);
 
-      const res = await request<{
-        data: {
-          items: readonly TeamMemberListItemDto[];
-          pagination: { page: number; pageSize: number; totalItems: number; totalPages: number };
-        };
-      }>(`/admin/team?${params.toString()}`);
+      const res = await request<{ data: TeamMemberListDto }>(`/admin/team?${params.toString()}`);
 
       setMembers(res.data.items);
+      setMemberSummary(res.data.summary);
       setPagination(res.data.pagination);
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Unable to load team members.');
@@ -69,15 +77,25 @@ function TeamConsoleContent() {
   }, [memberSearch, memberStatus, page, request]);
 
   const loadInvitations = useCallback(async () => {
+    const load = ++latestInvitationLoad.current;
+    setLoadingInvitations(true);
+    const params = new URLSearchParams({ page: String(invitationPage) });
+    if (invitationQuery) params.set('search', invitationQuery);
+    if (invitationStatus !== 'ALL') params.set('status', invitationStatus);
     try {
-      const res = await request<{ data: readonly MembershipInvitationDto[] }>(
-        '/admin/team/invitations',
+      const res = await request<{ data: TeamInvitationListDto }>(
+        `/admin/team/invitations?${params}`,
       );
-      setInvitations(res.data);
-    } catch {
-      // Handled silently
+      if (load === latestInvitationLoad.current) setInvitations(res.data);
+    } catch (err) {
+      if (load === latestInvitationLoad.current) {
+        setMessage(err instanceof Error ? err.message : 'Unable to load invitations.');
+        setTone('danger');
+      }
+    } finally {
+      if (load === latestInvitationLoad.current) setLoadingInvitations(false);
     }
-  }, [request]);
+  }, [invitationPage, invitationQuery, invitationStatus, request]);
 
   const reloadAll = useCallback(async () => {
     await Promise.all([loadMembers(), loadInvitations(), reloadMetadata()]);
@@ -92,13 +110,13 @@ function TeamConsoleContent() {
   }, [loadInvitations]);
 
   // Overall Stats
-  const activeMembersCount = members.filter((m) => m.status === 'ACTIVE').length;
-  const suspendedMembersCount = members.filter((m) => m.status === 'DISABLED').length;
-  const mfaEnabledCount = members.filter((m) => m.two_factor_enabled).length;
-  const pendingInvitationsCount = invitations.filter((i) => i.status === 'PENDING').length;
-  const ownersCount = members.filter((m) => m.membership_type === 'OWNER').length;
+  const activeMembersCount = memberSummary?.active ?? 0;
+  const suspendedMembersCount = memberSummary?.suspended ?? 0;
+  const mfaEnabledCount = memberSummary?.activeWithAuthenticator ?? 0;
+  const pendingInvitationsCount = invitations?.counts.PENDING ?? 0;
+  const ownersCount = memberSummary?.owners ?? 0;
   const mfaPercentage =
-    members.length > 0 ? Math.round((mfaEnabledCount / members.length) * 100) : 0;
+    activeMembersCount > 0 ? Math.round((mfaEnabledCount / activeMembersCount) * 100) : 0;
 
   return (
     <AdminPage variant="wide">
@@ -108,22 +126,19 @@ function TeamConsoleContent() {
         title="Team & Access Governance"
         description="Manage organization membership, role presets, single-use invitations, two-factor posture, and access audit history."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <TeamInviteDialog
               onInvited={async (msg) => {
                 setMessage(msg);
                 setTone('success');
+                setActiveTab('invitations');
+                setInvitationSearch('');
+                setInvitationStatus('ALL');
+                setInvitationPage(1);
                 await reloadAll();
               }}
             />
-            <TeamOwnerTransferDialog
-              members={members}
-              onTransferred={async (msg) => {
-                setMessage(msg);
-                setTone('success');
-                await reloadAll();
-              }}
-            />
+            <TeamOwnerTransferDialog />
             <RefreshButton onRefresh={() => void reloadAll()} tooltip="Refresh team members" />
           </div>
         }
@@ -148,23 +163,24 @@ function TeamConsoleContent() {
       <Stats>
         <StatsCard>
           <StatsTitle>Active Members</StatsTitle>
-          <StatsValue>
-            {pagination.totalItems > 0 ? pagination.totalItems : members.length}
-          </StatsValue>
-          <StatsDescription>
-            {activeMembersCount} active · {suspendedMembersCount} suspended
-          </StatsDescription>
+          <StatsValue>{activeMembersCount}</StatsValue>
+          <StatsDescription>{suspendedMembersCount} suspended</StatsDescription>
         </StatsCard>
         <StatsCard>
-          <StatsTitle>Pending Invitations</StatsTitle>
+          <StatsTitle>
+            {invitationQuery ? 'Matching Pending Invitations' : 'Pending Invitations'}
+          </StatsTitle>
           <StatsValue>{pendingInvitationsCount}</StatsValue>
-          <StatsDescription>{invitations.length} total invitations issued</StatsDescription>
+          <StatsDescription>
+            {Object.values(invitations?.counts ?? {}).reduce((sum, count) => sum + count, 0)}
+            {invitationQuery ? ' matching invitations' : ' total invitations issued'}
+          </StatsDescription>
         </StatsCard>
         <StatsCard>
           <StatsTitle>2FA Adoption</StatsTitle>
           <StatsValue>{mfaPercentage}%</StatsValue>
           <StatsDescription>
-            {mfaEnabledCount} of {members.length} members protected
+            {mfaEnabledCount} of {activeMembersCount} active members protected
           </StatsDescription>
         </StatsCard>
         <StatsCard>
@@ -178,7 +194,7 @@ function TeamConsoleContent() {
 
       {/* Main Tabs Workspace */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-        <TabsList className="inline-flex h-10 items-center justify-start rounded-lg border border-border bg-card p-1 text-muted-foreground w-full sm:w-auto">
+        <TabsList className="inline-flex h-auto min-h-10 flex-wrap items-center justify-start rounded-lg border border-border bg-card p-1 text-muted-foreground w-full sm:w-auto">
           <TabsTrigger value="members" className="gap-2 text-xs sm:text-sm px-4">
             <Users className="size-4" />
             <span>Members</span>
@@ -235,9 +251,19 @@ function TeamConsoleContent() {
         <TabsContent value="invitations" className="outline-none space-y-4">
           <TeamInvitationsList
             invitations={invitations}
-            onRefresh={async () => {
-              await loadInvitations();
+            loading={loadingInvitations}
+            search={invitationSearch}
+            status={invitationStatus}
+            onSearchChange={(search) => {
+              setInvitationPage(1);
+              setInvitationSearch(search);
             }}
+            onStatusChange={(status) => {
+              setInvitationPage(1);
+              setInvitationStatus(status);
+            }}
+            onPageChange={setInvitationPage}
+            onRefresh={loadInvitations}
           />
         </TabsContent>
 

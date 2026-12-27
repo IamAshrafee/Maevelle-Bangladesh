@@ -52,6 +52,7 @@ export class IamError extends Error {
 }
 
 export interface ActorAccess {
+  readonly membershipId: string;
   readonly membershipType: MembershipType;
   readonly capabilities: ReadonlySet<string>;
 }
@@ -81,7 +82,7 @@ export async function loadActorAccess(
   const capabilities = new Set(grants.rows.map((grant) => grant.capability_code));
   if (row.membership_type !== 'OWNER' && !capabilities.has(requiredCapability))
     throw new IamError('FORBIDDEN', 'The acting membership cannot perform this operation.');
-  return { membershipType: row.membership_type, capabilities };
+  return { membershipId: actor.membershipId, membershipType: row.membership_type, capabilities };
 }
 
 export async function validateCapabilityAssignment(
@@ -124,6 +125,20 @@ export async function validateCapabilityAssignment(
       )
     )
       throw new IamError('FORBIDDEN', 'Only the Owner may delegate critical capabilities.');
+    const { rows: actorScopes } = await sql<{ capability_code: string | null; scope_id: string }>`
+      select capability_code, scope_id::text from iam.membership_scopes
+      where membership_id = ${access.membershipId}::uuid and scope_type = 'LOCATION'
+    `.execute(db);
+    for (const code of uniqueCodes) {
+      const restrictions = actorScopes.filter((scope) => scope.capability_code === null || scope.capability_code === code);
+      if (!restrictions.length) continue;
+      const grantedScopes = scopes.filter((scope) => scope.capabilityCode === code);
+      if (!grantedScopes.length || grantedScopes.some(
+        (scope) => !restrictions.some((restriction) => restriction.scope_id === scope.scopeId),
+      )) {
+        throw new IamError('FORBIDDEN', 'A member cannot delegate access beyond their assigned locations.');
+      }
+    }
   }
 
   const definitionMap = new Map(definitions.map((definition) => [definition.capability_code, definition]));

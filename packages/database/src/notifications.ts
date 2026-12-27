@@ -30,7 +30,7 @@ import {
 } from './email-unsubscribe.js';
 import { reconcileUnmatchedEmailProviderEvents } from './notification-email-operations.js';
 import { readShopperEmailChangeDelivery } from './shopper-change-mail.js';
-import { resolveOrganizationEmailSender, type EmailSenderDefaults } from './email-sender.js';
+import { emailIdentityForNotification, resolveOrganizationEmailSender, type EmailSenderDefaults } from './email-sender.js';
 import { purgeExpiredStaffVerificationEmail, readStaffVerificationEmail, staffVerificationTemplateKey, type StaffVerificationEmailType } from './staff-verification-email.js';
 import {
   isShopperEmailType,
@@ -674,7 +674,7 @@ export async function createNotificationFromOutbox(
     }
     if (options.emailSenderDefaults) {
       try {
-        const sender = await resolveOrganizationEmailSender(tx, event.organization_id, options.emailSenderDefaults);
+        const sender = await resolveOrganizationEmailSender(tx, event.organization_id, options.emailSenderDefaults, emailIdentityForNotification(rule.notificationType));
         options = { ...options, senderFrom: sender.senderFrom, supportEmail: sender.replyTo };
       } catch {
         // Leave the email without a sender snapshot so dispatch can report the
@@ -1937,7 +1937,7 @@ export async function deliverPendingEmails(
     }
     if (senderDefaults && (!item.sender_from || !item.reply_to)) {
       try {
-        const sender = await resolveOrganizationEmailSender(db, item.organization_id, senderDefaults);
+        const sender = await resolveOrganizationEmailSender(db, item.organization_id, senderDefaults, emailIdentityForNotification(item.notification_type));
         const saved = await sql<{ sender_from: string; reply_to: string }>`update notifications.notifications
           set sender_from=coalesce(nullif(sender_from,''),${sender.senderFrom}), reply_to=coalesce(nullif(reply_to,''),${sender.replyTo}), updated_at=now()
           where id=${item.id}::uuid and status='PROCESSING' returning sender_from,reply_to`.execute(db);

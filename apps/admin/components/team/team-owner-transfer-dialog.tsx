@@ -1,8 +1,10 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRightLeft, KeyRound, ShieldAlert } from 'lucide-react';
+import { useDeferredValue, useEffect, useState, type FormEvent } from 'react';
+import Link from 'next/link';
+import { ArrowRightLeft } from 'lucide-react';
 
+import { TotpCodeInput } from '@/components/security/totp-code-input';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -14,234 +16,314 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { useFormDialogLifecycle } from '@/hooks/use-form-dialog-lifecycle';
+import { ApiRequestError } from '@/lib/api';
+import { toBrowserUrl } from '@/lib/navigation/route-registry';
 
 import { useTeam } from './team-context';
 import { formatIamErrorMessage, type TeamMemberListItemDto } from './team-types';
 
-export function TeamOwnerTransferDialog({
-  members,
-  onTransferred,
-}: {
-  readonly members: readonly TeamMemberListItemDto[];
-  readonly onTransferred: (message: string) => Promise<void>;
-}) {
-  const { activeActor, request } = useTeam();
+export function TeamOwnerTransferDialog() {
+  const { activeActor, canTransferOwnership, request } = useTeam();
   const [open, setOpen] = useState(false);
-  const [targetId, setTargetId] = useState('');
+  const [search, setSearch] = useState('');
+  const [candidates, setCandidates] = useState<readonly TeamMemberListItemDto[] | null>(null);
+  const [moreCandidates, setMoreCandidates] = useState(false);
+  const [ownerVersion, setOwnerVersion] = useState<number | null>(null);
+  const [target, setTarget] = useState<TeamMemberListItemDto>();
   const [reason, setReason] = useState('');
+  const [code, setCode] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const isDirty = Boolean(targetId || reason.trim() || confirmed);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
+  const [transferredTo, setTransferredTo] = useState<string>();
+  const deferredSearch = useDeferredValue(search.trim());
+  const hasAuthenticator = activeActor.twoFactor.isEnabled;
 
   const { handleOpenChange, discardConfirmDialog } = useFormDialogLifecycle({
-    isDirty,
+    isDirty: Boolean(target || reason.trim() || confirmed || code),
     isSubmitting: busy,
+    onOpenChange: setOpen,
     onClose: () => {
-      setOpen(false);
-      setTargetId('');
+      setSearch('');
+      setTarget(undefined);
       setReason('');
+      setCode('');
       setConfirmed(false);
+      setError(null);
     },
-    confirmTitle: 'Discard ownership transfer entry?',
-    confirmDescription:
-      'You have selected a successor or entered an audit reason. Closing now will discard it.',
+    confirmTitle: 'Discard ownership transfer?',
+    confirmDescription: 'Your selection and reason will be cleared.',
   });
 
-  // Eligible successors: active standard members (excluding current actor / owner)
-  const eligibleMembers = useMemo(() => {
-    return members.filter(
-      (m) =>
-        m.status === 'ACTIVE' &&
-        m.membership_type === 'STANDARD' &&
-        m.id !== activeActor.membershipId,
-    );
-  }, [members, activeActor.membershipId]);
+  useEffect(() => {
+    if (!open || !canTransferOwnership || !hasAuthenticator || transferredTo) return;
+    const controller = new AbortController();
+    setOwnerVersion(null);
+    request<{ data: { version: string } }>(`/admin/team/${activeActor.membershipId}`, {
+      signal: controller.signal,
+    })
+      .then(({ data }) => setOwnerVersion(Number(data.version)))
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) setError(formatIamErrorMessage(err));
+      });
+    return () => controller.abort();
+  }, [
+    activeActor.membershipId,
+    canTransferOwnership,
+    hasAuthenticator,
+    open,
+    reload,
+    request,
+    transferredTo,
+  ]);
 
-  const ownerMember = useMemo(() => {
-    return members.find((m) => m.id === activeActor.membershipId);
-  }, [members, activeActor.membershipId]);
+  useEffect(() => {
+    if (!open || !canTransferOwnership || !hasAuthenticator || transferredTo) return;
+    const controller = new AbortController();
+    setCandidates(null);
+    setLookupError(null);
+    const params = new URLSearchParams({ status: 'ACTIVE', membershipType: 'STANDARD' });
+    if (deferredSearch) params.set('search', deferredSearch);
+    request<{
+      data: { items: readonly TeamMemberListItemDto[]; pagination: { totalPages: number } };
+    }>(`/admin/team?${params}`, { signal: controller.signal })
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
+        setCandidates(data.items);
+        setMoreCandidates(data.pagination.totalPages > 1);
+      })
+      .catch((err: unknown) => {
+        if (!controller.signal.aborted) setLookupError(formatIamErrorMessage(err));
+      });
+    return () => controller.abort();
+  }, [
+    canTransferOwnership,
+    deferredSearch,
+    hasAuthenticator,
+    open,
+    reload,
+    request,
+    transferredTo,
+  ]);
 
-  const targetMember = useMemo(() => {
-    return members.find((m) => m.id === targetId);
-  }, [members, targetId]);
+  if (!canTransferOwnership) return null;
 
-  if (!activeActor.isOwner) return null;
+  const canConfirm =
+    ownerVersion !== null &&
+    target?.two_factor_enabled &&
+    confirmed &&
+    reason.trim().length >= 3 &&
+    code.length === 6 &&
+    !busy;
+  const visibleCandidates =
+    target && !candidates?.some((member) => member.id === target.id)
+      ? [target, ...(candidates ?? [])]
+      : (candidates ?? []);
 
-  async function handleTransfer(e: React.FormEvent) {
-    e.preventDefault();
-    if (!ownerMember || !targetMember || !confirmed || !reason.trim()) return;
-
+  async function handleTransfer(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canConfirm || !target) return;
     setBusy(true);
     setError(null);
-
     try {
       await request('/admin/team/owner-transfer', {
         method: 'POST',
         body: JSON.stringify({
-          targetMembershipId: targetMember.id,
-          expectedOwnerVersion: Number(ownerMember.version),
-          expectedTargetVersion: Number(targetMember.version),
+          targetMembershipId: target.id,
+          expectedOwnerVersion: ownerVersion,
+          expectedTargetVersion: Number(target.version),
           reason: reason.trim(),
+          code,
         }),
       });
-
-      setOpen(false);
-      setTargetId('');
-      setReason('');
-      setConfirmed(false);
-      await onTransferred(
-        `Ownership successfully transferred to ${targetMember.name}. You are now a Standard Member.`,
-      );
+      setTransferredTo(target.name);
     } catch (err) {
       setError(formatIamErrorMessage(err));
+      if (err instanceof ApiRequestError && err.code === 'VERSION_CONFLICT') {
+        setTarget(undefined);
+        setConfirmed(false);
+        setReload((value) => value + 1);
+      }
     } finally {
+      setCode('');
       setBusy(false);
     }
   }
 
   return (
     <>
-      <Dialog open={open} onOpenChange={handleOpenChange}>
-        <DialogTrigger
-          render={
-            <Button
-              variant="outline"
-              className="border-amber-500/40 text-amber-500 hover:bg-amber-500/10"
-            />
-          }
-        >
-          <ArrowRightLeft className="size-4" /> Transfer ownership
+      <Dialog open={open} onOpenChange={transferredTo ? undefined : handleOpenChange}>
+        <DialogTrigger render={<Button variant="outline" />}>
+          <ArrowRightLeft aria-hidden="true" /> Transfer ownership
         </DialogTrigger>
-        <DialogContent className="sm:max-w-lg max-h-[92vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-amber-500">
-              <ShieldAlert className="size-5" />
-              Transfer Organization Ownership
-            </DialogTitle>
-            <DialogDescription>
-              Transfer structural authority and sole ownership of the Maevelle organization.
-            </DialogDescription>
-          </DialogHeader>
-
-          <form onSubmit={handleTransfer} className="space-y-4 py-2">
-            {/* Consequence Alert */}
-            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3.5 space-y-2 text-xs text-amber-500">
-              <div className="font-semibold flex items-center gap-1.5">
-                <AlertTriangle className="size-4 shrink-0" />
-                High-Impact Operation
-              </div>
-              <ul className="list-disc pl-4 space-y-1">
-                <li>
-                  You will immediately step down to a <strong>Standard Member</strong>.
-                </li>
-                <li>
-                  The selected successor will become the sole <strong>Owner</strong> with immutable
-                  superuser authority.
-                </li>
-                <li>
-                  Both accounts will receive security notifications and the transfer will be
-                  recorded in the immutable audit log.
-                </li>
-              </ul>
-            </div>
-
-            {/* MFA Notice */}
-            <div className="rounded-md border border-border/70 bg-muted/30 p-3 flex items-start gap-2.5 text-xs text-muted-foreground">
-              <KeyRound className="size-4 text-primary shrink-0 mt-0.5" />
-              <span>
-                <strong>Security requirement:</strong> You must have a fresh two-factor (MFA)
-                authenticated session issued within the last 10 minutes to execute this transfer.
-              </span>
-            </div>
-
-            {/* Successor Selector */}
-            <div className="space-y-1.5">
-              <Label htmlFor="transfer-target">Select successor member</Label>
-              {eligibleMembers.length === 0 ? (
-                <p className="text-xs text-muted-foreground italic p-2 border border-dashed rounded-md">
-                  No active standard members found in this organization. Invite and activate a team
-                  member before transferring ownership.
-                </p>
+        <DialogContent
+          className="max-h-[92dvh] overflow-y-auto sm:max-w-lg"
+          showCloseButton={!transferredTo}
+        >
+          {transferredTo ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>Ownership transferred</DialogTitle>
+                <DialogDescription>
+                  {transferredTo} is now the sole Owner. Your account is now a Standard Member and
+                  can use any permissions assigned to it.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button onClick={() => window.location.assign(toBrowserUrl('/'))}>
+                  Continue to Admin
+                </Button>
+              </DialogFooter>
+            </>
+          ) : (
+            <>
+              <DialogHeader>
+                <DialogTitle>Transfer ownership</DialogTitle>
+                <DialogDescription>
+                  The successor becomes the sole Owner with full access. Your account becomes a
+                  Standard Member. Both accounts receive a security notice and the change is
+                  audited.
+                </DialogDescription>
+              </DialogHeader>
+              {!hasAuthenticator ? (
+                <div className="space-y-3">
+                  <p className="text-sm text-muted-foreground">
+                    Set up an authenticator on your account before you can transfer ownership.
+                  </p>
+                  <Button render={<Link href="/account/security" />} nativeButton={false}>
+                    Open Account Security
+                  </Button>
+                </div>
               ) : (
-                <NativeSelect
-                  id="transfer-target"
-                  value={targetId}
-                  onChange={(e) => setTargetId(e.target.value)}
-                  required
-                >
-                  <NativeSelectOption value="" disabled>
-                    Choose an eligible member…
-                  </NativeSelectOption>
-                  {eligibleMembers.map((m) => (
-                    <NativeSelectOption key={m.id} value={m.id}>
-                      {m.name} ({m.email})
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
+                <form onSubmit={handleTransfer} className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="successor-search">Find an active member</Label>
+                    <Input
+                      id="successor-search"
+                      value={search}
+                      maxLength={160}
+                      disabled={busy}
+                      placeholder="Search by name or email"
+                      onChange={(event) => setSearch(event.target.value)}
+                    />
+                    <Label htmlFor="transfer-target">Successor</Label>
+                    <NativeSelect
+                      id="transfer-target"
+                      value={target?.id ?? ''}
+                      disabled={busy || !candidates}
+                      onChange={(event) =>
+                        setTarget(candidates?.find((member) => member.id === event.target.value))
+                      }
+                    >
+                      <NativeSelectOption value="" disabled>
+                        Choose a member
+                      </NativeSelectOption>
+                      {visibleCandidates.map((member) => (
+                        <NativeSelectOption
+                          key={member.id}
+                          value={member.id}
+                          disabled={!member.two_factor_enabled}
+                        >
+                          {member.name} ({member.email})
+                          {member.two_factor_enabled ? '' : ' · Authenticator required'}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelect>
+                    {lookupError || (!candidates && !lookupError) ? (
+                      <p
+                        role={lookupError ? 'alert' : 'status'}
+                        className="text-sm text-muted-foreground"
+                      >
+                        {lookupError ?? 'Loading members…'}
+                      </p>
+                    ) : null}
+                    {candidates?.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">
+                        {deferredSearch
+                          ? 'No matching active members.'
+                          : 'Invite a member and have them activate their account first.'}
+                      </p>
+                    ) : null}
+                    {moreCandidates ? (
+                      <p className="text-sm text-muted-foreground">
+                        Search for members outside these results.
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="transfer-reason">Reason for the audit log</Label>
+                    <Textarea
+                      id="transfer-reason"
+                      rows={2}
+                      minLength={3}
+                      maxLength={500}
+                      value={reason}
+                      onChange={(event) => setReason(event.target.value)}
+                      required
+                      disabled={busy}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="transfer-code">Authenticator code</Label>
+                    <TotpCodeInput
+                      id="transfer-code"
+                      value={code}
+                      onChange={setCode}
+                      disabled={busy}
+                    />
+                  </div>
+                  <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-warning/40 bg-warning/5 p-3">
+                    <Checkbox
+                      checked={confirmed}
+                      onCheckedChange={setConfirmed}
+                      className="mt-0.5"
+                      disabled={busy}
+                    />
+                    <span className="text-sm">
+                      I understand that I will lose Owner access immediately.
+                    </span>
+                  </label>
+                  {error ? (
+                    <p role="alert" className="text-sm text-destructive">
+                      {error}
+                    </p>
+                  ) : null}
+                  {lookupError || (error && ownerVersion === null) ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setError(null);
+                        setReload((value) => value + 1);
+                      }}
+                    >
+                      Reload transfer details
+                    </Button>
+                  ) : null}
+                  <DialogFooter>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => handleOpenChange(false)}
+                      disabled={busy}
+                    >
+                      Cancel
+                    </Button>
+                    <Button type="submit" variant="destructive" disabled={!canConfirm}>
+                      {busy ? 'Transferring…' : 'Confirm ownership transfer'}
+                    </Button>
+                  </DialogFooter>
+                </form>
               )}
-            </div>
-
-            {/* Reason */}
-            <div className="space-y-1.5">
-              <Label htmlFor="transfer-reason">Reason for transfer (recorded in audit log)</Label>
-              <Textarea
-                id="transfer-reason"
-                rows={2}
-                maxLength={500}
-                placeholder="e.g. Leadership succession, corporate governance restructuring"
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                required
-              />
-            </div>
-
-            {/* Explicit Confirmation Checkbox */}
-            <label className="flex items-start gap-2.5 p-3 rounded-md border border-amber-500/40 bg-amber-500/5 cursor-pointer">
-              <Checkbox
-                checked={confirmed}
-                onCheckedChange={(c) => setConfirmed(c === true)}
-                className="mt-0.5"
-              />
-              <span className="text-xs text-foreground leading-snug">
-                I understand that transferring ownership is irreversible from my account and I will
-                no longer possess Owner authority.
-              </span>
-            </label>
-
-            {error ? (
-              <div
-                className="rounded-md bg-destructive/15 border border-destructive/30 p-3 text-sm text-destructive"
-                role="alert"
-              >
-                {error}
-              </div>
-            ) : null}
-
-            <DialogFooter className="gap-2 sm:gap-0 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] sm:pb-0">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => handleOpenChange(false)}
-                disabled={busy}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                variant="destructive"
-                disabled={busy || !targetId || !confirmed || !reason.trim()}
-              >
-                {busy ? 'Transferring ownership…' : 'Confirm ownership transfer'}
-              </Button>
-            </DialogFooter>
-          </form>
+            </>
+          )}
         </DialogContent>
       </Dialog>
       {discardConfirmDialog}

@@ -320,6 +320,7 @@ export function registerSettingsRoutes(
         }),
         body: Type.Object({
           settings: Type.Record(Type.String(), Type.Unknown()),
+          expectedSettings: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
           reason: Type.Optional(Type.String({ maxLength: 500 })),
           expectedVersion: Type.Optional(Type.Integer({ minimum: 1 })),
         }),
@@ -335,6 +336,7 @@ export function registerSettingsRoutes(
 
       const body = request.body as {
         settings: Record<string, unknown>;
+        expectedSettings?: Record<string, unknown>;
         reason?: string;
         expectedVersion?: number;
       };
@@ -345,6 +347,7 @@ export function registerSettingsRoutes(
           actorId: active.actorId,
           module,
           settings: body.settings,
+          ...(body.expectedSettings ? { expectedSettings: body.expectedSettings } : {}),
           ...(body.reason !== undefined ? { reason: body.reason } : {}),
           ...(body.expectedVersion !== undefined ? { expectedVersion: body.expectedVersion } : {}),
           deployment,

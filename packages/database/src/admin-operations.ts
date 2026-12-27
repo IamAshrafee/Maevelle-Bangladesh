@@ -1,3 +1,4 @@
+import { normalizeDisplayReference } from '@maevelle/contracts';
 import { sql, type Kysely } from 'kysely';
 
 import type { DatabaseSchema } from './index.js';
@@ -170,13 +171,16 @@ export async function globalSearch(
 ) {
   const term = `%${query.trim().replaceAll('%', '\\%').replaceAll('_', '\\_')}%`;
   if (query.trim().length < 2) return [];
+  const normalized = normalizeDisplayReference(query);
+  const referenceTerm =
+    normalized.length >= 2 && /^[A-Z0-9]+$/.test(normalized) ? `%${normalized}%` : null;
   const rows = (
     await sql<{ kind: string; label: string; detail: string; href: string }>`
-      select 'Order' as kind,order_number as label,order_status as detail,('/orders?order=' || id::text) as href from orders.orders where organization_id=${organizationId} and order_number ilike ${term}
-      union all select 'Customer',customer_number,display_name,('/customers?customer=' || id::text) from customers.customers where organization_id=${organizationId} and (customer_number ilike ${term} or display_name ilike ${term})
-      union all select 'Product',title,handle,('/products?product=' || id::text) from catalog.products where organization_id=${organizationId} and (title ilike ${term} or handle ilike ${term})
-      union all select 'Delivery',delivery_number,operational_status,('/deliveries?delivery=' || id::text) from delivery.deliveries where organization_id=${organizationId} and delivery_number ilike ${term}
-      union all select 'Payment',payment_number,status,('/payments?payment=' || id::text) from payments.payments where organization_id=${organizationId} and (payment_number ilike ${term} or external_reference ilike ${term})
+      select 'Order' as kind,coalesce(display_reference,order_number) as label,order_status as detail,('/orders?order=' || id::text) as href from orders.orders where organization_id=${organizationId} and (order_number ilike ${term} or display_reference ilike ${term} or (${referenceTerm}::text is not null and (replace(upper(order_number),'-','') like ${referenceTerm} or replace(display_reference,'-','') like ${referenceTerm})) or id::text ilike ${term})
+      union all select 'Customer',coalesce(display_reference,customer_number),display_name,('/customers?customer=' || id::text) from customers.customers where organization_id=${organizationId} and (customer_number ilike ${term} or display_reference ilike ${term} or (${referenceTerm}::text is not null and replace(display_reference,'-','') like ${referenceTerm}) or display_name ilike ${term} or (${referenceTerm}::text is not null and replace(upper(customer_number),'-','') like ${referenceTerm}) or id::text ilike ${term})
+      union all select 'Product',coalesce(display_reference,title),title,('/products?product=' || id::text) from catalog.products where organization_id=${organizationId} and (title ilike ${term} or handle ilike ${term} or display_reference ilike ${term} or (${referenceTerm}::text is not null and replace(display_reference,'-','') like ${referenceTerm}) or id::text ilike ${term})
+      union all select 'Delivery',delivery_number,operational_status,('/deliveries?delivery=' || id::text) from delivery.deliveries where organization_id=${organizationId} and (delivery_number ilike ${term} or (${referenceTerm}::text is not null and replace(upper(delivery_number),'-','') like ${referenceTerm}) or id::text ilike ${term})
+      union all select 'Payment',coalesce(display_reference,payment_number),status,('/payments?payment=' || id::text) from payments.payments where organization_id=${organizationId} and (payment_number ilike ${term} or display_reference ilike ${term} or (${referenceTerm}::text is not null and replace(display_reference,'-','') like ${referenceTerm}) or external_reference ilike ${term} or (${referenceTerm}::text is not null and replace(upper(payment_number),'-','') like ${referenceTerm}) or id::text ilike ${term})
       union all select 'Purchase',purchase_number,status,('/purchases?purchase=' || id::text) from procurement.purchases where organization_id=${organizationId} and purchase_number ilike ${term}
       union all select 'Shipment',shipment_number,status,('/inbound-shipments?shipment=' || id::text) from inbound_shipment.shipments where organization_id=${organizationId} and shipment_number ilike ${term}
       limit 30

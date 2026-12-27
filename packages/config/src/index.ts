@@ -29,6 +29,7 @@ export interface RuntimeConfig {
     readonly writeLegacy?: boolean;
   };
   readonly authBaseUrl: string;
+  readonly adminPublicOrigin?: string;
   readonly authTrustedOrigins: readonly string[];
   readonly authTotpIssuer: string;
   readonly authTotpChallengeSeconds: number;
@@ -547,6 +548,13 @@ export function parseConfig(environment: Environment): RuntimeConfig {
     authEncryptionKey: requiredBase64Key(environment, 'AUTH_ENCRYPTION_KEY'),
     ...(shareRecovery ? { wishlistShareRecovery: shareRecovery } : {}),
     authBaseUrl: environment.BETTER_AUTH_URL ?? 'http://localhost:8080/api',
+    adminPublicOrigin: httpUrl(
+      environment.ADMIN_PUBLIC_ORIGIN?.trim() ||
+        (nodeEnv === 'production'
+          ? (environment.BETTER_AUTH_URL ?? 'http://localhost:8080/api')
+          : 'http://localhost:3001'),
+      'ADMIN_PUBLIC_ORIGIN',
+    ),
     authTrustedOrigins: environment.AUTH_TRUSTED_ORIGINS
       ? environment.AUTH_TRUSTED_ORIGINS.split(',')
           .map((s) => s.trim())

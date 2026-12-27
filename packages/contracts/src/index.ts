@@ -1,3 +1,4 @@
+export * from './display-reference.js';
 export * from './checkout-delivery.js';
 export * from './email-qa.js';
 export * from './mfs-accounts.js';
@@ -3015,6 +3016,7 @@ export interface OrderTagDto {
 }
 
 export interface OrderSummaryDto {
+  readonly displayReference?: string | null;
   readonly id: string;
   readonly orderNumber: string;
   readonly status: OrderStatusDto;
@@ -5283,6 +5285,7 @@ export interface EmailSettingsDto {
   readonly replyTo: string;
   readonly testRecipientOverride: string | null;
   readonly allowedTestRecipients: readonly string[];
+  readonly senderIdentities?: Record<string, { fromName: string; fromAddress: string; replyTo: string }>;
 }
 
 export interface EmailReadinessDto {
@@ -6537,3 +6540,4 @@ export * from './money-presentation.js';
 export * from './merchandising.js';
 export * from './announcements.js';
 export type * from './inventory-valuation.js';
+export * from './team-access.js';

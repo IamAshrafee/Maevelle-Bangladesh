@@ -367,3 +367,22 @@ describe('Encrypted Integration Secrets Architecture', () => {
     expect(existsAfter).toBe(false);
   });
 });
+
+
+describe('sender identity settings', () => {
+  it('rejects a stale edit when two administrators save the first configuration', async () => {
+    const organizationId = await createTestOrg('sender-race');
+    const first = { orders: { fromName: 'Orders A', fromAddress: 'a@example.test', replyTo: 'reply@example.test' } };
+    const second = { orders: { fromName: 'Orders B', fromAddress: 'b@example.test', replyTo: 'reply@example.test' } };
+    const update = (profiles: object) => updateModuleSettings(database.db, {
+      organizationId, actorId: testActorId, module: 'email',
+      settings: { 'email.senderIdentities': profiles }, expectedSettings: { 'email.senderIdentities': {} },
+    });
+    const results = await Promise.allSettled([update(first), update(second)]);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    const rejected = results.find((result) => result.status === 'rejected');
+    expect(rejected).toMatchObject({ reason: { code: 'VERSION_CONFLICT' } });
+    const saved = await resolveEmailSettings(database.db, organizationId);
+    expect([first.orders.fromAddress, second.orders.fromAddress]).toContain(saved.settings.senderIdentities?.orders?.fromAddress);
+  });
+});

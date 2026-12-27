@@ -1,4 +1,10 @@
 import { sql } from 'kysely';
+import type {
+  TeamInvitationAcceptanceDto,
+  TeamInvitationListDto,
+  TeamInvitationPreviewDto,
+  TeamInvitationStatus,
+} from '@maevelle/contracts';
 import {
   emailButton,
   emailEyebrow,
@@ -136,6 +142,13 @@ export async function createMembershipInvitation(
         }
       }
 
+      await sql`
+        update iam.membership_invitations
+        set status = 'EXPIRED', encrypted_delivery_token = null, delivery_lease_until = null,
+          version = version + 1, updated_at = now()
+        where organization_id = ${input.actor.organizationId}::uuid and email_normalized = ${email}
+          and status = 'PENDING' and expires_at <= now()
+      `.execute(tx);
       const existing = await sql<{
         membership_status: string | null;
         invitation_id: string | null;
@@ -244,11 +257,26 @@ export async function createMembershipInvitation(
 export async function listMembershipInvitations(
   db: IamDatabase,
   organizationId: string,
-  status?: 'PENDING' | 'ACCEPTED' | 'REVOKED' | 'EXPIRED',
-) {
+  query: { readonly status?: TeamInvitationStatus; readonly page?: number; readonly pageSize?: number; readonly search?: string } = {},
+): Promise<TeamInvitationListDto> {
   await expireMembershipInvitations(db, organizationId);
-  return (
-    await sql<{
+  const pageSize = Math.min(100, Math.max(1, query.pageSize ?? 25));
+  const search = query.search?.trim().replace(/[\\%_]/g, '\\$&');
+  const match = search ? `%${search}%` : null;
+  const matched = sql`
+    invitation.organization_id = ${organizationId}::uuid
+    and (${match}::text is null or invitation.email ilike ${match} or invitation.display_name ilike ${match})
+  `;
+  const counts = { PENDING: 0, ACCEPTED: 0, REVOKED: 0, EXPIRED: 0 };
+  const grouped = await sql<{ status: TeamInvitationStatus; count: number }>`
+    select invitation.status, count(*)::int as count
+    from iam.membership_invitations invitation where ${matched} group by invitation.status
+  `.execute(db);
+  for (const { status, count } of grouped.rows) counts[status] = count;
+  const totalItems = query.status ? counts[query.status] : Object.values(counts).reduce((sum, count) => sum + count, 0);
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const page = Math.min(totalPages, Math.max(1, query.page ?? 1));
+  const result = await sql<{
       id: string;
       email: string;
       display_name: string;
@@ -278,12 +306,12 @@ export async function listMembershipInvitations(
         ) order by capability_code, scope_type, scope_id)
           from iam.membership_invitation_scopes where invitation_id = invitation.id), '[]'::jsonb) scopes
       from iam.membership_invitations invitation
-      where invitation.organization_id = ${organizationId}::uuid
-        and (${status ?? null}::text is null or invitation.status = ${status ?? null})
+      where ${matched}
+        and (${query.status ?? null}::text is null or invitation.status = ${query.status ?? null})
       order by invitation.created_at desc, invitation.id
-      limit 200
-    `.execute(db)
-  ).rows;
+      limit ${pageSize} offset ${(page - 1) * pageSize}
+    `.execute(db);
+  return { items: result.rows, pagination: { page, pageSize, totalItems, totalPages }, counts };
 }
 
 export async function resendMembershipInvitation(
@@ -392,16 +420,57 @@ export async function revokeMembershipInvitation(
   });
 }
 
+function requireInvitation<T>(invitation: T | undefined): T {
+  if (!invitation) throw new IamError('INVITATION_INVALID', 'This invitation link is invalid. Ask your administrator for the latest invitation.');
+  return invitation;
+}
+
+function invitationAcceptanceState(invitation: { status: string; expires_at: Date }) {
+  if (invitation.status === 'ACCEPTED') return 'ACCEPTED';
+  if (invitation.status === 'REVOKED')
+    throw new IamError('INVITATION_REVOKED', 'This invitation was revoked. Ask your administrator for a new one.');
+  if (invitation.status !== 'PENDING' || invitation.expires_at.getTime() <= Date.now())
+    throw new IamError('INVITATION_EXPIRED', 'This invitation has expired. Ask your administrator for a new one.');
+  return 'PENDING';
+}
+
+export async function inspectMembershipInvitation(
+  db: IamDatabase,
+  token: string,
+): Promise<TeamInvitationPreviewDto> {
+  const { rows } = await sql<{
+    status: string;
+    expires_at: Date;
+    email: string;
+    organization_name: string;
+    existing_staff: boolean;
+  }>`
+    select invitation.status, invitation.expires_at, invitation.email,
+      organization.display_name as organization_name,
+      exists(select 1 from iam.users staff where staff.auth_realm = 'STAFF'
+        and staff.email_normalized = invitation.email_normalized) as existing_staff
+    from iam.membership_invitations invitation
+    join platform.organizations organization on organization.id = invitation.organization_id
+    where invitation.token_hash = ${hashToken(token)}
+  `.execute(db);
+  const invitation = requireInvitation(rows[0]);
+  if (invitationAcceptanceState(invitation) === 'ACCEPTED') return { state: 'ACCEPTED' };
+  return {
+    state: invitation.existing_staff ? 'EXISTING_ACCOUNT' : 'NEW_ACCOUNT',
+    email: invitation.email,
+    organizationName: invitation.organization_name,
+  };
+}
+
 export async function acceptMembershipInvitation(
   db: IamDatabase,
   input: {
     readonly token: string;
     readonly passwordHash?: string;
   },
-) {
+): Promise<TeamInvitationAcceptanceDto> {
   const tokenHash = hashToken(input.token);
-  await expireMembershipInvitations(db);
-  const result = await db.transaction().execute(async (tx) => {
+  return db.transaction().execute(async (tx) => {
     const current = await sql<{
       id: string;
       organization_id: string;
@@ -428,26 +497,13 @@ export async function acceptMembershipInvitation(
       where invitation.token_hash = ${tokenHash}
       for update
     `.execute(tx);
-    const invitation = current.rows[0];
-    if (!invitation) throw new IamError('INVITATION_INVALID', 'The invitation token is invalid.');
-    if (invitation.status === 'ACCEPTED' && invitation.accepted_membership_id)
+    const invitation = requireInvitation(current.rows[0]);
+    if (invitationAcceptanceState(invitation) === 'ACCEPTED' && invitation.accepted_membership_id)
       return {
         membershipId: invitation.accepted_membership_id,
         organizationId: invitation.organization_id,
         alreadyAccepted: true,
       };
-    if (invitation.status === 'REVOKED')
-      throw new IamError('INVITATION_REVOKED', 'The invitation was revoked.');
-    if (invitation.status !== 'PENDING')
-      throw new IamError('INVITATION_EXPIRED', 'The invitation is no longer active.');
-    if (invitation.expires_at.getTime() <= Date.now()) {
-      await sql`
-        update iam.membership_invitations set status = 'EXPIRED', encrypted_delivery_token = null,
-          delivery_lease_until = null, version = version + 1, updated_at = now()
-        where id = ${invitation.id}::uuid
-      `.execute(tx);
-      return { expired: true as const };
-    }
 
     let user = (
       await sql<{ id: string }>`
@@ -532,15 +588,11 @@ export async function acceptMembershipInvitation(
       payload: { invitationId: invitation.id, membershipId, userId: user.id },
     });
     return {
-      expired: false as const,
       membershipId,
       organizationId: invitation.organization_id,
       alreadyAccepted: false,
     };
   });
-  if ('expired' in result && result.expired)
-    throw new IamError('INVITATION_EXPIRED', 'The invitation has expired.');
-  return result;
 }
 
 export async function expireMembershipInvitations(db: IamDatabase, organizationId?: string) {
@@ -589,10 +641,6 @@ export interface TeamInvitationEmailInput {
   readonly supportEmail?: string | null;
 }
 
-/**
- * Renders the luxury, inbox-resilient Maevelle team invitation email in both
- * HTML and plain text with `Asia/Dhaka` expiry formatting.
- */
 export function renderTeamInvitationEmail(input: TeamInvitationEmailInput) {
   const orgName = input.organizationName?.trim() || 'Maevelle';
   const formattedExpiry = formatEmailDateTime(input.expiresAt, { style: 'datetime' });
@@ -601,6 +649,8 @@ export function renderTeamInvitationEmail(input: TeamInvitationEmailInput) {
   const intro = input.invitedByName?.trim()
     ? `${input.invitedByName.trim()} invited you to join ${orgName} on the Maevelle Admin Portal.`
     : `You have been invited to join ${orgName} on the Maevelle Admin Portal.`;
+  const nextSteps =
+    'Open the invitation to activate your membership. If you need an Admin account, you will create a password before signing in.';
   const accessSummary =
     typeof input.capabilityCount === 'number' && input.capabilityCount > 0
       ? `${input.capabilityCount} ${input.capabilityCount === 1 ? 'permission' : 'permissions'} assigned`
@@ -620,6 +670,7 @@ export function renderTeamInvitationEmail(input: TeamInvitationEmailInput) {
     emailHeading(`Join ${orgName}`),
     emailParagraph(greeting, { marginBottomPx: 10 }),
     emailParagraph(intro, { tone: 'muted', marginBottomPx: 26 }),
+    emailParagraph(nextSteps),
     emailMetaGrid(metaEntries),
     emailSpacer(28),
     emailButton({ label: 'Accept invitation', href: input.inviteUrl, variant: 'primary' }),
@@ -637,6 +688,7 @@ export function renderTeamInvitationEmail(input: TeamInvitationEmailInput) {
     body: [
       greeting,
       intro,
+      nextSteps,
       textKeyValue(metaEntries.map((entry) => ({ label: entry.label, value: entry.value }))),
       textButton('Accept invitation', input.inviteUrl),
       textCallout(
@@ -724,7 +776,7 @@ export async function deliverPendingInvitationEmails(
       let senderFrom = invitation.delivery_sender_from;
       let replyTo = invitation.delivery_reply_to;
       if (senderDefaults && (!senderFrom || !replyTo)) {
-        const sender = await resolveOrganizationEmailSender(db, invitation.organization_id, senderDefaults);
+        const sender = await resolveOrganizationEmailSender(db, invitation.organization_id, senderDefaults, 'team');
         const saved = await sql<{ delivery_sender_from: string; delivery_reply_to: string }>`update iam.membership_invitations
           set delivery_sender_from=coalesce(delivery_sender_from,${sender.senderFrom}),
               delivery_reply_to=coalesce(delivery_reply_to,${sender.replyTo})
@@ -736,8 +788,8 @@ export async function deliverPendingInvitationEmails(
         replyTo = saved.rows[0].delivery_reply_to;
       }
       const token = decryptSecret(invitation.encrypted_delivery_token, encryptionKey);
-      const url = new URL('/accept-invitation', adminBaseUrl);
-      url.searchParams.set('token', token);
+      const url = new URL('/admin/accept-invitation', adminBaseUrl);
+      url.hash = new URLSearchParams({ token }).toString();
       const rendered = renderTeamInvitationEmail({
         displayName: invitation.display_name,
         inviteUrl: url.toString(),
