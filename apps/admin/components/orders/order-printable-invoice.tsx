@@ -10,7 +10,7 @@ export function OrderPrintableInvoice({ order }: { readonly order: OrderDetailDt
 
   return (
     <section
-      aria-label={`Printable invoice for order ${order.orderNumber}`}
+      aria-label={`Printable invoice for order ${order.displayReference ?? order.orderNumber}`}
       className="printable-document hidden print:block space-y-6 bg-white p-6 text-black"
     >
       <header className="flex items-start justify-between border-b border-neutral-300 pb-4">
@@ -31,7 +31,8 @@ export function OrderPrintableInvoice({ order }: { readonly order: OrderDetailDt
         </div>
         <div className="text-right font-mono">
           <p className="text-xs uppercase text-neutral-600">Order Number</p>
-          <p className="text-lg font-bold">{order.orderNumber}</p>
+          <p className="text-lg font-bold">{order.displayReference ?? order.orderNumber}</p>
+          {order.displayReference && <p className="text-xs">Order number: {order.orderNumber}</p>}
           <p className="mt-1 text-xs uppercase text-neutral-600">
             {order.paymentMethod === 'COD' ? 'Cash on Delivery' : order.paymentMethod}
           </p>

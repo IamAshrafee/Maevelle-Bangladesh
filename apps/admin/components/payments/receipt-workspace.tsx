@@ -209,7 +209,7 @@ export function ReceiptReconciliation({
                 >
                   <div className="space-y-0.5">
                     <span className="font-mono font-semibold text-foreground">
-                      {refund.refundNumber}
+                      {refund.displayReference ?? refund.refundNumber}
                     </span>
                     <span className="block text-muted-foreground">
                       Requested {formatFinanceDate(refund.requestedAt, true)}

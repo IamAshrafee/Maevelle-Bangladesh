@@ -1,5 +1,7 @@
 'use client';
 
+import { normalizeDisplayReference } from '@maevelle/contracts';
+
 import { AlertCircle, ChevronRight, Loader2, RotateCcw, Search } from 'lucide-react';
 import React, { useCallback, useEffect, useState } from 'react';
 
@@ -24,6 +26,7 @@ import { formatMoney } from '@/lib/format/numbers';
 import type { OrderDetailDto } from '@maevelle/contracts';
 
 interface OrderSummary {
+  readonly displayReference?: string | null;
   id: string;
   orderNumber: string;
   customerName?: string;
@@ -130,8 +133,14 @@ export function ReturnCreateDialog({ initialOrderId, onSuccess }: ReturnCreateDi
   const filteredOrders = orders.filter((order) => {
     if (!orderSearch.trim()) return true;
     const term = orderSearch.toLowerCase();
+    const normalizedTerm = normalizeDisplayReference(term);
     return (
       order.orderNumber.toLowerCase().includes(term) ||
+      Boolean(
+        order.displayReference &&
+        normalizedTerm &&
+        normalizeDisplayReference(order.displayReference).includes(normalizedTerm),
+      ) ||
       (order.customerName && order.customerName.toLowerCase().includes(term)) ||
       (order.customerPhone && order.customerPhone.toLowerCase().includes(term))
     );
@@ -238,7 +247,9 @@ export function ReturnCreateDialog({ initialOrderId, onSuccess }: ReturnCreateDi
                       >
                         <div className="space-y-0.5">
                           <div className="flex items-center gap-1.5">
-                            <span className="font-mono font-medium">#{ord.orderNumber}</span>
+                            <span className="font-mono font-medium">
+                              #{ord.displayReference ?? ord.orderNumber}
+                            </span>
                             {ord.deliveryStatus && (
                               <span className="text-[10px] px-1.5 py-0.2 rounded bg-muted font-mono uppercase text-muted-foreground">
                                 {ord.deliveryStatus}
@@ -319,16 +330,17 @@ export function ReturnCreateDialog({ initialOrderId, onSuccess }: ReturnCreateDi
                   <div className="rounded-lg border border-warning/30 bg-warning/10 p-2.5 text-xs text-warning flex items-start gap-2 mb-2">
                     <AlertCircle className="size-4 shrink-0 mt-0.5" />
                     <p>
-                      Order #{orderDetail.orderNumber} has delivery status{' '}
-                      <strong>{orderDetail.deliveryStatus || 'PENDING'}</strong>. Customer returns
-                      require items to be delivered before physical return receipts can be
+                      Order #{orderDetail.displayReference ?? orderDetail.orderNumber} has delivery
+                      status <strong>{orderDetail.deliveryStatus || 'PENDING'}</strong>. Customer
+                      returns require items to be delivered before physical return receipts can be
                       processed.
                     </p>
                   </div>
                 )}
                 <div className="flex items-center justify-between">
                   <h4 className="font-semibold text-foreground text-xs">
-                    Select Items to Return for {orderDetail.orderNumber}
+                    Select Items to Return for{' '}
+                    {orderDetail.displayReference ?? orderDetail.orderNumber}
                   </h4>
                   <div className="flex items-center gap-1.5">
                     <button

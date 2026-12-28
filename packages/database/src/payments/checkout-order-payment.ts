@@ -135,10 +135,11 @@ export async function readCheckoutOrderPayment(
   const order = (
     await sql<{
       order_number: string;
+      display_reference: string | null;
       order_status: CheckoutOrderPaymentDto['orderStatus'];
       total_amount: string;
       payment_method: string;
-    }>`select order_number,order_status,total_amount::text,payment_method from orders.orders
+    }>`select order_number,display_reference,order_status,total_amount::text,payment_method from orders.orders
     where organization_id=${organizationId} and id=${orderId} ${lock}`.execute(tx)
   ).rows[0]!;
   const intent = (
@@ -199,9 +200,7 @@ export async function readCheckoutOrderPayment(
     const authorized =
       collectionAuthorized === 'DYNAMIC'
         ? Boolean(
-            intent.destination_id &&
-              intent.destination_revision &&
-              intent.operating_policy_id,
+            intent.destination_id && intent.destination_revision && intent.operating_policy_id,
           )
         : typeof collectionAuthorized === 'boolean'
           ? collectionAuthorized
@@ -232,6 +231,7 @@ export async function readCheckoutOrderPayment(
   return {
     orderId,
     orderNumber: order.order_number,
+    displayReference: order.display_reference,
     orderStatus: order.order_status,
     method: terms.method,
     currency: 'BDT',

@@ -58,9 +58,12 @@ export function PaymentsTable({ payments, canPostFinance, onPost, onRefresh }: P
                         className="font-mono text-sm font-bold text-primary hover:underline"
                         href={`/payments/${payment.id}`}
                       >
-                        {payment.paymentNumber}
+                        {payment.displayReference ?? payment.paymentNumber}
                       </Link>
-                      <CopyButton value={payment.paymentNumber} label="Payment Number" />
+                      <CopyButton
+                        value={payment.displayReference ?? payment.paymentNumber}
+                        label="Payment Number"
+                      />
                     </div>
                     <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                       <span>Order</span>
@@ -187,9 +190,12 @@ export function PaymentsTable({ payments, canPostFinance, onPost, onRefresh }: P
                         className="font-mono font-semibold text-primary hover:underline"
                         href={`/payments/${payment.id}`}
                       >
-                        {payment.paymentNumber}
+                        {payment.displayReference ?? payment.paymentNumber}
                       </Link>
-                      <CopyButton value={payment.paymentNumber} label="Payment Number" />
+                      <CopyButton
+                        value={payment.displayReference ?? payment.paymentNumber}
+                        label="Payment Number"
+                      />
                     </div>
                   </TableCell>
                   <TableCell>
@@ -317,9 +323,12 @@ export function RefundsTable({ refunds, canPostFinance, onRefresh, onPost }: Ref
                 <div className="space-y-0.5 min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span className="font-mono text-sm font-bold text-foreground">
-                      {refund.refundNumber}
+                      {refund.displayReference ?? refund.refundNumber}
                     </span>
-                    <CopyButton value={refund.refundNumber} label="Refund Number" />
+                    <CopyButton
+                      value={refund.displayReference ?? refund.refundNumber}
+                      label="Refund Number"
+                    />
                   </div>
                   <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                     <span>Order:</span>
@@ -341,11 +350,11 @@ export function RefundsTable({ refunds, canPostFinance, onRefresh, onPost }: Ref
                         className="font-mono hover:underline text-muted-foreground"
                         href={`/payments/${refund.paymentId}`}
                       >
-                        Pmt {refund.paymentNumber}
+                        Pmt {refund.paymentDisplayReference ?? refund.paymentNumber}
                       </Link>
                     ) : (
                       <span className="font-mono text-xs text-muted-foreground">
-                        {refund.paymentNumber}
+                        {refund.paymentDisplayReference ?? refund.paymentNumber}
                       </span>
                     )}
                   </div>
@@ -452,20 +461,23 @@ export function RefundsTable({ refunds, canPostFinance, onRefresh, onPost }: Ref
                     <div className="space-y-0.5">
                       <div className="flex items-center gap-1">
                         <span className="font-mono font-semibold text-foreground">
-                          {refund.refundNumber}
+                          {refund.displayReference ?? refund.refundNumber}
                         </span>
-                        <CopyButton value={refund.refundNumber} label="Refund Number" />
+                        <CopyButton
+                          value={refund.displayReference ?? refund.refundNumber}
+                          label="Refund Number"
+                        />
                       </div>
                       {canViewPayment ? (
                         <Link
                           className="block font-mono text-[11px] text-muted-foreground hover:text-primary hover:underline"
                           href={`/payments/${refund.paymentId}`}
                         >
-                          Pmt {refund.paymentNumber}
+                          Pmt {refund.paymentDisplayReference ?? refund.paymentNumber}
                         </Link>
                       ) : (
                         <span className="font-mono text-xs text-muted-foreground">
-                          {refund.paymentNumber}
+                          {refund.paymentDisplayReference ?? refund.paymentNumber}
                         </span>
                       )}
                     </div>
@@ -491,7 +503,7 @@ export function RefundsTable({ refunds, canPostFinance, onRefresh, onPost }: Ref
                         </span>
                       )}
                       <span className="block font-mono text-[11px] text-muted-foreground">
-                        {refund.paymentNumber}
+                        {refund.paymentDisplayReference ?? refund.paymentNumber}
                       </span>
                     </div>
                   </TableCell>

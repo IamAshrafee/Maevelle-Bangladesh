@@ -43,6 +43,7 @@ type Metric = {
 };
 type Analytics = { metrics: readonly Metric[]; refreshedAt: string | null };
 type Order = {
+  displayReference?: string | null;
   id: string;
   orderNumber: string;
   customerName: string;
@@ -392,7 +393,7 @@ export function DashboardConsole() {
               <TableRow key={order.id}>
                 <TableCell>
                   <strong className="font-mono font-semibold text-foreground text-xs">
-                    {order.orderNumber}
+                    {order.displayReference ?? order.orderNumber}
                   </strong>
                 </TableCell>
                 <TableCell>

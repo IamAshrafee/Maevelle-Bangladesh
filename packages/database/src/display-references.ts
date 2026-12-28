@@ -2,7 +2,7 @@ import { randomInt } from 'node:crypto';
 
 /** Human-facing references are never credentials and must not authorize access. */
 export const DISPLAY_REFERENCE_ALPHABET = 'BCDFGHJKMNPQRTVWXY346789';
-export const DISPLAY_REFERENCE_LENGTH = 12;
+export const DISPLAY_REFERENCE_LENGTH = 7;
 
 export const DISPLAY_REFERENCE_PREFIXES = {
   order: 'ORD',

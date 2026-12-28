@@ -23,7 +23,11 @@ import {
   tryOpenBagDrawer,
 } from '@/components/ui/storefront-toast';
 import { cartStore } from '@/features/cart/browser-runtime';
-import { orderStatusLabel, paymentMethodLabel, paymentStatusLabel } from '@/features/checkout/placement-labels';
+import {
+  orderStatusLabel,
+  paymentMethodLabel,
+  paymentStatusLabel,
+} from '@/features/checkout/placement-labels';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
 import { copyTextToClipboard } from '@/lib/browser/clipboard';
 import { OrderDetailSkeleton } from '../account-loading';
@@ -171,7 +175,17 @@ function Details({
   );
 }
 
-function Section({ title, children, id, action }: { title: string; children: ReactNode; id?: string; action?: ReactNode }) {
+function Section({
+  title,
+  children,
+  id,
+  action,
+}: {
+  title: string;
+  children: ReactNode;
+  id?: string;
+  action?: ReactNode;
+}) {
   return (
     <section
       id={id}
@@ -211,7 +225,10 @@ function OrderContent({
     if (!line.variantId || addingKey) return;
     setAddingKey(line.id);
     try {
-      const requested = Math.max(1, Math.min(Math.floor(Number(line.quantity)) || 1, line.availableQuantity || 1));
+      const requested = Math.max(
+        1,
+        Math.min(Math.floor(Number(line.quantity)) || 1, line.availableQuantity || 1),
+      );
       await cartStore.addItemOptimistic(line.variantId, requested);
       showStorefrontToast({
         message: `${line.title} added to bag.`,
@@ -244,7 +261,10 @@ function OrderContent({
     try {
       for (const line of reorderableLines) {
         if (!line.variantId) continue;
-        const requested = Math.max(1, Math.min(Math.floor(Number(line.quantity)) || 1, line.availableQuantity || 1));
+        const requested = Math.max(
+          1,
+          Math.min(Math.floor(Number(line.quantity)) || 1, line.availableQuantity || 1),
+        );
         try {
           await cartStore.addItemOptimistic(line.variantId, requested);
           added += 1;
@@ -302,7 +322,7 @@ function OrderContent({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <h1 className="break-words font-serif text-headline-lg-mobile font-semibold tabular-nums text-on-surface sm:text-headline-lg">
-              Order {order.number}
+              Order {order.displayReference ?? order.number}
             </h1>
             <p className="mt-1 text-body-sm tabular-nums text-on-surface-variant">
               Placed <time dateTime={order.placedAt}>{formatOrderDate(order.placedAt)}</time>
@@ -361,7 +381,7 @@ function OrderContent({
         {order.supportEmail && (
           <Link
             className="inline-flex min-h-10 items-center text-body-sm font-semibold text-primary underline decoration-primary/40 underline-offset-4 press-link"
-            href={`mailto:${order.supportEmail}?subject=${encodeURIComponent(`Help with order ${order.number}`)}`}
+            href={`mailto:${order.supportEmail}?subject=${encodeURIComponent(`Help with order ${order.displayReference ?? order.number}`)}`}
           >
             Email concierge
           </Link>
@@ -570,7 +590,10 @@ function OrderContent({
                   </li>
                 ))}
                 {order.refunds.map((entry) => (
-                  <li key={entry.id} className="rounded-xl border border-border-subtle p-3 tabular-nums">
+                  <li
+                    key={entry.id}
+                    className="rounded-xl border border-border-subtle p-3 tabular-nums"
+                  >
                     <Money amount={entry.amount} currency={currency} className="font-semibold" /> ·{' '}
                     {entry.status === 'UNKNOWN_EXTERNAL_OUTCOME'
                       ? 'Under review'
@@ -601,30 +624,60 @@ function OrderContent({
                 { label: 'Subtotal', amount: order.subtotal, emphasis: false },
                 { label: 'Discount', amount: order.discount, emphasis: false },
                 { label: 'Delivery', amount: order.deliveryCharge, emphasis: false },
-                ...(hasAmount(order.tax) ? [{ label: 'Tax', amount: order.tax, emphasis: false }] : []),
+                ...(hasAmount(order.tax)
+                  ? [{ label: 'Tax', amount: order.tax, emphasis: false }]
+                  : []),
                 ...(hasAmount(order.paymentFee)
                   ? [{ label: 'Payment fee', amount: order.paymentFee, emphasis: false }]
                   : []),
                 ...(hasAmount(order.roundingAdjustment)
-                  ? [{ label: 'Rounding adjustment', amount: order.roundingAdjustment, emphasis: false }]
+                  ? [
+                      {
+                        label: 'Rounding adjustment',
+                        amount: order.roundingAdjustment,
+                        emphasis: false,
+                      },
+                    ]
                   : []),
                 ...(order.originalTotal !== order.total
-                  ? [{ label: 'Original order total', amount: order.originalTotal, emphasis: false }]
+                  ? [
+                      {
+                        label: 'Original order total',
+                        amount: order.originalTotal,
+                        emphasis: false,
+                      },
+                    ]
                   : []),
                 { label: 'Order total', amount: order.total, emphasis: true },
                 { label: 'Amount received', amount: pay.allocated, emphasis: false },
                 ...(pay.authorizedWaiver && hasAmount(pay.authorizedWaiver)
-                  ? [{ label: 'Authorized cash adjustment', amount: pay.authorizedWaiver, emphasis: false }]
+                  ? [
+                      {
+                        label: 'Authorized cash adjustment',
+                        amount: pay.authorizedWaiver,
+                        emphasis: false,
+                      },
+                    ]
                   : []),
                 ...(hasAmount(pay.refundedFromAllocation)
-                  ? [{ label: 'Refunded from payment', amount: pay.refundedFromAllocation, emphasis: false }]
+                  ? [
+                      {
+                        label: 'Refunded from payment',
+                        amount: pay.refundedFromAllocation,
+                        emphasis: false,
+                      },
+                    ]
                   : []),
-                ...(!cancelled ? [{ label: 'Outstanding balance', amount: pay.outstanding, emphasis: true }] : []),
+                ...(!cancelled
+                  ? [{ label: 'Outstanding balance', amount: pay.outstanding, emphasis: true }]
+                  : []),
               ].map(({ label, amount, emphasis }) => (
                 <div key={label} className="contents">
                   <dt
                     className={cx(
-                      emphasis ? 'border-t border-border-subtle pt-2 font-semibold text-on-surface' : 'text-on-surface-variant',
+                      emphasis
+                        ? 'border-t border-border-subtle pt-2 font-semibold text-on-surface'
+                        : 'text-on-surface-variant',
                     )}
                   >
                     {label}
@@ -632,7 +685,9 @@ function OrderContent({
                   <dd
                     className={cx(
                       'text-right tabular-nums',
-                      emphasis ? 'border-t border-border-subtle pt-2 font-semibold text-on-surface' : 'text-on-surface',
+                      emphasis
+                        ? 'border-t border-border-subtle pt-2 font-semibold text-on-surface'
+                        : 'text-on-surface',
                     )}
                   >
                     <Money amount={amount} currency={currency} />

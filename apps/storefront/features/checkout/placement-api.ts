@@ -122,12 +122,19 @@ function receipt(
   if (
     !value ||
     !matches(value.orderId, uuid) ||
-    !matches(value.orderNumber, /^[A-Za-z0-9-]{1,64}$/)
+    !matches(value.orderNumber, /^[A-Za-z0-9-]{1,64}$/) ||
+    (value.displayReference != null &&
+      !matches(value.displayReference, /^ORD-[BCDFGHJKMNPQRTVWXY346789]{7}$/))
   )
     invalid();
   const final = terms(value.terms, accepted);
   if (accepted && final.fingerprint !== accepted.finalTermsFingerprint) invalid();
-  return { orderId: value.orderId, orderNumber: value.orderNumber, terms: final };
+  return {
+    orderId: value.orderId,
+    orderNumber: value.orderNumber,
+    ...(value.displayReference ? { displayReference: value.displayReference } : {}),
+    terms: final,
+  };
 }
 const path = (id: string) => `/api/storefront/v1/checkouts/${encodeURIComponent(id)}`;
 const json = (owner: ReviewOwner) => ({

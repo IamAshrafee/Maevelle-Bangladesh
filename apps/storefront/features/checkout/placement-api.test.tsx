@@ -149,6 +149,33 @@ describe('Phase 05A placement protocol and confirmation UI', () => {
     });
   });
 
+  it('retains a valid display reference on recovery and uses it in the tracking link', async () => {
+    const f = fixture();
+    const live = order(f.final);
+    const receipt = { ...live.receipt, displayReference: 'ORD-BCDFGHJ' };
+    f.reply({ data: { ...live, receipt } });
+    const recovered = await placementApi.status(f.draftId, f.owner, signal);
+    expect(recovered.receipt).toEqual(receipt);
+    const review = {
+      ...EMPTY_REVIEW,
+      placement: {
+        ...EMPTY_REVIEW.placement,
+        phase: 'committed' as const,
+        receipt,
+        status: { ...live, receipt },
+      },
+    };
+    const markup = renderToStaticMarkup(
+      <PlacementConfirmation review={review} clock={Date.now()} />,
+    );
+    expect(markup).toContain('ORD-BCDFGHJ');
+    expect(markup).toContain('orderNumber=ORD-BCDFGHJ');
+    f.reply({ data: { ...live, receipt: { ...receipt, displayReference: 'invalid' } } });
+    await expect(placementApi.status(f.draftId, f.owner, signal)).rejects.toMatchObject({
+      code: 'INVALID_RESPONSE',
+    });
+  });
+
   it('shows the blocked review without a place-order button, total due or transfer controls', () => {
     const markup = renderToStaticMarkup(
       <PlacementPanel review={EMPTY_REVIEW} clock={Date.now()} methods={['COD']} />,
@@ -159,27 +186,9 @@ describe('Phase 05A placement protocol and confirmation UI', () => {
 
   it.each([
     ['COD', 'UNPAID', 'PENDING', 'Due on delivery', 'Unpaid'],
-    [
-      'BKASH_MANUAL',
-      'PAYMENT_PENDING',
-      'PENDING',
-      'Amount due',
-      'Awaiting payment verification',
-    ],
-    [
-      'NAGAD_MANUAL',
-      'PARTIALLY_PAID',
-      'CONFIRMED',
-      'Amount due',
-      'Partially paid',
-    ],
-    [
-      'BKASH_MANUAL',
-      'EXPIRED',
-      'PENDING',
-      'Amount due',
-      'Payment window expired',
-    ],
+    ['BKASH_MANUAL', 'PAYMENT_PENDING', 'PENDING', 'Amount due', 'Awaiting payment verification'],
+    ['NAGAD_MANUAL', 'PARTIALLY_PAID', 'CONFIRMED', 'Amount due', 'Partially paid'],
+    ['BKASH_MANUAL', 'EXPIRED', 'PENDING', 'Amount due', 'Payment window expired'],
     ['COD', 'CANCELLED', 'CANCELLED', 'Amount due', 'Payment cancelled'],
   ] as const)(
     'renders %s %s separately from the original order total',

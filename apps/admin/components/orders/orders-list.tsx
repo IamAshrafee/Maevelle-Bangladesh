@@ -42,6 +42,7 @@ import { WorkspaceTabs, type WorkspaceTabItem } from '@/components/ui/workspace-
 import { fetchApiData } from '@/lib/api';
 import { formatWholeTaka } from '@/lib/format/numbers';
 import { cn } from '@/lib/utils';
+import { csvCell } from '@maevelle/contracts';
 import { TableSkeletonRows, CardSkeletonStack } from '@/components/ui/table-skeleton';
 
 const statuses = ['ALL', 'PENDING', 'CONFIRMED', 'ON_HOLD', 'COMPLETED', 'CANCELLED'] as const;
@@ -320,7 +321,7 @@ export function OrdersList() {
     try {
       const parameters = new URLSearchParams({
         page: '1',
-        pageSize: '1000',
+        pageSize: '100',
       });
       if (status !== 'ALL') parameters.set('status', status);
       if (paymentStatus !== 'ALL') parameters.set('paymentStatus', paymentStatus);
@@ -334,13 +335,21 @@ export function OrdersList() {
       if (deferredQuery) parameters.set('q', deferredQuery);
       if (customerId) parameters.set('customerId', customerId);
 
-      const data = await fetchApiData<PaginatedEnvelope<OrderSummaryDto>>(
-        `/admin/orders?${parameters.toString()}`,
-      );
+      const items: OrderSummaryDto[] = [];
+      for (let page = 1; ; page++) {
+        parameters.set('page', String(page));
+        const result = await fetchApiData<PaginatedEnvelope<OrderSummaryDto>>(
+          `/admin/orders?${parameters.toString()}`,
+        );
+        items.push(...result.items);
+        if (result.items.length < 100 || items.length >= result.totalCount) break;
+      }
 
       const rows = [
         [
+          'Order Reference',
           'Order Number',
+          'Order ID',
           'Date',
           'Status',
           'Payment Status',
@@ -356,8 +365,10 @@ export function OrdersList() {
           'Total Amount',
           'Currency',
         ],
-        ...data.items.map((item) => [
+        ...items.map((item) => [
+          item.displayReference ?? '',
           item.orderNumber,
+          item.id,
           item.createdAt,
           item.status,
           item.paymentStatus,
@@ -366,23 +377,26 @@ export function OrdersList() {
           item.deliveryStatus,
           item.riskLevel ?? 'UNCHECKED',
           item.salesChannel,
-          `"${(item.customerName ?? '').replace(/"/g, '""')}"`,
-          `"${(item.customerPhone ?? '').replace(/"/g, '""')}"`,
-          `"${(item.customerEmail ?? '').replace(/"/g, '""')}"`,
+          item.customerName ?? '',
+          item.customerPhone ?? '',
+          item.customerEmail ?? '',
           item.deliveryAmount,
           item.total,
           item.currency,
         ]),
       ];
 
-      const csvContent = 'data:text/csv;charset=utf-8,' + rows.map((e) => e.join(',')).join('\n');
-      const encodedUri = encodeURI(csvContent);
+      const csvContent = rows.map((row) => row.map(csvCell).join(',')).join('\n');
+      const encodedUri = URL.createObjectURL(
+        new Blob([csvContent], { type: 'text/csv;charset=utf-8' }),
+      );
       const link = document.createElement('a');
       link.setAttribute('href', encodedUri);
       link.setAttribute('download', `orders-export-${new Date().toISOString().slice(0, 10)}.csv`);
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      URL.revokeObjectURL(encodedUri);
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Failed to export CSV');
     } finally {

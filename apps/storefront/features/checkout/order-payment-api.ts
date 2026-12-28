@@ -145,6 +145,8 @@ function sanitizePayment(value: unknown): CheckoutOrderPaymentDto {
   if (
     !matches(p.orderId, uuidRegex) ||
     !matches(p.orderNumber, orderNumberRegex) ||
+    (p.displayReference != null &&
+      !matches(p.displayReference, /^ORD-[BCDFGHJKMNPQRTVWXY346789]{7}$/)) ||
     !orderStatuses.includes(p.orderStatus as OrderStatusDto) ||
     !checkoutPlacementMethods.includes(p.method as (typeof checkoutPlacementMethods)[number]) ||
     p.currency !== 'BDT' ||
@@ -180,6 +182,7 @@ function sanitizePayment(value: unknown): CheckoutOrderPaymentDto {
   return {
     orderId: p.orderId,
     orderNumber: p.orderNumber,
+    ...(typeof p.displayReference === 'string' ? { displayReference: p.displayReference } : {}),
     orderStatus: p.orderStatus as OrderStatusDto,
     method: p.method as (typeof checkoutPlacementMethods)[number],
     currency: 'BDT',

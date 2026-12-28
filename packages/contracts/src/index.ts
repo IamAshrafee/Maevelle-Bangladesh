@@ -1,3 +1,4 @@
+export * from './csv.js';
 export * from './display-reference.js';
 export * from './checkout-delivery.js';
 export * from './email-qa.js';
@@ -200,6 +201,7 @@ export interface AssetOptionsDto {
 }
 
 export interface CatalogProductSummaryDto {
+  readonly displayReference?: string | null;
   readonly id: string;
   readonly handle: string;
   readonly title: string;
@@ -2542,6 +2544,7 @@ export interface FinancePostingDto {
 }
 
 export interface PaymentDto {
+  readonly displayReference?: string | null;
   readonly id: string;
   readonly paymentNumber: string;
   readonly orderId: string;
@@ -2592,6 +2595,8 @@ export interface PaymentDetailDto extends PaymentDto {
 }
 
 export interface RefundDto {
+  readonly displayReference?: string | null;
+  readonly paymentDisplayReference?: string | null;
   readonly id: string;
   readonly refundNumber: string;
   readonly orderId: string;
@@ -3293,6 +3298,7 @@ export interface OrderPaymentSummaryDto {
 }
 
 export interface CustomerSummaryDto {
+  readonly displayReference?: string | null;
   readonly id: string;
   readonly customerNumber: string;
   readonly displayName: string;
@@ -3734,6 +3740,7 @@ export interface PublicOrderTrackingTimelineStepDto {
 }
 
 export interface PublicOrderTrackingDto {
+  readonly displayReference?: string | null;
   readonly orderNumber: string;
   readonly status: OrderStatusDto;
   readonly paymentStatus: string;

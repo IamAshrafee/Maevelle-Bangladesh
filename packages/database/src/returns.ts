@@ -1,3 +1,4 @@
+import { normalizeDisplayReference } from '@maevelle/contracts';
 import { sql, type Kysely } from 'kysely';
 
 import type { DatabaseSchema } from './index.js';
@@ -45,6 +46,11 @@ export async function listReturnCasePage(
   const pageSize = Math.min(100, Math.max(1, Math.trunc(filters.pageSize ?? 25)));
   const offset = (page - 1) * pageSize;
   const search = filters.search?.trim() || null;
+  const normalizedReference = search ? normalizeDisplayReference(search) : '';
+  const referencePattern =
+    normalizedReference.length >= 2 && /^[A-Z0-9]+$/.test(normalizedReference)
+      ? `%${normalizedReference}%`
+      : null;
   const caseType = filters.caseType ?? null;
   const status = filters.status ?? null;
   const queue = filters.operationalQueue ?? null;
@@ -57,7 +63,7 @@ export async function listReturnCasePage(
     or (${queue} = 'RESOLVED' and return_case.case_status = 'RESOLVED'))`;
 
   const [items, total] = await Promise.all([
-    sql`select return_case.id,return_case.return_number,return_case.case_type,return_case.case_status,return_case.authorization_status,return_case.transport_status,return_case.receipt_status,return_case.inspection_status,return_case.commercial_resolution_status,return_case.version::text,return_case.created_at::text,return_case.order_id,orders.order_number,customer.display_name as customer_name,customer_phone.raw_value as customer_phone,return_case.reason_code
+    sql`select return_case.id,return_case.return_number,return_case.case_type,return_case.case_status,return_case.authorization_status,return_case.transport_status,return_case.receipt_status,return_case.inspection_status,return_case.commercial_resolution_status,return_case.version::text,return_case.created_at::text,return_case.order_id,orders.order_number,orders.display_reference as order_display_reference,customer.display_name as customer_name,customer_phone.raw_value as customer_phone,return_case.reason_code
       from returns.return_cases return_case
       join orders.orders orders on orders.id=return_case.order_id and orders.organization_id=return_case.organization_id
       left join customers.customers customer on customer.id=return_case.customer_id and customer.organization_id=return_case.organization_id
@@ -68,6 +74,7 @@ export async function listReturnCasePage(
         and ${queueClause}
         and (${search}::text is null or return_case.return_number ilike '%'||${search}||'%'
           or orders.order_number ilike '%'||${search}||'%'
+          or (${referencePattern}::text is not null and replace(orders.display_reference,'-','') like ${referencePattern})
           or coalesce(customer.display_name,'') ilike '%'||${search}||'%'
           or coalesce(customer_phone.raw_value,'') ilike '%'||${search}||'%')
       order by return_case.created_at desc,return_case.id desc
@@ -83,6 +90,7 @@ export async function listReturnCasePage(
         and ${queueClause}
         and (${search}::text is null or return_case.return_number ilike '%'||${search}||'%'
           or orders.order_number ilike '%'||${search}||'%'
+          or (${referencePattern}::text is not null and replace(orders.display_reference,'-','') like ${referencePattern})
           or coalesce(customer.display_name,'') ilike '%'||${search}||'%'
           or coalesce(customer_phone.raw_value,'') ilike '%'||${search}||'%')`.execute(db),
   ]);
@@ -156,6 +164,7 @@ export async function getReturnCase(
     delivery_id: string | null;
     order_id: string;
     order_number: string;
+    order_display_reference: string | null;
     customer_name: string | null;
     customer_phone: string | null;
     customer_email: string | null;
@@ -166,7 +175,7 @@ export async function getReturnCase(
       return_case.inspection_status,return_case.commercial_resolution_status,return_case.version::text,
       return_case.created_at::text,return_case.authorized_at::text,return_case.resolved_at::text,
       return_case.cancelled_at::text,return_case.rejection_reason,return_case.cancellation_reason,
-      return_case.delivery_id,return_case.order_id,orders.order_number,customer.display_name as customer_name,
+      return_case.delivery_id,return_case.order_id,orders.order_number,orders.display_reference as order_display_reference,customer.display_name as customer_name,
       customer_phone.raw_value as customer_phone,customer_email.raw_value as customer_email,return_case.reason_code,return_case.reason_text
     from returns.return_cases return_case
     join orders.orders orders on orders.id=return_case.order_id and orders.organization_id=return_case.organization_id

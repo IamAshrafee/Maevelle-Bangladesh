@@ -35,6 +35,7 @@ export interface PlaceCheckoutDto {
 }
 
 export interface CheckoutPlacementReceiptDto {
+  readonly displayReference?: string | null;
   readonly orderId: string;
   readonly orderNumber: string;
   readonly terms: CheckoutFinalTermsDto;
@@ -95,6 +96,7 @@ export interface CheckoutWalletInstructionsDto {
 }
 
 export interface CheckoutOrderPaymentDto {
+  readonly displayReference?: string | null;
   readonly orderId: string;
   readonly orderNumber: string;
   readonly orderStatus: OrderStatusDto;

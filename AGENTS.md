@@ -268,6 +268,12 @@ these invariants (enforced automatically by
 
 ## Database and schema changes
 
+- Preserve internal primary keys and existing external identifiers. For major
+  human-facing business entities, use an immutable, organization-scoped display
+  reference with database-enforced uniqueness and collision handling. Existing
+  legal or accounting document sequences remain authoritative. A display
+  reference is never an authorization credential. Preserve legacy lookup and
+  links, and verify tenant isolation and ownership on every access path.
 - Use a **migration-first, reset-friendly** workflow. Every normal schema
   change gets a new, version-controlled Kysely migration. Never silently edit
   a migration already applied in staging or another persistent environment.
@@ -367,3 +373,8 @@ Revisit this solo-development policy when another developer depends on the
 migration history or beta/release preparation begins. Staging already requires
 forward-only migration discipline and deliberate recovery, independent of
 production-launch ceremony.
+
+## Business display references
+
+- Preserve internal primary and foreign keys. For order, customer, product, payment and refund display references, use the existing database allocator, entity prefix and seven-character suffix from `BCDFGHJKMNPQRTVWXY346789`; enforce organization-scoped uniqueness and bounded collision retries.
+- References are not credentials. Preserve authorization and tenant isolation, existing business numbers, provider references and historical message snapshots. Do not reintroduce retired 12-character display references. Coordinate migrations and application releases as described in `docs/product-completion/business-document-numbers.md`.

@@ -1,3 +1,4 @@
+import { normalizeDisplayReference } from '@maevelle/contracts';
 import { sql, type Kysely } from 'kysely';
 import type {
   CheckoutPlacementReceiptDto,
@@ -120,6 +121,7 @@ function decodeCursor(cursor: string | undefined): Position | undefined {
 type Row = {
   id: string;
   number: string;
+  displayReference: string | null;
   placedAt: string;
   status: OrderStatusDto;
   currency: string;
@@ -130,7 +132,7 @@ type Row = {
   method: CheckoutOrderPaymentDtoMethod;
 };
 type CheckoutOrderPaymentDtoMethod = ShopperOrderDetail['payment']['method'];
-const columns = sql`o.id::text, o.order_number number,
+const columns = sql`o.id::text, o.order_number number, o.display_reference "displayReference",
   to_char(o.created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') "placedAt",
   o.order_status status, o.currency_code currency, o.total_amount::text total,
   o.payment_method method, p.intent_id::text "intentId"`;
@@ -186,6 +188,7 @@ function summary(
   return {
     id: row.id,
     number: row.number,
+    displayReference: row.displayReference,
     placedAt: row.placedAt,
     status: row.status,
     currency: row.currency,
@@ -290,6 +293,11 @@ export function listShopperOrders(
 ): Promise<ShopperOrderPage> {
   const cursor = decodeCursor(filter.cursor);
   const reference = filter.reference?.trim() || undefined;
+  const normalizedReference = reference ? normalizeDisplayReference(reference) : '';
+  const referencePattern =
+    normalizedReference.length >= 2 && /^[A-Z0-9]+$/.test(normalizedReference)
+      ? normalizedReference
+      : null;
   return checkoutTransaction(
     db,
     async (tx) => {
@@ -297,7 +305,7 @@ export function listShopperOrders(
       const page = await sql<Row>`with candidates as materialized (
       select o.id, o.created_at, o.organization_id, p.intent_id ${ownedShopperOrders(owner)}
       ${filter.status ? sql`and o.order_status=${filter.status}` : sql``}
-      ${reference ? sql`and strpos(lower(o.order_number), lower(${reference}))>0` : sql``}
+      ${reference ? sql`and (strpos(lower(o.order_number), lower(${reference}))>0 or (${referencePattern}::text is not null and strpos(replace(o.display_reference,'-',''),${referencePattern})>0))` : sql``}
       ${cursor ? sql`and (o.created_at,o.id)<(${cursor.placedAt}::timestamptz,${cursor.id}::uuid)` : sql``}
       order by o.created_at desc,o.id desc limit ${pageSize + 1}
     ) select ${columns}, ${summaries}
@@ -316,11 +324,7 @@ export function listShopperOrders(
       });
       const previews = await loadOrderPreviewItems(tx, owner.organizationId, orderIds);
       const orders = rows.map((row) =>
-        summary(
-          row,
-          paymentSummaries.get(row.id)?.status ?? 'UNPAID',
-          previews.get(row.id) ?? [],
-        ),
+        summary(row, paymentSummaries.get(row.id)?.status ?? 'UNPAID', previews.get(row.id) ?? []),
       );
       const last = rows.at(-1);
       return {
@@ -465,7 +469,9 @@ export function getShopperOrder(
       const lines: ShopperOrderLineDto[] = rawLines.rows.map((line) => {
         const hasLiveVariant = Boolean(line.eligibleVariant && line.variantId);
         const hasLivePrice = hasLiveVariant && pricesByVariant.has(line.variantId!);
-        const ats = hasLivePrice ? availableWholeUnits(stockByVariant.get(line.variantId!) ?? '0') : 0n;
+        const ats = hasLivePrice
+          ? availableWholeUnits(stockByVariant.get(line.variantId!) ?? '0')
+          : 0n;
         const availabilityStatus: ShopperOrderLineDto['availabilityStatus'] = !hasLivePrice
           ? 'UNAVAILABLE'
           : ats <= 0n
@@ -524,8 +530,12 @@ export function getShopperOrder(
         };
       };
 
-      const deliveryAddress = toSnapshot(addresses.rows.find((entry) => entry.addressType === 'DELIVERY'));
-      const billingAddress = toSnapshot(addresses.rows.find((entry) => entry.addressType === 'BILLING'));
+      const deliveryAddress = toSnapshot(
+        addresses.rows.find((entry) => entry.addressType === 'DELIVERY'),
+      );
+      const billingAddress = toSnapshot(
+        addresses.rows.find((entry) => entry.addressType === 'BILLING'),
+      );
 
       const shipments = await sql<
         ShopperOrderDetail['shipments'][number]
@@ -559,11 +569,13 @@ export function getShopperOrder(
         tx,
       );
 
-      const previewItems: ShopperOrderPreviewItem[] = lines.slice(0, previewItemLimit).map((line) => ({
-        title: line.title,
-        thumbnailUrl: line.thumbnailUrl,
-        quantity: line.quantity,
-      }));
+      const previewItems: ShopperOrderPreviewItem[] = lines
+        .slice(0, previewItemLimit)
+        .map((line) => ({
+          title: line.title,
+          thumbnailUrl: line.thumbnailUrl,
+          quantity: line.quantity,
+        }));
 
       return {
         ...summary(row, balance.status, previewItems),

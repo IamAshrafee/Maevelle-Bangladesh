@@ -152,7 +152,7 @@ export function ReturnDetailView({ id }: ReturnDetailViewProps) {
               </Badge>
             </div>
           }
-          description={`Order #${returnCase.order_number} · Created ${
+          description={`Order #${returnCase.order_display_reference ?? returnCase.order_number} · Created ${
             returnCase.created_at
               ? new Intl.DateTimeFormat('en-BD', {
                   dateStyle: 'medium',
@@ -550,7 +550,7 @@ export function ReturnDetailView({ id }: ReturnDetailViewProps) {
                       href={`/orders?search=${returnCase.order_number}`}
                       className="font-mono text-primary font-semibold hover:underline flex items-center gap-1"
                     >
-                      #{returnCase.order_number}
+                      #{returnCase.order_display_reference ?? returnCase.order_number}
                       <ExternalLink className="size-3" />
                     </Link>
                   </div>

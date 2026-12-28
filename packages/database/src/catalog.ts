@@ -1,3 +1,4 @@
+import { normalizeDisplayReference } from '@maevelle/contracts';
 import { sql, type Kysely } from 'kysely';
 
 import type { DatabaseSchema } from './index.js';
@@ -33,6 +34,7 @@ export class CatalogDomainError extends Error {
 }
 
 export interface ProductSummary {
+  readonly displayReference?: string | null;
   readonly id: string;
   readonly handle: string;
   readonly title: string;
@@ -1024,6 +1026,7 @@ function optionStructureInUseError(
 }
 
 function asProduct(row: {
+  display_reference?: string | null;
   id: string;
   handle: string;
   title: string;
@@ -1037,6 +1040,7 @@ function asProduct(row: {
 }): ProductSummary {
   return {
     id: row.id,
+    ...(row.display_reference === undefined ? {} : { displayReference: row.display_reference }),
     handle: row.handle,
     title: row.title,
     status: row.status,
@@ -3216,6 +3220,7 @@ export async function listCatalogProducts(
 ): Promise<readonly ProductSummary[]> {
   const result = await sql<{
     id: string;
+    display_reference: string | null;
     handle: string;
     title: string;
     status: ProductSummary['status'];
@@ -3226,7 +3231,7 @@ export async function listCatalogProducts(
     sku_preview: string | null;
     updated_at: string;
   }>`
-    select product.id, product.handle, product.title, product.status, product.publication_status,
+    select product.id, product.display_reference, product.handle, product.title, product.status, product.publication_status,
       product.version::text, product_type.name as product_type_name,
       count(variant.id)::text as variant_count,
       min(variant.sku) as sku_preview,
@@ -3265,6 +3270,11 @@ export async function listCatalogProductWorkItems(
   const offset = (page - 1) * pageSize;
   const query = input.query?.trim();
   const searchPattern = query ? `%${escapeLikePattern(query)}%` : null;
+  const normalizedReference = query ? normalizeDisplayReference(query) : '';
+  const referencePattern =
+    normalizedReference.length >= 2 && /^[A-Z0-9]+$/.test(normalizedReference)
+      ? `%${normalizedReference}%`
+      : null;
   const status = input.status ?? 'ALL';
   const readiness = input.readiness ?? 'ALL';
   const sort = input.sort ?? 'UPDATED_DESC';
@@ -3273,6 +3283,7 @@ export async function listCatalogProductWorkItems(
   const [workItems, summary] = await Promise.all([
     sql<{
       id: string;
+      display_reference: string | null;
       handle: string;
       title: string;
       description: string | null;
@@ -3305,7 +3316,7 @@ export async function listCatalogProductWorkItems(
       shared_gallery_media_count: number;
     }>`
       with facts as (
-        select product.id,product.handle,product.title,product.description,product.status,
+        select product.id,product.display_reference,product.handle,product.title,product.description,product.status,
           product.publication_status,product.version,product.updated_at,product.product_type_id,
           product_type.name as product_type_name,product_type.status as product_type_status,
           organization.default_currency,
@@ -3470,6 +3481,8 @@ export async function listCatalogProductWorkItems(
           and (${searchPattern}::text is null
             or product.title ilike ${searchPattern} escape '\\'
             or product.handle ilike ${searchPattern} escape '\\'
+            or product.id::text = ${query ?? ''}
+            or (${referencePattern}::text is not null and replace(product.display_reference,'-','') like ${referencePattern})
             or exists (select 1 from catalog.product_variants searched_variant
               where searched_variant.organization_id=product.organization_id
                 and searched_variant.product_id=product.id
@@ -3500,7 +3513,7 @@ export async function listCatalogProductWorkItems(
         select * from scored
         where ${readiness}='ALL' or readiness_state=${readiness}
       )
-      select id::text,handle,title,description,status,publication_status,version::text,product_type_name,
+      select id::text,display_reference,handle,title,description,status,publication_status,version::text,product_type_name,
         product_type_status,
         active_variant_count,sku_preview,updated_at::text,default_currency,priced_variant_count,
         public_media_count,available_variant_count,category_count,required_attribute_missing_count,
@@ -3852,6 +3865,7 @@ export async function getCatalogProductWorkspace(
 ): Promise<CatalogProductWorkspace | undefined> {
   const product = await sql<{
     id: string;
+    display_reference: string | null;
     handle: string;
     title: string;
     description: string | null;
@@ -3877,7 +3891,7 @@ export async function getCatalogProductWorkspace(
     guide_outcome: 'INHERIT' | 'DIRECT' | 'NONE' | null;
     no_guide_reason: string | null;
   }>`
-    select product.id::text,product.handle,product.title,product.description,product.status,
+    select product.id::text,product.display_reference,product.handle,product.title,product.description,product.status,
       product.publication_status,product.version::text,product.product_type_id::text,
       product_type.name as product_type_name,product.primary_category_id::text,
       product.seo_title,product.seo_description,
@@ -4187,6 +4201,7 @@ export async function getCatalogProductWorkspace(
 
   return {
     id: row.id,
+    displayReference: row.display_reference,
     handle: row.handle,
     title: row.title,
     description: row.description,

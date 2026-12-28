@@ -181,6 +181,7 @@ export async function globalSearch(
       union all select 'Product',coalesce(display_reference,title),title,('/products?product=' || id::text) from catalog.products where organization_id=${organizationId} and (title ilike ${term} or handle ilike ${term} or display_reference ilike ${term} or (${referenceTerm}::text is not null and replace(display_reference,'-','') like ${referenceTerm}) or id::text ilike ${term})
       union all select 'Delivery',delivery_number,operational_status,('/deliveries?delivery=' || id::text) from delivery.deliveries where organization_id=${organizationId} and (delivery_number ilike ${term} or (${referenceTerm}::text is not null and replace(upper(delivery_number),'-','') like ${referenceTerm}) or id::text ilike ${term})
       union all select 'Payment',coalesce(display_reference,payment_number),status,('/payments?payment=' || id::text) from payments.payments where organization_id=${organizationId} and (payment_number ilike ${term} or display_reference ilike ${term} or (${referenceTerm}::text is not null and replace(display_reference,'-','') like ${referenceTerm}) or external_reference ilike ${term} or (${referenceTerm}::text is not null and replace(upper(payment_number),'-','') like ${referenceTerm}) or id::text ilike ${term})
+      union all select 'Refund',coalesce(display_reference,refund_number),status,('/payments?tab=refunds&refundId=' || id::text) from payments.refunds where organization_id=${organizationId} and (refund_number ilike ${term} or display_reference ilike ${term} or (${referenceTerm}::text is not null and replace(display_reference,'-','') like ${referenceTerm}) or id::text ilike ${term})
       union all select 'Purchase',purchase_number,status,('/purchases?purchase=' || id::text) from procurement.purchases where organization_id=${organizationId} and purchase_number ilike ${term}
       union all select 'Shipment',shipment_number,status,('/inbound-shipments?shipment=' || id::text) from inbound_shipment.shipments where organization_id=${organizationId} and shipment_number ilike ${term}
       limit 30
@@ -193,6 +194,7 @@ export async function globalSearch(
     Product: 'catalog.view',
     Delivery: 'delivery.view',
     Payment: 'payments.view',
+    Refund: 'refunds.view',
     Purchase: 'procurement.view',
     Shipment: 'inbound_shipment.view',
   };
@@ -459,18 +461,18 @@ export async function createExport(
   const rows =
     input.exportType === 'ORDERS'
       ? (
-          await sql`select order_number,order_status,currency_code,total_amount::text,created_at::text from orders.orders where organization_id=${input.organizationId} order by created_at desc limit 1000`.execute(
+          await sql`select display_reference,order_number,id::text as order_id,order_status,currency_code,total_amount::text,created_at::text from orders.orders where organization_id=${input.organizationId} order by created_at desc limit 1000`.execute(
             db,
           )
         ).rows
       : input.exportType === 'CUSTOMERS'
         ? (
-            await sql`select customer_number,display_name,status,created_at::text from customers.customers where organization_id=${input.organizationId} order by created_at desc limit 1000`.execute(
+            await sql`select display_reference,customer_number,id::text as customer_id,display_name,status,created_at::text from customers.customers where organization_id=${input.organizationId} order by created_at desc limit 1000`.execute(
               db,
             )
           ).rows
         : (
-            await sql`select variant.sku,location.name location,level.sellable_quantity::text,level.reserved_quantity::text from inventory.inventory_levels level join inventory.inventory_items item on item.id=level.inventory_item_id left join catalog.product_variants variant on variant.id=item.variant_id join warehouse.locations location on location.id=level.location_id where level.organization_id=${input.organizationId} limit 1000`.execute(
+            await sql`select product.display_reference as product_reference,product.id::text as product_id,variant.id::text as variant_id,variant.sku,location.name location,level.sellable_quantity::text,level.reserved_quantity::text from inventory.inventory_levels level join inventory.inventory_items item on item.organization_id=level.organization_id and item.id=level.inventory_item_id left join catalog.product_variants variant on variant.organization_id=item.organization_id and variant.id=item.variant_id left join catalog.products product on product.organization_id=variant.organization_id and product.id=variant.product_id join warehouse.locations location on location.organization_id=level.organization_id and location.id=level.location_id where level.organization_id=${input.organizationId} limit 1000`.execute(
               db,
             )
           ).rows;

@@ -197,6 +197,9 @@ export const migrations = {
   '3263_website_read_receipt_repair': websiteReadReceiptRepair,
   '3264_integrity_schedule_buckets': integrityScheduleBuckets,
   '3265_display_references': displayReferences,
+  '3266_security_center': securityCenter,
+  '3267_security_probe_policy': securityProbePolicy,
+  '3268_seven_character_display_references': sevenCharacterDisplayReferences,
 } satisfies Record<string, Migration>;
 
 export const migrationProvider: MigrationProvider = {
@@ -242,3 +245,7 @@ import * as historicalCostPosting from './3238_historical_cost_posting.js';
 import * as reviewedCostPostingAuthorization from './3239_reviewed_cost_posting_authorization.js';
 
 import * as displayReferences from './3265_display_references.js';
+import * as securityCenter from './3266_security_center.js';
+import * as securityProbePolicy from './3267_security_probe_policy.js';
+
+import * as sevenCharacterDisplayReferences from './3268_seven_character_display_references.js';

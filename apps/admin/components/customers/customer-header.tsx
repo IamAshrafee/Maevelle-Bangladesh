@@ -47,7 +47,7 @@ export function CustomerHeader({
   );
 
   function copyCustomerNumber() {
-    void navigator.clipboard.writeText(customer.customerNumber);
+    void navigator.clipboard.writeText(customer.displayReference ?? customer.customerNumber);
     setCopiedCode(true);
     setTimeout(() => setCopiedCode(false), 2000);
   }
@@ -94,7 +94,9 @@ export function CustomerHeader({
               className="inline-flex items-center gap-1.5 rounded-md border border-input bg-muted/40 px-2 py-0.5 text-xs font-mono font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
               title="Click to copy Customer Number"
             >
-              <span>{customer.customerNumber}</span>
+              <span className="tabular-nums">
+                {customer.displayReference ?? customer.customerNumber}
+              </span>
               {copiedCode ? (
                 <Check className="size-3 text-success" />
               ) : (

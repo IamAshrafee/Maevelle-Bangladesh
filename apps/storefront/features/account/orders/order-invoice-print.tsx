@@ -1,6 +1,10 @@
 import type { ShopperOrderDetail } from '@maevelle/contracts';
 import { Money } from '@/components/commerce/price';
-import { orderStatusLabel, paymentMethodLabel, paymentStatusLabel } from '@/features/checkout/placement-labels';
+import {
+  orderStatusLabel,
+  paymentMethodLabel,
+  paymentStatusLabel,
+} from '@/features/checkout/placement-labels';
 import { formatOrderDate } from './order-api';
 
 const hasAmount = (amount: string) => !/^0(?:\.0+)?$/.test(amount);
@@ -33,7 +37,7 @@ export function OrderInvoicePrint({ order }: { readonly order: ShopperOrderDetai
           )}
         </div>
         <div className="text-right text-sm tabular-nums">
-          <p className="font-semibold">Order {order.number}</p>
+          <p className="font-semibold">Order {order.displayReference ?? order.number}</p>
           <p className="text-xs text-on-surface-variant">
             Placed {formatOrderDate(order.placedAt)}
           </p>
@@ -125,25 +129,35 @@ export function OrderInvoicePrint({ order }: { readonly order: ShopperOrderDetai
       <div className="mt-5 flex justify-end">
         <dl className="grid w-64 grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 text-xs">
           <dt>Subtotal</dt>
-          <dd className="text-right tabular-nums"><Money amount={order.subtotal} currency={order.currency} /></dd>
+          <dd className="text-right tabular-nums">
+            <Money amount={order.subtotal} currency={order.currency} />
+          </dd>
           {hasAmount(order.discount) && (
             <>
               <dt>Discount</dt>
-              <dd className="text-right tabular-nums">-<Money amount={order.discount} currency={order.currency} /></dd>
+              <dd className="text-right tabular-nums">
+                -<Money amount={order.discount} currency={order.currency} />
+              </dd>
             </>
           )}
           <dt>Delivery</dt>
-          <dd className="text-right tabular-nums"><Money amount={order.deliveryCharge} currency={order.currency} /></dd>
+          <dd className="text-right tabular-nums">
+            <Money amount={order.deliveryCharge} currency={order.currency} />
+          </dd>
           {hasAmount(order.tax) && (
             <>
               <dt>Tax</dt>
-              <dd className="text-right tabular-nums"><Money amount={order.tax} currency={order.currency} /></dd>
+              <dd className="text-right tabular-nums">
+                <Money amount={order.tax} currency={order.currency} />
+              </dd>
             </>
           )}
           {hasAmount(order.paymentFee) && (
             <>
               <dt>Payment fee</dt>
-              <dd className="text-right tabular-nums"><Money amount={order.paymentFee} currency={order.currency} /></dd>
+              <dd className="text-right tabular-nums">
+                <Money amount={order.paymentFee} currency={order.currency} />
+              </dd>
             </>
           )}
           <dt className="border-t border-border pt-2 text-sm font-semibold">Order total</dt>
@@ -151,7 +165,9 @@ export function OrderInvoicePrint({ order }: { readonly order: ShopperOrderDetai
             <Money amount={order.total} currency={order.currency} />
           </dd>
           <dt>Amount received</dt>
-          <dd className="text-right tabular-nums"><Money amount={order.payment.allocated} currency={order.currency} /></dd>
+          <dd className="text-right tabular-nums">
+            <Money amount={order.payment.allocated} currency={order.currency} />
+          </dd>
           <dt className="font-semibold">Outstanding</dt>
           <dd className="text-right font-semibold tabular-nums">
             <Money amount={order.payment.outstanding} currency={order.currency} />

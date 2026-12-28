@@ -1,3 +1,4 @@
+import { parseOrderDisplayReference } from '@maevelle/contracts';
 import { createHash, randomInt } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
 import type { EncryptionKey } from '@maevelle/security';
@@ -50,19 +51,21 @@ async function orderSmsModel(
   orderIdentifier: string,
 ) {
   const trimmed = orderIdentifier.trim();
+  const reference = parseOrderDisplayReference(trimmed);
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed);
-  const row = (
+  const result = (
     await sql<{
       id: string;
       customer_id: string;
       order_number: string;
+      display_reference?: string | null;
       display_name: string;
       phone: string | null;
       normalized_phone: string | null;
       currency_code: string;
       total_amount: string;
       order_status: string;
-    }>`select o.id,o.customer_id,o.order_number,coalesce(s.display_name,c.display_name,'Customer') display_name,
+    }>`select o.id,o.customer_id,o.order_number,o.display_reference,coalesce(s.display_name,c.display_name,'Customer') display_name,
       case when s.order_id is not null then s.phone else cp.raw_value end phone,
       case when s.order_id is not null then s.normalized_phone else cp.normalized_value end normalized_phone,
       o.currency_code,o.total_amount::text,o.order_status
@@ -70,11 +73,12 @@ async function orderSmsModel(
     left join orders.order_customer_snapshots s on s.order_id=o.id
     left join customers.customers c on c.id=o.customer_id
     left join customers.customer_phones cp on cp.customer_id=o.customer_id and cp.is_primary
-    where o.organization_id=${organizationId} and (${isUuid ? sql`o.id=${trimmed}::uuid` : sql`false`} or o.order_number=${trimmed})`.execute(
+    where o.organization_id=${organizationId} and (${isUuid ? sql`o.id=${trimmed}::uuid` : sql`false`} or o.order_number=${trimmed} or o.display_reference=${reference}) limit 2`.execute(
       db,
     )
-  ).rows[0];
-  if (!row) throw new SmsNotificationError('NOT_FOUND', 'Order was not found.');
+  ).rows;
+  const row = result[0];
+  if (!row || result.length !== 1) throw new SmsNotificationError('NOT_FOUND', 'Order was not found.');
   return row;
 }
 
@@ -175,10 +179,10 @@ export async function updateSmsPolicy(
 function smsModel(order: Awaited<ReturnType<typeof orderSmsModel>>, storefrontBaseUrl: string) {
   return {
     customerName: order.display_name,
-    orderNumber: order.order_number,
+    orderNumber: order.display_reference ?? order.order_number,
     currencyCode: order.currency_code,
     totalAmount: order.total_amount,
-    trackingUrl: buildOrderTrackingUrl(storefrontBaseUrl, order.order_number),
+    trackingUrl: buildOrderTrackingUrl(storefrontBaseUrl, order.display_reference ?? order.order_number),
   };
 }
 

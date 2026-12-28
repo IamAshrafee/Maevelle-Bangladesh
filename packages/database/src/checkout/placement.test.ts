@@ -554,12 +554,14 @@ describe('Checkout atomic placement on disposable PostgreSQL', () => {
         purchaseAvailable: false,
       });
       if (result.kind !== 'COMMITTED') throw new Error('Expected a committed Order');
+      expect(result.receipt.displayReference).toMatch(/^ORD-[BCDFGHJKMNPQRTVWXY346789]{7}$/);
       const grant =
         owner.kind === 'GUEST'
           ? checkoutGuestOrderCredential(owner, r.cmd.draftId, result.receipt.orderId)
           : undefined;
       expect(await getCommittedCheckoutOrder(db(), owner, r.cmd.draftId, grant)).toMatchObject({
         status: 'PENDING',
+        receipt: { orderNumber: result.receipt.orderNumber, displayReference: result.receipt.displayReference },
         payment: { status: 'UNPAID', outstanding: '100.0000' },
       });
       const other = kind === 'ACCOUNT' ? await account() : await guest();
@@ -598,6 +600,10 @@ describe('Checkout atomic placement on disposable PostgreSQL', () => {
     expect(second.nextCursor).toBeNull();
     expect(new Set([...first.orders, ...second.orders].map((order) => order.id))).toEqual(new Set(receipts.map((receipt) => receipt.orderId)));
     expect((await listShopperOrders(db(), owner, { reference: receipts[0]!.orderNumber, status: 'PENDING' })).orders).toHaveLength(1);
+    const displayReference = [...first.orders, ...second.orders].find((order) => order.id === orderId)?.displayReference;
+    expect(displayReference).toMatch(/^ORD-/);
+    expect((await listShopperOrders(db(), owner, { reference: displayReference!.toLowerCase().replace('-', '') })).orders).toHaveLength(1);
+    expect((await listShopperOrders(db(), other, { reference: displayReference! })).orders).toHaveLength(0);
     expect((await listShopperOrders(db(), owner, { status: 'CANCELLED' })).orders).toHaveLength(0);
     expect((await listShopperOrders(db(), other, {})).orders).toHaveLength(0);
     await expect(getShopperOrder(db(), other, orderId)).rejects.toMatchObject({ code: 'NOT_FOUND' });

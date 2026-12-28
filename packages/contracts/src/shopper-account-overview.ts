@@ -12,6 +12,7 @@ export interface ShopperAccountOverview {
   readonly paymentAction: {
     readonly orderId: string;
     readonly orderNumber: string;
+    readonly displayReference?: string | null;
     readonly outstanding: string;
     readonly currency: string;
     readonly deadline: string;

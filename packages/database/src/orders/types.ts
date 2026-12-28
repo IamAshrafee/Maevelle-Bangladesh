@@ -60,6 +60,7 @@ export interface CheckoutView {
 }
 
 export interface OrderView {
+  readonly displayReference?: string | null;
   readonly id: string;
   readonly version: number;
   readonly orderNumber: string;
@@ -420,6 +421,7 @@ export interface PublicOrderTrackingTimelineStepView {
 }
 
 export interface PublicOrderTrackingView {
+  readonly displayReference?: string | null;
   readonly orderNumber: string;
   readonly status: OrderView['status'];
   readonly paymentStatus: string;

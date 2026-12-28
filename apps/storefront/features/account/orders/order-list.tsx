@@ -9,11 +9,7 @@ import { TopProgressActivity } from '@/components/navigation/navigation-progress
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CategoryPill } from '@/components/ui/chip';
-import {
-  ChevronRightIcon,
-  ReceiptIcon,
-  ShoppingBagIcon,
-} from '@/components/ui/icons';
+import { ChevronRightIcon, ReceiptIcon, ShoppingBagIcon } from '@/components/ui/icons';
 import { Notice } from '@/components/ui/notice';
 import { ScrollRailFades, useScrollRailEdges } from '@/components/ui/scroll-rail-fades';
 import { SearchInput } from '@/components/ui/search-input';
@@ -301,11 +297,7 @@ function Orders({
             <ScrollRailFades overflow={railOverflow} />
           </div>
 
-          <form
-            role="search"
-            className="w-full shrink-0 sm:w-60"
-            onSubmit={handleSearchSubmit}
-          >
+          <form role="search" className="w-full shrink-0 sm:w-60" onSubmit={handleSearchSubmit}>
             <SearchInput
               aria-label="Search by order number"
               autoCapitalize="characters"
@@ -336,11 +328,7 @@ function Orders({
           >
             <div className="flex items-start gap-3.5 sm:items-center sm:gap-4">
               {/* Product Thumbnail Stack */}
-              <div
-                data-press-media=""
-                className="flex shrink-0 -space-x-2.5"
-                aria-hidden="true"
-              >
+              <div data-press-media="" className="flex shrink-0 -space-x-2.5" aria-hidden="true">
                 {(order.previewItems?.length ? order.previewItems.slice(0, 3) : [null]).map(
                   (item, idx) => (
                     <div
@@ -369,7 +357,7 @@ function Orders({
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                   <h2 className="min-w-0 break-words text-body-md font-semibold tabular-nums text-on-surface">
-                    Order {order.number}
+                    Order {order.displayReference ?? order.number}
                   </h2>
                   <Money
                     amount={order.total}
@@ -411,7 +399,11 @@ function Orders({
           <Notice
             variant="danger"
             action={
-              <Button variant="outline" size="sm" onClick={() => void load(page?.nextCursor ?? undefined)}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void load(page?.nextCursor ?? undefined)}
+              >
                 Try again
               </Button>
             }

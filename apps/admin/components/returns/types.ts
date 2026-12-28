@@ -48,6 +48,7 @@ export interface ReturnCaseListItem {
   readonly created_at: string;
   readonly order_id: string;
   readonly order_number: string;
+  readonly order_display_reference?: string | null;
   readonly customer_name: string | null;
   readonly customer_phone: string | null;
   readonly reason_code: string;

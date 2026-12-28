@@ -53,10 +53,10 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
       <PageHeader
         breadcrumbs={[
           { label: 'Customer payments', href: '/payments?tab=payments' },
-          { label: p ? p.paymentNumber : 'Payment details', current: true },
+          { label: p ? (p.displayReference ?? p.paymentNumber) : 'Payment details', current: true },
         ]}
         eyebrow="Payment Record"
-        title={p ? p.paymentNumber : 'Payment details'}
+        title={p ? (p.displayReference ?? p.paymentNumber) : 'Payment details'}
         badge={
           p ? (
             <div className="flex items-center gap-2">
@@ -198,9 +198,12 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
                       <span className="block text-xs text-muted-foreground">Payment Number</span>
                       <div className="flex items-center gap-1.5 mt-0.5">
                         <span className="font-mono font-bold text-foreground">
-                          {p.paymentNumber}
+                          {p.displayReference ?? p.paymentNumber}
                         </span>
-                        <CopyButton value={p.paymentNumber} label="Payment Number" />
+                        <CopyButton
+                          value={p.displayReference ?? p.paymentNumber}
+                          label="Payment Number"
+                        />
                       </div>
                     </div>
 
@@ -468,7 +471,7 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
                           <div className="flex items-start justify-between gap-2">
                             <div className="space-y-0.5">
                               <span className="font-mono font-bold text-foreground">
-                                {refund.refundNumber}
+                                {refund.displayReference ?? refund.refundNumber}
                               </span>
                               <span className="block text-[11px] text-muted-foreground">
                                 {humanizeFinanceCode(refund.reasonCode)}
@@ -529,8 +532,11 @@ export function PaymentDetail({ paymentId }: { readonly paymentId: string }) {
                             <TableRow key={refund.id}>
                               <TableCell>
                                 <div className="flex items-center gap-1 font-mono font-semibold text-foreground text-xs">
-                                  <span>{refund.refundNumber}</span>
-                                  <CopyButton value={refund.refundNumber} label="Refund Number" />
+                                  <span>{refund.displayReference ?? refund.refundNumber}</span>
+                                  <CopyButton
+                                    value={refund.displayReference ?? refund.refundNumber}
+                                    label="Refund Number"
+                                  />
                                 </div>
                               </TableCell>
                               <TableCell className="text-right font-mono font-semibold tabular-nums text-destructive">

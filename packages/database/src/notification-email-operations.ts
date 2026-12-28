@@ -1,3 +1,4 @@
+import { parseOrderDisplayReference } from '@maevelle/contracts';
 import { createHash } from 'node:crypto';
 import { isShopperEmailType } from './shopper-auth-email.js';
 import { sql, type Kysely } from 'kysely';
@@ -43,11 +44,14 @@ async function orderEmailModel(
   orderIdentifier: string,
 ) {
   const trimmed = orderIdentifier.trim();
+  const reference = parseOrderDisplayReference(trimmed);
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed);
   const order = await sql<{
     id: string;
     customer_id: string;
     order_number: string;
+    display_reference: string | null;
+    refund_display_reference: string | null;
     display_name: string;
     email: string | null;
     currency_code: string;
@@ -67,7 +71,8 @@ async function orderEmailModel(
     courier_tracking_url: string | null;
     refund_number: string | null;
     refund_amount: string | null;
-  }>`select order_row.id,order_row.customer_id,order_row.order_number,
+  }>`select order_row.id,order_row.customer_id,order_row.order_number,order_row.display_reference,
+      latest_refund.display_reference refund_display_reference,
       coalesce(snapshot.display_name, customer.display_name, 'Customer') display_name,
       case when snapshot.order_id is not null then snapshot.email else customer_email.normalized_value end email,
       order_row.currency_code,order_row.payment_method,
@@ -96,18 +101,18 @@ async function orderEmailModel(
       limit 1
     ) booking on true
     left join lateral (
-      select r.refund_number, r.amount
+      select r.refund_number, r.display_reference, r.amount
       from payments.refunds r
       where r.order_id=order_row.id and r.organization_id=order_row.organization_id
         and r.status='COMPLETED'
       order by r.completed_at desc nulls last, r.created_at desc
       limit 1
     ) latest_refund on true
-    where order_row.organization_id=${organizationId} and (${isUuid ? sql`order_row.id=${trimmed}::uuid` : sql`false`} or order_row.order_number=${trimmed})`.execute(
+    where order_row.organization_id=${organizationId} and (${isUuid ? sql`order_row.id=${trimmed}::uuid` : sql`false`} or order_row.order_number=${trimmed} or order_row.display_reference=${reference}) limit 2`.execute(
     db,
   );
   const row = order.rows[0];
-  if (!row) throw new EmailNotificationError('NOT_FOUND', 'Order was not found.');
+  if (!row || order.rows.length !== 1) throw new EmailNotificationError('NOT_FOUND', 'Order was not found.');
   const items = await sql<{
     title: string;
     variant: string | null;
@@ -249,6 +254,8 @@ export interface SampleFixture {
   readonly data: {
     readonly display_name: string;
     readonly order_number: string;
+    readonly display_reference?: string | null;
+    readonly refund_display_reference?: string | null;
     readonly currency_code: string;
     readonly payment_method?: string | null;
     readonly subtotal_amount?: string | null;
@@ -521,7 +528,7 @@ export async function previewOrderEmail(
 
   const rendered = await renderPublishedOrderEmail(db, input.organizationId, selectedPolicy.template_key, {
     customerName: orderData.display_name,
-    orderNumber: orderData.order_number,
+    orderNumber: orderData.display_reference ?? orderData.order_number,
     currencyCode: orderData.currency_code,
     totalAmount: orderData.total_amount,
     subtotalAmount: orderData.subtotal_amount ?? null,
@@ -536,9 +543,9 @@ export async function previewOrderEmail(
     courierName: orderData.courier_name ?? null,
     trackingNumber: orderData.tracking_number ?? null,
     courierTrackingUrl: orderData.courier_tracking_url ?? null,
-    refundNumber: orderData.refund_number ?? null,
+    refundNumber: orderData.refund_display_reference ?? orderData.refund_number ?? null,
     refundAmount: orderData.refund_amount ?? null,
-    trackingUrl: buildOrderTrackingUrl(input.options.storefrontBaseUrl, orderData.order_number),
+    trackingUrl: buildOrderTrackingUrl(input.options.storefrontBaseUrl, orderData.display_reference ?? orderData.order_number),
     supportEmail: input.options.supportEmail,
     storefrontUrl: input.options.storefrontBaseUrl,
     ...(input.options.environmentLabel ? { environmentLabel: input.options.environmentLabel } : {}),
@@ -620,7 +627,7 @@ export async function createManualOrderEmail(
       throw new EmailNotificationError('CONFLICT', 'This recipient is suppressed.');
     const rendered = await renderPublishedOrderEmail(tx, input.organizationId, selectedPolicy.template_key, {
       customerName: order.display_name,
-      orderNumber: order.order_number,
+      orderNumber: order.display_reference ?? order.order_number,
       currencyCode: order.currency_code,
       totalAmount: order.total_amount,
       subtotalAmount: order.subtotal_amount,
@@ -635,9 +642,9 @@ export async function createManualOrderEmail(
       courierName: order.courier_name,
       trackingNumber: order.tracking_number,
       courierTrackingUrl: order.courier_tracking_url,
-      refundNumber: order.refund_number,
+      refundNumber: order.refund_display_reference ?? order.refund_number,
       refundAmount: order.refund_amount,
-      trackingUrl: buildOrderTrackingUrl(input.options.storefrontBaseUrl, order.order_number),
+      trackingUrl: buildOrderTrackingUrl(input.options.storefrontBaseUrl, order.display_reference ?? order.order_number),
       supportEmail: input.options.supportEmail,
       storefrontUrl: input.options.storefrontBaseUrl,
       ...(input.options.environmentLabel
@@ -757,7 +764,7 @@ export async function sendTestEmail(
 
   const rendered = await renderPublishedOrderEmail(db, input.organizationId, selectedPolicy.template_key, {
     customerName: orderData.display_name,
-    orderNumber: orderData.order_number,
+    orderNumber: orderData.display_reference ?? orderData.order_number,
     currencyCode: orderData.currency_code,
     totalAmount: orderData.total_amount,
     subtotalAmount: orderData.subtotal_amount ?? null,
@@ -772,9 +779,9 @@ export async function sendTestEmail(
     courierName: orderData.courier_name ?? null,
     trackingNumber: orderData.tracking_number ?? null,
     courierTrackingUrl: orderData.courier_tracking_url ?? null,
-    refundNumber: orderData.refund_number ?? null,
+    refundNumber: orderData.refund_display_reference ?? orderData.refund_number ?? null,
     refundAmount: orderData.refund_amount ?? null,
-    trackingUrl: buildOrderTrackingUrl(input.options.storefrontBaseUrl, orderData.order_number),
+    trackingUrl: buildOrderTrackingUrl(input.options.storefrontBaseUrl, orderData.display_reference ?? orderData.order_number),
     supportEmail: input.options.supportEmail,
     storefrontUrl: input.options.storefrontBaseUrl,
     ...(input.options.environmentLabel

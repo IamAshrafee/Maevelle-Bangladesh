@@ -49,9 +49,7 @@ function OrderCompletionRail({
     <nav aria-label="Order completion progress" className="space-y-3">
       <div className="flex items-center justify-between text-caption sm:hidden">
         <span className="font-semibold text-on-surface">
-          {isWalletMethod && !paymentDone
-            ? 'Final step · Complete payment'
-            : 'Order complete'}
+          {isWalletMethod && !paymentDone ? 'Final step · Complete payment' : 'Order complete'}
         </span>
         <span className="tabular-nums text-on-surface-variant">{progress}%</span>
       </div>
@@ -139,14 +137,12 @@ export function PlacementConfirmation({
     isWalletMethod && !isCancelled && walletPayment?.transferAvailability === 'AVAILABLE',
   );
   const walletUnderReview = Boolean(
-    isWalletMethod &&
-      !isCancelled &&
-      walletPayment?.transferAvailability === 'CLAIM_UNDER_REVIEW',
+    isWalletMethod && !isCancelled && walletPayment?.transferAvailability === 'CLAIM_UNDER_REVIEW',
   );
   const walletSettled = Boolean(
     isWalletMethod &&
-      !isCancelled &&
-      walletPayment?.transferAvailability === 'PAYMENT_ALREADY_SETTLED',
+    !isCancelled &&
+    walletPayment?.transferAvailability === 'PAYMENT_ALREADY_SETTLED',
   );
   const codDue =
     status?.receipt.terms.method === 'COD' &&
@@ -168,13 +164,14 @@ export function PlacementConfirmation({
               ? 'Payment verified — order confirmed'
               : 'Order placed & confirmed';
 
-  const subtitleText = awaitingWalletPayment || loadingWalletPayment
-    ? `Your order is placed and reserved. Now send your exact total via ${walletProvider} below to confirm dispatch.`
-    : walletUnderReview
-      ? 'We received your transfer details. Do not send money again — you will see updates in My Orders or Track order.'
-      : walletSettled
-        ? 'Thank you — your payment has been verified and your order is being prepared.'
-        : 'Thank you! Your order is confirmed and being prepared for delivery.';
+  const subtitleText =
+    awaitingWalletPayment || loadingWalletPayment
+      ? `Your order is placed and reserved. Now send your exact total via ${walletProvider} below to confirm dispatch.`
+      : walletUnderReview
+        ? 'We received your transfer details. Do not send money again — you will see updates in My Orders or Track order.'
+        : walletSettled
+          ? 'Thank you — your payment has been verified and your order is being prepared.'
+          : 'Thank you! Your order is confirmed and being prepared for delivery.';
 
   // Fallback recovery layout when receipt isn't available yet.
   if (!receipt) {
@@ -252,7 +249,7 @@ export function PlacementConfirmation({
       <div className="hidden items-center justify-between gap-2.5 border-b border-border-subtle pb-3.5 lg:flex">
         <div className="space-y-0.5">
           <p className="text-caption font-medium text-on-surface-variant">Order number</p>
-          <CopyOrderButton orderNumber={receipt.orderNumber} />
+          <CopyOrderButton orderNumber={receipt.displayReference ?? receipt.orderNumber} />
         </div>
       </div>
 
@@ -272,7 +269,11 @@ export function PlacementConfirmation({
           </span>
         </div>
       ) : (
-        <div role="status" aria-busy="true" className="flex min-h-[1.75rem] flex-wrap items-center gap-2">
+        <div
+          role="status"
+          aria-busy="true"
+          className="flex min-h-[1.75rem] flex-wrap items-center gap-2"
+        >
           <p className="sr-only">Checking order status…</p>
           <span className="inline-flex min-h-[1.75rem] items-center rounded-full border border-border-subtle bg-surface-container-lowest px-2.5 py-1 text-caption font-medium">
             <InlineTokenSkeleton preset="label" widthClassName="w-[8ch]" />
@@ -356,10 +357,7 @@ export function PlacementConfirmation({
                   <>
                     <dt className="font-semibold text-on-surface">Remaining due</dt>
                     <dd className="text-right font-semibold tabular-nums text-primary">
-                      <Money
-                        amount={walletPayment.outstanding}
-                        currency={walletPayment.currency}
-                      />
+                      <Money amount={walletPayment.outstanding} currency={walletPayment.currency} />
                     </dd>
                   </>
                 )}
@@ -397,7 +395,7 @@ export function PlacementConfirmation({
           </Link>
         ) : (
           <Link
-            href={`/orders/track?orderNumber=${encodeURIComponent(receipt.orderNumber)}`}
+            href={`/orders/track?orderNumber=${encodeURIComponent(receipt.displayReference ?? receipt.orderNumber)}`}
             className="inline-flex min-h-11 items-center justify-center rounded-full bg-primary px-5 text-label-md font-semibold text-white transition-colors duration-150 hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
           >
             Track order
@@ -453,11 +451,7 @@ export function PlacementConfirmation({
                     : 'bg-primary-fixed/45 text-primary'
                 }`}
               >
-                {isCancelled ? (
-                  <ClockIcon size={20} />
-                ) : (
-                  <CheckIcon size={20} strokeWidth="2.5" />
-                )}
+                {isCancelled ? <ClockIcon size={20} /> : <CheckIcon size={20} strokeWidth="2.5" />}
               </span>
               <div className="min-w-0 space-y-1">
                 <h2
@@ -477,7 +471,7 @@ export function PlacementConfirmation({
             {/* On mobile, show the copyable order number immediately at the top without scrolling */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3 lg:hidden">
               <span className="text-caption font-medium text-on-surface-variant">Order number</span>
-              <CopyOrderButton orderNumber={receipt.orderNumber} />
+              <CopyOrderButton orderNumber={receipt.displayReference ?? receipt.orderNumber} />
             </div>
 
             {!isCancelled && (!isWalletMethod || walletUnderReview || walletSettled) && (

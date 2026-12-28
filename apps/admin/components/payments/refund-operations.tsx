@@ -23,7 +23,7 @@ export function CreateRefundAction({
       </Button>
       {open ? (
         <PaymentCommand
-          title={`Request refund for ${payment.paymentNumber}`}
+          title={`Request refund for ${payment.displayReference ?? payment.paymentNumber}`}
           path={`/admin/payments/${payment.id}/refunds`}
           consequence="This records an obligation. Record the payout separately after checking the actual transfer."
           onClose={() => setOpen(false)}

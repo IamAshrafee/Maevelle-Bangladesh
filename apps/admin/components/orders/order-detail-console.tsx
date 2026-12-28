@@ -91,9 +91,9 @@ export function OrderDetailConsole({ orderId }: { readonly orderId: string }) {
             <PageHeader
               breadcrumbs={[
                 { label: 'Orders', href: '/orders' },
-                { label: order.orderNumber, current: true },
+                { label: order.displayReference ?? order.orderNumber, current: true },
               ]}
-              title={`Order ${order.orderNumber}`}
+              title={`Order ${order.displayReference ?? order.orderNumber}`}
               badge={
                 <>
                   <StatusBadge status={order.status} />

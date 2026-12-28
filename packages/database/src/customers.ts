@@ -1,3 +1,4 @@
+import { normalizeDisplayReference } from '@maevelle/contracts';
 import { sql, type Kysely } from 'kysely';
 
 import type { DatabaseSchema } from './index.js';
@@ -61,6 +62,7 @@ export class CustomerDomainError extends Error {
 }
 
 export interface CustomerSummary {
+  readonly displayReference?: string | null;
   readonly id: string;
   readonly customerNumber: string;
   readonly displayName: string;
@@ -605,6 +607,7 @@ export async function listCustomers(
   const pageSize = Math.min(100, Math.max(1, filters?.pageSize ?? 25));
   const offset = (page - 1) * pageSize;
   const searchTerm = filters?.q?.trim() ?? null;
+  const normalizedReference = searchTerm ? normalizeDisplayReference(searchTerm) : '';
   let normalizedSearchPhone: string | null = null;
   if (searchTerm) {
     try {
@@ -617,6 +620,7 @@ export async function listCustomers(
   const result = await sql<{
     id: string;
     customer_number: string;
+    display_reference: string | null;
     display_name: string;
     status: CustomerSummary['status'];
     first_source: CustomerSource;
@@ -637,7 +641,7 @@ export async function listCustomers(
     total_count: string;
   }>`
     select
-      c.id, c.customer_number, c.display_name, c.status, c.first_source, c.latest_source,
+      c.id, c.customer_number, c.display_reference, c.display_name, c.status, c.first_source, c.latest_source,
       c.version::text, c.created_at,
       (select raw_value from customers.customer_phones p where p.customer_id = c.id order by is_primary desc, created_at, id limit 1) as primary_phone,
       (select raw_value from customers.customer_emails e where e.customer_id = c.id order by is_primary desc, created_at, id limit 1) as primary_email,
@@ -691,6 +695,8 @@ export async function listCustomers(
         ${searchTerm ?? null}::text is null
         or lower(c.display_name) like ${searchTerm ? `%${searchTerm.toLocaleLowerCase()}%` : ''}
         or lower(c.customer_number) like ${searchTerm ? `%${searchTerm.toLocaleLowerCase()}%` : ''}
+        or (${normalizedReference.length >= 2 && /^[A-Z0-9]+$/.test(normalizedReference)} and replace(c.display_reference,'-','') like ${`%${normalizedReference}%`})
+        or c.id::text = ${searchTerm ?? ''}
         or exists(select 1 from customers.customer_tag_assignments sta join customers.customer_tags st on st.organization_id=sta.organization_id and st.id=sta.tag_id where sta.organization_id=c.organization_id and sta.customer_id=c.id and lower(st.label) like ${searchTerm ? `%${searchTerm.toLocaleLowerCase()}%` : ''})
         or exists(select 1 from orders.orders so where so.organization_id=c.organization_id and so.customer_id=c.id and lower(so.order_number) like ${searchTerm ? `%${searchTerm.toLocaleLowerCase()}%` : ''})
         or (${filters?.searchSensitive ?? false} and exists(select 1 from customers.customer_addresses sa where sa.organization_id=c.organization_id and sa.customer_id=c.id and lower(concat_ws(' ',sa.address_line_1,sa.address_line_2,sa.area,sa.city,sa.district,sa.postal_code)) like ${searchTerm ? `%${searchTerm.toLocaleLowerCase()}%` : ''}))
@@ -718,6 +724,7 @@ export async function listCustomers(
     data: result.rows.map((row) => ({
       id: row.id,
       customerNumber: row.customer_number,
+      displayReference: row.display_reference,
       displayName: row.display_name,
       status: row.status,
       firstSource: row.first_source,
@@ -1234,6 +1241,7 @@ export async function getCustomerDetail(
   const result = await sql<{
     id: string;
     customer_number: string;
+    display_reference: string | null;
     display_name: string;
     status: CustomerSummary['status'];
     first_source: CustomerSource;
@@ -1241,7 +1249,7 @@ export async function getCustomerDetail(
     version: string;
     created_at: Date;
   }>`
-    select id, customer_number, display_name, status, first_source, latest_source, version::text, created_at
+    select id, customer_number, display_reference, display_name, status, first_source, latest_source, version::text, created_at
     from customers.customers
     where organization_id = ${organizationId} and id = ${customerId}
   `.execute(db);
@@ -1397,6 +1405,7 @@ export async function getCustomerDetail(
   return {
     id: row.id,
     customerNumber: row.customer_number,
+    displayReference: row.display_reference,
     displayName: row.display_name,
     status: row.status,
     firstSource: row.first_source,
@@ -2721,6 +2730,7 @@ export async function listCustomerOrders(
   readonly {
     id: string;
     orderNumber: string;
+    displayReference: string | null;
     status: string;
     totalAmount: string;
     currencyCode: string;
@@ -2730,12 +2740,13 @@ export async function listCustomerOrders(
   const result = await sql<{
     id: string;
     order_number: string;
+    display_reference: string | null;
     order_status: string;
     total_amount: string;
     currency_code: string;
     created_at: Date;
   }>`
-    select id, order_number, order_status, total_amount::text, currency_code, created_at
+    select id, order_number, display_reference, order_status, total_amount::text, currency_code, created_at
     from orders.orders
     where organization_id = ${organizationId}
       and (
@@ -2748,6 +2759,7 @@ export async function listCustomerOrders(
   return result.rows.map((row) => ({
     id: row.id,
     orderNumber: row.order_number,
+    displayReference: row.display_reference,
     status: row.order_status,
     totalAmount: row.total_amount,
     currencyCode: row.currency_code,

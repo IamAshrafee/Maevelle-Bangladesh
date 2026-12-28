@@ -210,6 +210,7 @@ export function checkoutPlacementEngine(
             receipt: {
               orderId: committed.order_id,
               orderNumber: committed.order_number,
+              displayReference: committed.display_reference,
               terms: committed.final_terms.terms,
             },
           };
@@ -312,7 +313,7 @@ export function checkoutPlacementEngine(
             },
           });
           await sql`insert into platform.outbox_events(organization_id,event_type,event_version,aggregate_type,aggregate_id,aggregate_version,payload,occurred_at)
-            values(${org},'orders.order.placed',1,'orders.order',${order.orderId},1,${JSON.stringify(order)}::jsonb,clock_timestamp())`.execute(
+            values(${org},'orders.order.placed',1,'orders.order',${order.orderId},1,${JSON.stringify({ orderId: order.orderId, orderNumber: order.orderNumber })}::jsonb,clock_timestamp())`.execute(
             tx,
           );
           await fault?.('outbox');

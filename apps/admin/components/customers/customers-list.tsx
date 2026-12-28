@@ -1,5 +1,6 @@
 'use client';
 
+import { CopyReference } from '@/components/copy-reference';
 import {
   Check,
   CircleAlert,
@@ -1010,13 +1011,19 @@ export function CustomersList() {
                                       <button
                                         type="button"
                                         onClick={(e) =>
-                                          copyText(customer.id, customer.customerNumber, e)
+                                          copyText(
+                                            customer.id,
+                                            customer.displayReference ?? customer.customerNumber,
+                                            e,
+                                          )
                                         }
                                         className="hover:text-foreground inline-flex items-center gap-1 rounded bg-muted/60 px-1.5 py-0.5 text-[11px]"
                                       />
                                     }
                                   >
-                                    <span>{customer.customerNumber}</span>
+                                    <span className="tabular-nums">
+                                      {customer.displayReference ?? customer.customerNumber}
+                                    </span>
                                     {copiedId === customer.id ? (
                                       <Check className="size-3 text-emerald-600" />
                                     ) : (
@@ -1270,8 +1277,11 @@ export function CustomersList() {
                             <h3 className="font-semibold text-foreground text-sm leading-tight hover:text-primary transition-colors">
                               {customer.displayName}
                             </h3>
-                            <span className="font-mono text-[11px] text-muted-foreground">
-                              {customer.customerNumber}
+                            <span className="text-[11px] text-muted-foreground">
+                              <CopyReference
+                                value={customer.displayReference ?? customer.customerNumber}
+                                label="customer reference"
+                              />
                             </span>
                           </div>
                         </div>

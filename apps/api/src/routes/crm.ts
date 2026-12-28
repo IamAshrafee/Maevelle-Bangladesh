@@ -1,3 +1,4 @@
+import { csvCell } from '@maevelle/contracts';
 import type { FastifyInstance } from 'fastify';
 import { Type } from 'typebox';
 
@@ -65,10 +66,6 @@ function forbidden(reply: { code(status: number): { send(value: unknown): unknow
     .send({ error: { code: 'FORBIDDEN', message: 'Required CRM permission is missing.' } });
 }
 
-function csvCell(value: unknown): string {
-  return `"${String(value ?? '').replaceAll('"', '""')}"`;
-}
-
 export function registerCrmRoutes(
   app: FastifyInstance,
   database: DatabaseClient,
@@ -119,8 +116,9 @@ export function registerCrmRoutes(
         if (rows.length >= result.pagination.totalItems) break;
       }
       const header = [
-        'Customer ID',
+        'Customer Reference',
         'Customer Number',
+        'Customer ID',
         'Name',
         'Phone',
         'Email',
@@ -138,8 +136,9 @@ export function registerCrmRoutes(
       const content = [
         header,
         ...rows.map((customer) => [
-          customer.id,
+          customer.displayReference ?? '',
           customer.customerNumber,
+          customer.id,
           customer.displayName,
           canViewSensitive ? customer.primaryPhone : '',
           canViewSensitive ? customer.primaryEmail : '',

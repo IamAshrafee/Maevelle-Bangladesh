@@ -22,12 +22,13 @@ export async function committedCheckoutRow(
     await sql<{
       order_id: string;
       order_number: string;
+      display_reference: string | null;
       intent_id: string;
       order_status: OrderStatusDto;
       payment_method: CheckoutPlacementMethod;
       total_amount: string;
       final_terms: { terms: CheckoutPlacementReceiptDto['terms'] };
-    }>`select o.id order_id,o.order_number,o.order_status,o.payment_method,o.total_amount::text,p.final_terms,p.intent_id
+    }>`select o.id order_id,o.order_number,o.display_reference,o.order_status,o.payment_method,o.total_amount::text,p.final_terms,p.intent_id
     from orders.checkout_placements p join orders.orders o on o.organization_id=p.organization_id and o.id=p.order_id
     where p.organization_id=${organizationId} and p.draft_id=${draftId}`.execute(tx)
   ).rows[0];
@@ -91,6 +92,7 @@ export async function getCommittedCheckoutOrder(
         receipt: {
           orderId: row.order_id,
           orderNumber: row.order_number,
+          displayReference: row.display_reference,
           terms: row.final_terms.terms,
         },
         status: row.order_status,

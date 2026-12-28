@@ -1,5 +1,7 @@
 'use client';
 
+import { normalizeDisplayReference } from '@maevelle/contracts';
+
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
@@ -33,6 +35,7 @@ import { formatMoney, formatQuantity } from '@/lib/format/numbers';
 import { cn } from '@/lib/utils';
 
 interface EligibleOrderSummary {
+  readonly displayReference?: string | null;
   readonly id: string;
   readonly orderNumber: string;
   readonly customerName?: string | null;
@@ -177,8 +180,14 @@ export function FulfillmentCreateDialog({
   const filteredOrders = eligibleOrders.filter((order) => {
     if (!orderSearch.trim()) return true;
     const term = orderSearch.toLowerCase();
+    const normalizedTerm = normalizeDisplayReference(term);
     return (
       order.orderNumber.toLowerCase().includes(term) ||
+      Boolean(
+        order.displayReference &&
+        normalizedTerm &&
+        normalizeDisplayReference(order.displayReference).includes(normalizedTerm),
+      ) ||
       (order.customerName && order.customerName.toLowerCase().includes(term))
     );
   });
@@ -307,7 +316,9 @@ export function FulfillmentCreateDialog({
                         )}
                       >
                         <div>
-                          <span className="font-mono">{ord.orderNumber}</span>
+                          <span className="font-mono">
+                            {ord.displayReference ?? ord.orderNumber}
+                          </span>
                           {ord.customerName ? (
                             <span className="text-muted-foreground"> · {ord.customerName}</span>
                           ) : null}
@@ -371,7 +382,8 @@ export function FulfillmentCreateDialog({
               <div className="flex items-center justify-between pb-2 border-b border-border/60 flex-wrap gap-2">
                 <div>
                   <h4 className="font-semibold text-foreground text-xs">
-                    Step 3: Allocate Items ({orderDetail.orderNumber})
+                    Step 3: Allocate Items (
+                    {orderDetail.displayReference ?? orderDetail.orderNumber})
                   </h4>
                   <p className="text-[11px] text-muted-foreground mt-0.5">
                     Total allocating:{' '}

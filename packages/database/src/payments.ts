@@ -1,3 +1,4 @@
+import { normalizeDisplayReference } from '@maevelle/contracts';
 export { reverseManualReceipt } from './payments/receipt-corrections.js';
 export { reverseUnpostedCodCollection } from './payments/cash-shortfall/collection-correction.js';
 export {
@@ -118,6 +119,7 @@ export interface PendingCodCollectionView {
 }
 
 export interface PaymentView {
+  readonly displayReference?: string | null;
   readonly id: string;
   readonly paymentNumber: string;
   readonly orderId: string;
@@ -135,6 +137,8 @@ export interface PaymentView {
 }
 
 export interface RefundView {
+  readonly displayReference?: string | null;
+  readonly paymentDisplayReference?: string | null;
   readonly id: string;
   readonly refundNumber: string;
   readonly orderId: string;
@@ -228,6 +232,7 @@ export interface FinancePostingView {
 }
 
 interface PaymentRow {
+  readonly display_reference: string | null;
   readonly id: string;
   readonly payment_number: string;
   readonly order_id: string;
@@ -249,6 +254,8 @@ interface PaymentRow {
 }
 
 interface RefundRow {
+  readonly display_reference: string | null;
+  readonly payment_display_reference: string | null;
   readonly id: string;
   readonly refund_number: string;
   readonly order_id: string;
@@ -299,6 +306,7 @@ function paymentView(row: PaymentRow): PaymentView {
   return {
     id: row.id,
     paymentNumber: row.payment_number,
+    displayReference: row.display_reference,
     orderId: row.order_id,
     orderNumber: row.order_number_snapshot,
     method: row.code,
@@ -318,6 +326,8 @@ function refundView(row: RefundRow): RefundView {
   return {
     id: row.id,
     refundNumber: row.refund_number,
+    displayReference: row.display_reference,
+    paymentDisplayReference: row.payment_display_reference,
     orderId: row.order_id,
     orderNumber: row.order_number_snapshot,
     paymentId: row.payment_id,
@@ -1518,7 +1528,7 @@ export async function getPayment(
   paymentId: string,
 ): Promise<PaymentView> {
   const result = await sql<PaymentRow>`
-    select payment.id, payment.payment_number, coalesce(allocation.order_id,evidence.order_id) as order_id, coalesce(allocation.order_number_snapshot,receipt_order.order_number) as order_number_snapshot, method.code, payment.amount::text, payment.currency_code,
+    select payment.id, payment.payment_number, payment.display_reference, coalesce(allocation.order_id,evidence.order_id) as order_id, coalesce(allocation.order_number_snapshot,receipt_order.order_number) as order_number_snapshot, method.code, payment.amount::text, payment.currency_code,
       payment.external_reference, payment.status, payment.confirmed_at,
       ${paymentRefundAmounts},
       finance_transaction.id as finance_transaction_id,
@@ -1573,6 +1583,11 @@ export async function listPayments(
 ): Promise<PaginatedResultView<PaymentView>> {
   const { page, pageSize, offset } = normalizedPage(filters);
   const query = filters.query?.trim() || null;
+  const normalizedReference = query ? normalizeDisplayReference(query) : '';
+  const referencePattern =
+    normalizedReference.length >= 2 && /^[A-Z0-9]+$/.test(normalizedReference)
+      ? `%${normalizedReference}%`
+      : null;
   const method = filters.method ?? null;
   const posting = filters.posting ?? 'ALL';
   const from = filters.from ?? null;
@@ -1584,7 +1599,7 @@ export async function listPayments(
   );
   const [result, countResult] = await Promise.all([
     sql<PaymentRow>`
-    select payment.id, payment.payment_number, coalesce(allocation.order_id,evidence.order_id) as order_id, coalesce(allocation.order_number_snapshot,receipt_order.order_number) as order_number_snapshot, method.code,
+    select payment.id, payment.payment_number, payment.display_reference, coalesce(allocation.order_id,evidence.order_id) as order_id, coalesce(allocation.order_number_snapshot,receipt_order.order_number) as order_number_snapshot, method.code,
       payment.amount::text, payment.currency_code, payment.external_reference, payment.status, payment.confirmed_at,
       ${paymentRefundAmounts},
       finance_transaction.id as finance_transaction_id,
@@ -1606,7 +1621,7 @@ export async function listPayments(
     left join finance.financial_account_entries finance_entry on finance_entry.finance_transaction_id = finance_transaction.id
     left join finance.financial_accounts financial_account on financial_account.id = finance_entry.financial_account_id
     where payment.organization_id = ${organizationId} and payment.status = 'CONFIRMED' ${scope}
-      and (${query}::text is null or concat_ws(' ', payment.payment_number, coalesce(allocation.order_number_snapshot, receipt_order.order_number), payment.external_reference, method.code) ilike '%' || ${query}::text || '%')
+      and (${query}::text is null or concat_ws(' ', payment.payment_number, coalesce(allocation.order_number_snapshot, receipt_order.order_number), payment.external_reference, method.code) ilike '%' || ${query}::text || '%' or payment.id::text=${query} or (${referencePattern}::text is not null and replace(payment.display_reference,'-','') like ${referencePattern}))
       and (${method}::text is null or method.code = ${method}::text)
       and (${from}::text is null or payment.confirmed_at >= ${from}::timestamptz)
       and (${to}::text is null or payment.confirmed_at <= ${to}::timestamptz)
@@ -1627,7 +1642,7 @@ export async function listPayments(
         and finance_transaction.source_domain = 'payments.payment'
         and finance_transaction.source_id = payment.id
       where payment.organization_id = ${organizationId} and payment.status = 'CONFIRMED' ${scope}
-        and (${query}::text is null or concat_ws(' ', payment.payment_number, coalesce(allocation.order_number_snapshot, receipt_order.order_number), payment.external_reference, method.code) ilike '%' || ${query}::text || '%')
+        and (${query}::text is null or concat_ws(' ', payment.payment_number, coalesce(allocation.order_number_snapshot, receipt_order.order_number), payment.external_reference, method.code) ilike '%' || ${query}::text || '%' or payment.id::text=${query} or (${referencePattern}::text is not null and replace(payment.display_reference,'-','') like ${referencePattern}))
         and (${method}::text is null or method.code = ${method}::text)
         and (${from}::text is null or payment.confirmed_at >= ${from}::timestamptz)
         and (${to}::text is null or payment.confirmed_at <= ${to}::timestamptz)
@@ -2041,8 +2056,8 @@ export async function completeManualRefund(
 }
 
 const refundRecordProjection = sql`
-    select refund.id, refund.refund_number, refund.order_id, order_row.order_number as order_number_snapshot,
-      refund.payment_id, payment.payment_number, refund.amount::text, refund.currency_code,
+    select refund.id, refund.refund_number, refund.display_reference, refund.order_id, order_row.order_number as order_number_snapshot,
+      refund.payment_id, payment.payment_number, payment.display_reference as payment_display_reference, refund.amount::text, refund.currency_code,
       refund.status, refund.reason_code, refund.external_reference, refund.requested_at,
       refund.completed_at, refund.version::text,
       (evidence.payment_id is not null) as requires_original_source_evidence,
@@ -2086,6 +2101,11 @@ export async function listRefunds(
 ): Promise<PaginatedResultView<RefundView>> {
   const { page, pageSize, offset } = normalizedPage(filters);
   const query = filters.query?.trim() || null;
+  const normalizedReference = query ? normalizeDisplayReference(query) : '';
+  const referencePattern =
+    normalizedReference.length >= 2 && /^[A-Z0-9]+$/.test(normalizedReference)
+      ? `%${normalizedReference}%`
+      : null;
   const status = filters.status?.trim() || 'ALL';
   const posting = filters.posting ?? 'ALL';
   const from = filters.from ?? null;
@@ -2096,7 +2116,7 @@ export async function listRefunds(
     sql<RefundRow>`
       ${refundRecordProjection}
       where refund.organization_id = ${organizationId} ${scope} ${refundScope}
-        and (${query}::text is null or concat_ws(' ', refund.refund_number, order_row.order_number, payment.payment_number, refund.external_reference, refund.reason_code) ilike '%' || ${query}::text || '%')
+        and (${query}::text is null or concat_ws(' ', refund.refund_number, order_row.order_number, payment.payment_number, refund.external_reference, refund.reason_code) ilike '%' || ${query}::text || '%' or refund.id::text=${query} or (${referencePattern}::text is not null and (replace(refund.display_reference,'-','') like ${referencePattern} or replace(payment.display_reference,'-','') like ${referencePattern} or replace(order_row.display_reference,'-','') like ${referencePattern})))
         and (${status}::text = 'ALL' or refund.status = ${status}::text)
         and (${from}::text is null or refund.requested_at >= ${from}::timestamptz)
         and (${to}::text is null or refund.requested_at <= ${to}::timestamptz)
@@ -2115,7 +2135,7 @@ export async function listRefunds(
         and finance_transaction.source_domain = 'payments.refund'
         and finance_transaction.source_id = refund.id
       where refund.organization_id = ${organizationId} ${scope} ${refundScope}
-        and (${query}::text is null or concat_ws(' ', refund.refund_number, order_row.order_number, payment.payment_number, refund.external_reference, refund.reason_code) ilike '%' || ${query}::text || '%')
+        and (${query}::text is null or concat_ws(' ', refund.refund_number, order_row.order_number, payment.payment_number, refund.external_reference, refund.reason_code) ilike '%' || ${query}::text || '%' or refund.id::text=${query} or (${referencePattern}::text is not null and (replace(refund.display_reference,'-','') like ${referencePattern} or replace(payment.display_reference,'-','') like ${referencePattern} or replace(order_row.display_reference,'-','') like ${referencePattern})))
         and (${status}::text = 'ALL' or refund.status = ${status}::text)
         and (${from}::text is null or refund.requested_at >= ${from}::timestamptz)
         and (${to}::text is null or refund.requested_at <= ${to}::timestamptz)

@@ -36,7 +36,8 @@ import { formatOrderDate, isOrderSessionError } from './orders/order-api';
 import { deliveryLabels, orderStatusBadgeVariant } from './orders/order-labels';
 import { shopperMonogram } from './use-account-summary';
 
-const card = 'min-w-0 rounded-2xl border border-border-subtle bg-surface-container-lowest p-5 sm:p-6';
+const card =
+  'min-w-0 rounded-2xl border border-border-subtle bg-surface-container-lowest p-5 sm:p-6';
 const deadlineFormat = new Intl.DateTimeFormat('en-BD', {
   dateStyle: 'medium',
   timeStyle: 'short',
@@ -45,8 +46,7 @@ const deadlineFormat = new Intl.DateTimeFormat('en-BD', {
 
 type PaymentAction = NonNullable<ShopperAccountOverview['paymentAction']>;
 type Summary =
-  | { kind: 'loading' | 'unavailable' }
-  | { kind: 'ready'; overview: ShopperAccountOverview };
+  { kind: 'loading' | 'unavailable' } | { kind: 'ready'; overview: ShopperAccountOverview };
 
 export function AccountOverview({
   partition,
@@ -98,7 +98,8 @@ export function AccountOverview({
       .catch((cause: unknown) => {
         if (abort.signal.aborted) return;
         if (isOrderSessionError(cause)) recheck();
-        else setSummary((current) => (current.kind === 'ready' ? current : { kind: 'unavailable' }));
+        else
+          setSummary((current) => (current.kind === 'ready' ? current : { kind: 'unavailable' }));
       })
       .finally(() => {
         if (!abort.signal.aborted) setRefreshing(false);
@@ -193,7 +194,9 @@ export function AccountOverview({
         </Notice>
       )}
 
-      {summary.kind === 'loading' && <AccountOverviewSkeleton label="Loading your account overview…" />}
+      {summary.kind === 'loading' && (
+        <AccountOverviewSkeleton label="Loading your account overview…" />
+      )}
 
       {summary.kind === 'unavailable' && (
         <div className={card}>
@@ -315,11 +318,17 @@ function OverviewContent({
           <div className="flex items-start gap-3">
             <AlertCircleIcon size={20} className="mt-0.5 text-primary" />
             <div className="min-w-0 flex-1">
-              <h2 id="account-payment-due" className="font-serif text-headline-md font-semibold text-on-surface">
+              <h2
+                id="account-payment-due"
+                className="font-serif text-headline-md font-semibold text-on-surface"
+              >
                 Payment needed
               </h2>
               <p className="mt-0.5 break-words text-body-sm text-on-surface-variant">
-                Order <span className="font-semibold tabular-nums text-on-surface">{action.orderNumber}</span>
+                Order{' '}
+                <span className="font-semibold tabular-nums text-on-surface">
+                  {action.orderNumber}
+                </span>
               </p>
               <PaymentReminder action={action} />
             </div>
@@ -330,7 +339,10 @@ function OverviewContent({
       {/* Latest / Active Order Spotlight Card */}
       <section className={card} aria-labelledby="account-latest-order">
         <div className="flex items-center justify-between gap-3">
-          <h2 id="account-latest-order" className="font-serif text-headline-md font-semibold text-on-surface">
+          <h2
+            id="account-latest-order"
+            className="font-serif text-headline-md font-semibold text-on-surface"
+          >
             Latest order
           </h2>
           {latestOrder && (
@@ -370,10 +382,12 @@ function OverviewContent({
               )}
               <div className="min-w-0 flex-1">
                 <p className="break-words text-body-md font-semibold tabular-nums text-on-surface">
-                  Order {latestOrder.number}
+                  Order {latestOrder.displayReference ?? latestOrder.number}
                 </p>
                 <p className="mt-0.5 text-body-sm text-on-surface-variant tabular-nums">
-                  <time dateTime={latestOrder.placedAt}>{formatOrderDate(latestOrder.placedAt)}</time>
+                  <time dateTime={latestOrder.placedAt}>
+                    {formatOrderDate(latestOrder.placedAt)}
+                  </time>
                   {' · '}
                   {latestOrder.itemCount} {latestOrder.itemCount === 1 ? 'item' : 'items'}
                 </p>
@@ -390,7 +404,9 @@ function OverviewContent({
                   )}
                   {!latestNeedsPayment && latestOrder.paymentStatus !== 'UNPAID' && (
                     <li>
-                      <Badge variant="neutral">{paymentStatusLabel(latestOrder.paymentStatus)}</Badge>
+                      <Badge variant="neutral">
+                        {paymentStatusLabel(latestOrder.paymentStatus)}
+                      </Badge>
                     </li>
                   )}
                 </ul>
@@ -520,13 +536,21 @@ function OverviewContent({
       {/* Desktop Secondary Concierge Cards */}
       <div className="hidden gap-4 lg:grid lg:grid-cols-2">
         <section className={card} aria-labelledby="account-saved-addresses">
-          <h2 id="account-saved-addresses" className="font-serif text-headline-md font-semibold text-on-surface">
+          <h2
+            id="account-saved-addresses"
+            className="font-serif text-headline-md font-semibold text-on-surface"
+          >
             Saved addresses
           </h2>
           {addresses.defaultAddress ? (
             <p className="mt-2 break-words text-body-sm text-on-surface-variant">
               {addresses.defaultAddress.label ? (
-                <>Default · <span className="font-medium text-on-surface">{addresses.defaultAddress.label}</span></>
+                <>
+                  Default ·{' '}
+                  <span className="font-medium text-on-surface">
+                    {addresses.defaultAddress.label}
+                  </span>
+                </>
               ) : (
                 'You have a default delivery address.'
               )}
@@ -548,7 +572,10 @@ function OverviewContent({
         </section>
 
         <section className={card} aria-labelledby="account-shopping-desktop">
-          <h2 id="account-shopping-desktop" className="font-serif text-headline-md font-semibold text-on-surface">
+          <h2
+            id="account-shopping-desktop"
+            className="font-serif text-headline-md font-semibold text-on-surface"
+          >
             Shopping
           </h2>
           <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
@@ -569,7 +596,10 @@ function OverviewContent({
           </div>
           {wishlistNotice && (
             <p
-              className={cx('mt-2 text-caption', wishlistNotice.alert ? 'text-danger' : 'text-on-surface-variant')}
+              className={cx(
+                'mt-2 text-caption',
+                wishlistNotice.alert ? 'text-danger' : 'text-on-surface-variant',
+              )}
               role={wishlistNotice.alert ? 'alert' : 'status'}
             >
               {wishlistNotice.text}
@@ -606,7 +636,9 @@ function HubRow({
         <span className="min-w-0">
           <span className="block truncate text-body-md font-medium text-on-surface">{label}</span>
           {description && (
-            <span className="block truncate text-caption text-on-surface-variant">{description}</span>
+            <span className="block truncate text-caption text-on-surface-variant">
+              {description}
+            </span>
           )}
         </span>
       </span>
@@ -652,7 +684,11 @@ function PaymentReminder({ action }: { action: PaymentAction }) {
     <div className="mt-2.5 border-t border-primary/15 pt-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-body-sm text-on-surface">
-          <Money amount={action.outstanding} currency={action.currency} className="font-semibold tabular-nums" />{' '}
+          <Money
+            amount={action.outstanding}
+            currency={action.currency}
+            className="font-semibold tabular-nums"
+          />{' '}
           due by{' '}
           <time className="tabular-nums" dateTime={action.deadline}>
             {deadlineFormat.format(new Date(action.deadline))}

@@ -221,7 +221,7 @@ export function ReturnsTable({
                             onClick={(e) => e.stopPropagation()}
                             className="font-mono text-xs text-primary hover:underline font-semibold flex items-center gap-1"
                           >
-                            #{item.order_number}
+                            #{item.order_display_reference ?? item.order_number}
                             <ExternalLink className="size-2.5 opacity-60" />
                           </Link>
                         </div>
@@ -384,7 +384,7 @@ export function ReturnsTable({
                       onClick={(e) => e.stopPropagation()}
                       className="font-mono text-xs text-primary font-semibold hover:underline"
                     >
-                      #{item.order_number}
+                      #{item.order_display_reference ?? item.order_number}
                     </Link>
                   </div>
                 </div>

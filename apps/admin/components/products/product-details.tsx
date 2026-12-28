@@ -29,6 +29,7 @@ import type {
   WarehouseLocationDto,
 } from '@maevelle/contracts';
 
+import { CopyReference } from '@/components/copy-reference';
 import { ProductReadiness } from '@/components/products/product-readiness';
 import { ProductGuideAssignmentDialog } from '@/components/products/product-guide-assignment-dialog';
 import { QuickStockAdjustDialog } from '@/components/products/quick-stock-adjust-dialog';
@@ -557,6 +558,14 @@ export function ProductDetails({ productId }: { productId: string }) {
                       : '—'}
                   </dd>
                 </div>
+                {workspace.displayReference && (
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-muted-foreground">Product reference</dt>
+                    <dd className="text-xs">
+                      <CopyReference value={workspace.displayReference} label="product reference" />
+                    </dd>
+                  </div>
+                )}
                 <div className="flex justify-between gap-3">
                   <dt className="text-muted-foreground">SKU Preview</dt>
                   <dd className="font-mono text-xs">{workspace.skuPreview ?? '—'}</dd>

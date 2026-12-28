@@ -691,6 +691,8 @@ export async function createNotificationFromOutbox(
       order_id: string;
       customer_id: string;
       order_number: string;
+      display_reference: string | null;
+      refund_display_reference: string | null;
       display_name: string;
       email: string | null;
       phone: string | null;
@@ -739,7 +741,8 @@ export async function createNotificationFromOutbox(
           where ${event.event_type} in ('reviews.review.approved','reviews.merchant_response.upserted')
             and review.organization_id=${event.organization_id} and review.id=${event.aggregate_id}::uuid
       )
-      select orders.id as order_id, orders.customer_id, orders.order_number,
+      select orders.id as order_id, orders.customer_id, orders.order_number, orders.display_reference,
+        latest_refund.display_reference as refund_display_reference,
         coalesce(snapshot.display_name, customer.display_name, 'Customer') as display_name,
         case when snapshot.order_id is not null then snapshot.email else customer_email.normalized_value end as email,
         case when snapshot.order_id is not null then snapshot.phone else customer_phone.raw_value end as phone,
@@ -773,7 +776,7 @@ export async function createNotificationFromOutbox(
         limit 1
       ) booking on true
       left join lateral (
-        select r.refund_number, r.amount
+        select r.refund_number, r.display_reference, r.amount
         from payments.refunds r
         where r.order_id = orders.id and r.organization_id = orders.organization_id
           and r.status = 'COMPLETED'
@@ -958,7 +961,7 @@ export async function createNotificationFromOutbox(
       } else if (channel === 'EMAIL' && effectivePolicy.template_key && isTransactionalEmailTemplateKey(effectivePolicy.template_key)) {
         const rendered = await renderPublishedOrderEmail(tx, event.organization_id, effectivePolicy.template_key, {
           customerName: context.display_name,
-          orderNumber: context.order_number,
+          orderNumber: context.display_reference ?? context.order_number,
           currencyCode: context.currency_code,
           totalAmount: context.total_amount,
           subtotalAmount: context.subtotal_amount,
@@ -973,11 +976,11 @@ export async function createNotificationFromOutbox(
           courierName: context.courier_name,
           trackingNumber: context.tracking_number,
           courierTrackingUrl: context.courier_tracking_url,
-          refundNumber: context.refund_number,
+          refundNumber: context.refund_display_reference ?? context.refund_number,
           refundAmount: context.refund_amount,
           trackingUrl: buildOrderTrackingUrl(
             options.storefrontBaseUrl ?? 'http://localhost:3000',
-            context.order_number,
+            context.display_reference ?? context.order_number,
           ),
           supportEmail: options.supportEmail ?? '',
           storefrontUrl: options.storefrontBaseUrl ?? 'http://localhost:3000',
@@ -1002,14 +1005,14 @@ export async function createNotificationFromOutbox(
           effectivePolicy.template_key,
           {
             customerName: context.display_name,
-            orderNumber: context.order_number,
+            orderNumber: context.display_reference ?? context.order_number,
             currencyCode: context.currency_code,
             totalAmount: context.total_amount,
             trackingUrl:
               reviewProductUrl ??
               buildOrderTrackingUrl(
                 options.storefrontBaseUrl ?? 'http://localhost:3000',
-                context.order_number,
+                context.display_reference ?? context.order_number,
               ),
           },
         );

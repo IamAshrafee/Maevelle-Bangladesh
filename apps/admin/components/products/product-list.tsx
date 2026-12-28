@@ -551,6 +551,11 @@ export function ProductList() {
                             {product.title}
                           </strong>
                           <small className="block truncate text-xs text-muted-foreground">
+                            {product.displayReference && (
+                              <span className="font-mono tabular-nums">
+                                {product.displayReference} ·{' '}
+                              </span>
+                            )}
                             {product.productTypeName ?? 'No Product Type'} · /{product.handle}
                           </small>
                         </span>
@@ -669,6 +674,11 @@ export function ProductList() {
                           {product.title}
                         </Link>
                         <p className="truncate text-xs text-muted-foreground">
+                          {product.displayReference && (
+                            <span className="font-mono tabular-nums">
+                              {product.displayReference} ·{' '}
+                            </span>
+                          )}
                           {product.productTypeName ?? 'No Product Type'} · /{product.handle}
                         </p>
                       </div>

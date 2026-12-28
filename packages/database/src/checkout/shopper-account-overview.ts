@@ -159,6 +159,7 @@ async function paymentAction(
         return {
           orderId: payment.orderId,
           orderNumber: payment.orderNumber,
+          displayReference: payment.displayReference ?? null,
           outstanding: payment.outstanding,
           currency: payment.currency,
           deadline: payment.submissionDeadline,

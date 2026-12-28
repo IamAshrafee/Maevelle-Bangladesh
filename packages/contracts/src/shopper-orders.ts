@@ -8,6 +8,7 @@ export interface ShopperOrderPreviewItem {
 }
 
 export interface ShopperOrderSummary {
+  readonly displayReference?: string | null;
   readonly id: string;
   readonly number: string;
   readonly placedAt: string;

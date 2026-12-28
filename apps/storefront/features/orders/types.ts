@@ -250,8 +250,7 @@ function mapShipment(shipment: PublicOrderTrackingShipmentDto): ConsignmentShipm
 }
 
 function buildProgressStages(order: PublicOrderTrackingDto): readonly ConsignmentProgressStage[] {
-  const delivered =
-    order.deliveryStatus === 'DELIVERED' || order.status === 'COMPLETED';
+  const delivered = order.deliveryStatus === 'DELIVERED' || order.status === 'COMPLETED';
   const dispatched =
     delivered ||
     order.deliveryStatus === 'IN_TRANSIT' ||
@@ -446,10 +445,9 @@ export function transformPublicTrackingToConsignment(
     };
   });
 
-  const paymentMethodText =
-    Object.hasOwn(paymentMethodLabel, order.paymentMethod)
-      ? paymentMethodLabel[order.paymentMethod as keyof typeof paymentMethodLabel]
-      : readableCode(order.paymentMethod);
+  const paymentMethodText = Object.hasOwn(paymentMethodLabel, order.paymentMethod)
+    ? paymentMethodLabel[order.paymentMethod as keyof typeof paymentMethodLabel]
+    : readableCode(order.paymentMethod);
 
   const destParts = [
     order.destination.area,
@@ -458,7 +456,7 @@ export function transformPublicTrackingToConsignment(
   ].filter(Boolean);
 
   return {
-    orderNumber: order.orderNumber,
+    orderNumber: order.displayReference ?? order.orderNumber,
     orderStatus: order.status,
     orderStatusText,
     statusBadgeText,

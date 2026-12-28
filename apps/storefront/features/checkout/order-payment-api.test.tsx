@@ -118,6 +118,18 @@ describe('Phase 06A/B order-payment API transport and contract validation', () =
     });
   });
 
+  it('preserves a valid display reference and rejects invalid reference values', async () => {
+    const f = fixture();
+    f.reply({ data: { ...samplePayment, displayReference: 'ORD-BCDFGHJ' } });
+    expect((await orderPaymentApi.getPayment(f.draftId, f.owner, signal)).displayReference).toBe(
+      'ORD-BCDFGHJ',
+    );
+    f.reply({ data: { ...samplePayment, displayReference: 'invalid' } });
+    await expect(orderPaymentApi.getPayment(f.draftId, f.owner, signal)).rejects.toMatchObject({
+      code: 'INVALID_RESPONSE',
+    });
+  });
+
   it('handles null instructions and null latestClaim safely', async () => {
     const f = fixture();
     const settledPayment: CheckoutOrderPaymentDto = {
@@ -176,7 +188,9 @@ describe('Phase 06A/B order-payment API transport and contract validation', () =
   it('submits claim with sendingMobile only when transactionId is omitted', async () => {
     const f = fixture();
     const key = id();
-    f.reply({ data: { ...sampleClaim, referenceKind: 'SENDER_MOBILE', customerReference: '01712345678' } });
+    f.reply({
+      data: { ...sampleClaim, referenceKind: 'SENDER_MOBILE', customerReference: '01712345678' },
+    });
 
     const result = await orderPaymentApi.submitClaim(
       f.draftId,
@@ -187,7 +201,9 @@ describe('Phase 06A/B order-payment API transport and contract validation', () =
     );
 
     expect(result.referenceKind).toBe('SENDER_MOBILE');
-    expect(f.request.mock.calls[0]![1]?.body).toBe(JSON.stringify({ sendingMobile: '01712345678' }));
+    expect(f.request.mock.calls[0]![1]?.body).toBe(
+      JSON.stringify({ sendingMobile: '01712345678' }),
+    );
   });
 
   it('rejects claim when neither transactionId nor sendingMobile is provided', async () => {

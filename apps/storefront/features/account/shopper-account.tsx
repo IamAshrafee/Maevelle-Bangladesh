@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { EmailInput } from '@/components/ui/email-input';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { FormHoneypot, readFormHoneypot } from '@/components/ui/form-honeypot';
 import { Notice } from '@/components/ui/notice';
 import { PasswordInput } from '@/components/ui/password-input';
 import { SegmentedControl } from '@/components/ui/segmented-control';
@@ -77,6 +78,7 @@ export function ShopperAccount({
     setError('');
     setMessage('');
     const trimmedEmail = normalizeEmailInput(email);
+    const maevelleFax = readFormHoneypot(event.currentTarget);
     if (trimmedEmail !== email) setEmail(trimmedEmail);
     try {
       if (mode === 'register') {
@@ -84,14 +86,15 @@ export function ShopperAccount({
           name: name.trim(),
           email: trimmedEmail,
           password,
+          maevelleFax,
         });
         changeMode('verification');
         setMessage('Check your inbox for a verification link. You can request a new link below.');
       } else if (mode === 'forgot') {
-        await shopperAuthRequest('request-password-reset', { email: trimmedEmail });
+        await shopperAuthRequest('request-password-reset', { email: trimmedEmail, maevelleFax });
         setMessage('If this email is eligible, check your inbox for a reset link.');
       } else if (mode === 'verification') {
-        await shopperAuthRequest('send-verification-email', { email: trimmedEmail });
+        await shopperAuthRequest('send-verification-email', { email: trimmedEmail, maevelleFax });
         setMessage('If verification is needed, check your inbox for a new link.');
       } else {
         // Perform credential verification BEFORE announcing an identity transition
@@ -202,6 +205,7 @@ export function ShopperAccount({
             <p className="mt-2 text-body-sm text-on-surface-variant">{copy[mode].hint}</p>
 
             <form method="post" className="mt-6 space-y-4" onSubmit={(event) => void submit(event)}>
+              {mode !== 'sign-in' && <FormHoneypot />}
               {mode === 'register' && (
                 <Field id="shopper-account-name" label="Full name" required>
                   <Input

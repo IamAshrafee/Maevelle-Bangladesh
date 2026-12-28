@@ -375,7 +375,7 @@ export function ReturnDetailSheet({
                           href={`/orders?search=${returnCase.order_number}`}
                           className="font-mono text-primary font-semibold hover:underline inline-flex items-center gap-1"
                         >
-                          #{returnCase.order_number}
+                          #{returnCase.order_display_reference ?? returnCase.order_number}
                           <ExternalLink className="size-3" />
                         </Link>
                       </div>

@@ -1,4 +1,4 @@
-import { normalizeDisplayReference } from '@maevelle/contracts';
+import { normalizeDisplayReference, parseOrderDisplayReference } from '@maevelle/contracts';
 import { sql, type Kysely } from 'kysely';
 
 import type { DatabaseSchema } from '../index.js';
@@ -29,6 +29,7 @@ export async function orderView(db: Kysely<DatabaseSchema>, orderId: string): Pr
     id: string;
     organization_id: string;
     order_number: string;
+    display_reference: string | null;
     order_status: OrderView['status'];
     source: OrderView['source'];
     sales_channel: OrderView['salesChannel'];
@@ -59,7 +60,7 @@ export async function orderView(db: Kysely<DatabaseSchema>, orderId: string): Pr
     postal_code: string | null;
     country_code: string;
   }>`
-    select order_row.id, order_row.organization_id, order_row.order_number, order_row.order_status,
+    select order_row.id, order_row.organization_id, order_row.order_number, order_row.display_reference, order_row.order_status,
       order_row.source, order_row.sales_channel, order_row.currency_code, order_row.payment_method, order_row.version::text,
       order_row.subtotal_amount::text, order_row.discount_amount::text, order_row.delivery_amount::text,
       (order_row.subtotal_amount - order_row.discount_amount)::text as merchandise_net,
@@ -114,6 +115,7 @@ export async function orderView(db: Kysely<DatabaseSchema>, orderId: string): Pr
     id: row.id,
     version: Number(row.version),
     orderNumber: row.order_number,
+    displayReference: row.display_reference,
     status: row.order_status,
     source: row.source,
     salesChannel: row.sales_channel,
@@ -977,10 +979,7 @@ export async function getOrderPublicTracking(
   input: { organizationId?: string; orderNumber: string; phone: string },
 ): Promise<PublicOrderTrackingView> {
   const cleanOrderNumber = input.orderNumber.trim().replace(/^#/, '');
-  const normalizedReference = normalizeDisplayReference(cleanOrderNumber);
-  const referenceCandidate = /^ORD[BCDFGHJKMNPQRTVWXY346789]{12}$/.test(normalizedReference)
-    ? `ORD-${normalizedReference.slice(3)}`
-    : null;
+  const referenceCandidate = parseOrderDisplayReference(cleanOrderNumber);
   const { normalizedPhone, compactCandidates } = trackingPhoneCandidates(input.phone);
   if (!cleanOrderNumber || compactCandidates.length === 0) {
     throw new OrderDomainError(
@@ -1007,6 +1006,7 @@ export async function getOrderPublicTracking(
     id: string;
     organization_id: string;
     order_number: string;
+    display_reference: string | null;
     order_status: OrderView['status'];
     payment_method: PaymentMethodCode;
     currency_code: string;
@@ -1026,7 +1026,7 @@ export async function getOrderPublicTracking(
     district: string | null;
     country_code: string;
   }>`
-    select o.id, o.organization_id, o.order_number, o.order_status, o.payment_method,
+    select o.id, o.organization_id, o.order_number, o.display_reference, o.order_status, o.payment_method,
       o.currency_code, o.subtotal_amount::text, o.discount_amount::text, o.delivery_amount::text,
       o.tax_amount::text, o.payment_fee_amount::text, o.rounding_adjustment::text,
       o.total_amount::text, o.created_at, o.confirmed_at, o.completed_at, o.cancelled_at,
@@ -1254,6 +1254,7 @@ export async function getOrderPublicTracking(
   });
 
   return {
+    displayReference: row.display_reference,
     orderNumber: row.order_number,
     status: row.order_status,
     paymentStatus: payment.status,

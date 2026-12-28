@@ -12,6 +12,7 @@ import { StatusBadge } from '@/components/status-badge';
 import { fetchApiData } from '@/lib/api';
 
 interface CustomerOrderRow {
+  readonly displayReference?: string | null;
   readonly id: string;
   readonly orderNumber: string;
   readonly status: string;
@@ -240,7 +241,7 @@ export function CustomerOrdersSection({
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-sm text-foreground">
-                      #{order.orderNumber}
+                      #{order.displayReference ?? order.orderNumber}
                     </span>
                     <StatusBadge status={order.status} />
                   </div>
