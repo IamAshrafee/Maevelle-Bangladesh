@@ -1,19 +1,22 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sql } from 'kysely';
 
-import { createDatabase } from './index.js';
+import type { DatabaseClient } from './index.js';
+import { runMigrations } from './migrate.js';
+import { isolatedCartDatabase } from './testing/cart-fixture.js';
 import * as platform from './platform.js';
 
-const database = createDatabase({
-  connectionString: process.env.TEST_DATABASE_URL!,
-  maxConnections: 4,
-});
-
-afterAll(async () => database.close());
+let isolation: Awaited<ReturnType<typeof isolatedCartDatabase>>;
+let database: DatabaseClient;
+beforeAll(async () => {
+  isolation = await isolatedCartDatabase();
+  database = isolation.database;
+  await runMigrations(database.db);
+}, 30_000);
+afterAll(async () => isolation?.close());
 
 describe('durable PostgreSQL job leasing', () => {
   it('allows only one concurrent worker to claim a job and reclaims an expired lease', async () => {
-    await sql`delete from platform.jobs where job_type like 'test.job.%'`.execute(database.db);
     const jobId = await platform.enqueueJob(database.db, {
       queueName: 'default',
       jobType: `test.job.${crypto.randomUUID()}`,
@@ -31,7 +34,6 @@ describe('durable PostgreSQL job leasing', () => {
     expect(await platform.reclaimExpiredJobs(database.db)).toBeGreaterThanOrEqual(1);
     const recovered = await platform.claimNextJob(database.db, 'default', 'worker-recovery', 60);
     expect(recovered?.id).toBe(jobId);
-    await sql`delete from platform.jobs where job_type like 'test.job.%'`.execute(database.db);
   });
 });
 
@@ -130,11 +132,6 @@ describe('platform audit, idempotency, and outbox foundations', () => {
     expect(JSON.stringify(metadata)).not.toContain(totpSecret);
     expect(platform).not.toHaveProperty('updateAuditEvent');
     expect(platform).not.toHaveProperty('deleteAuditEvent');
-
-    await sql`delete from audit.audit_events where organization_id = ${organizationId}`.execute(
-      database.db,
-    );
-    await sql`delete from platform.organizations where id = ${organizationId}`.execute(database.db);
   });
 
   it('uses one canonical idempotency record per tenant request identity', async () => {
@@ -189,13 +186,6 @@ describe('platform audit, idempotency, and outbox foundations', () => {
     );
     expect(new Set(concurrent.map((record) => record.id))).toHaveLength(1);
     expect(concurrent.filter((record) => record.created)).toHaveLength(1);
-
-    await sql`delete from platform.idempotency_records where organization_id in (${organizationA}, ${organizationB})`.execute(
-      database.db,
-    );
-    await sql`delete from platform.organizations where id in (${organizationA}, ${organizationB})`.execute(
-      database.db,
-    );
   });
 
   it('keeps outbox consumer progress independent and prevents duplicate receipts', async () => {
@@ -238,11 +228,5 @@ describe('platform audit, idempotency, and outbox foundations', () => {
         values (${eventId}, 'consumer-a', 'PENDING')
       `.execute(database.db),
     ).rejects.toThrow();
-
-    await sql`delete from platform.event_consumer_receipts where outbox_event_id = ${eventId}`.execute(
-      database.db,
-    );
-    await sql`delete from platform.outbox_events where id = ${eventId}`.execute(database.db);
-    await sql`delete from platform.organizations where id = ${organizationId}`.execute(database.db);
   });
 });

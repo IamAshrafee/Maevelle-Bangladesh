@@ -6,8 +6,11 @@ import { BottomNav } from './bottom-nav';
 const wishlist = vi.hoisted(() => vi.fn());
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/shop' }));
-vi.mock('@/features/wishlist/use-wishlist', () => ({ useWishlist: wishlist }));
-vi.mock('@/features/wishlist/components/wishlist-drawer', () => ({ WishlistDrawer: () => null }));
+vi.mock('@/features/wishlist/use-wishlist', () => ({ useWishlistSummary: wishlist }));
+vi.mock('@/features/wishlist/components/wishlist-drawer', () => ({
+  preloadWishlistDrawer: vi.fn(),
+  WishlistDrawer: () => null,
+}));
 
 describe('Mobile navigation Wishlist count', () => {
   it.each([
@@ -25,7 +28,11 @@ describe('Mobile navigation Wishlist count', () => {
       const button = html.match(/<button[^>]+aria-label="Wishlist,[^>]+>[\s\S]*?<\/button>/)?.[0];
 
       expect(button).toContain(`aria-label="Wishlist, ${label}"`);
-      expect(button?.match(/<span[^>]+tabular-nums[^>]*>([^<]+)/)?.[1]).toBe(badge);
+      expect(button?.includes('data-count-badge')).toBe(badge !== undefined);
+      const badgeValue = button?.match(
+        /<span[^>]+data-count-badge[^>]*>[\s\S]*?<span class="sr-only">([^<]+)<\/span>/,
+      )?.[1];
+      expect(badgeValue).toBe(badge);
     },
   );
 });

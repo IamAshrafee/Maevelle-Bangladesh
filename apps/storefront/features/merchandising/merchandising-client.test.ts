@@ -54,7 +54,10 @@ describe('Merchandising server API adapter', () => {
     expect(result).toEqual(mockData);
     expect(globalThis.fetch).toHaveBeenCalledWith(
       expect.stringContaining('/storefront/v1/collections?page=2&pageSize=12'),
-      expect.objectContaining({ cache: 'no-store' }),
+      expect.objectContaining({
+        cache: 'force-cache',
+        next: { revalidate: 60, tags: ['storefront:merchandising'] },
+      }),
     );
   });
 

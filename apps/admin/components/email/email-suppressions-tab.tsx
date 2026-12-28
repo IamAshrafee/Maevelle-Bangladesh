@@ -36,6 +36,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { type EmailSuppressionDto, formatDateTime, fetchEmailApi } from './email-types';
 
@@ -528,18 +536,17 @@ export function EmailSuppressionsTab({ suppressions, onRefresh }: EmailSuppressi
         </DialogContent>
       </Dialog>
 
-      {/* Add Manual Suppression Dialog */}
-      <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Manually Suppress Email Address</DialogTitle>
-            <DialogDescription className="text-xs">
+      <Sheet open={addDialogOpen} onOpenChange={setAddDialogOpen}>
+        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
+          <SheetHeader>
+            <SheetTitle>Manually Suppress Email Address</SheetTitle>
+            <SheetDescription className="text-xs">
               Proactively prevent future automated transactional emails from reaching this customer
               address.
-            </DialogDescription>
-          </DialogHeader>
+            </SheetDescription>
+          </SheetHeader>
 
-          <div className="space-y-4 py-2 text-xs">
+          <div className="space-y-4 px-4 py-2 text-xs">
             <div className="space-y-1.5">
               <Label htmlFor="manual-suppress-email">Email Address</Label>
               <Input
@@ -563,7 +570,7 @@ export function EmailSuppressionsTab({ suppressions, onRefresh }: EmailSuppressi
             </div>
           </div>
 
-          <DialogFooter className="gap-2 sm:gap-0">
+          <SheetFooter className="gap-2 sm:flex-row sm:justify-end">
             <Button
               variant="outline"
               onClick={() => setAddDialogOpen(false)}
@@ -579,9 +586,9 @@ export function EmailSuppressionsTab({ suppressions, onRefresh }: EmailSuppressi
             >
               {submitting ? 'Suppressing…' : 'Add to Suppression List'}
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }

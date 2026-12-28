@@ -70,7 +70,7 @@ export async function manualPaymentFixture(db: Kysely<DatabaseSchema>) {
       text: 'Synthetic approved payment instruction fixture',
     },
   });
-  async function order(reference = `SYN-${crypto.randomUUID()}`, policyId?: string) {
+  async function orderWithIntent(policyId?: string) {
     const row = (
       await sql<{
         id: string;
@@ -96,9 +96,14 @@ export async function manualPaymentFixture(db: Kysely<DatabaseSchema>) {
       expectedAmount: '100.0000',
       ...(policyId ? { operatingPolicyId: policyId } : {}),
     });
+    return { orderId: row.id, intentId: intent.id };
+  }
+
+  async function order(reference = `SYN-${crypto.randomUUID()}`, policyId?: string) {
+    const base = await orderWithIntent(policyId);
     const claim = await submitManualPayment(db, {
       organizationId,
-      orderId: row.id,
+      orderId: base.orderId,
       customerReference: reference,
       idempotencyKey: crypto.randomUUID(),
     });
@@ -111,7 +116,16 @@ export async function manualPaymentFixture(db: Kysely<DatabaseSchema>) {
       evidenceReference: 'synthetic-independent-statement-row',
       financialAccountId: account.id,
     };
-    return { orderId: row.id, intentId: intent.id, attemptId: claim.id, evidence };
+    return { ...base, attemptId: claim.id, evidence };
   }
-  return { organizationId, owner, reviewer, viewer, accountId: account.id, actor, order };
+  return {
+    organizationId,
+    owner,
+    reviewer,
+    viewer,
+    accountId: account.id,
+    actor,
+    orderWithIntent,
+    order,
+  };
 }

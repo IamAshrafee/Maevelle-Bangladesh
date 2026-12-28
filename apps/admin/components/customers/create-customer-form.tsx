@@ -171,7 +171,6 @@ export function CreateCustomerForm({
             name="displayName"
             required
             disabled={busy}
-            autoFocus={isDialog}
             placeholder="e.g. Tanzim Rahman"
             className="h-9"
           />

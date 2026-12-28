@@ -58,7 +58,18 @@ beforeAll(async () => {
   );
   if (prior.error) throw prior.error;
   fixture = await manualPaymentFixture(db());
-  await fixture.order(); // populated prior-schema Order, intent, claim and outbox history.
+  const historical = await fixture.orderWithIntent();
+  // Seed the historical claim using the columns available before commerce measurement.
+  const attempt = await sql<{ id: string }>`
+    insert into payments.payment_attempts (organization_id, payment_intent_id, customer_reference, normalized_reference)
+    values (${fixture.organizationId}, ${historical.intentId}, 'Historical claim', 'historical claim')
+    returning id
+  `.execute(db());
+  const attemptId = attempt.rows[0]!.id;
+  await sourceEvent('payments.payment_attempt.submitted', 'payments.payment_attempt', attemptId, {
+    attemptId,
+    orderId: historical.orderId,
+  });
   const expectedMigrations = [
     '3224_commerce_measurement',
     '3225_privacy_preferences',

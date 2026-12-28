@@ -218,7 +218,7 @@ describe('V3 Catalog Architecture & Integrity', () => {
     ).rejects.toThrow(CatalogDomainError);
   });
 
-  it('rejects product-level merchandising photography when a visual axis exists', async () => {
+  it('allows shared media alongside a visual axis and rejects nonvisual option galleries', async () => {
     const fx = await createFixture();
 
     const mediaAsset = await registerUploadedMedia(database.db, {
@@ -245,10 +245,10 @@ describe('V3 Catalog Architecture & Integrity', () => {
             { displayValue: 'White', isPrimary: false },
           ],
         },
+        { name: 'Size', isVisual: false, values: [{ displayValue: 'Small' }] },
       ],
     });
 
-    // Attaching merchandising media directly to product (no optionValueId) must fail because product has a visual axis!
     await expect(
       attachMediaToProduct(database.db, {
         organizationId: fx.organizationId,
@@ -256,9 +256,24 @@ describe('V3 Catalog Architecture & Integrity', () => {
         assetId: mediaAsset.id,
         role: 'THUMBNAIL',
       }),
-    ).rejects.toThrow();
+    ).resolves.toBeUndefined();
 
-    // But attaching SIZE_DIAGRAM at product level is allowed
+    const sizes = await sql<{ id: string }>`
+      select value.id from catalog.product_option_values value
+      join catalog.product_option_axes axis on axis.id=value.option_axis_id
+      where axis.organization_id=${fx.organizationId} and axis.product_id=${product.id}
+        and not axis.is_visual
+    `.execute(database.db);
+    await expect(
+      attachMediaToProduct(database.db, {
+        organizationId: fx.organizationId,
+        productId: product.id,
+        assetId: mediaAsset.id,
+        role: 'COLOR_GALLERY',
+        optionValueId: sizes.rows[0]!.id,
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+
     await expect(
       attachMediaToProduct(database.db, {
         organizationId: fx.organizationId,

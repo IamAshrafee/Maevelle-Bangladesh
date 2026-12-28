@@ -545,8 +545,8 @@ describe('Refactored workspace layout, print, token hygiene & route decompositio
     const stickyTables = [
       path.join(adminRoot, 'components', 'supply', 'purchases-list.tsx'),
       path.join(adminRoot, 'components', 'inventory', 'location-overview.tsx'),
-      path.join(adminRoot, 'components', 'delivery', 'delivery-console.tsx'),
-      path.join(adminRoot, 'components', 'fulfillment', 'fulfillment-console.tsx'),
+      path.join(adminRoot, 'components', 'delivery', 'delivery-table.tsx'),
+      path.join(adminRoot, 'components', 'fulfillment', 'fulfillment-table.tsx'),
     ];
     for (const filePath of stickyTables) {
       expect(fs.readFileSync(filePath, 'utf8')).toContain('stickyHeader');

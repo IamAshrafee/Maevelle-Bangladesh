@@ -1072,8 +1072,12 @@ describe('Checkout atomic placement on disposable PostgreSQL', () => {
       (performance.now() - start).toFixed(2),
     );
     expect(claims[0]).toEqual(claims[1]);
-    expect(claims[0]).toMatchObject({ status: 'PENDING_VERIFICATION', reviewState: 'PENDING' });
-    expect(JSON.stringify(claims[0])).not.toContain(body.transactionId);
+    expect(claims[0]).toMatchObject({
+      status: 'PENDING_VERIFICATION',
+      reviewState: 'PENDING',
+      referenceKind: 'TRANSACTION_ID',
+      customerReference: body.transactionId,
+    });
     expect(await recoverCheckoutPaymentClaim(db(), access, claimKey)).toEqual(claims[0]);
     await expect(
       payment.submit(db(), access, { transactionId: body.transactionId.toUpperCase() }, claimKey),
@@ -1395,7 +1399,7 @@ describe('Checkout atomic placement on disposable PostgreSQL', () => {
       concurrentClaim = payment
         .submit(db(), w.cmd, { transactionId: 'Fixture-Settled-Race' }, key())
         .catch((error: unknown) => error);
-      await expectLockWait('select order_number,order_status,total_amount');
+      await expectLockWait('total_amount::text,payment_method from orders.orders');
     } finally {
       release.open();
     }
@@ -1520,7 +1524,7 @@ describe('Checkout atomic placement on disposable PostgreSQL', () => {
       submission = payment
         .submit(db(), access, { transactionId: 'Fixture-New-After-Expiry' }, key())
         .catch((error: unknown) => error);
-      await expectLockWait('select order_number,order_status,total_amount');
+      await expectLockWait('total_amount::text,payment_method from orders.orders');
     } finally {
       release.open();
     }

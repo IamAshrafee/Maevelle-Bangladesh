@@ -28,6 +28,7 @@ export function CreateCustomerDialog({
   trigger,
 }: CreateCustomerDialogProps) {
   const [internalOpen, setInternalOpen] = React.useState(false);
+  const title = React.useRef<HTMLHeadingElement>(null);
   const isControlled = controlledOpen !== undefined;
   const open = isControlled ? controlledOpen : internalOpen;
   const setOpen = isControlled ? setControlledOpen! : setInternalOpen;
@@ -46,9 +47,16 @@ export function CreateCustomerDialog({
           }
         />
       )}
-      <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto p-5 sm:p-6">
+      <DialogContent
+        className="sm:max-w-xl max-h-[90vh] overflow-y-auto p-5 sm:p-6"
+        initialFocus={title}
+      >
         <DialogHeader className="border-b pb-3 mb-2">
-          <DialogTitle className="flex items-center gap-2 text-base font-semibold">
+          <DialogTitle
+            ref={title}
+            tabIndex={-1}
+            className="flex items-center gap-2 text-base font-semibold"
+          >
             <span className="flex size-7 items-center justify-center rounded-md bg-primary/10 text-primary">
               <UserPlus className="size-4" />
             </span>

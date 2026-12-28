@@ -642,8 +642,9 @@ describe('notifications and integrations', () => {
     // 2. Preview with human order number instead of UUID
     const orderRow = await sql<{
       order_number: string;
-    }>`select order_number from orders.orders where id=${data.orderId}::uuid`.execute(database.db);
-    const orderNumber = orderRow.rows[0]!.order_number;
+      display_reference: string;
+    }>`select order_number, display_reference from orders.orders where id=${data.orderId}::uuid`.execute(database.db);
+    const { order_number: orderNumber, display_reference: displayReference } = orderRow.rows[0]!;
 
     const orderPreview = await notifications.previewOrderEmail(database.db, {
       organizationId: data.organizationId,
@@ -652,7 +653,7 @@ describe('notifications and integrations', () => {
       options,
     });
     expect(orderPreview.isSampleFixture).toBe(false);
-    expect(orderPreview.subject).toContain(orderNumber);
+    expect(orderPreview.subject).toContain(displayReference);
     expect(orderPreview.html).toContain('Notification buyer');
 
     // Verify preview had zero sending side effects

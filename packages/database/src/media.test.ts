@@ -1,7 +1,7 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sql } from 'kysely';
 
-import { createDatabase } from './index.js';
+import type { DatabaseClient } from './index.js';
 import {
   createCatalogProduct,
   createCatalogVariant,
@@ -41,12 +41,17 @@ import {
   updateMediaAssetMetadata,
 } from './media.js';
 import { createOrganization } from './platform.js';
+import { runMigrations } from './migrate.js';
+import { isolatedCartDatabase } from './testing/cart-fixture.js';
 
-const database = createDatabase({
-  connectionString: process.env.TEST_DATABASE_URL!,
-  maxConnections: 4,
-});
-afterAll(async () => database.close());
+let isolation: Awaited<ReturnType<typeof isolatedCartDatabase>>;
+let database: DatabaseClient;
+beforeAll(async () => {
+  isolation = await isolatedCartDatabase();
+  database = isolation.database;
+  await runMigrations(database.db);
+}, 30_000);
+afterAll(async () => isolation?.close());
 
 describe('media tenant ownership', () => {
   it('serves only the requested processed public rendition', async () => {

@@ -70,6 +70,10 @@ describe('admin email preview QA metadata', () => {
       supportEmail: 'support@maevelle.bd',
       supportPhone: '',
     });
+    const senderSpy = vi.spyOn(settings, 'resolveOrganizationEmailSender').mockResolvedValue({
+      senderFrom: 'Maevelle <orders@maevelle.bd>',
+      replyTo: 'support@maevelle.bd',
+    });
 
     const app = fastify();
     registerNotificationRoutes(
@@ -84,7 +88,7 @@ describe('admin email preview QA metadata', () => {
       url: '/admin/email/templates/REVIEW_REQUEST/preview',
       payload: {},
     });
-    expect(reviewRes.statusCode).toBe(200);
+    expect(reviewRes.statusCode, reviewRes.body).toBe(200);
     const reviewBody = reviewRes.json().data;
     expect(reviewBody.html).toContain('<!DOCTYPE html>');
     expect(reviewBody.qa).toMatchObject({
@@ -106,7 +110,7 @@ describe('admin email preview QA metadata', () => {
       url: '/admin/email/templates/SHOPPER_PASSWORD_RESET/preview',
       payload: {},
     });
-    expect(securityRes.statusCode).toBe(200);
+    expect(securityRes.statusCode, securityRes.body).toBe(200);
     const securityBody = securityRes.json().data;
     expect(securityBody.qa).toMatchObject({
       category: 'security',
@@ -118,6 +122,7 @@ describe('admin email preview QA metadata', () => {
     versionSpy.mockRestore();
     emailSettingsSpy.mockRestore();
     storefrontSettingsSpy.mockRestore();
+    senderSpy.mockRestore();
     await app.close();
   });
 });
