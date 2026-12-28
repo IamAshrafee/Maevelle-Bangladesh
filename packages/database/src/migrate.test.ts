@@ -118,6 +118,7 @@ describe('clean PostgreSQL migration path', () => {
       `.execute(database.db);
       expect(reviewsSchema.rows.map((row) => row.schema_name)).toEqual(['reviews']);
       await expectSchemaTables(database.db, 'reviews', [
+        'invitation_delivery_payloads',
         'merchant_responses',
         'product_rating_summary',
         'review_access_tokens',

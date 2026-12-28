@@ -1,4 +1,6 @@
 import type { Metadata, Viewport } from 'next';
+import { headers } from 'next/headers';
+import { documentNonceHeader } from '@maevelle/contracts';
 
 import './globals.css';
 import { Inter, JetBrains_Mono } from 'next/font/google';
@@ -38,7 +40,7 @@ export const metadata: Metadata = {
 };
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const context = await requireAdminAccess();
+  const [context, requestHeaders] = await Promise.all([requireAdminAccess(), headers()]);
   return (
     <html
       lang="en"
@@ -46,7 +48,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       suppressHydrationWarning
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script nonce={requestHeaders.get(documentNonceHeader) ?? undefined}
+          dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body suppressHydrationWarning>
         <AdminMotionProvider>

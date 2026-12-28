@@ -21,6 +21,17 @@
   bind unix//run/maevelle-ingress/gateway.sock|0666
   encode zstd gzip
 
+  @route_honeypots path /.env /.env/ /.git/config /.git/config/ /wp-login.php /wp-login.php/ /wp-admin /wp-admin/ /xmlrpc.php /xmlrpc.php/ /phpmyadmin /phpmyadmin/ /phpinfo.php /phpinfo.php/ /backup.zip /backup.zip/ /database.sql /database.sql/ /config.php /config.php/
+  handle @route_honeypots {
+    reverse_proxy maevelle-prod-api:3000 {
+      header_up X-Maevelle-Client-IP {client_ip}
+    }
+  }
+
+  handle /api/internal/security/* {
+    respond 404
+  }
+
   handle_path /api/* {
     reverse_proxy maevelle-prod-api:3000 {
       header_up X-Maevelle-Client-IP {client_ip}
@@ -32,6 +43,9 @@
   }
 
   handle {
-    reverse_proxy maevelle-prod-storefront:3000
+    reverse_proxy maevelle-prod-storefront:3000 {
+      header_up X-Maevelle-Client-IP {client_ip}
+      header_up -X-Maevelle-Page-Path
+    }
   }
 }

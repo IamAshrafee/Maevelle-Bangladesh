@@ -1576,6 +1576,18 @@ export const ROUTE_REGISTRY: readonly RouteEntry[] = [
     icon: 'shield-check',
   },
   {
+    pattern: '/settings/security-center',
+    href: '/settings/security-center',
+    label: 'Security Center',
+    description: 'Investigate traffic anomalies and manage containment.',
+    pillar: 'platform-admin',
+    pageVariant: 'wide',
+    moduleId: 'settings',
+    capability: 'security.center.view',
+    breadcrumbParent: '/settings',
+    icon: 'shield-check',
+  },
+  {
     pattern: '/settings/integrations',
     href: '/settings/integrations',
     label: 'Integrations',
@@ -2523,6 +2535,14 @@ export const MODULE_NAV_CONFIGS: Record<ModuleNavId, readonly ModuleNavItem[]> =
       icon: 'shield-check',
       capability: 'settings.view',
       exact: true,
+    },
+    {
+      label: 'Security Center',
+      href: '/settings/security-center',
+      icon: 'shield-check',
+      capability: 'security.center.view',
+      exact: true,
+      overflow: true,
     },
     {
       label: 'Integrations',

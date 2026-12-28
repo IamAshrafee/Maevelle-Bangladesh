@@ -252,6 +252,19 @@ these invariants (enforced automatically by
   Gmail 102 KB thresholds, and QA warnings centralized in `@maevelle/contracts`
   (`packages/contracts/src/email-qa.ts`) so API and Admin never drift.
 
+## Traffic security
+
+- Keep ordinary browsing and raw HTTP traffic out of synchronous security
+  writes. Register new abuse limits under a stable route policy and use
+  verified client IPs plus server-validated account or session identities for
+  sensitive actions. Keep quota outages independent of business transactions.
+- Use the shared honeypot on suitable public forms, check it before durable side
+  effects, and retain only sanitized anomaly data. Scope challenges to sensitive
+  mutations and verify provider tokens on the server.
+- Keep forwarding headers under the production ingress trust boundary. Preserve
+  CSP compatibility with the actual Storefront and Admin dependencies and verify
+  staff recovery, checkout, webhooks, and media before tightening enforcement.
+
 ## Dependencies and framework changes
 
 - Before installing, replacing, upgrading, or configuring a dependency or

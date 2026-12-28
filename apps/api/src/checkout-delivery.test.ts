@@ -356,7 +356,11 @@ describe('Phase 02A delivery API, ownership and real PostgreSQL races', () => {
       ).statusCode,
     ).toBe(409);
     const race = await Promise.all([
-      put(`${base}/${d.id}/delivery`, { revision: '2', delivery: contact() }, d.headers),
+      put(
+        `${base}/${d.id}/delivery`,
+        { revision: '2', delivery: { ...contact(), addressLine1: 'First tab address' } },
+        d.headers,
+      ),
       put(
         `${base}/${d.id}/delivery`,
         { revision: '2', delivery: { ...contact(), addressLine1: 'Another address' } },
@@ -670,6 +674,10 @@ describe('Phase 02A delivery API, ownership and real PostgreSQL races', () => {
     expect(overview.headers['cache-control']).toBe('private, no-store');
     expect(overview.headers['referrer-policy']).toBe('no-referrer');
     expect(overview.json().data).toEqual({
+      shopper: { displayName: 'Synthetic shopper', email: expect.stringMatching(/^delivery-.+@example\.test$/u) },
+      addressesCount: 1,
+      activeOrdersCount: 0,
+      ordersCount: 0,
       latestOrder: null,
       paymentAction: null,
       addresses: { hasAddresses: true, defaultAddress: { label: 'Home' } },
@@ -683,6 +691,10 @@ describe('Phase 02A delivery API, ownership and real PostgreSQL races', () => {
     );
     expect((await read(`${accountOverview}?unexpected=1`, a)).statusCode).toBe(400);
     expect((await read(accountOverview, b)).json().data).toEqual({
+      shopper: { displayName: 'Synthetic shopper', email: expect.stringMatching(/^delivery-.+@example\.test$/u) },
+      addressesCount: 0,
+      activeOrdersCount: 0,
+      ordersCount: 0,
       latestOrder: null,
       paymentAction: null,
       addresses: { hasAddresses: false, defaultAddress: null },
@@ -1053,7 +1065,7 @@ describe('Phase 02A delivery API, ownership and real PostgreSQL races', () => {
     expect(race.map((r) => r.statusCode).sort()).toEqual([200, 409]);
   });
 
-  it('enforces durable geographic search quotas and strict pagination across API instances', async () => {
+  it('enforces an in-process geographic search quota and strict pagination across API instances', async () => {
     const a = await account();
     expect((await read(`${addresses}?offset=-1`, a)).statusCode).toBe(400);
     expect((await read(`${addresses}?offset=10001`, a)).statusCode).toBe(400);
@@ -1275,10 +1287,10 @@ describe('Phase 02A delivery API, ownership and real PostgreSQL races', () => {
     };
     const input = { ...review, finalTermsFingerprint: 'y'.repeat(43) };
     const finalTerms = await post(`${base}/${d.id}/final-terms`, review, d.headers);
-    expect(finalTerms.statusCode).toBe(503);
+    expect(finalTerms.statusCode).toBe(409);
     expect(finalTerms.json().error.code).toBe('POLICY_BLOCKED');
     const blocked = await post(url, input, d.headers);
-    expect(blocked.statusCode).toBe(503);
+    expect(blocked.statusCode).toBe(409);
     expect(blocked.json().error.code).toBe('POLICY_BLOCKED');
     expect(blocked.headers['cache-control']).toBe('private, no-store');
     expect(blocked.headers['set-cookie']).toBeUndefined();

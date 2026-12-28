@@ -18,7 +18,8 @@ const failures = [];
 
 function withoutReviewedAdminThemeSink(file, source) {
   if (file !== 'apps/admin/app/layout.tsx') return source;
-  const sink = '<script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />';
+  const sink =
+    /<script\s+nonce=\{requestHeaders\.get\(documentNonceHeader\) \?\? undefined\}\s+dangerouslySetInnerHTML=\{\{ __html: THEME_INIT_SCRIPT \}\}\s*\/>/u;
   const binding = "import { THEME_INIT_SCRIPT, ThemeProvider } from '@/components/theme-provider';";
   if (!source.split(/\r?\n/u).includes(binding)) return source;
 
@@ -65,7 +66,7 @@ for (const requirement of [
 
 const routeFiles = files.filter(
   (file) =>
-    file.startsWith('apps/api/src/routes/') &&
+    (file.startsWith('apps/api/src/routes/') || file === 'apps/api/src/security/traffic-routes.ts') &&
     file.endsWith('.ts') &&
     !file.endsWith('.test.ts') &&
     !file.endsWith('.spec.ts'),

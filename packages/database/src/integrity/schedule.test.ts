@@ -7,7 +7,6 @@ import {
   processIntegrityRuns,
   scheduleDueIntegrityRuns,
 } from '../integrity.js';
-import { runMigrations } from '../migrate.js';
 import { migrationProvider } from '../migrations/index.js';
 import { createOrganization } from '../platform.js';
 import { isolatedCartDatabase } from '../testing/cart-fixture.js';
@@ -38,7 +37,12 @@ it('preserves duplicate history on upgrade and queues only the latest due nightl
       db,
     );
 
-    expect((await runMigrations(db)).executed).toEqual(['3264_integrity_schedule_buckets']);
+    const upgrade = await new Migrator({ db, provider: migrationProvider }).migrateTo(
+      '3264_integrity_schedule_buckets',
+    );
+    if (upgrade.error) throw upgrade.error;
+    expect(upgrade.results?.map(({ migrationName, status }) => [migrationName, status]))
+      .toEqual([['3264_integrity_schedule_buckets', 'Success']]);
     const oldRows =
       await sql`select id::text,status,duplicate_schedule_bucket from platform.integrity_runs
       where organization_id=${organization.id} order by created_at`.execute(db);

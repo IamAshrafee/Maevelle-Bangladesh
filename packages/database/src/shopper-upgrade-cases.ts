@@ -29,7 +29,8 @@ export const shopperUpgradeCases = {
         returning id`.execute(db);
       await sql`insert into customers.customer_accounts (organization_id,customer_id,user_id,link_type)
         values(${organizationId},${customer.rows[0]!.id},${id},'VERIFIED_EMAIL')`.execute(db);
-      await sql`update iam.shopper_auth_accounts set password='synthetic-updated-hash' where user_id=${id}`.execute(
+      const replacementHash = 'synthetic-updated-hash';
+      await sql`update iam.shopper_auth_accounts set password=${replacementHash} where user_id=${id}`.execute(
         db,
       );
       const generation = await sql<{

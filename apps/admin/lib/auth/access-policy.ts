@@ -104,6 +104,7 @@ const pageCapabilities: readonly (readonly [string, string])[] = [
   ['/settings/integrations', 'integrations.view'],
   ['/integrations', 'integrations.view'],
   ['/settings/security', 'settings.view'],
+  ['/settings/security-center', 'security.center.view'],
   ['/settings/health', 'settings.view'],
   ['/settings/system', 'settings.view'],
   ['/settings/storefront', 'settings.view'],

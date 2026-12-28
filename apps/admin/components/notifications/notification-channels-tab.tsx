@@ -9,7 +9,6 @@ import {
   ArrowRight,
   Bell,
   CheckCircle2,
-  Loader2,
   Lock,
   Mail,
   MessageSquare,

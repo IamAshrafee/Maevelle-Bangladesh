@@ -22,6 +22,7 @@ import { resolveStorefrontContext } from '@maevelle/database/storefront';
 import { createMediaObjectKey, type ObjectStoragePort } from '@maevelle/media';
 
 import { hasShopperSessionCookie } from '../auth/shopper-partition.js';
+import { rateLimitClientIp } from '../rate-limit-client.js';
 import { storeLocalMediaUpload } from './media-upload-stream.js';
 import { messagingTypingBus } from './messaging-typing-bus.js';
 
@@ -232,7 +233,11 @@ export function registerStorefrontMessagingRoutes(
     '/storefront/v1/chat/session',
     { schema: { body: Type.Optional(Type.Object({ context: Type.Optional(contextSchema) })) } },
     async (request, reply) => {
-      if (await limited(reply, `session:${hashIp(request.ip)}`, 10, 60 * 60_000, request.id))
+      const ip = rateLimitClientIp(request, config.apiTrustedGatewayIp);
+      if (!ip) return reply.code(503).send({
+        error: { code: 'UNAVAILABLE', message: 'Chat protection is temporarily unavailable.', requestId: request.id },
+      });
+      if (await limited(reply, 'session:' + hashIp(ip), 10, 60 * 60_000, request.id))
         return;
       try {
         const context = await storefront();

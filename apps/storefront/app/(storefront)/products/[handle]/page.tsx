@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
+import { documentNonceHeader } from '@maevelle/contracts';
 import { Suspense } from 'react';
 import { notFound, permanentRedirect } from 'next/navigation';
 
@@ -60,10 +62,11 @@ export async function generateMetadata({ params }: ProductRoute): Promise<Metada
 export default async function ProductPage({ params, searchParams }: ProductRoute) {
   const { handle } = await params;
   const categoriesRequest = loadPublicCategories().catch(() => []);
-  const [context, product, selectedParameters] = await Promise.all([
+  const [context, product, selectedParameters, requestHeaders] = await Promise.all([
     loadPublicStorefrontContext(),
     loadPublicProduct(handle),
     searchParams,
+    headers(),
   ]);
   if (!product) notFound();
   const initialVariant = resolveInitialVariant(product, selectedParameters.variant);
@@ -95,6 +98,7 @@ export default async function ProductPage({ params, searchParams }: ProductRoute
     <>
       <script
         type="application/ld+json"
+        nonce={requestHeaders.get(documentNonceHeader) ?? undefined}
         dangerouslySetInnerHTML={{
           __html: safeJsonLd(productJsonLd(product, canonical)),
         }}
@@ -102,11 +106,13 @@ export default async function ProductPage({ params, searchParams }: ProductRoute
       {product.faqs.length > 0 ? (
         <script
           type="application/ld+json"
+          nonce={requestHeaders.get(documentNonceHeader) ?? undefined}
           dangerouslySetInnerHTML={{ __html: safeJsonLd(faqJsonLd(product.faqs)) }}
         />
       ) : null}
       <script
         type="application/ld+json"
+        nonce={requestHeaders.get(documentNonceHeader) ?? undefined}
         dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }}
       />
       <ProductPageClient

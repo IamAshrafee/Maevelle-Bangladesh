@@ -56,7 +56,7 @@ function registerCartFamily(
   const account = family === 'account';
   app.register(async (cart) => {
     const base = account ? '/storefront/v1/carts/account' : '/storefront/v1/carts';
-    protectCartRoutes(cart, database, config);
+    protectCartRoutes(cart, config);
     if (account) registerCartMergeRoutes(cart, base, database, config, resolveShopper);
     const resolve = async (
       request: Parameters<CartShopperResolver>[0],

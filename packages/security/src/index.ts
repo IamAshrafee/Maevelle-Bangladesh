@@ -7,6 +7,8 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 
+export { canonicalIp, clientIp, parseNetwork, protectedNetwork, TokenBuckets, isTrap, securityPath, classifyMissing } from './traffic.js';
+
 export interface EncryptionKey {
   readonly id: string;
   readonly value: Uint8Array;

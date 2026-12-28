@@ -5,6 +5,8 @@ import type { ReviewEligibilityDto } from '@maevelle/contracts';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Field } from '@/components/ui/field';
+import { FormHoneypot, readFormHoneypot } from '@/components/ui/form-honeypot';
+import { fetchWithTrafficChallenge } from '@/lib/api/client/traffic-challenge';
 import { CheckIcon } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Notice } from '@/components/ui/notice';
@@ -53,8 +55,9 @@ export function ReviewForm({
   const isEditing = mode === 'edit';
   const resolvedReviewId = existingReviewId || eligibility.existingReviewId;
 
-  async function handleSubmit(event: React.FormEvent) {
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const maevelleFax = readFormHoneypot(event.currentTarget);
     setErrorMessage('');
 
     if (!rating || rating < 1 || rating > 5) {
@@ -84,12 +87,13 @@ export function ReviewForm({
 
     try {
       if (isEditing) {
-        const response = await fetch('/api/reviews/revisions', {
+        const response = await fetchWithTrafficChallenge('/api/reviews/revisions', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
             organizationId,
             accessToken,
+            maevelleFax,
             rating,
             title: title.trim() || undefined,
             body: body.trim() || undefined,
@@ -110,12 +114,13 @@ export function ReviewForm({
         );
       } else {
         const idempotencyKey = crypto.randomUUID();
-        const response = await fetch('/api/reviews', {
+        const response = await fetchWithTrafficChallenge('/api/reviews', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
             organizationId,
             accessToken,
+            maevelleFax,
             rating,
             title: title.trim() || undefined,
             body: body.trim() || undefined,
@@ -208,6 +213,7 @@ export function ReviewForm({
         noValidate
         onSubmit={(event) => void handleSubmit(event)}
       >
+        <FormHoneypot />
         {/* Product & Variant Context Banner */}
         <div className="rounded-2xl border border-border-subtle bg-surface-container-low/65 p-4">
           <span className="block text-[11px] font-semibold uppercase tracking-wider text-primary">

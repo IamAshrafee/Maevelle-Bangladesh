@@ -1,9 +1,13 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { Type } from 'typebox';
+import type { RuntimeConfig } from '@maevelle/config';
 import type { DatabaseClient } from '@maevelle/database';
 import * as reviews from '@maevelle/database/reviews';
 import { findActiveAdminContext } from '@maevelle/database/platform';
 import type { createAuth } from '../auth/auth.js';
+import { formTrap, requestBodyRecord, trafficQuota } from '../security/traffic-policy.js';
+import { trafficMonitor } from '../security/traffic-monitor.js';
+import { verifyTrafficChallenge } from '../security/turnstile.js';
 type Auth = ReturnType<typeof createAuth>;
 function headers(s: Record<string, string | string[] | undefined>) {
   return new Headers(
@@ -41,7 +45,21 @@ function fail(reply: { code(n: number): { send(v: unknown): unknown } }, e: unkn
       .send({ error: { code: e.code, message: e.message } });
   throw e;
 }
-export function registerReviewRoutes(app: FastifyInstance, database: DatabaseClient, auth: Auth) {
+export function registerReviewRoutes(app: FastifyInstance, database: DatabaseClient, auth: Auth, config: RuntimeConfig) {
+  const protect = async (request: FastifyRequest, reply: FastifyReply) => {
+    const body = requestBodyRecord(request);
+    const monitor = trafficMonitor(app);
+    const context = monitor?.context(request);
+    if (body && formTrap(body)) {
+      if (context) monitor?.observe(context, 'form_honeypot');
+      return reply.code(201).send({ data: { accepted: true } });
+    }
+    const retry = context?.ip ? trafficQuota('reviews:' + context.ip, monitor?.lockdown ? 8 : 20) : 0;
+    if (retry) return reply.code(429).header('retry-after', String(retry)).send({
+      error: { code: 'RATE_LIMITED', message: 'Too many attempts. Try again later.' },
+    });
+    if (!await verifyTrafficChallenge(request, reply, config, 'review_submission')) return reply;
+  };
   app.get(
     '/products/:productId/reviews',
     {
@@ -182,6 +200,7 @@ export function registerReviewRoutes(app: FastifyInstance, database: DatabaseCli
   app.post(
     '/reviews',
     {
+      preValidation: protect,
       schema: {
         body: Type.Object({
           organizationId: Type.String(),
@@ -209,6 +228,7 @@ export function registerReviewRoutes(app: FastifyInstance, database: DatabaseCli
   app.post(
     '/reviews/revisions',
     {
+      preValidation: protect,
       schema: {
         body: Type.Object({
           organizationId: Type.String(),

@@ -6,6 +6,10 @@ import { hasShopperSessionCookie, shopperPartition } from '../auth/shopper-parti
 import type { RuntimeConfig } from '@maevelle/config';
 import { sql, type DatabaseClient } from '@maevelle/database';
 import { incrementAuthStorageValue } from '@maevelle/database/platform';
+import { formTrap } from '../security/traffic-policy.js';
+import { trafficMonitor } from '../security/traffic-monitor.js';
+import { verifyTrafficChallenge } from '../security/turnstile.js';
+import { verifiedAuthHeaders } from '../rate-limit-client.js';
 import { resolveStorefrontContext } from '@maevelle/database/storefront';
 import { resolveOrEnrollShopper, type ShopperPrincipal } from '@maevelle/database/shopper';
 import {
@@ -16,14 +20,6 @@ import {
   type ShopperAuthEmailSender,
   type ShopperLoginObservation,
 } from '../auth/shopper-auth.js';
-
-function headers(request: FastifyRequest): Headers {
-  return new Headers(
-    Object.entries(request.headers).flatMap(([name, value]) =>
-      typeof value === 'string' ? [[name, value]] : [],
-    ),
-  );
-}
 
 const emailActions = new Set([
   '/sign-up/email',
@@ -72,7 +68,7 @@ export function registerShopperAuthRoutes(
   const auth = createShopperAuth(config, database, sendEmail ?? (async () => {}));
 
   const resolveSession = async (request: FastifyRequest, strict = false) => {
-    const lookup = auth.api.getSession({ headers: headers(request) });
+    const lookup = auth.api.getSession({ headers: verifiedAuthHeaders(request, config.apiTrustedGatewayIp) });
     const session = strict ? await lookup : await lookup.catch(() => null);
     if (!session?.user?.id || !session.user.emailVerified) return null;
     const context = await resolveStorefrontContext(database.db, config.storefrontOrganizationCode);
@@ -135,13 +131,19 @@ export function registerShopperAuthRoutes(
     }
 
     if (request.method !== 'POST' || !mutations.has(path)) return reply.code(404).send(notFound);
-    if (emailActions.has(path) && !(await emailReady().catch(() => false)))
-      return reply.code(503).send(unavailable);
-
     const body =
       request.body && typeof request.body === 'object' && !Array.isArray(request.body)
         ? { ...(request.body as Record<string, unknown>) }
         : {};
+    if (emailActions.has(path)) {
+      if (formTrap(body)) {
+        const monitor = trafficMonitor(app);
+        monitor?.observe(monitor.context(request), 'form_honeypot');
+        return reply.code(202).send(emailAccepted);
+      }
+      if (!await verifyTrafficChallenge(request, reply, config, 'shopper_email')) return reply;
+      if (!(await emailReady().catch(() => false))) return reply.code(503).send(unavailable);
+    }
     let login: ShopperLoginObservation | null | undefined;
     if (typeof body.email === 'string') {
       const email = body.email.trim().toLowerCase();
@@ -185,7 +187,7 @@ export function registerShopperAuthRoutes(
           error: { code: 'INVALID_NAME', message: 'Enter a name between 1 and 120 characters.' },
         });
     }
-    const authHeaders = headers(request);
+    const authHeaders = verifiedAuthHeaders(request, config.apiTrustedGatewayIp);
     authHeaders.delete('content-length');
     const authUrl = new URL(`/shopper-auth${path}`, config.authBaseUrl);
     let consumedCookie: string | undefined;

@@ -103,6 +103,10 @@ release uses the steps below.
 
 ## How traffic reaches Maevelle
 
+Review the [Security Center rollout checklist](../../docs/product-completion/security-center.md#production-edge-checklist)
+before enabling Cloudflare proxying, hostname origin restrictions or production
+bot challenges.
+
 | Part | Location or purpose |
 | --- | --- |
 | Domain registration | BTCL |

@@ -777,7 +777,7 @@ it('keeps Shopper Auth link secrets out of assembled API logs and disables cachi
   const result = await sql<{ count: string }>`
     select counter_value::text as count from iam.auth_kv_store where key_hash = ${bucket}
   `.execute(db.db);
-  expect(result.rows[0]?.count).toBe('2');
+  expect(result.rows).toEqual([]);
 });
 
 it('isolates Cart quotas behind one trusted gateway and ignores client forwarding claims', async () => {
@@ -821,6 +821,6 @@ it('isolates Cart quotas behind one trusted gateway and ignores client forwardin
     const counter = await sql<{ count: string }>`
       select counter_value::text as count from iam.auth_kv_store where key_hash = ${bucket}
     `.execute(db.db);
-    expect(counter.rows[0]?.count).toBe('1');
+    expect(counter.rows).toEqual([]);
   }
 });

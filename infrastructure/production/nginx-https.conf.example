@@ -32,6 +32,10 @@ server {
     ssl_protocols TLSv1.2 TLSv1.3;
     client_max_body_size 12m;
     access_log off;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
 
     location / {
         proxy_pass http://unix:/run/maevelle-prod-ingress/gateway.sock:;
@@ -43,6 +47,10 @@ server {
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Maevelle-Client-IP "";
+        proxy_set_header X-Maevelle-Auth-IP "";
+        proxy_set_header X-Maevelle-Page-Path "";
+        proxy_set_header X-Maevelle-Country "";
+        proxy_set_header X-Maevelle-ASN "";
         proxy_buffering off;
         proxy_read_timeout 90s;
     }

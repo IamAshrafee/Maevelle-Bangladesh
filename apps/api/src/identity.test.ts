@@ -16,6 +16,7 @@ import {
 
 import { buildApi } from './app.js';
 import { createAuth } from './auth/auth.js';
+import { trafficMonitor } from './security/traffic-monitor.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL!;
 const database = createDatabase({ connectionString: databaseUrl, maxConnections: 6 });
@@ -130,6 +131,55 @@ async function enrollAuthenticator(
 }
 
 afterAll(async () => database.close());
+
+describe('Security Center authorization', () => {
+  it('requires organization membership, staff MFA for changes and protects the active source', async () => {
+    const organizationCode = 'traffic-access-' + crypto.randomUUID();
+    const org = await createOrganization(database.db, {
+      code: organizationCode, displayName: 'Security access fixture', timezone: 'Asia/Dhaka',
+      defaultLocale: 'en', defaultCurrency: 'BDT',
+    });
+    const owner = await createUser('traffic-owner');
+    const outsider = await createUser('traffic-outsider');
+    await createOwnerMembership(database.db, org.id, owner.id, 'Security fixture Owner');
+    const adminOrigin = 'http://localhost:3001';
+    const app = buildApi({ database, config: { ...config, storefrontOrganizationCode: organizationCode,
+      authTrustedOrigins: [...(config.authTrustedOrigins ?? []), adminOrigin] }, logger: false });
+    const summary = '/admin/security-center/summary?hours=24';
+    const origin = config.authBaseUrl;
+    const remoteAddress = '198.51.100.230';
+    try {
+      await trafficMonitor(app)!.refresh();
+      expect((await app.inject({ url: summary })).statusCode).toBe(401);
+      const outsiderLogin = await signIn(app, outsider.email, outsider.password);
+      expect((await app.inject({ url: summary, headers: { cookie: cookieHeader(outsiderLogin.headers['set-cookie']) } }))
+        .statusCode).toBe(403);
+      const login = await signIn(app, owner.email, owner.password);
+      const cookie = cookieHeader(login.headers['set-cookie']);
+      const overview = await app.inject({ url: summary, headers: { cookie }, remoteAddress });
+      expect(overview.statusCode, overview.body).toBe(200);
+      const action = (sessionCookie: string, value: string, requestOrigin = origin) => app.inject({
+        method: 'POST', url: '/admin/security-center/actions', remoteAddress,
+        headers: { cookie: sessionCookie, origin: requestOrigin },
+        payload: { action: 'block', value, seconds: 3600, reason: 'Controlled test containment' },
+      });
+      expect((await action(cookie, '203.0.113.80')).statusCode).toBe(403);
+      const enrolled = await enrollAuthenticator(app, cookie, owner.password);
+      const protectedSource = await action(enrolled.cookie, '198.51.100.0/24');
+      expect(protectedSource.statusCode, protectedSource.body).toBe(422);
+      expect((await action(enrolled.cookie, '203.0.113.80', 'https://untrusted.example')).statusCode).toBe(403);
+      expect((await action(enrolled.cookie, '203.0.113.80', adminOrigin)).statusCode).toBe(200);
+      const list = await app.inject({
+        url: '/admin/security-center/events?hours=24&view=blocks&page=1',
+        headers: { cookie: enrolled.cookie }, remoteAddress,
+      });
+      expect(list.statusCode, list.body).toBe(200);
+      expect(list.json().data.items[0]?.key).toBe('203.0.113.80/32');
+    } finally {
+      await app.close();
+    }
+  });
+});
 
 describe('central organization context authorization', () => {
   it('onboards a scoped staff account from its delivered invitation and transfers ownership with a current authenticator code', async () => {

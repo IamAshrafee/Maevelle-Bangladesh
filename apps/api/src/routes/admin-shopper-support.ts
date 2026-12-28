@@ -66,11 +66,6 @@ export function registerAdminShopperSupport(
   testSender?: ShopperAuthEmailSender,
 ) {
   const storage = shopperAuthStorageOptions(config, database);
-  const context = (
-    headers: Record<string, string | string[] | undefined>,
-    capability = shopperSecurityView,
-  ) => customerRouteContext(database, auth, headers, capability);
-
   async function detail(
     organizationId: string,
     id: string,
@@ -147,7 +142,7 @@ export function registerAdminShopperSupport(
       ? '/admin/customers/:id/shopper-account'
       : '/admin/shopper-accounts/:id';
     app.get(path, { schema: { params: shopperParams } }, async (request, reply) => {
-      const actor = await context(request.headers);
+      const actor = await customerRouteContext(database, auth, request.headers, shopperSecurityView);
       if (!actor) return reply.code(403).send(forbidden);
       const { id } = request.params as { id: string };
       reply.header('cache-control', 'private, no-store');
@@ -173,7 +168,7 @@ export function registerAdminShopperSupport(
     '/admin/shopper-accounts/:id/security-emails',
     { schema: { params: shopperParams, querystring: pageQuery } },
     async (request, reply) => {
-      const actor = await context(request.headers);
+      const actor = await customerRouteContext(database, auth, request.headers, shopperSecurityView);
       if (!actor) return reply.code(403).send(forbidden);
       const { id } = request.params as { id: string };
       const { page = 1 } = request.query as { page?: number };
@@ -202,7 +197,7 @@ export function registerAdminShopperSupport(
     '/admin/shopper-accounts/:id/support-cases',
     { schema: { params: shopperParams, querystring: pageQuery } },
     async (request, reply) => {
-      const actor = await context(request.headers, 'customers.relationship.manage');
+      const actor = await customerRouteContext(database, auth, request.headers, 'customers.relationship.manage');
       if (!actor) return reply.code(403).send(forbidden);
       const { id } = request.params as { id: string };
       const { page = 1 } = request.query as { page?: number };
@@ -224,7 +219,7 @@ export function registerAdminShopperSupport(
     '/admin/shopper-accounts/:id/conversations',
     { schema: { params: shopperParams } },
     async (request, reply) => {
-      const actor = await context(request.headers, 'customers.relationship.manage');
+      const actor = await customerRouteContext(database, auth, request.headers, 'customers.relationship.manage');
       if (!actor?.capabilities.includes('messaging.inbox.view_all'))
         return reply.code(403).send(forbidden);
       const { id } = request.params as { id: string };
@@ -241,7 +236,7 @@ export function registerAdminShopperSupport(
   );
 
   app.get('/admin/shopper-support/assignees', async (request, reply) => {
-    const actor = await context(request.headers, 'customers.relationship.manage');
+    const actor = await customerRouteContext(database, auth, request.headers, 'customers.relationship.manage');
     if (!actor) return reply.code(403).send(forbidden);
     reply.header('cache-control', 'private, no-store');
     const result = await sql<{
@@ -273,7 +268,7 @@ export function registerAdminShopperSupport(
       },
     },
     async (request, reply) => {
-      const actor = await context(request.headers, 'customers.relationship.manage');
+      const actor = await customerRouteContext(database, auth, request.headers, 'customers.relationship.manage');
       if (!actor) return reply.code(403).send(forbidden);
       const { id } = request.params as { id: string };
       const input = request.body as Parameters<typeof createShopperSupportCase>[3];
@@ -302,7 +297,7 @@ export function registerAdminShopperSupport(
       },
     },
     async (request, reply) => {
-      const actor = await context(request.headers, shopperRecoveryReview);
+      const actor = await customerRouteContext(database, auth, request.headers, shopperRecoveryReview);
       if (!actor?.capabilities.includes(shopperAccessManage))
         return reply.code(403).send(forbidden);
       const { id, caseId } = request.params as { id: string; caseId: string };
@@ -345,7 +340,7 @@ export function registerAdminShopperSupport(
       },
     },
     async (request, reply) => {
-      const actor = await context(request.headers, 'customers.relationship.manage');
+      const actor = await customerRouteContext(database, auth, request.headers, 'customers.relationship.manage');
       if (!actor) return reply.code(403).send(forbidden);
       const { id, caseId } = request.params as { id: string; caseId: string };
       const input = request.body as Parameters<typeof updateShopperSupportCase>[4];

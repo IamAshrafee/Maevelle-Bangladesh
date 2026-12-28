@@ -1,6 +1,7 @@
 'use client';
 
 import type { ApiEnvelope } from '@maevelle/contracts';
+import { fetchWithTrafficChallenge, isTrafficChallengeSubmission } from './traffic-challenge';
 
 export class StorefrontClientApiError extends Error {
   public constructor(
@@ -25,7 +26,9 @@ export async function requestStorefrontClient<T>(
   init?: RequestInit,
   acceptErrorData?: AcceptErrorData,
 ): Promise<T> {
-  const response = await fetch(path, {
+  const transport = isTrafficChallengeSubmission(path, init?.method)
+    ? fetchWithTrafficChallenge : fetch;
+  const response = await transport(path, {
     credentials: 'include',
     ...init,
     headers: { accept: 'application/json', ...init?.headers },

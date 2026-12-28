@@ -148,7 +148,6 @@ export const OtpInput = forwardRef<OtpInputHandle, OtpInputProps>(function OtpIn
       focusCell(Math.min(code.length, length - 1));
     }
     // Run on mount only when autoFocus is requested.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Gentle one-shot nudge whenever a new error appears.

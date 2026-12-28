@@ -76,7 +76,6 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
 
   useEffect(() => {
     if (autoGrow) resize();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoGrow, value, maxRows]);
 
   return (

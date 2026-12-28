@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { documentNonceHeader, documentScriptPolicy } from '@maevelle/contracts';
 import {
   adminPathHeader,
   internalAdminPath,
@@ -16,10 +17,21 @@ function privateResponse(response: NextResponse) {
 export async function proxy(request: NextRequest) {
   const path = internalAdminPath(request.nextUrl.pathname);
   const forwarded = new Headers(request.headers);
+  forwarded.delete(documentNonceHeader);
+  forwarded.delete('content-security-policy');
+  const scriptPolicy = process.env.NODE_ENV === 'production'
+    ? documentScriptPolicy(setDocumentNonce(forwarded), false) : undefined;
+  if (scriptPolicy) forwarded.set('content-security-policy', scriptPolicy);
+  const continueDocument = () => {
+    const response = NextResponse.next({ request: { headers: forwarded } });
+    if (scriptPolicy) response.headers.set(process.env.MAEVELLE_ENFORCE_SCRIPT_CSP === 'true'
+      ? 'Content-Security-Policy' : 'Content-Security-Policy-Report-Only', scriptPolicy);
+    return privateResponse(response);
+  };
   // Always overwrite caller-controlled routing metadata before server components consume it.
   forwarded.set(adminPathHeader, path);
   if (publicAdminPaths.has(path))
-    return privateResponse(NextResponse.next({ request: { headers: forwarded } }));
+    return continueDocument();
 
   const access = await lookupAdminAccess(request.headers.get('cookie') ?? '', path);
   if (access.kind === 'AUTH_REQUIRED') {
@@ -53,7 +65,13 @@ export async function proxy(request: NextRequest) {
     response.headers.set('X-Robots-Tag', 'noindex, nofollow');
     return privateResponse(response);
   }
-  return privateResponse(NextResponse.next({ request: { headers: forwarded } }));
+  return continueDocument();
+}
+
+function setDocumentNonce(headers: Headers) {
+  const nonce = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64');
+  headers.set(documentNonceHeader, nonce);
+  return nonce;
 }
 
 export const config = {

@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { createHmac } from 'node:crypto';
 import { parseConfig, type RuntimeConfig } from '@maevelle/config';
 import { sql } from '@maevelle/database';
 import { runMigrations } from '@maevelle/database/migrate';
@@ -776,41 +775,41 @@ describe('Checkout Phase 01A on isolated PostgreSQL', () => {
     );
     expect(productionClaim.statusCode, productionClaim.body).toBe(404);
     expect(productionClaim.json().error.code).toBe('NOT_FOUND');
-    const bucket = createHmac('sha256', config.betterAuthSecret)
-      .update(`checkout-rate:v2:${config.storefrontOrganizationCode}:127.0.0.1:claim`)
-      .digest('hex');
-    await sql`update iam.auth_kv_store set counter_value=12 where key_hash=${bucket}`.execute(db());
     const otherInstance = await application();
-    const limited = await post(
-      claims,
-      { transactionId: 'Synthetic-123' },
-      headers,
-      otherInstance.server,
-    );
+    const submitFromSameSource = (server: FastifyInstance) => server.inject({
+      method: 'POST',
+      url: claims,
+      remoteAddress: '198.51.100.80',
+      headers: { origin, ...headers, 'content-type': 'application/json', 'idempotency-key': key() },
+      payload: { transactionId: 'Synthetic-123' },
+    });
+    let limited = await submitFromSameSource(app);
+    expect(limited.statusCode).toBe(404);
+    for (let attempt = 0; attempt < 45 && limited.statusCode !== 429; attempt++)
+      limited = await submitFromSameSource(otherInstance.server);
     expect(limited.statusCode).toBe(429);
-    expect(limited.headers['retry-after']).toBe('60');
+    expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
   });
 
-  it('shares durable quotas across API instances without accepting forwarded-IP spoofing', async () => {
+  it('shares local checkout traffic quotas across API instances and ignores spoofed forwarding', async () => {
     const g = await guest();
     const second = await application();
-    const bucket = createHmac('sha256', config.betterAuthSecret)
-      .update(`checkout-rate:v2:${config.storefrontOrganizationCode}:127.0.0.1:write`)
-      .digest('hex');
-    await sql`insert into iam.auth_kv_store(key_hash,counter_value,key_version,expires_at) values(${bucket},40,1,clock_timestamp()+interval '1 minute')
-      on conflict(key_hash) do update set counter_value=40,expires_at=excluded.expires_at`.execute(
-      db(),
-    );
-    for (const server of [app, second.server]) {
-      const result = await post(
-        base,
-        { source: source() },
-        { ...guestHeaders(g), 'x-forwarded-for': '203.0.113.9' },
-        server,
-      );
-      expect(result.statusCode, result.body).toBe(429);
-      expect(result.headers['retry-after']).toBe('60');
-    }
+    const send = (server: FastifyInstance, forwarding: string) => server.inject({
+      method: 'POST',
+      url: base,
+      remoteAddress: '198.51.100.81',
+      headers: { ...guestHeaders(g), origin, 'content-type': 'application/json',
+        'idempotency-key': key(), 'x-forwarded-for': forwarding },
+      payload: {},
+    });
+    let result = await send(app, '203.0.113.9');
+    expect(result.statusCode).toBe(400);
+    for (let attempt = 0; attempt < 159 && result.statusCode !== 429; attempt++)
+      result = await send(app, '203.0.113.9');
+    expect(result.statusCode).toBe(429);
+    const spoofed = await send(second.server, '203.0.113.10');
+    expect(spoofed.statusCode, spoofed.body).toBe(429);
+    expect(Number(spoofed.headers['retry-after'])).toBeGreaterThan(0);
     const effects = await sql<{
       orders: string;
       payments: string;

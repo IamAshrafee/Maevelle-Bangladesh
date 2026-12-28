@@ -1,16 +1,13 @@
 import type { FastifyInstance } from 'fastify';
-import { createHmac } from 'node:crypto';
 import type { RuntimeConfig } from '@maevelle/config';
-import type { DatabaseClient } from '@maevelle/database';
 import { CartDomainError } from '@maevelle/database/cart';
-import { incrementAuthStorageValue } from '@maevelle/database/platform';
+import { cartCreationQuota, trafficQuota } from '../security/traffic-policy.js';
 import { rateLimitClientIp } from '../rate-limit-client.js';
 import { CartRequestError } from './cart-context.js';
 
 /** Common protection applies equally to reads, commands, establishment and recovery. */
 export function protectCartRoutes(
   cart: FastifyInstance,
-  database: DatabaseClient,
   config: RuntimeConfig,
 ): void {
   cart.addHook('onResponse', async (request, reply) => {
@@ -45,38 +42,18 @@ export function protectCartRoutes(
     const create =
       request.method === 'POST' &&
       ['/storefront/v1/carts', '/storefront/v1/carts/account'].includes(request.url.split('?')[0]!);
-    const bucket = create ? 'initialize' : write ? 'mutate' : 'read';
+    const applyCoupon = request.method === 'POST' &&
+      request.routeOptions.url?.endsWith('/current/coupons');
+    const bucket = create ? 'initialize' : applyCoupon ? 'apply-coupon' : write ? 'mutate' : 'read';
     const clientIp = rateLimitClientIp(request, config.apiTrustedGatewayIp);
-    if (!clientIp) {
-      request.log.warn(
-        { component: 'cart', code: 'MISSING_CLIENT_IP', route: request.routeOptions.url },
-        'Client IP header missing behind trusted gateway.',
-      );
+    if (!clientIp && write)
       throw new CartRequestError('UNAVAILABLE', 503, 'Request protection is temporarily unavailable.');
-    }
-    const partitionHeader = request.headers['x-shopper-partition'];
-    const principalKey =
-      typeof partitionHeader === 'string' && /^[A-Za-z0-9_-]{43}$/.test(partitionHeader)
-        ? `acct:${partitionHeader}`
-        : `ip:${clientIp}`;
-    const isAuthenticatedPrincipal = principalKey.startsWith('acct:');
-    const maximum = create
-      ? isAuthenticatedPrincipal
-        ? 40
-        : 60
-      : write
-        ? isAuthenticatedPrincipal
-          ? 120
-          : 240
-        : isAuthenticatedPrincipal
-          ? 240
-          : 480;
-    const key = createHmac('sha256', config.betterAuthSecret)
-      .update(`cart-rate:v2:${config.storefrontOrganizationCode}:${principalKey}:${bucket}`)
-      .digest('hex');
-    const attempts = await incrementAuthStorageValue(database.db, key, 60);
-    if (attempts > maximum) {
-      reply.header('retry-after', '60');
+    // The shopper partition is supplied by the browser and is not a rate-limit identity.
+    const maximum = applyCoupon ? 30 : write ? 240 : 480;
+    const retry = !clientIp ? 0 : create ? cartCreationQuota(config.storefrontOrganizationCode, clientIp)
+      : trafficQuota(['cart', config.storefrontOrganizationCode, clientIp, bucket].join(':'), maximum);
+    if (retry) {
+      reply.header('retry-after', String(retry));
       throw new CartRequestError('RATE_LIMITED', 429, 'Too many Cart requests. Try again shortly.');
     }
   });

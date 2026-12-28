@@ -1,4 +1,5 @@
 import { requestStorefrontClient, type AcceptErrorData } from './http';
+import { isTrafficChallengeSubmission } from './traffic-challenge';
 
 /** Cancellation/timeout does not prove a server-side write rolled back. */
 export async function requestWithDeadline<T>(
@@ -6,6 +7,9 @@ export async function requestWithDeadline<T>(
   init: RequestInit,
   acceptErrorData?: AcceptErrorData,
 ): Promise<T> {
+  // Each challenged network attempt has its own deadline. Interactive verification has a separate clock.
+  if (isTrafficChallengeSubmission(path, init.method))
+    return requestStorefrontClient<T>(path, init, acceptErrorData);
   const control = new AbortController();
   const cancel = () => control.abort();
   if (init.signal?.aborted) control.abort();

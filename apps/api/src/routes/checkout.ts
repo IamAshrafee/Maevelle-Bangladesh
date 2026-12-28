@@ -37,6 +37,7 @@ import {
   checkoutGuestCookieName,
 } from './checkout-context.js';
 import { protectCheckoutRoutes } from './checkout-protection.js';
+import { trafficMonitor } from '../security/traffic-monitor.js';
 import { checkoutCommerce, type CheckoutCommerce } from './checkout-commerce.js';
 
 const uuid = Type.String({ format: 'uuid' });
@@ -69,7 +70,7 @@ export function registerCheckoutRoutes(
     commerce.reviewEnabled() ||
     (config.nodeEnv === 'test' && config.checkoutDraftsEnabled === true);
   app.register(async (checkout) => {
-    protectCheckoutRoutes(checkout, database, config, draftsAllowed);
+    protectCheckoutRoutes(checkout, config, draftsAllowed, () => trafficMonitor(app)?.lockdown ?? false);
     registerCheckoutDeliveryRoutes(checkout, database, config, resolveShopper);
     registerShopperAddressRoutes(checkout, database, config, resolveShopper, 'checkout');
     registerShopperAddressRoutes(checkout, database, config, resolveShopper, 'account');

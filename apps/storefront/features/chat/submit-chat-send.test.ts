@@ -1,12 +1,13 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import { ChatApiError, chatApi, uploadChatImage } from './api';
+import type * as ChatApi from './api';
 import { restoreChatSend } from './send-journal';
 import { submitChatSend } from './submit-chat-send';
 import type { PendingMessage } from './types';
 
 vi.mock('./api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./api')>()),
+  ...(await importOriginal<typeof ChatApi>()),
   chatApi: { send: vi.fn() },
   uploadChatImage: vi.fn(),
 }));

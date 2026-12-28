@@ -108,17 +108,26 @@ it('accepts repeated facets and rejects invalid selectors and excessive query co
   }
 });
 
-it('rate limits different search terms in the same durable caller bucket', async () => {
+it('rate limits different search terms without writing a caller bucket to PostgreSQL', async () => {
   const ip = '192.0.2.18';
   const key = createHmac('sha256', secret)
     .update(`shopper-rate:v1:${ip}:/storefront/v1/search`)
     .digest('hex');
-  await sql`insert into iam.auth_kv_store(key_hash, counter_value, expires_at, key_version)
-    values (${key}, 600, now() + interval '1 minute', 1)
-    on conflict (key_hash) do update set counter_value=600, expires_at=excluded.expires_at`.execute(
-    database.db,
-  );
-  const result = await app.inject({ url: '/storefront/v1/search?q=new-term', remoteAddress: ip });
-  expect(result.statusCode).toBe(429);
-  expect(result.headers['retry-after']).toBe('60');
+  const readLegacyCounter = () => sql`select counter_value, expires_at from iam.auth_kv_store
+    where key_hash=${key}`.execute(database.db);
+  const { rows: before } = await readLegacyCounter();
+  const normal = await app.inject({ url: '/storefront/v1/search?q=standard', remoteAddress: ip });
+  expect(normal.statusCode).toBe(200);
+  for (let attempt = 0; attempt < 650; attempt++) {
+    const result = await app.inject({
+      url: '/storefront/v1/search?page=0&q=term-' + attempt,
+      remoteAddress: ip,
+    });
+    if (result.statusCode === 429) break;
+    expect(result.statusCode).toBe(400);
+  }
+  const limited = await app.inject({ url: '/storefront/v1/search?q=new-term', remoteAddress: ip });
+  expect(limited.statusCode).toBe(429);
+  expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
+  expect((await readLegacyCounter()).rows).toEqual(before);
 });

@@ -1,4 +1,8 @@
 import { registerPrivacyPreferencesRoutes } from './privacy-preferences.js';
+import { registerTrafficRoutes } from '../security/traffic-routes.js';
+import { trafficMonitor } from '../security/traffic-monitor.js';
+import { rateLimitClientIp, verifiedAuthHeaders } from '../rate-limit-client.js';
+import { accountQuota, requestBodyRecord } from '../security/traffic-policy.js';
 import { registerShopperOrders } from './shopper-orders.js';
 import { registerCheckoutRoutes } from './checkout.js';
 import type { CheckoutCommerce } from './checkout-commerce.js';
@@ -70,9 +74,18 @@ export function registerAuthRoutes(
 ): void {
   const auth = createAuth(config, database);
   registerAdminAccessGuard(app, database, auth);
+  registerTrafficRoutes(app, database, auth, config);
 
   app.all('/auth/*', async (request, reply) => {
     const authPath = request.raw.url?.split('?', 1)[0] ?? request.url.split('?', 1)[0] ?? '';
+    const email = requestBodyRecord(request)?.email;
+    if (request.method === 'POST' && typeof email === 'string' && email.length <= 254 &&
+      ['/auth/sign-in/email', '/auth/request-password-reset', '/auth/send-verification-email'].includes(authPath)) {
+      const retry = accountQuota(config.betterAuthSecret, authPath, email.trim().toLowerCase(), 8, 900);
+      if (retry) return reply.code(429).header('retry-after', String(retry)).send({
+        error: { code: 'RATE_LIMITED', message: 'Too many attempts. Try again later.' },
+      });
+    }
     if (
       request.method === 'POST' &&
       [
@@ -107,17 +120,18 @@ export function registerAuthRoutes(
     const response = await auth.handler(
       new Request(`${request.protocol}://${host}${request.raw.url}`, {
         method: request.method,
-        headers: new Headers(
-          Object.entries(request.headers).flatMap(([name, value]) =>
-            typeof value === 'string' ? [[name, value]] : [],
-          ),
-        ),
+        headers: verifiedAuthHeaders(request, config.apiTrustedGatewayIp),
         ...(body ? { body } : {}),
       }),
     );
     for (const [name, value] of response.headers) reply.header(name, value);
     reply.header('cache-control', 'no-store, private');
     const responseText = await response.text();
+    if (response.ok && request.method === 'POST' &&
+      ['/auth/sign-in/email', '/auth/two-factor/verify-totp', '/auth/two-factor/verify-backup-code'].includes(authPath)) {
+      const payload = JSON.parse(responseText) as { user?: { id?: string }; twoFactorRedirect?: boolean };
+      if (payload.user?.id && !payload.twoFactorRedirect) trafficMonitor(app)?.staffSignIn(request, payload.user.id);
+    }
     if (
       response.ok &&
       request.method === 'POST' &&
@@ -130,7 +144,7 @@ export function registerAuthRoutes(
             userId: payload.user.id,
             event: 'recovery_code_used',
             requestId: request.id,
-            ipAddress: request.ip,
+            ipAddress: rateLimitClientIp(request, config.apiTrustedGatewayIp) ?? request.ip,
             ...(request.headers['user-agent'] ? { userAgent: request.headers['user-agent'] } : {}),
           });
         } catch (error) {
@@ -222,7 +236,7 @@ export function registerAuthRoutes(
   registerReturnRoutes(app, database, auth);
   registerFinanceRoutes(app, database, auth);
   registerCapitalRoutes(app, database, auth);
-  registerReviewRoutes(app, database, auth);
+  registerReviewRoutes(app, database, auth, config);
   registerNotificationRoutes(app, database, auth, config);
   registerPathaoRoutes(app, database, auth, config);
   registerSteadfastRoutes(app, database, auth, config);

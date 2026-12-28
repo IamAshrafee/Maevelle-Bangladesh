@@ -5,6 +5,7 @@ import type { RuntimeConfig } from '@maevelle/config';
 import type { DatabaseClient } from '@maevelle/database';
 
 import { createAuthSecondaryStorage } from './secondary-storage.js';
+import { verifiedAuthIpHeader } from '../rate-limit-client.js';
 
 export interface MaevelleAuth {
   readonly handler: (request: Request) => Promise<Response>;
@@ -54,7 +55,7 @@ export function createAuth(
       type: 'postgres',
       casing: 'snake',
     },
-    advanced: { database: { generateId: false } },
+    advanced: { database: { generateId: false }, ipAddress: { ipAddressHeaders: [verifiedAuthIpHeader] } },
     user: {
       modelName: 'iam.staff_login_users',
       fields: {

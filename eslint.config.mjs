@@ -39,6 +39,7 @@ export default tseslint.config(
       '**/coverage/**',
       '**/*.tsbuildinfo',
       'docs/**',
+      'var/**',
     ],
   },
   eslint.configs.recommended,

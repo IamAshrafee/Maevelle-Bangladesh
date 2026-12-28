@@ -9,6 +9,7 @@ import type { RuntimeConfig } from '@maevelle/config';
 import { sql, type DatabaseClient } from '@maevelle/database';
 import { resolveStorefrontContext } from '@maevelle/database/storefront';
 import { createAuthSecondaryStorage, type AuthStorageOptions } from './secondary-storage.js';
+import { verifiedAuthIpHeader } from '../rate-limit-client.js';
 
 export interface ShopperAuthEmail {
   readonly to: string;
@@ -140,7 +141,8 @@ export function createShopperAuth(
     secret,
     trustedOrigins: [new URL(config.storefrontBaseUrl).origin],
     database: { db: database.db, type: 'postgres', casing: 'snake', transaction: true },
-    advanced: { cookiePrefix: 'maevelle-shopper', database: { generateId: false } },
+    advanced: { cookiePrefix: 'maevelle-shopper', database: { generateId: false },
+      ipAddress: { ipAddressHeaders: [verifiedAuthIpHeader] } },
     user: {
       modelName: 'iam.shopper_login_users',
       fields: { emailVerified: 'email_verified', createdAt: 'created_at', updatedAt: 'updated_at' },

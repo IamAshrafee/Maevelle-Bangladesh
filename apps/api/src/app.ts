@@ -13,6 +13,8 @@ import { isFinanceWriteGuardError } from '@maevelle/database/finance';
 import type { ShopperAuthEmailSender } from './auth/shopper-auth.js';
 
 import { rateLimitClientIp } from './rate-limit-client.js';
+import { registerTrafficMonitor, trafficMonitor } from './security/traffic-monitor.js';
+import { FixedTrafficWindows, trafficQuota } from './security/traffic-policy.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerStorefrontRevalidationHook } from './storefront-revalidation.js';
@@ -75,15 +77,22 @@ function matchesExpectedOrigin(origin: string, trustedOrigins: readonly string[]
 }
 
 const shopperAuthPrefix = '/shopper-auth/';
+function templateTrafficPath(path: string) {
+  if (path.startsWith('/shopper-auth/reset-password/')) return '/shopper-auth/reset-password/:token';
+  if (path.startsWith('/storefront/v1/wishlist/shares/'))
+    return path.endsWith('/open') ? 'wishlist-share-open' : 'wishlist-share';
+  return path.split('/').slice(0, 5).join('/');
+}
 // Include bare namespaces and query variants, not only registered slash routes.
 // Authentication callbacks/reset links and invitations may contain bearer tokens.
 const sensitiveRequestPath = (url: string) =>
   /^\/(?:auth|shopper-auth|invitations|storefront\/v1\/(?:account|analytics|checkout|checkouts|orders))(?:[/?]|$)/.test(
     url,
-  ) || /^\/storefront\/v1\/(?:search|products)(?:\?|$)/.test(url);
+  ) || /^\/storefront\/v1\/(?:search|products)(?:\?|$)/.test(url) ||
+  /^\/(?:admin\/security-center|internal\/security|reviews)(?:[/?]|$)/.test(url);
 
 export function buildApi(options: BuildApiOptions) {
-  const rateAttempts = new Map<string, { count: number; resetAt: number }>();
+  const compatibilityWindows = new FixedTrafficWindows();
   const loggerOptions =
     options.logger === false
       ? { logger: false }
@@ -105,6 +114,7 @@ export function buildApi(options: BuildApiOptions) {
     routerOptions: { maxParamLength: 160 },
     genReqId: (request) => resolveCorrelationId(request.headers['x-correlation-id']),
   }).withTypeProvider<TypeBoxTypeProvider>();
+  if (options.config) registerTrafficMonitor(app, options.database, options.config);
 
   registerCommerceObservability(
     app,
@@ -236,40 +246,36 @@ export function buildApi(options: BuildApiOptions) {
             : sharePath
               ? { maximum: path.endsWith('/open') ? 120 : 30, seconds: 3600 }
               : { maximum: publicSuggestions ? 180 : publicDiscovery ? 600 : 120, seconds: 60 };
-      // A bearer in the reset URL must not create a separate rate bucket.
-      const ratePath = path.startsWith('/shopper-auth/reset-password/')
-        ? '/shopper-auth/reset-password/:token'
-        : publicMerchandising
-          ? merchandisingPath
-          : path.replace(/\/[0-9a-f-]{36}$/i, '/:id');
-      const clientIp = rateLimitClientIp(request, options.config.apiTrustedGatewayIp);
-      if (!clientIp)
-        return reply.code(503).send({
+      const ip = rateLimitClientIp(request, options.config.apiTrustedGatewayIp);
+      const routeKey = publicSuggestions ? 'catalog-suggestions' : publicDiscovery
+        ? 'catalog' : templateTrafficPath(path);
+      const maximum = shopperAuth && trafficMonitor(app)?.lockdown
+        ? Math.max(2, Math.ceil(policy.maximum / 2)) : policy.maximum;
+      const key = ['shopper', ip, routeKey].join(':');
+      let retry = 0;
+      if (sharePath) {
+        // A guest-sharing bearer is a capability. Preserve its durable abuse boundary.
+        const unavailable = {
           error: { code: 'UNAVAILABLE', message: 'Request protection is temporarily unavailable.' },
-        });
-      const key = createHmac('sha256', options.config.betterAuthSecret)
-        .update(`shopper-rate:v1:${clientIp}:${ratePath}`)
-        .digest('hex');
-      let attempts: number;
-      try {
-        attempts = await incrementAuthStorageValue(options.database.db, key, policy.seconds);
-      } catch (error) {
-        request.log.error(
-          shopperAuth || publicDiscovery
-            ? { path: shopperAuth ? shopperAuthPrefix : ratePath }
-            : { err: error, path: ratePath },
-          'shopper rate limiter unavailable',
-        );
-        return reply.code(503).send({
-          error: { code: 'UNAVAILABLE', message: 'Request protection is temporarily unavailable.' },
-        });
+        };
+        if (!ip) return reply.code(503).send(unavailable);
+        const hash = createHmac('sha256', options.config.betterAuthSecret)
+          .update(['shopper-rate:v1', ip, path.replace(/\/[0-9a-f-]{36}$/iu, '/:id')].join(':')).digest('hex');
+        try {
+          if ((await incrementAuthStorageValue(options.database.db, hash, policy.seconds)) > maximum)
+            retry = policy.seconds;
+        } catch {
+          request.log.warn({ component: 'traffic-security', route: 'wishlist-share' }, 'Guest capability quota unavailable');
+          return reply.code(503).send(unavailable);
+        }
+      } else if (ip && shopperAuth) {
+        if (compatibilityWindows.consume(key, maximum, policy.seconds)) retry = policy.seconds;
+      } else if (ip) {
+        retry = trafficQuota(key, maximum, policy.seconds);
       }
-      if (attempts > policy.maximum) {
-        reply.header('retry-after', String(policy.seconds));
-        return reply.code(429).send({
-          error: { code: 'RATE_LIMITED', message: 'Too many attempts. Please try later.' },
-        });
-      }
+      if (retry) return reply.code(429).header('retry-after', String(retry)).send({
+        error: { code: 'RATE_LIMITED', message: 'Too many attempts. Please try later.' },
+      });
     }
     if (
       options.config &&
@@ -320,15 +326,11 @@ export function buildApi(options: BuildApiOptions) {
     ];
     const policy = limits.find((candidate) => request.url.startsWith(candidate.prefix));
     if (!policy) return;
-    const key = `${request.ip}:${policy.prefix}`;
-    const now = Date.now();
-    const current = rateAttempts.get(key);
-    const state =
-      !current || current.resetAt <= now ? { count: 0, resetAt: now + 60_000 } : current;
-    state.count += 1;
-    rateAttempts.set(key, state);
-    if (state.count > policy.maximum) {
-      reply.header('retry-after', String(Math.ceil((state.resetAt - now) / 1000)));
+    const ip = rateLimitClientIp(request, options.config?.apiTrustedGatewayIp);
+    const maximum = policy.prefix === '/auth/' && trafficMonitor(app)?.lockdown ? 10 : policy.maximum;
+    const retry = ip ? compatibilityWindows.consume(['api', ip, policy.prefix].join(':'), maximum, 60) : 0;
+    if (retry) {
+      reply.header('retry-after', String(retry));
       return reply
         .code(429)
         .send({ error: { code: 'RATE_LIMITED', message: 'Too many attempts.' } });

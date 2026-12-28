@@ -1,20 +1,19 @@
 import { shopperAccountOverviewPath } from './shopper-account-overview.js';
 import { CheckoutRequestError, checkoutDomainStatus } from './checkout-errors.js';
 import type { FastifyInstance } from 'fastify';
-import { createHmac } from 'node:crypto';
 import type { RuntimeConfig } from '@maevelle/config';
-import type { DatabaseClient } from '@maevelle/database';
 import { CheckoutError } from '@maevelle/database/checkout';
 import { CartDomainError } from '@maevelle/database/cart';
-import { incrementAuthStorageValue } from '@maevelle/database/platform';
+import { checkoutDeliverySearchQuota, trafficQuota } from '../security/traffic-policy.js';
+import { verifyTrafficChallenge } from '../security/turnstile.js';
 import { rateLimitClientIp } from '../rate-limit-client.js';
 import { CartRequestError } from './cart-context.js';
 
 export function protectCheckoutRoutes(
   app: FastifyInstance,
-  database: DatabaseClient,
   config: RuntimeConfig,
   draftsAllowed: () => boolean,
+  lockdown: () => boolean,
 ) {
   app.addHook('onRequest', async (request, reply) => {
     reply
@@ -84,13 +83,8 @@ export function protectCheckoutRoutes(
         throw new CheckoutRequestError('UNSUPPORTED_MEDIA_TYPE', 415, 'JSON is required.');
     }
     const ip = rateLimitClientIp(request, config.apiTrustedGatewayIp);
-    if (!ip) {
-      request.log.warn(
-        { component: 'checkout', code: 'MISSING_CLIENT_IP', route },
-        'Client IP header missing behind trusted gateway.',
-      );
+    if (!ip && mutation)
       throw new CheckoutRequestError('UNAVAILABLE', 503, 'Request protection is unavailable.');
-    }
     const bootstrap =
       request.routeOptions.url === '/storefront/v1/checkout/guest-sessions' &&
       request.method === 'POST';
@@ -107,34 +101,13 @@ export function protectCheckoutRoutes(
             : orderPayment
               ? 'claim'
               : 'write';
-    // Shared mobile/CGNAT IPs in Bangladesh routinely carry many concurrent shoppers.
-    // Keep authenticated requests isolated per partition when present, while using
-    // NAT-safe IP ceilings to prevent false 429s during legitimate checkout traffic.
-    const partitionHeader = request.headers['x-shopper-partition'];
-    const principalKey =
-      typeof partitionHeader === 'string' && /^[A-Za-z0-9_-]{43}$/.test(partitionHeader)
-        ? `acct:${partitionHeader}`
-        : `ip:${ip}`;
-    const isAuthenticatedPrincipal = principalKey.startsWith('acct:');
-    const maximum =
-      bootstrap
-        ? 40
-        : bucket === 'claim'
-          ? isAuthenticatedPrincipal
-            ? 20
-            : 40
-          : bucket.endsWith('read')
-            ? isAuthenticatedPrincipal
-              ? 180
-              : 300
-            : isAuthenticatedPrincipal
-              ? 80
-              : 150;
-    const hash = createHmac('sha256', config.betterAuthSecret)
-      .update(`checkout-rate:v3:${config.storefrontOrganizationCode}:${principalKey}:${bucket}`)
-      .digest('hex');
-    if ((await incrementAuthStorageValue(database.db, hash, 60)) > maximum) {
-      reply.header('retry-after', '60');
+    // Shared mobile networks need a higher IP ceiling; checkout identity is independently verified.
+    const normal = bootstrap ? 40 : bucket === 'claim' ? 40 : bucket.endsWith('read') ? 300 : 150;
+    const maximum = mutation && lockdown() ? Math.ceil(normal / 2) : normal;
+    const retry = !ip ? 0 : areaSearch ? checkoutDeliverySearchQuota(config.storefrontOrganizationCode, ip)
+      : trafficQuota(['checkout', config.storefrontOrganizationCode, ip, bucket].join(':'), maximum);
+    if (retry) {
+      reply.header('retry-after', String(retry));
       throw new CheckoutRequestError(
         'RATE_LIMITED',
         429,
@@ -143,6 +116,8 @@ export function protectCheckoutRoutes(
           : 'Too many Checkout requests. Try again shortly.',
       );
     }
+    if (placement && request.method === 'POST' &&
+      !await verifyTrafficChallenge(request, reply, config, 'checkout_placement', lockdown())) return reply;
   });
   app.setErrorHandler((error, request, reply) => {
     const known = error instanceof CheckoutRequestError || error instanceof CartRequestError;

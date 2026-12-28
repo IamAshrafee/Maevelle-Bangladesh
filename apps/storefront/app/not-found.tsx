@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { reportMissingPage } from '@/lib/security/report-missing';
 import { StatePageCard } from '@/components/layout/state-page-card';
 import { SearchIcon } from '@/components/ui/icons';
 import {
@@ -6,7 +7,8 @@ import {
   catalogPrimaryPillLinkStyle,
 } from '@/features/catalog/components/listing-layout';
 
-export default function NotFound() {
+export default async function NotFound() {
+  await reportMissingPage();
   return (
     <StatePageCard
       actions={

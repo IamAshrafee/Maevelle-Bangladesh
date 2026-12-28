@@ -1,22 +1,22 @@
-import { isIP, SocketAddress } from 'node:net';
 import type { FastifyRequest } from 'fastify';
+import { clientIp } from '@maevelle/security';
 
-function canonicalIp(value: string | undefined): string | undefined {
-  if (!value || value.includes('%')) return undefined;
-  const family = isIP(value);
-  if (family === 4) return value;
-  if (family !== 6) return undefined;
-  const { address } = new SocketAddress({ address: value, family: 'ipv6' });
-  return address.replace(/^::ffff:(?=\d+\.)/, '');
-}
+export const verifiedAuthIpHeader = 'x-maevelle-auth-ip';
 
-/** This address is used only for durable quotas. Host and protocol trust remain separate. */
+/** Client attribution is independent of host and protocol trust. */
 export function rateLimitClientIp(
   request: FastifyRequest,
   trustedGatewayIp: string | undefined,
 ): string | undefined {
-  const peer = canonicalIp(request.ip);
-  if (!peer || peer !== canonicalIp(trustedGatewayIp)) return peer;
-  const forwarded = request.headers['x-maevelle-client-ip'];
-  return typeof forwarded === 'string' ? canonicalIp(forwarded) : undefined;
+  return clientIp(request.ip, trustedGatewayIp, request.headers['x-maevelle-client-ip']);
+}
+
+export function verifiedAuthHeaders(request: FastifyRequest, trustedGatewayIp: string | undefined): Headers {
+  const headers = new Headers(Object.entries(request.headers).flatMap(([name, value]) =>
+    typeof value === 'string' ? [[name, value]] : [],
+  ));
+  headers.delete(verifiedAuthIpHeader);
+  const ip = rateLimitClientIp(request, trustedGatewayIp);
+  if (ip) headers.set(verifiedAuthIpHeader, ip);
+  return headers;
 }

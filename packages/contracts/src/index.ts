@@ -6548,3 +6548,5 @@ export * from './merchandising.js';
 export * from './announcements.js';
 export type * from './inventory-valuation.js';
 export * from './team-access.js';
+export type { SecurityClassification, SecurityView, SecuritySummary, SecurityRow } from './security-center.js';
+export { documentNonceHeader, documentScriptPolicy } from './document-csp.js';
