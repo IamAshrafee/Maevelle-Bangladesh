@@ -21,13 +21,28 @@ export async function up(db: Kysely<DatabaseSchema>): Promise<void> {
       unique (organization_id, entity_type, entity_id),
       check (left(reference,3) = entity_type)
     );
-    create function platform.assign_display_reference() returns trigger language plpgsql as $body$
+    create function platform.generate_display_reference(prefix text) returns text language plpgsql volatile as $generator$
     declare
       alphabet constant text := 'BCDFGHJKMNPQRTVWXY346789';
       bytes bytea;
-      suffix text;
-      candidate text;
+      suffix text := '';
       i integer;
+    begin
+      while length(suffix) < 12 loop
+        bytes := pg_catalog.uuid_send(pg_catalog.gen_random_uuid());
+        for i in 0..15 loop
+          -- UUID version and variant bytes are not uniformly random.
+          if i not in (6,8) and pg_catalog.get_byte(bytes,i) < 240 then
+            suffix := suffix || pg_catalog.substr(alphabet, (pg_catalog.get_byte(bytes,i) % 24) + 1, 1);
+            exit when length(suffix) = 12;
+          end if;
+        end loop;
+      end loop;
+      return prefix || '-' || suffix;
+    end $generator$;
+    create function platform.assign_display_reference() returns trigger language plpgsql as $body$
+    declare
+      candidate text;
       attempt integer;
       inserted text;
     begin
@@ -41,18 +56,7 @@ export async function up(db: Kysely<DatabaseSchema>): Promise<void> {
         raise exception 'Display references are assigned by the database' using errcode = '23514';
       end if;
       for attempt in 1..8 loop
-        suffix := '';
-        while length(suffix) < 12 loop
-          bytes := uuid_send(gen_random_uuid());
-          for i in 0..15 loop
-            -- UUID version and variant bytes are not uniformly random.
-            if i not in (6,8) and get_byte(bytes,i) < 240 then
-              suffix := suffix || substr(alphabet, (get_byte(bytes,i) % 24) + 1, 1);
-              exit when length(suffix) = 12;
-            end if;
-          end loop;
-        end loop;
-        candidate := tg_argv[0] || '-' || suffix;
+        candidate := platform.generate_display_reference(tg_argv[0]);
         insert into platform.display_reference_reservations (organization_id,entity_type,entity_id,reference)
         values (new.organization_id,tg_argv[0],new.id,candidate)
         on conflict do nothing returning reference into inserted;
