@@ -6,11 +6,10 @@ for overlap before installing. Host Nginx reaches Caddy through a Unix socket.
 
 ## Routine production release
 
-Use this procedure for "deploy", "deploy all the changes", or equivalent
-requests to release the current Maevelle work. The production target is
-`https://maevelle.bd`. The DuckDNS staging environment was retired.
-CircleCI checks the candidate and builds verification images. The live VPS
-release uses the steps below.
+Start with the [production deployment workflow](DEPLOY.md) for a routine
+release to `https://maevelle.bd`. This runbook provides commands, host details,
+and release records. CircleCI checks the candidate and builds verification
+images without publishing or deploying them.
 
 ### 1. Identify what will ship
 
@@ -69,9 +68,33 @@ release uses the steps below.
   ```
 
 - For a risky change, verify a fresh database and media backup and rehearse
-  the change on restored data.
+  the change on restored data. See [production recovery points](#production-recovery-points).
   Review queued jobs and other side effects that may start after migration.
   Record the compatible rollback target or forward repair plan.
+
+For a local build, run this in a clean checkout of the candidate. The example
+builds the API. Repeat for each affected service with its matching Dockerfile.
+
+```powershell
+$releaseSha = git rev-parse HEAD
+$service = 'api'
+$image = "maevelle-prod-$($service):$releaseSha"
+docker build --platform linux/amd64 -f "infrastructure/docker/Dockerfile.$service" `
+  --label "org.opencontainers.image.revision=$releaseSha" -t $image .
+if ($LASTEXITCODE -ne 0) { throw "Image build failed for $service" }
+docker save -o "maevelle-$service-$releaseSha.tar" $image
+if ($LASTEXITCODE -ne 0) { throw "Image export failed for $service" }
+Get-FileHash -Algorithm SHA256 "maevelle-$service-$releaseSha.tar"
+```
+
+Transfer the archive privately, verify its checksum on the VPS, then use
+`maevelle_run podman load -i <archive>` with a path accessible to the service
+account. Inspect the loaded image's revision label and full ID before changing
+any units. If image transfer is impractical, use `git archive` from the same
+full SHA and verify the source archive's checksum on both ends. Build from an
+isolated release directory under the service account, with one CPU and 3 GiB
+of memory in a dedicated build service. Recheck shared-service health during
+the build and stop the build if it degrades.
 
 ### 3. Apply only the release changes
 
@@ -302,6 +325,25 @@ password file once you have verified the new password.
 sudo -u maevelle-prod cat /home/maevelle-prod/production/config/owner-initial.txt
 ```
 
+## Production recovery points
+
+- Check the live database name, PostgreSQL container, and media volume against
+  [the production topology](#how-traffic-reaches-maevelle). Identify any new
+  durable storage used by the release before deciding what to capture.
+- For a coordinated snapshot, pause only Maevelle's writes at the agreed
+  maintenance point. Capture a PostgreSQL custom-format dump from
+  `maevelle-prod-postgres` and an archive of `maevelle-prod-media` using its
+  verified volume mountpoint. Write under a new private release-specific backup
+  directory. Record checksums, time, schema state, and the compatible images.
+- Restore the dump into an isolated PostgreSQL target and inspect migration
+  status and representative records. Extract media into a separate directory
+  and check files referenced by those records. Use isolated configuration with
+  email, messaging, payments, and other real provider effects disabled. Record
+  what you verified and where the protected recovery point is stored.
+- Check the current backup status on the VPS. A historical initial snapshot
+  may be older than live orders or uploads. A VPS-local copy helps with some
+  recovery cases. An encrypted off-VPS copy covers loss of the VPS itself.
+
 ## Before opening orders
 
 1. Sign in as Owner and change the temporary password.
@@ -314,6 +356,36 @@ sudo -u maevelle-prod cat /home/maevelle-prod/production/config/owner-initial.tx
 5. Configure Resend and verify test email delivery. Verify the Facebook
    connection and inbox when they are ready to use. Provider tokens belong
    in protected configuration.
+
+## Production email routing and sending
+
+- **Support inbox.** In Cloudflare, open the `maevelle.bd` zone and go to
+  **Email Service → Email Routing**. The exact route `support@maevelle.bd`
+  forwards to the verified destination `maevellebangladesh@gmail.com`. The
+  catch-all is disabled. Read and answer support mail from the Maevelle Gmail
+  inbox.
+- **DNS.** Keep the Cloudflare Email Routing MX and SPF records at the root
+  `maevelle.bd` and its routing DKIM record under `_domainkey`. Keep Resend's
+  MX and SPF records on `send.maevelle.bd`, Resend's DKIM record at
+  `resend._domainkey.maevelle.bd`, and the existing DMARC record at
+  `_dmarc.maevelle.bd`. When changing providers or records, compare the exact
+  values with each provider's dashboard.
+- **Application mail.** Resend sends from the verified `maevelle.bd` domain.
+  The production test used `orders@maevelle.bd` as the sender. Keep
+  `EMAIL_REPLY_TO` in the protected production environment pointed at
+  `maevellebangladesh@gmail.com`. The Resend credentials and webhook are
+  described below.
+- **How to test.** Send a uniquely named test from a separate mailbox to
+  `support@maevelle.bd` and confirm it appears in Maevelle Gmail. If it does
+  not arrive, check the sender's bounce, Cloudflare's **Activity log**, and
+  Gmail Spam. Send an outbound test through Resend to the separate mailbox,
+  use **Reply**, and confirm the reply reaches Maevelle Gmail.
+
+Both paths were verified. The first support test bounced with `550 5.1.1`.
+A fresh test after public DNS showed Cloudflare's MX records
+(`Maevelle support forwarding check MR28-RETEST`) arrived in the Gmail inbox.
+The test sent through Resend also reached the separate test mailbox, and its
+reply arrived in Maevelle Gmail.
 
 ## Resend setup
 
@@ -475,3 +547,17 @@ explicit reply-to address when email is enabled. The cutover resumed after
 setting `EMAIL_REPLY_TO` to the mailbox already used by the previous release's
 fallback. The API, Worker, Admin and Storefront started, public and browser
 checks passed, and the shared service checks matched their pre-release baseline.
+
+### Checkout policy approval
+
+On 28 December 2026, production loaded policy
+`MAEVELLE-COD-20261228T140615Z` for Maevelle. It expires on 27 January 2027
+at 14:06:15 UTC. The approval covers Cash on Delivery, a standard order
+receipt, whole-taka rounding, and prices with no separate tax added at
+checkout. The verified delivery rules charge ৳60 inside Dhaka City and ৳100
+elsewhere in Bangladesh.
+
+The API accepted the policy after restarting. The public availability
+response still listed zero methods because COD was disabled in Payment setup.
+Both manual wallets were disabled. The operator can enable COD in Admin and
+then verify that storefront availability lists only COD.

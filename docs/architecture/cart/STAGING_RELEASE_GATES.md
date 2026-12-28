@@ -1,5 +1,8 @@
 # Cart staging release gates
 
+> Historical record for the retired VPS staging environment. For live releases,
+> use the [production deployment workflow](../../../infrastructure/production/DEPLOY.md).
+
 **BLOCKED for release and for a persistent-data rehearsal.** The repository's local recovery evidence supports preparing an isolated rehearsal. Starting one with a staging backup requires a verified source, an approved quarantine target, and explicit authorization to retrieve and restore that backup.
 
 ## Verified in this review
@@ -26,4 +29,4 @@
 4. Through the authorized Nginx → Caddy → API path, record actual socket peers and prove only the intended proxy can originate from each trusted peer. Exhaust one synthetic client's quota while another remains eligible, test forged and repeated forwarding headers, and verify backend ports are unreachable externally. Check secure cookies, private caching, foreign Origin rejection, account switching and Admin denial without the capability. Review API, proxy and trace sinks with synthetic success, denial and upstream-failure canaries. Confirm least-privilege roles and alerting, then restart the isolated Worker with a backlog and verify deduplication and drain.
 5. Compare outcomes with agreed recovery objectives and keep the backup ID, exact digests and migration ledger in the release record. Promote only after separate deployment approval. Recover with a previous image/config only if compatible with the resulting schema and revocation rules. Otherwise rehearse forward repair or seek explicit authorization for coordinated restore. Preserve the failed attempt, receipt/outbox linkage and any reconciliation record.
 
-Existing operator procedures are in the [staging deployment guide](../phase-05-operator-staging-deploy.md) and [backup runbook](../../staging-recovery-backup.md). No live host, persistent database, historical log, or production secret was accessed during this review.
+No live host, persistent database, historical log, or production secret was accessed during this review.

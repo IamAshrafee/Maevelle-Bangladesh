@@ -4,8 +4,8 @@ This repository is currently in **solo, heavy-development mode**. The delivery
 target is a complete, production-quality commerce and operations platform—not
 an MVP, demo, prototype, or deliberately reduced first version. At the same
 time, local data is disposable and release-process ceremony is not the current
-priority. The former shared-VPS staging environment has been retired.
-Persistent environments retain their data across ordinary deployments.
+priority. Production runs on the shared VPS and retains its data across
+ordinary deployments.
 
 These instructions apply to every task unless the user explicitly asks for a
 different level of rigor.
@@ -56,8 +56,7 @@ different level of rigor.
 3. Minimize ceremony, repetitive documentation, token usage, and long-running
    verification during ordinary implementation.
 4. Do not confuse production-quality code with release ceremony: build the
-   former now, and use the focused staging deployment and recovery controls
-   needed for the existing development environment.
+   former now, and use focused deployment and recovery controls for production.
 
 ## Engineering standards
 
@@ -289,8 +288,8 @@ these invariants (enforced automatically by
   links, and verify tenant isolation and ownership on every access path.
 - Use a **migration-first, reset-friendly** workflow. Every normal schema
   change gets a new, version-controlled Kysely migration. Never silently edit
-  a migration already applied in staging or another persistent environment.
-- Preserve staging data during ordinary migration and deployment. Breaking
+  a migration already applied in production or another persistent environment.
+- Preserve production data during ordinary migration and deployment. Breaking
   changes are allowed; plan data transformations and the compatible
   API/Worker/Admin/Storefront deployment order explicitly.
 - Keep fresh installation reproducible from migrations and test both an empty
@@ -300,11 +299,10 @@ these invariants (enforced automatically by
 - Local data may be discarded deliberately, but `docker compose down --volumes`
   is destructive and must be scoped to the local Compose project. Container
   recreation without `--volumes` preserves its PostgreSQL volume.
-- Staging reset is a separate, manually authorized operation guarded by target
-  host, database, environment, and explicit confirmation. Back up first,
-  preserve diagnostics, rebuild from migrations, then provision the initial
-  organization/Owner and reproducible synthetic seed data. Never make reset
-  an automatic consequence of a push or migration.
+- A production restore or replacement is a separate, explicitly authorized
+  operation. Verify the host and database, protect current data, and rehearse
+  recovery on an isolated target first. A push or routine release must never
+  reset production data.
 - Application image rollback does not reverse database migrations. Before a
   schema change, identify the last release compatible with the resulting
   schema and a forward-repair or verified backup/restore path.
@@ -312,14 +310,13 @@ these invariants (enforced automatically by
 ## Deployment
 
 - For requests such as "deploy" or "deploy all the changes", start with the
-  [production release procedure](infrastructure/production/README.md#routine-production-release).
+  [production deployment workflow](infrastructure/production/DEPLOY.md).
   The production target is `maevelle.bd` on the existing shared VPS. A request
   to plan or discuss a deployment calls for a review in the repo. An explicit
   request to deploy authorizes a routine Maevelle release within the requested
   scope. Verify the live release and Git state before choosing what to ship.
-- Production deployment needs a reviewed host, routing, and release plan. The
-  [staging archive](docs/historical/staging/README.md) documents the retired VPS
-  environment. CircleCI validates Checkout and application images.
+- Production deployment needs a reviewed host, routing, and release plan.
+  CircleCI validates Checkout and application images without publishing them.
 - Reuse existing validation, Dockerfiles, and release tooling. Identify each
   deployed release by full commit SHA and immutable image digests. Record the
   deployed manifest and last compatible release. Deploy only affected services
@@ -349,9 +346,9 @@ these invariants (enforced automatically by
 - Use the narrowest useful verification for the files and behavior changed.
 - Prefer focused typechecking, focused tests, or a targeted API/manual workflow.
 - Do not run the full test suite, all-package build, complete acceptance suite,
-  backup drill, staging smoke suite, or release-readiness checks after every
+  backup drill, deployment smoke suite, or release-readiness checks after every
   ordinary implementation task or checkpoint. Run relevant deployment checks
-  when publishing a staging release.
+  when releasing to production.
 - Run broad verification only when the user requests it, at a meaningful area
   closure/release checkpoint, or when a cross-cutting/high-risk change makes it
   necessary.
@@ -383,9 +380,8 @@ they require broader work.
 ## When this mode ends
 
 Revisit this solo-development policy when another developer depends on the
-migration history or beta/release preparation begins. Staging already requires
-forward-only migration discipline and deliberate recovery, independent of
-production-launch ceremony.
+migration history or the release process changes. Production requires
+forward-only migrations and deliberate recovery.
 
 ## Business display references
 

@@ -92,9 +92,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       'scripts/check-secrets.test.mjs',
       'scripts/check-formatting.test.mjs',
       'scripts/format-safety.test.mjs',
-      'scripts/release/credentials.test.mjs',
-      'scripts/release/manifest.test.mjs',
-      'scripts/release/registry.test.mjs',
     ]);
     node(['scripts/check-secrets.mjs']);
     node(['scripts/check-architecture.mjs']);

@@ -28,14 +28,11 @@ The 31 `scripts/cart-phase*` files have these roles:
 | Remaining `cart-phase01b-*` (5), `cart-phase01br-*` (8), and `cart-phase01c-*` (10) | Historical browser, recovery, layout, timing, and proxy fixtures. Their expected routes, data, and setup belong to their recorded runs. |
 | `cart-phase02b-*` and `cart-phase03b-*` (3) | Historical guest commerce and account merge acceptance. |
 
-Historical scripts stay with their evidence so its references and imports
-resolve. The packaged `staging-cart-preflight.sql` checks only the recorded
-3206-to-3218 cutover baseline.
-
-The Cart covers guest and account ownership, line and coupon changes, clear and session reset,
-merge, retry recovery, and handoff to Checkout. Use the [staging release gates](STAGING_RELEASE_GATES.md)
-for target operations and the [Checkout release register](../checkout/PHASE_09_RELEASE_READINESS_REGISTER.md#phase-09b-gate-0-decision-matrix)
-for public purchasing and payment activation.
+The Cart covers guest and account ownership, line and coupon changes, clear
+and session reset, merge, retry recovery, and handoff to Checkout. Use the
+[production deployment workflow](../../../infrastructure/production/DEPLOY.md)
+for live changes. The [staging release gates](STAGING_RELEASE_GATES.md) record
+checks from the previous environment.
 
 ## Phase 01-C integrated acceptance
 

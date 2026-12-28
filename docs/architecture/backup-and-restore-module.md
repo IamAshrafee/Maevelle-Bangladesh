@@ -1,6 +1,6 @@
 # Backup and Restore module — production architecture and implementation specification
 
-**Status:** implementation-ready design proposal, 2026-10-29. No module implementation, VPS configuration, backup, or restore was performed by this document. The existing staging recovery capture and retention tooling remains locally tested only; a live off-host copy and isolated restore are unverified. Revalidate versions, provider terms, credentials, topology, and source code before implementation or launch.
+**Status:** Design proposal. See the [production runbook](../../infrastructure/production/README.md) for the backup and restore evidence from the live environment.
 
 ## Outcome and boundary
 
@@ -29,11 +29,9 @@ The first version of this module must deliver the complete vertical, including a
 
 ## Existing foundations to preserve
 
-- `scripts/staging-recovery.py` and `scripts/recovery/` already provide strict staging identity checks, a shared deploy/migration lock, encrypted coordinated capture, immutable manifests, remote readback checks, and guarded retention. They have no schedule or restore implementation and are not evidenced as installed on the VPS.
-- `docs/staging-recovery-backup.md` defines the current live preconditions and explicitly reserves `restore-verified` for an independent drill. Its mounted-storage adapter requires filesystem publication semantics; do not treat a Google Drive FUSE mount as a compatible destination without proof.
 - The local media adapter stores originals and renditions in the persistent media volume. The database stores asset identity and domain relationships. Recovery must preserve both together.
 - Settings have versioned organization configuration and encrypted integration-secret patterns, but the backup private key, OAuth recovery material, and host control credentials cannot exist only in the database being restored.
-- Staging is rootless Maevelle Podman/Quadlet on a VPS shared with unrelated applications. The controller may operate only on Maevelle's exact units, network, database, volumes, backup roots, and release records.
+- Production runs in rootless Podman and Quadlet on a shared VPS. The controller may operate only on Maevelle's own units, network, database, volumes, backup directories, and release records.
 
 ## Future module and schema coverage contract
 
@@ -52,7 +50,7 @@ Every new module must declare its **authoritative state inventory** before launc
 
 Maintain a versioned **coverage registry** in source, with a manifest copy in each recovery set. At capture, compare registered components against actual Maevelle database schemas, durable mounts, storage providers, and release configuration. An unregistered authoritative store or unavailable required adapter blocks a `COMPLETE` verdict. A deploy that introduces new durable state must update this registry, its backup/restore checks, and the relevant migration. A restore validates the registry version in the backup against the selected application release; it does not reinterpret an old set using the current module list. Keep manifest readers for supported older versions and provide an explicit format migration/retirement policy.
 
-The recovery manifest has an `environmentId` and `formatVersion`, with separate environment profiles for current staging and any future production host. The current v1 contract is intentionally hard-coded to staging; do not loosen its allowlists to make it serve production. Introduce a reviewed v2+ contract and controller profile while preserving v1 read/restore compatibility for existing sets. No automatic cross-environment restore: a staging-to-production import requires a distinct sanitized migration procedure, never the live restore command.
+Version the recovery manifest using `environmentId` and `formatVersion`. Verify the environment identity before capture or restore. Any import across environments requires a separate, reviewed data migration.
 
 ## Architecture
 
@@ -107,11 +105,11 @@ Verification levels must be named precisely: `CAPTURED`, `TRANSFERRED`, `INTEGRI
 
 Three restore operations have separate contracts:
 
-1. **Inspect/preview:** download or stream an encrypted set to a controlled location, verify manifest/key/repository, and perform an isolated restore without changing staging. Show the exact recovery point, included data, release, missing dependencies, expected downtime, and outcome.
+1. **Inspect/preview:** download or stream an encrypted set to a controlled location, verify manifest/key/repository, and perform an isolated restore without changing production. Show the exact recovery point, included data, release, missing dependencies, expected downtime, and outcome.
 2. **Scoped asset recovery:** import selected media from a verified set through Media-domain operations, with organization ownership, checksum, usage review, and conflict policy. It must not directly overwrite current files or blindly replay rows. Other domain-specific recovery is designed per domain; generic table restoration is not exposed.
 3. **Full environment restore:** a deliberate, destructive operation. Take a fresh pre-restore capture if possible; preserve current diagnostics. Validate target host/database/volume, backup completeness, key, release/schema compatibility, and available disk. Require recent Owner reauthentication/MFA, typed target and recovery-set confirmation, an idempotency key, and a short-lived execution grant. The host controller takes the shared lock, stops only Maevelle writers, restores into new/disposable database and media targets first, verifies them, then performs a controlled cutover and starts compatible image digests. On failure, preserve the old targets and journal for a forward recovery decision. Never restore only database while leaving mismatched media in place. The Admin may start and track the workflow; the emergency CLI must provide the same guarded path if Admin is down.
 
-The UI must not present a one-click `Restore` button that immediately replaces the running environment. Its row action opens a recovery workspace with **Preview restore** as the first action and **Replace staging** after successful preflight. The API's connection will be interrupted during cutover, so the page must show a durable operation ID, reconnect, and reconcile final status rather than assuming a timeout means failure.
+The UI must not present a one-click `Restore` button that immediately replaces the running environment. Its row action opens a recovery workspace with **Preview restore** as the first action and **Replace production data** after successful preflight. The API's connection will be interrupted during cutover, so the page must show a durable operation ID, reconnect, and reconcile final status rather than assuming a timeout means failure.
 
 ## Restore procedure and compatibility
 
@@ -187,13 +185,13 @@ These are product and operator inputs, not gaps to fill silently in code. The fo
 | Full-backup frequency | One full recovery point daily at a low-traffic local time, with manual pre-migration/pre-restore captures. Confirm the accepted maximum data loss and whether more frequent database protection is needed. |
 | Retention | Seven daily, four weekly, six monthly *selection slots*, subject to Drive quota and the mandatory two independently restore-verified sets. Run a capacity simulation from measured database/media growth before enabling deletion. |
 | Time zone and missed runs | `Asia/Dhaka`; one bounded catch-up run after an outage, with every skipped calendar occurrence recorded. Confirm the operational window and acceptable API interruption. |
-| Recovery objectives | Record a numeric RPO and RTO for staging and later production separately. Time a clean-host drill and compare it with the approved targets. |
+| Recovery objectives | Record a numeric RPO and RTO for production. Time a clean-host drill and compare it with the approved targets. |
 | Google identity and quota | Dedicated business-controlled Google account and app-owned OAuth client ID, scoped Drive folder, owner custody, revocation contact, and a quota read from the connected account. Confirm that the free allowance fits the measured policy. |
 | Key custody | Two independent owner-held recovery-key copies outside the VPS, a tested retrieval procedure, and an old-key retirement rule tied to snapshot expiry. Confirm who can act if the Owner account is unavailable. |
 | Recovery authority | Explicit platform recovery operator assignment and MFA, separate from organization membership. Define an emergency break-glass custodian and audit review. |
 | Previous-target hold | Set a measurable hold window after a full restore, with disk budget and exact cleanup approval. Do not promise old and new targets can coexist without checking available space. |
 | Alert delivery | Select an actually configured channel and escalation recipient. Verify a simulated failure reaches that recipient, including when the application database is unavailable. |
-| Production topology | Reinventory the future production host, Postgres version, volumes, network, images, gateway, roles, and secrets. Create a separate environment profile and drill; do not reuse staging fingerprints or names. |
+| Production topology | Verify the current host, PostgreSQL version, volumes, network, images, gateway, roles, and secrets against the production runbook before installing a controller. |
 
 ## Delivery and acceptance gates
 
@@ -201,7 +199,7 @@ These are product and operator inputs, not gaps to fill silently in code. The fo
 2. Implement and test the host controller, incremental encrypted destination, scheduler, journal, metrics, retention, and isolated restore path. Test fresh install and upgrade from prior schema. Preserve the existing Phase 04 tooling until a replacement passes equivalent safety checks.
 3. Add API, capabilities, settings integration, Admin workspace, export and download flows. Test small/mobile/tablet/desktop layouts and keyboard access with realistic history and error states.
 4. Prove backups and restore with disposable local targets, then fetch an approved off-host set onto an independent machine and restore it into a disposable environment with a key retrieved from outside the VPS. Test interrupted capture/transfer, unavailable Drive, exhausted quota, wrong key, tampered manifest, stale release, missing media, concurrent migration, API outage, and restart mid-operation.
-5. Only after the above, enable the scoped VPS schedule and record the first verified recovery point. Run a controlled live staging restore only as a separate, explicit operation with a reviewed plan. A passing CI build, local mock, or Admin green badge alone never completes this gate.
+5. Only after the above, enable the scoped VPS schedule and record the first verified recovery point. Run a controlled live production restore only as a separate, explicit operation with a reviewed plan. A passing CI build, local mock, or Admin green badge alone never completes this gate.
 
 **Decisions intentionally fixed by this plan:** local persistent media remains the live backend; full recovery sets always include all authoritative media; encryption is mandatory; secrets and emergency recovery state survive database loss; Google Drive is an off-host backup destination; retention cannot remove the last good recovery point; and full restore uses isolated validation before cutover.
 
@@ -214,7 +212,7 @@ The module is complete only when all of these are evidenced on the actual intend
 3. A set fetched from off-host storage is restored on an independent clean machine with a separately retrieved key. Database, media, runtime configuration, compatible release, auth, and critical business flows pass the recorded drill. RPO/RTO meet approved values.
 4. Restore plan, wrong-target refusal, safe cutover, failed-cutover recovery, emergency CLI, retention protection, and portable download are exercised with deliberate faults. Provider side effects remain suppressed during drills.
 5. Admin workflows work at mobile, tablet/iPad, and desktop sizes; keyboard, screen reader, loading, empty, offline, conflict, and long-running states are reviewed. Capability and tenant boundaries are tested.
-6. Fresh migrations and upgrades from a prior release pass. A staging deployment records full SHA/digests, schema and manifest versions, installed controller version, backup/restore evidence, and any required operator action. A later production launch repeats the same gates against its own environment profile; staging evidence does not automatically certify production.
+6. Fresh migrations and upgrades from a prior release pass. Record the production release SHA and digests, schema and manifest versions, installed controller version, backup and restore evidence, and required operator actions.
 
 Until these gates pass, show the exact state (`Not configured`, `Local only`, `Off-host copy unverified`, `Restore unverified`, or `Protected as of <time>`) rather than a generic green status. Keep the older backup tooling and manifests readable through the transition; migrate operational authority only after a proven replacement and rollback path.
 

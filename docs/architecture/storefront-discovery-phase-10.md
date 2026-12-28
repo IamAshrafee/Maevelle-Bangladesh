@@ -1,5 +1,8 @@
 # Maevelle Bangladesh Storefront Discovery Phase 10
 
+> Historical record for the retired VPS staging environment. For live releases,
+> use the [production deployment workflow](../../infrastructure/production/DEPLOY.md).
+
 17 November 2026 · Local Linux release-image qualification and staging preflight
 
 ## A. Executive summary
@@ -28,7 +31,7 @@
 | CI and GHCR | CircleCI runs nonpublishing Checkout validation on main before the main-only publisher builds four images, runs migration/fresh/upgrade/module/API gates and emits immutable refs plus a scratch release image and artifact. The ready marker is conditional on the commit remaining remote main. The legacy manual GitHub workflow pins a different commit. |
 | Existing rollout path | Rootless status/plan/apply/verify, a separate migration script, and a locked maintenance `cutover` path. A separately installed user timer can deploy a ready marker with zero pending migrations. Verify its actual state and hold it under a separately approved controlled rollout before publication. |
 
-Publication of the exact candidate through the normal main-only workflow requires main at that exact approved SHA. Any packaging change or replacement SHA requires requalification. [Deployment strategy](development-deployment-strategy.md) · [CircleCI](../../.circleci/config.yml) · [Publisher](../../scripts/ci-publish-staging-images.sh) · [Caddy](../../infrastructure/caddy/Caddyfile) · [Operator deploy](phase-05-operator-staging-deploy.md) · [Auto-deploy](phase-07-auto-staging-deploy.md).
+Publication of the exact candidate through the normal main-only workflow requires main at that exact approved SHA. Any packaging change or replacement SHA requires requalification. [Deployment strategy](development-deployment-strategy.md) · [CircleCI](../../.circleci/config.yml) · [Caddy](../../infrastructure/caddy/Caddyfile).
 
 ## D. Linux image qualification
 
@@ -71,13 +74,13 @@ Current staging inspection was **Not Run**. Historical notes name `maevelle-stag
 | Capacity/visibility | CPU architecture and caps, available memory, swap/disk, image-pull space, database/media/backup headroom, journal retention, health/alerting and recent errors. |
 | Recovery | Off-host backups, coordinated restore evidence, recovery point, last compatible images and whether VPS snapshots/provider backups actually exist. |
 
-Use existing operator `status` and recovery inventory interfaces. Operator `plan` can transfer manifest metadata, and `verify` can update release records, so use strictly read-only commands for initial inventory. [Recovery inventory](../staging-recovery-inventory.md).
+Use existing operator `status` and recovery inventory interfaces. Operator `plan` can transfer manifest metadata, and `verify` can update release records, so use strictly read-only commands for initial inventory. Recovery inventory.
 
 ## H. Backups and recovery
 
 **Blocked.** A recent coordinated recovery set, off-host readback, restore proof, snapshot/automatic backup status and schema-compatible prior deployment are unconfirmed. The existing backup tool supports an online DB-only checkpoint and a coordinated capture that stops scoped API/Worker writers for matching PostgreSQL and media. Check shared media mount, explicit staging sentinel, private off-host destination and recoverable encryption-key custody. Record matching release, ledger, set ID, timestamps, checksums/sizes, recovery point and operator. Keep VPS snapshots as supplementary recovery evidence.
 
-For an authorized isolated rehearsal, fetch the off-host set, verify integrity and decrypt it, restore PostgreSQL with supported tools and restore media into disposable targets. Validate ledger, roles/extensions, representative Catalog and commerce data, auth dependencies, media references and pinned images. Record restore ID, time and potential data loss. Retain protected auth/crypto configuration and Owner MFA recovery separately. [Backup runbook](../staging-recovery-backup.md) · [PostgreSQL SQL dump guidance](https://www.postgresql.org/docs/18/backup-dump.html).
+For an authorized isolated rehearsal, fetch the off-host set, verify integrity and decrypt it, restore PostgreSQL with supported tools and restore media into disposable targets. Validate ledger, roles/extensions, representative Catalog and commerce data, auth dependencies, media references and pinned images. Record restore ID, time and potential data loss. Retain protected auth/crypto configuration and Owner MFA recovery separately. [PostgreSQL SQL dump guidance](https://www.postgresql.org/docs/18/backup-dump.html).
 
 An image rollback retains newer SQL. The current executor rejects a prior manifest with a shorter ledger, even if an older query happens to work. Verify the exact previous images and writer semantics against the retained schema and record an operator-supported rollback path. If compatibility cannot be proved, keep writers quiesced and use reviewed forward repair. A separately authorized coordinated restore may lose changes after the recovery point and requires reconciliation before traffic resumes.
 
@@ -94,7 +97,7 @@ An image rollback retains newer SQL. The current executor rejects a prior manife
 | G · Acceptance | Run J–O on the approved HTTPS hostname with isolated accounts and fixtures. Record source, digests, schema, settings, operator, times and acceptance results. |
 | H · Recovery | Retain current/previous manifests, attempt records, recovery-set IDs and scoped logs. Stop and choose verified compatible rollback, forward repair or separately authorized coordinated restore. Re-enable scoped automation after reviewing its pending candidate and status. |
 
-[Host executor](../../scripts/staging/execute.py) · [Migration command](../../scripts/staging-migrate.sh).
+Host executor · Migration command.
 
 ## J. HTTPS, ingress and cookies
 

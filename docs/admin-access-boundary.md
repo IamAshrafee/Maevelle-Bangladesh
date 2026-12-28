@@ -32,8 +32,8 @@ policies. Never cache access decisions globally or treat a UI permission check a
 
 `ADMIN_INTERNAL_API_URL` is a trusted HTTP(S) origin, never derived from request Host headers.
 Local Node development defaults to `http://127.0.0.1:3002`; Compose explicitly uses
-`http://api:3000`. The Admin image defaults to the existing rootless staging container DNS name
-`http://maevelle-staging-api:3000`; override the variable if the deployment uses another alias.
+`http://api:3000`. The production Admin Quadlet sets
+`http://maevelle-prod-api:3000` on the private production network.
 No public service port is needed. Deploy the API change before the Admin image. No migration
 or database reset is needed. Deploying either image does not revoke already-issued sessions.
 

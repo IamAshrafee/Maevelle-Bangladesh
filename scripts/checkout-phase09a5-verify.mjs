@@ -91,9 +91,6 @@ run('tooling', [
   '--test',
   'scripts/check-migration-history.test.mjs',
   'scripts/check-secrets.test.mjs',
-  'scripts/release/credentials.test.mjs',
-  'scripts/release/manifest.test.mjs',
-  'scripts/release/registry.test.mjs',
 ]);
 for (const name of ['secrets', 'architecture', 'hardening'])
   run(name, [`scripts/check-${name}.mjs`]);

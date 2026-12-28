@@ -23,7 +23,7 @@ During ordinary feature work:
 - add a new forward-only Kysely migration for each normal schema change;
 - preserve persistent environment data during ordinary deployments; reset disposable local data only deliberately;
 - run focused checks that cover the changed behavior;
-- defer exhaustive regression, staging, backup, and release checks until a
+- defer exhaustive regression, backup, and release checks until a
   meaningful milestone; and
 - keep documentation and progress tracking concise.
 
@@ -36,7 +36,7 @@ only, as described in the [documentation authority](README.md).
 
 ## Schema workflow
 
-The former VPS staging database used a persistent schema. The 51 migrations at release
+The 51 migrations at release
 `ccd405c1e6fa8c827307977b947a4a3dbce859f5` form an immutable historical
 baseline. New schema work uses new migrations; run `pnpm check:migrations`
 before commit. A deliberate history rebaseline requires coordinating every
@@ -57,8 +57,8 @@ volume and therefore does not replay modified migrations against a clean
 database.
 
 These commands are for the disposable **local** Compose project only. They
-must never be used as the staging reset procedure. A fresh database must be
-constructible from migrations; normal staging deployment preserves its data.
+must never be used on the production VPS. A fresh database must be
+constructible from migrations. An ordinary production release preserves its data.
 
 ## Verification workflow
 
@@ -82,4 +82,4 @@ The harness currently reports when no post-baseline migration exists; each
 future migration must add a representative before/after upgrade case. Migration
 application on a persistent target is an explicit, one-time operation, separate
 from Owner bootstrap, seed and intentional reset. See the
-[staging archive](historical/staging/README.md) for the former VPS setup.
+[production deployment workflow](../infrastructure/production/DEPLOY.md).

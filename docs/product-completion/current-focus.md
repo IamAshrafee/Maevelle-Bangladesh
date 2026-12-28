@@ -4,11 +4,11 @@ Display-reference design, Admin search and shared finance allocation are in prog
 See [business document numbers](business-document-numbers.md) for the remaining
 scope and deployment compatibility requirements.
 
-## Deployment transition
+## Deployment
 
-The VPS staging environment has been retired. CircleCI validates Checkout and
-application images without publishing them. The previous setup is documented
-in the [staging archive](../historical/staging/README.md).
+Use the [production deployment workflow](../../infrastructure/production/DEPLOY.md)
+for `maevelle.bd`. CircleCI validates Checkout and application images without
+publishing them.
 
 ## Admin shopper operations
 

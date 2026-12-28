@@ -34,9 +34,8 @@ RUN groupadd --system --gid 1001 maevelle && useradd --system --uid 1001 --gid m
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
-# Next's standalone output mirrors the monorepo root. Keep that root intact;
-ENV ADMIN_INTERNAL_API_URL=http://maevelle-staging-api:3000
-# pnpm-linked Next output also needs the workspace dependency tree for helpers
+# Next's standalone output mirrors the monorepo root. pnpm-linked Next output
+# also needs the workspace dependency tree for helpers
 # omitted by standalone tracing.
 COPY --from=build --chown=maevelle:maevelle /workspace/apps/admin/.next/standalone ./
 COPY --from=build --chown=maevelle:maevelle /workspace/node_modules ./node_modules

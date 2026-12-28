@@ -24,5 +24,6 @@ Historical material is retained because its business reasoning can still be
 useful. Superseding its authority avoids losing knowledge while preventing old
 scope boundaries from directing new work.
 
-The [staging archive](historical/staging/README.md) records the retired VPS
-environment, its previous tooling, and the current validation commands.
+Use the [production deployment workflow](../infrastructure/production/DEPLOY.md)
+to release changes to `maevelle.bd`. See the [production runbook](../infrastructure/production/README.md)
+for host commands and release history. Old phase reports describe earlier work.
