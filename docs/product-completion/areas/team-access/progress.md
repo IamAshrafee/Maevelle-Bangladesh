@@ -21,7 +21,8 @@
   historical business attribution, actor references, and `unique(organization_id, user_id)` integrity.
 - Made Owner authority structural, protected Owner lifecycle operations, emitted
   `iam.organization.owner_created` audit/outbox events at bootstrap, and added
-  atomic ownership transfer requiring a recent MFA-authenticated session.
+  atomic ownership transfer requiring the Owner's current authenticator code
+  and an authenticator-enrolled successor.
 - Made Admin organization selection explicit when identity membership is ambiguous;
   every route verifies the selected active membership and requested capability.
 - Added capability-specific LOCATION enforcement to warehouse, inventory, fulfillment,
@@ -44,7 +45,7 @@
   - **Complete Invitations Lifecycle**: `team-invite-dialog.tsx` and `team-invitations-list.tsx` supporting full invitation lifecycle with status filtering (Pending, Accepted, Expired, Revoked), capability customization, resend with custom expiration window, and revoke with audited reason.
   - **Comprehensive Member Detail & Lifecycle Management**: `team-member-detail-sheet.tsx` offering deep inspection across Capabilities & Location Scopes, Active Sessions & Bulk Session Revocation, Lifecycle Timestamps (`invited_at`, `activated_at`, `disabled_at`, `removed_at`), and safe suspension/reactivation/removal workflows with explicit consequence confirmation.
   - **Role Presets Management**: `team-roles-presets.tsx` supporting custom permission preset creation, editing, and deletion, member usage counts, and complete system capability catalog explorer.
-  - **High-Security Ownership Transfer**: `team-owner-transfer-dialog.tsx` featuring dedicated successor selection, MFA freshness requirement guidance, two-step confirmation, and Owner protection guards.
+  - **Ownership transfer**: The dialog searches active members independently of the Team list filters and verifies the current Owner's authenticator code before the transfer.
   - **IAM Audit Timeline**: `team-audit-timeline.tsx` with event filtering, actor/target attribution, and before/after capability diff highlighting.
   - **Production Recipient Onboarding**: `accept-invitation/page.tsx` featuring dedicated, actionable states for accepted, already-accepted, expired, revoked, and invalid links.
 - Removed obsolete generic Team database and API mutations.

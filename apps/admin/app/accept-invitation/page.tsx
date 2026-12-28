@@ -44,6 +44,41 @@ function unavailableInvitation(error: unknown): InvitationState {
 }
 
 export default function AcceptInvitationPage() {
+  const [token, setToken] = useState<string>();
+
+  useEffect(() => {
+    function readToken() {
+      const fragment = new URLSearchParams(window.location.hash.slice(1));
+      const query = new URLSearchParams(window.location.search);
+      setToken(fragment.get('token') ?? query.get('token') ?? '');
+    }
+
+    readToken();
+    window.addEventListener('hashchange', readToken);
+    window.addEventListener('popstate', readToken);
+    return () => {
+      window.removeEventListener('hashchange', readToken);
+      window.removeEventListener('popstate', readToken);
+    };
+  }, []);
+
+  return (
+    <AuthSplitShell
+      eyebrow="Team invitation"
+      heading="Join your team in Maevelle."
+      summary="Accept your invitation and sign in with your own account to access the workspaces your administrator has assigned."
+      securityNote="Invitation links are single-use and expire automatically."
+    >
+      {token === undefined ? (
+        <p role="status">Checking your invitation…</p>
+      ) : (
+        <InvitationAcceptance key={token} token={token} />
+      )}
+    </AuthSplitShell>
+  );
+}
+
+function InvitationAcceptance({ token }: { readonly token: string }) {
   const [state, setState] = useState<InvitationState>({ kind: 'loading' });
   const [retry, setRetry] = useState(0);
   const [password, setPassword] = useState('');
@@ -52,9 +87,7 @@ export default function AcceptInvitationPage() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    const fragment = new URLSearchParams(window.location.hash.slice(1));
-    const token = fragment.get('token') ?? new URLSearchParams(window.location.search).get('token');
-    if (!token || token.length < 32 || token.length > 200) {
+    if (token.length < 32 || token.length > 200) {
       setState(invalidInvitation);
       return;
     }
@@ -82,7 +115,7 @@ export default function AcceptInvitationPage() {
         if (!controller.signal.aborted) setState(unavailableInvitation(error));
       });
     return () => controller.abort();
-  }, [retry]);
+  }, [retry, token]);
 
   async function accept(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -125,12 +158,7 @@ export default function AcceptInvitationPage() {
   }
 
   return (
-    <AuthSplitShell
-      eyebrow="Team invitation"
-      heading="Join your team in Maevelle."
-      summary="Accept your invitation and sign in with your own account to access the workspaces your administrator has assigned."
-      securityNote="Invitation links are single-use and expire automatically."
-    >
+    <>
       {state.kind === 'loading' ? <p role="status">Checking your invitation…</p> : null}
       {state.kind === 'unavailable' ? (
         <div className="space-y-4">
@@ -228,6 +256,6 @@ export default function AcceptInvitationPage() {
           </form>
         </>
       ) : null}
-    </AuthSplitShell>
+    </>
   );
 }

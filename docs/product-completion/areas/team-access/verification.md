@@ -1,5 +1,19 @@
 # Team & Access Verification
 
+## Invitation and ownership workflow follow-up
+
+- Local Chrome verified the Invite team member sheet at mobile width, delivery
+  through a test mailbox, the invitation landing page, account activation, and
+  Admin sign-in with the selected capability.
+- Tablet-width browser checks covered invitation search, resend, and revocation.
+  Opening the superseded link and then the replacement in the same tab verified
+  that the acceptance page rechecks the current link.
+- Local Chrome verified desktop ownership transfer with an authenticator code,
+  transfer confirmation, and the resulting access for both accounts.
+- Focused checks on a disposable PostgreSQL database covered invitation
+  rotation, expiry, revocation, location-scope delegation, and unauthenticated
+  and unauthorized access. Live Resend delivery still needs verification.
+
 ## Automated evidence
 
 - Monorepo TypeScript project build (`pnpm typecheck`): passed with 0 errors across all packages.
@@ -25,7 +39,7 @@
 - Resend and revoke invitations; verify old tokens cannot activate access.
 - Change grants and scopes, then confirm the same active session sees the new decision.
 - Suspend, restore, remove, and revoke sessions; confirm historical attribution remains.
-- Transfer ownership after fresh MFA and confirm there is never zero or two Owners.
+- Transfer ownership with a current Owner authenticator code and confirm there is never zero or two Owners.
 - Attempt cross-organization IDs and out-of-scope warehouse/inventory locations.
 - Review Team audit entries and security notifications for sensitive values.
 

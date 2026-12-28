@@ -434,6 +434,15 @@ describe('organization IAM', () => {
       where organization_id = ${fixture.organizationId}::uuid and membership_type = 'OWNER' and status = 'ACTIVE'
     `.execute(database.db);
     expect(owners.rows[0]).toMatchObject({ id: successor.membership.id, count: '1' });
+    const notices = await sql<{ membership_id: string; channel: string }>`
+      select membership_id::text, channel from notifications.notifications
+      where organization_id = ${fixture.organizationId}::uuid
+        and notification_type = 'IAM_OWNER_TRANSFERRED'
+    `.execute(database.db);
+    for (const membershipId of [fixture.ownerMembership.id, successor.membership.id]) {
+      expect(notices.rows.filter((notice) => notice.membership_id === membershipId)
+        .map((notice) => notice.channel).sort()).toEqual(['EMAIL', 'IN_APP']);
+    }
     await expect(
       transferOwnership(database.db, {
         actor: fixture.actor,

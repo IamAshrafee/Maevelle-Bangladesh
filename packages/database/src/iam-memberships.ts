@@ -665,6 +665,9 @@ export async function transferOwnership(
     readonly reason: string;
   },
 ) {
+  const reason = input.reason.trim();
+  if (reason.length < 3 || reason.length > 500)
+    throw new IamError('VALIDATION_FAILED', 'Provide a transfer reason between 3 and 500 characters.');
   return db.transaction().execute(async (tx) => {
     const access = await loadActorAccess(tx, input.actor, 'admin.team.owner.transfer');
     if (access.membershipType !== 'OWNER')
@@ -700,13 +703,13 @@ export async function transferOwnership(
     await sql`
       update iam.organization_memberships
       set membership_type = 'STANDARD', version = version + 1, access_version = access_version + 1,
-        lifecycle_reason = ${input.reason}, lifecycle_changed_by = ${input.actor.userId}::uuid, updated_at = now()
+        lifecycle_reason = ${reason}, lifecycle_changed_by = ${input.actor.userId}::uuid, updated_at = now()
       where id = ${owner.id}::uuid
     `.execute(tx);
     const promoted = await sql<{ version: string }>`
       update iam.organization_memberships
       set membership_type = 'OWNER', version = version + 1, access_version = access_version + 1,
-        lifecycle_reason = ${input.reason}, lifecycle_changed_by = ${input.actor.userId}::uuid, updated_at = now()
+        lifecycle_reason = ${reason}, lifecycle_changed_by = ${input.actor.userId}::uuid, updated_at = now()
       where id = ${target.id}::uuid
       returning version::text
     `.execute(tx);
@@ -716,7 +719,7 @@ export async function transferOwnership(
       action: 'iam.organization.owner_transferred',
       targetType: 'iam.organization_membership',
       targetId: target.id,
-      reason: input.reason,
+      reason,
       before: { ownerMembershipId: owner.id, ownerUserId: owner.user_id },
       after: { ownerMembershipId: target.id, ownerUserId: target.user_id },
     });

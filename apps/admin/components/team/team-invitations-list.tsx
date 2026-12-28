@@ -49,6 +49,7 @@ export function TeamInvitationsList({
   const { request, canInvite, presets } = useTeam();
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
 
   // Resend Dialog State
   const [resendTarget, setResendTarget] = useState<MembershipInvitationDto | null>(null);
@@ -67,6 +68,7 @@ export function TeamInvitationsList({
     if (!resendTarget) return;
     setBusy(true);
     setActionError(null);
+    setActionMessage(null);
     try {
       await request(`/admin/team/invitations/${resendTarget.id}/resend`, {
         method: 'POST',
@@ -75,6 +77,7 @@ export function TeamInvitationsList({
           expiresInHours: resendHours,
         }),
       });
+      setActionMessage(`A new invitation was queued for ${resendTarget.email}.`);
       setResendTarget(null);
       await onRefresh();
     } catch (err) {
@@ -88,6 +91,7 @@ export function TeamInvitationsList({
     if (!revokeTarget) return;
     setBusy(true);
     setActionError(null);
+    setActionMessage(null);
     try {
       await request(`/admin/team/invitations/${revokeTarget.id}/revoke`, {
         method: 'POST',
@@ -96,6 +100,7 @@ export function TeamInvitationsList({
           reason: revokeReason.trim() || 'Revoked by administrator',
         }),
       });
+      setActionMessage(`The invitation for ${revokeTarget.email} was revoked.`);
       setRevokeTarget(null);
       await onRefresh();
     } catch (err) {
@@ -107,13 +112,13 @@ export function TeamInvitationsList({
 
   return (
     <div className="space-y-4">
-      {actionError ? (
-        <div
-          className="rounded-md bg-destructive/15 border border-destructive/30 p-3 text-sm text-destructive"
-          role="alert"
+      {actionMessage ? (
+        <p
+          className="rounded-md border border-success/30 bg-success/10 p-3 text-sm text-success"
+          role="status"
         >
-          {actionError}
-        </div>
+          {actionMessage}
+        </p>
       ) : null}
 
       {/* Filter and Search Bar */}
@@ -264,14 +269,18 @@ export function TeamInvitationsList({
                           >
                             <Eye className="size-3.5 mr-1" /> View
                           </Button>
-                          {canInvite && inv.status === 'PENDING' ? (
+                          {canInvite && effectiveStatus === 'PENDING' ? (
                             <>
                               <Button
                                 type="button"
                                 variant="outline"
                                 size="sm"
                                 className="h-8 px-2 text-xs"
-                                onClick={() => setResendTarget(inv)}
+                                onClick={() => {
+                                  setActionError(null);
+                                  setResendHours(72);
+                                  setResendTarget(inv);
+                                }}
                                 disabled={busy}
                                 title="Resend invitation email"
                               >
@@ -283,6 +292,7 @@ export function TeamInvitationsList({
                                 size="sm"
                                 className="h-8 px-2 text-xs text-destructive hover:text-destructive hover:bg-destructive/10"
                                 onClick={() => {
+                                  setActionError(null);
                                   setRevokeTarget(inv);
                                   setRevokeReason('Revoked by administrator');
                                 }}
@@ -332,7 +342,7 @@ export function TeamInvitationsList({
 
       {/* Resend Dialog */}
       {resendTarget ? (
-        <Dialog open={true} onOpenChange={(open) => !open && setResendTarget(null)}>
+        <Dialog open={true} onOpenChange={(open) => !open && !busy && setResendTarget(null)}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
@@ -340,7 +350,7 @@ export function TeamInvitationsList({
                 Resend invitation
               </DialogTitle>
               <DialogDescription>
-                A new secure single-use token will be generated and queued for delivery to{' '}
+                A new single-use link will be queued for delivery to{' '}
                 <strong>{resendTarget.email}</strong>.
               </DialogDescription>
             </DialogHeader>
@@ -368,10 +378,20 @@ export function TeamInvitationsList({
                   succeeded.
                 </p>
               ) : null}
+              {actionError ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {actionError}
+                </p>
+              ) : null}
             </div>
 
             <DialogFooter className="gap-2 sm:gap-0">
-              <Button type="button" variant="outline" onClick={() => setResendTarget(null)}>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setResendTarget(null)}
+              >
                 Cancel
               </Button>
               <Button type="button" onClick={handleResend} disabled={busy}>
@@ -384,7 +404,7 @@ export function TeamInvitationsList({
 
       {/* Revoke Dialog */}
       {revokeTarget ? (
-        <Dialog open={true} onOpenChange={(open) => !open && setRevokeTarget(null)}>
+        <Dialog open={true} onOpenChange={(open) => !open && !busy && setRevokeTarget(null)}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2 text-destructive">
@@ -409,17 +429,27 @@ export function TeamInvitationsList({
                   placeholder="e.g. Onboarding cancelled, role reassigned"
                 />
               </div>
+              {actionError ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {actionError}
+                </p>
+              ) : null}
             </div>
 
             <DialogFooter className="gap-2 sm:gap-0">
-              <Button type="button" variant="outline" onClick={() => setRevokeTarget(null)}>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setRevokeTarget(null)}
+              >
                 Cancel
               </Button>
               <Button
                 type="button"
                 variant="destructive"
                 onClick={handleRevoke}
-                disabled={busy || !revokeReason.trim()}
+                disabled={busy || revokeReason.trim().length < 3}
               >
                 {busy ? 'Revoking…' : 'Revoke invitation'}
               </Button>
