@@ -49,6 +49,10 @@ release uses the steps below.
   build service limited to one CPU and 3 GiB of memory.
 - Load or pull the images into `maevelle-prod`'s Podman storage. Verify each
   image's revision and record its immutable digest or full local image ID.
+  Validate the candidate's runtime configuration before maintenance. Run
+  `loadConfig()` from the candidate API image with the protected environment
+  and no network. When email sending is enabled, confirm an explicit
+  `EMAIL_REPLY_TO` points to the existing monitored reply mailbox.
   If the release includes migrations, review the migration status using the
   candidate API image. Define `maevelle_run` using the [VPS access
   instructions](#everyday-vps-access) and set `api_image` to the verified
@@ -448,3 +452,26 @@ processes and endpoint responses matched the pre-release baseline.
 Twenty-six targeted Storefront tests and nine catalog and messaging integration
 tests passed. The same five broader API test failures were reproduced against
 both the previous and new source in disposable PostgreSQL environments.
+
+### Commerce, messaging, email, and Security Center release
+
+On 28 December 2026 at 13:52 UTC, release
+`e1f63b9c5b5c387b0cb8696e8139b8c576fe00e1` went live on all four application
+services. The release also applied the Maevelle Caddy and site-specific Nginx
+templates. Cloudflare edge rules, Turnstile, and script CSP enforcement remain
+separate activation steps.
+
+The release restored a private production snapshot and rehearsed all 12
+migrations before applying them in maintenance mode. Production has 117
+applied migrations and zero pending. Existing business IDs and numbers matched
+before and after, and the seven-character references matched their reservations.
+The protected release directory records the image IDs and previous unit files.
+The pre-migration database and media snapshots passed archive integrity checks.
+Recovery after the reference conversion requires forward repair or verified
+data recovery.
+
+The API initially refused to start because the new configuration requires an
+explicit reply-to address when email is enabled. The cutover resumed after
+setting `EMAIL_REPLY_TO` to the mailbox already used by the previous release's
+fallback. The API, Worker, Admin and Storefront started, public and browser
+checks passed, and the shared service checks matched their pre-release baseline.

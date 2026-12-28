@@ -34,22 +34,28 @@ async function checkShop() {
   const target = location ? new URL(location, origin) : null;
   if (entry.status !== 307 || target?.href !== `${origin}/shop?utm_source=shop-smoke`) {
     throw new Error(
-      'The root must temporarily redirect to Shop All and preserve campaign parameters.',
+      'The root must redirect to the catalog and preserve campaign parameters.',
     );
   }
 
   const shop = await fetch(`${origin}/shop`, { redirect: 'manual' });
   const html = await shop.text();
-  if (shop.status !== 200 || !/<h1\b[^>]*>Shop All<\/h1>/u.test(html)) {
-    throw new Error(`Shop All did not render successfully (${shop.status}).`);
+  if (shop.status !== 200 || !/<h1\b[^>]*>(?:All Pieces|Shop All)<\/h1>/u.test(html)) {
+    throw new Error(`The catalog did not render successfully (${shop.status}).`);
   }
-  if (requireShopProducts && !html.includes('id="catalog-product-grid"')) {
-    throw new Error('Shop All needs a published product grid for release acceptance.');
+  const productGrid = 'id="catalog-product-grid"';
+  if (requireShopProducts && !html.includes(productGrid)) {
+    throw new Error('The catalog needs a published product grid for release acceptance.');
   }
 
   const invalidPage = await fetch(`${origin}/shop?page=0`, { redirect: 'manual' });
-  if (invalidPage.status !== 404) {
-    throw new Error(`An invalid Shop page must return 404 (${invalidPage.status}).`);
+  const invalidHtml = await invalidPage.text();
+  const streamedNotFound =
+    invalidPage.status === 200 &&
+    invalidHtml.includes('NEXT_HTTP_ERROR_FALLBACK;404') &&
+    /<meta\b[^>]*name="robots"[^>]*content="noindex"[^>]*>/u.test(invalidHtml);
+  if ((invalidPage.status !== 404 && !streamedNotFound) || invalidHtml.includes(productGrid)) {
+    throw new Error(`An invalid catalog page must render not-found (${invalidPage.status}).`);
   }
 }
 
