@@ -1,5 +1,5 @@
-import { SizingAssignmentsConsole } from '@/components/sizing/sizing-assignments-console';
+import { redirect } from 'next/navigation';
 
-export default function SizingAssignmentsPage() {
-  return <SizingAssignmentsConsole />;
+export default function LegacyAssignmentsRedirect() {
+  redirect('/sizing/category-defaults');
 }

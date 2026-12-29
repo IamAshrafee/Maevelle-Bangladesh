@@ -1028,6 +1028,7 @@ export function registerCatalogRoutes(
     const scopedHeaders = { ...request.headers, 'x-organization-id': context.organizationId };
     for (const [required, capability, message] of [
       [body.targetStatus === 'ACTIVE', 'catalog.publish', 'You do not have permission to publish products.'],
+      [Boolean(body.sizing), 'sizing.assignments.manage', 'You do not have permission to change product size guides.'],
     ] as const) {
       if (required && !(await requireCapability(database, auth, scopedHeaders, capability))) {
         return reply.code(403).send({ error: { code: 'FORBIDDEN', message } });

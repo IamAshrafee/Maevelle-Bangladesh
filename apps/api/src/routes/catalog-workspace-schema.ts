@@ -1,5 +1,7 @@
 import { Type, type TSchema } from 'typebox';
 
+import { productSizeGuideAssignmentSchema } from './sizing-v2.js';
+
 export const workspaceUuid = Type.String({ format: 'uuid' });
 const text = Type.String();
 const code = Type.String({ maxLength: 180 });
@@ -104,6 +106,7 @@ export const workspaceWriteBody = Type.Object(
       Type.Union([Type.Literal('CATEGORY'), Type.Literal('DIRECT'), Type.Literal('NONE')]),
     ),
     noGuideReason: optionalNullable(text),
+    sizing: Type.Optional(productSizeGuideAssignmentSchema),
     inventoryPolicy: Type.Optional(policy),
     shippingProfile: Type.Optional(
       Type.Union([Type.Literal('STANDARD'), Type.Literal('FRAGILE'), Type.Literal('HEAVY')]),

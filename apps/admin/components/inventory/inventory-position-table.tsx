@@ -176,7 +176,7 @@ export function InventoryPositionTable({
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">Available</p>
-                  <p className="font-semibold text-emerald-600">
+                  <p className="font-mono font-semibold text-success">
                     {formatInventoryNumber(position.availableToSell)}
                   </p>
                 </div>
@@ -267,7 +267,7 @@ export function InventoryPositionTable({
                 <TableCell className="text-right tabular-nums">
                   {formatInventoryNumber(position.reserved)}
                 </TableCell>
-                <TableCell className="text-right font-semibold text-emerald-600 tabular-nums">
+                <TableCell className="text-right font-mono font-semibold text-success tabular-nums">
                   {formatInventoryNumber(position.availableToSell)}
                 </TableCell>
                 <TableCell className="text-right font-mono tabular-nums">

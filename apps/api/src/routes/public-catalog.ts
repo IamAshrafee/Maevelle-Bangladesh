@@ -11,7 +11,7 @@ import {
   listStorefrontCatalogProducts,
 } from '@maevelle/database/catalog';
 import { resolveVariantPrice } from '@maevelle/database/pricing';
-import { getPublicSizeGuideForProduct } from '@maevelle/database/sizing';
+import { getPublicSizeGuideForProductV2 } from '@maevelle/database/sizing-v2';
 import {
   listPublicCategories,
   resolveProductRedirect,
@@ -239,13 +239,21 @@ export function registerPublicCatalogRoutes(
     async (request, reply) => {
       const context = await contextFor(reply, (request.query as OrganizationQuery).organizationId);
       if (!context) return reply;
-      const product = await getStorefrontCatalogProduct(
-        db,
-        context.organizationId,
-        (request.params as { handle: string }).handle,
-      );
-      if (!product) return notFound(reply);
-      return { data: await getPublicSizeGuideForProduct(db, context.organizationId, product.id) };
+      const handle = (request.params as { handle: string }).handle;
+      const product = await getStorefrontCatalogProduct(db, context.organizationId, handle);
+      if (!product) {
+        const redirect = await resolveProductRedirect(db, context.organizationId, handle);
+        if (!redirect) return notFound(reply);
+        const parameters = new URLSearchParams({ organizationId: context.organizationId });
+        return reply
+          .code(308)
+          .header(
+            'location',
+            `/storefront/v1/products/${encodeURIComponent(redirect)}/size-guide?${parameters}`,
+          )
+          .send();
+      }
+      return { data: await getPublicSizeGuideForProductV2(db, context.organizationId, product.id) };
     },
   );
 }

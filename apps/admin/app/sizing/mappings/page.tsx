@@ -1,5 +1,5 @@
-import { SizingMappingsConsole } from '@/components/sizing/sizing-mappings-console';
+import { redirect } from 'next/navigation';
 
-export default function SizeOptionMappingsPage() {
-  return <SizingMappingsConsole />;
+export default function LegacyMappingsRedirect() {
+  redirect('/sizing');
 }

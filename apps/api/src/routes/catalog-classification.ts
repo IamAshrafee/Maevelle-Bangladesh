@@ -92,6 +92,7 @@ export function registerCatalogClassificationRoutes(
           defaultSizeGuideId: Type.Optional(
             Type.Union([Type.String({ minLength: 1 }), Type.Null()]),
           ),
+          expectsSizeGuide: Type.Optional(Type.Boolean()),
         }),
       },
     },
@@ -111,6 +112,7 @@ export function registerCatalogClassificationRoutes(
           status?: CatalogClassificationStatus;
           position?: number;
           defaultSizeGuideId?: string | null;
+          expectsSizeGuide?: boolean;
         };
         return reply.code(201).send({
           data: await createManagedCategory(database.db, {
@@ -142,6 +144,7 @@ export function registerCatalogClassificationRoutes(
           defaultSizeGuideId: Type.Optional(
             Type.Union([Type.String({ minLength: 1 }), Type.Null()]),
           ),
+          expectsSizeGuide: Type.Optional(Type.Boolean()),
         }),
       },
     },
@@ -162,6 +165,7 @@ export function registerCatalogClassificationRoutes(
           parentCategoryId?: string | null;
           position?: number;
           defaultSizeGuideId?: string | null;
+          expectsSizeGuide?: boolean;
         };
         const { version, ...changes } = body;
         await updateManagedCategory(database.db, {

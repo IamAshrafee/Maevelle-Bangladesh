@@ -10,10 +10,10 @@ import type {
   CatalogVocabularyItemDto,
   CatalogVocabularyKindDto,
   CatalogVocabularyListDto,
-  SizeGuideSummaryDto,
 } from '@maevelle/contracts';
+import type { SizeGuideSummaryV2Dto } from '@maevelle/contracts/sizing';
 
-import { fetchSizeGuides } from '@/lib/sizing/api';
+import { fetchGuidesV2 } from '@/lib/sizing/v2-api';
 
 import { AdminPage, PageHeader } from '@/components/ui/page-shell';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -87,7 +87,7 @@ export function CatalogClassificationConsole() {
   const [categories, setCategories] = useState<readonly CatalogCategoryDto[]>([]);
   const [vocabulary, setVocabulary] = useState<readonly CatalogVocabularyItemDto[]>([]);
   const [categoryOptions, setCategoryOptions] = useState<readonly CatalogCategoryDto[]>([]);
-  const [sizeGuides, setSizeGuides] = useState<readonly SizeGuideSummaryDto[]>([]);
+  const [sizeGuides, setSizeGuides] = useState<readonly SizeGuideSummaryV2Dto[]>([]);
   const [summary, setSummary] = useState(emptySummary);
   const [totalPages, setTotalPages] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
@@ -156,7 +156,7 @@ export function CatalogClassificationConsole() {
   function ensureDialogDependencies() {
     if (categoryOptions.length === 0) void refreshCategoryOptions().catch(() => undefined);
     if (sizeGuides.length === 0) {
-      void fetchSizeGuides()
+      void fetchGuidesV2({ status: 'ACTIVE', pageSize: 100 })
         .then((result) => setSizeGuides(result.items))
         .catch(() => undefined);
     }
@@ -195,6 +195,7 @@ export function CatalogClassificationConsole() {
           parentCategoryId: value.parentCategoryId,
           position: value.position,
           defaultSizeGuideId: value.defaultSizeGuideId ?? null,
+          expectsSizeGuide: value.expectsSizeGuide ?? false,
         };
         await classificationRequest(
           editing ? `/admin/catalog/categories/${editing.id}` : '/admin/catalog/categories',
@@ -207,6 +208,7 @@ export function CatalogClassificationConsole() {
                     version: editing.version,
                     parentCategoryId: value.parentCategoryId ?? null,
                     defaultSizeGuideId: value.defaultSizeGuideId ?? null,
+                    expectsSizeGuide: value.expectsSizeGuide ?? false,
                   }
                 : body,
             ),
@@ -457,13 +459,27 @@ export function CatalogClassificationConsole() {
                             <TableCell>{category.childCount}</TableCell>
                             <TableCell>{category.productCount}</TableCell>
                             <TableCell>
-                              {category.defaultSizeGuideName ? (
-                                <Badge className="font-normal text-xs" variant="outline">
-                                  {category.defaultSizeGuideName}
-                                </Badge>
-                              ) : (
-                                <span className="text-xs text-muted-foreground">—</span>
-                              )}
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {category.defaultSizeGuideName ? (
+                                  <Badge className="font-normal text-xs" variant="outline">
+                                    {category.defaultSizeGuideName}
+                                  </Badge>
+                                ) : category.expectsSizeGuide ? (
+                                  <Badge
+                                    className="border-warning/40 bg-warning/10 font-normal text-xs text-warning"
+                                    variant="outline"
+                                  >
+                                    Expected
+                                  </Badge>
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">—</span>
+                                )}
+                                {category.defaultSizeGuideName && category.expectsSizeGuide ? (
+                                  <Badge className="text-[10px]" variant="secondary">
+                                    Required
+                                  </Badge>
+                                ) : null}
+                              </div>
                             </TableCell>
                           </>
                         ) : (

@@ -24,14 +24,12 @@ import type {
   CatalogProductWorkspaceDto,
   CatalogVocabularyItemDto,
   CatalogVocabularyListDto,
-  ProductSizingDto,
-  ProductSizeReconciliationDto,
   WarehouseLocationDto,
 } from '@maevelle/contracts';
 
 import { CopyReference } from '@/components/copy-reference';
 import { ProductReadiness } from '@/components/products/product-readiness';
-import { ProductGuideAssignmentDialog } from '@/components/products/product-guide-assignment-dialog';
+import { ProductSizeGuideCard } from '@/components/products/product-size-guide-card';
 import { QuickStockAdjustDialog } from '@/components/products/quick-stock-adjust-dialog';
 import { storefrontProductHref } from '@/components/products/product-workspace-links';
 import { StatusBadge } from '@/components/status-badge';
@@ -80,9 +78,6 @@ export function ProductDetails({ productId }: { productId: string }) {
     occasions: readonly CatalogVocabularyItemDto[];
     collections: readonly CatalogVocabularyItemDto[];
   }>({ tags: [], occasions: [], collections: [] });
-  const [sizing, setSizing] = useState<ProductSizingDto>();
-  const [sizingReconciliation, setSizingReconciliation] = useState<ProductSizeReconciliationDto>();
-  const [sizingUnavailable, setSizingUnavailable] = useState(false);
   const [locations, setLocations] = useState<readonly WarehouseLocationDto[]>([]);
   const [adjustingVariant, setAdjustingVariant] = useState<
     CatalogProductWorkspaceDto['variants'][number] | null
@@ -91,7 +86,6 @@ export function ProductDetails({ productId }: { productId: string }) {
   const [loadError, setLoadError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const [showGuideAssignment, setShowGuideAssignment] = useState(false);
 
   async function load(signal?: AbortSignal) {
     setState('loading');
@@ -102,8 +96,6 @@ export function ProductDetails({ productId }: { productId: string }) {
         tags,
         occasions,
         collections,
-        productSizing,
-        reconciliation,
         warehouseLocations,
       ] = await Promise.all([
         catalogData<CatalogProductWorkspaceDto>(
@@ -135,14 +127,6 @@ export function ProductDetails({ productId }: { productId: string }) {
           '/admin/catalog/vocabulary/COLLECTION?status=ALL&page=1&pageSize=100',
           signal ? { signal } : undefined,
         ),
-        catalogData<ProductSizingDto>(
-          `/admin/catalog/products/${productId}/size-configuration`,
-          signal ? { signal } : undefined,
-        ).catch(() => undefined),
-        catalogData<ProductSizeReconciliationDto>(
-          `/admin/sizing/products/${productId}/reconciliation`,
-          signal ? { signal } : undefined,
-        ).catch(() => undefined),
         catalogData<readonly WarehouseLocationDto[]>(
           '/admin/warehouse/locations',
           signal ? { signal } : undefined,
@@ -154,9 +138,6 @@ export function ProductDetails({ productId }: { productId: string }) {
         return;
       }
       setWorkspace(product);
-      setSizing(productSizing);
-      setSizingReconciliation(reconciliation);
-      setSizingUnavailable(productSizing === undefined && product.sizeSystemId !== null);
       setCategories(categoryChoices);
       setLocations(warehouseLocations ?? []);
       setVocabulary({
@@ -630,11 +611,9 @@ export function ProductDetails({ productId }: { productId: string }) {
                           title={
                             value.isPrimary
                               ? 'Primary Catalog Cover Presentation'
-                              : value.sizeDefinitionId
-                                ? 'Linked to a normalized Size definition'
-                                : value.color
-                                  ? `Linked to ${value.color.name}`
-                                  : undefined
+                              : value.color
+                                ? `Linked to ${value.color.name}`
+                                : undefined
                           }
                         >
                           {value.color ? (
@@ -650,7 +629,6 @@ export function ProductDetails({ productId }: { productId: string }) {
                           {value.isPrimary ? (
                             <span className="text-[10px] text-primary">· Cover</span>
                           ) : null}
-                          {value.sizeDefinitionId ? ' · Normalized' : ''}
                         </span>
                       ))}
                     </div>
@@ -1019,102 +997,7 @@ export function ProductDetails({ productId }: { productId: string }) {
               </p>
             ) : null}
           </section>
-          <section className="rounded-xl bg-card p-5 ring-1 ring-foreground/10">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-primary">
-                  Customer sizing
-                </p>
-                <h2 className="mt-1 font-semibold">
-                  {sizing?.effectiveGuideName ??
-                    (sizing?.guideOutcome === 'NONE'
-                      ? 'No customer guide'
-                      : 'Sizing needs attention')}
-                </h2>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {sizing?.effectiveSource === 'PRODUCT'
-                    ? `Assigned directly${sizing.directAssignmentOrigin === 'SUPPLY_PURCHASE' ? ' from a reviewed Supply purchase' : ''}.`
-                    : sizing?.effectiveSource === 'CATEGORY'
-                      ? `Inherited from primary Category: ${sizing.categoryName ?? 'Primary Category'}.`
-                      : sizing?.guideOutcome === 'NONE'
-                        ? sizing.noGuideReason
-                        : 'No published guide currently reaches the Storefront.'}
-                </p>
-              </div>
-              <Button size="sm" variant="outline" onClick={() => setShowGuideAssignment(true)}>
-                Change guide
-              </Button>
-            </div>
-
-            {sizingReconciliation ? (
-              <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                <div className="rounded-lg border border-border bg-muted/30 p-3">
-                  <p className="text-xs text-muted-foreground">Product sizes</p>
-                  <p className="mt-1 font-mono text-lg font-semibold tabular-nums">
-                    {sizingReconciliation.productSizeCount}
-                  </p>
-                </div>
-                <div className="rounded-lg border border-border bg-muted/30 p-3">
-                  <p className="text-xs text-muted-foreground">Guide match</p>
-                  <p className="mt-1 font-mono text-lg font-semibold tabular-nums">
-                    {sizingReconciliation.matchedCount} of {sizingReconciliation.productSizeCount}
-                  </p>
-                </div>
-                <div className="rounded-lg border border-border bg-muted/30 p-3">
-                  <p className="text-xs text-muted-foreground">Conflicts</p>
-                  <p
-                    className={`mt-1 font-mono text-lg font-semibold tabular-nums ${sizingReconciliation.conflictCount > 0 ? 'text-destructive' : 'text-success'}`}
-                  >
-                    {sizingReconciliation.conflictCount}
-                  </p>
-                </div>
-              </div>
-            ) : null}
-
-            {sizingUnavailable ? (
-              <p className="mt-4 text-sm text-muted-foreground">
-                Your current access cannot inspect the customer sizing outcome.
-              </p>
-            ) : null}
-
-            <div className="mt-4 flex flex-wrap gap-2">
-              {sizing?.effectiveGuideId ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  render={<Link href={`/sizing/guides/${sizing.effectiveGuideId}`} />}
-                >
-                  Open guide
-                </Button>
-              ) : null}
-              <Button size="sm" variant="ghost" render={<Link href="/sizing/assignments" />}>
-                View assignments
-              </Button>
-            </div>
-
-            {sizing?.configured ? (
-              <details className="mt-4 rounded-lg border border-border">
-                <summary className="cursor-pointer px-3 py-2 text-xs font-medium text-muted-foreground">
-                  Advanced details
-                </summary>
-                <dl className="grid gap-2 border-t border-border p-3 text-xs sm:grid-cols-2">
-                  <div>
-                    <dt className="text-muted-foreground">Size system</dt>
-                    <dd className="mt-0.5 font-medium text-foreground">
-                      {sizing.sizeSystemName ?? 'Custom'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-muted-foreground">Assignment origin</dt>
-                    <dd className="mt-0.5 font-medium text-foreground">
-                      {sizing.directAssignmentOrigin?.replaceAll('_', ' ') ??
-                        'Category inheritance'}
-                    </dd>
-                  </div>
-                </dl>
-              </details>
-            ) : null}
-          </section>
+          <ProductSizeGuideCard productId={workspace.id} />
         </div>
       ) : null}
 
@@ -1196,13 +1079,7 @@ export function ProductDetails({ productId }: { productId: string }) {
           onSuccess={() => void load()}
         />
       )}
-      <ProductGuideAssignmentDialog
-        open={showGuideAssignment}
-        productId={workspace.id}
-        sizing={sizing}
-        onOpenChange={setShowGuideAssignment}
-        onApplied={() => load()}
-      />
+
     </AdminPage>
   );
 }

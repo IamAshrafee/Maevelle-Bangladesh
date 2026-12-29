@@ -56,6 +56,10 @@
       "types": "./src/sizing.ts",
       "default": "./dist/src/sizing.js"
     },
+    "./sizing-v2": {
+      "types": "./src/sizing-v2.ts",
+      "default": "./dist/src/sizing-v2.js"
+    },
     "./migrations": {
       "types": "./src/migrations/index.ts",
       "default": "./dist/src/migrations/index.js"

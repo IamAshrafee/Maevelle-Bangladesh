@@ -1,9 +1,7 @@
 'use client';
 
-import type {
-  PublicSizeGuideDto,
-  StorefrontProductDto,
-} from '@maevelle/contracts';
+import type { StorefrontProductDto } from '@maevelle/contracts';
+import type { PublicSizeGuideV2Dto } from '@maevelle/contracts/sizing';
 import { useEffect } from 'react';
 import { cartStore } from '@/features/cart/browser-runtime';
 import { useCartBusy, useCartEpoch } from '@/features/cart/use-cart';
@@ -15,7 +13,7 @@ import type { BreadcrumbItemDef } from '@/components/ui/breadcrumb';
 export interface ProductPageClientProps {
   readonly initialProduct: StorefrontProductDto;
   readonly initialVariantId?: string | undefined;
-  readonly initialGuide: PublicSizeGuideDto | null;
+  readonly initialGuide: PublicSizeGuideV2Dto | null;
 
   readonly currency: string;
   readonly breadcrumbs?: readonly BreadcrumbItemDef[] | undefined;

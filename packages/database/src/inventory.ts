@@ -1778,6 +1778,7 @@ export async function listInventoryBalances(
     variantId: string;
     sku: string;
     productTitle: string;
+    optionSummary: string | null;
     locationName: string;
   })[];
   totalCount: number;
@@ -1837,10 +1838,19 @@ export async function listInventoryBalances(
     variant_id: string;
     sku: string;
     product_title: string;
+    option_summary: string | null;
     location_name: string;
   }>`
     select condition.inventory_item_id, condition.location_id, condition.condition_code, condition.quantity::text, level.reserved_quantity::text,
-      item.variant_id, variant.sku, product.title as product_title, location.name as location_name
+      item.variant_id, variant.sku, product.title as product_title,
+      coalesce(nullif(variant.title, ''), (
+        select string_agg(axis.name || ': ' || value.display_value, ', ' order by axis.position, value.position)
+        from catalog.variant_option_values link
+        join catalog.product_option_values value on value.id=link.option_value_id and value.organization_id=link.organization_id
+        join catalog.product_option_axes axis on axis.id=link.option_axis_id and axis.organization_id=link.organization_id
+        where link.organization_id=item.organization_id and link.variant_id=variant.id
+      )) as option_summary,
+      location.name as location_name
     from inventory.inventory_level_conditions condition
     join inventory.inventory_levels level on level.organization_id = condition.organization_id and level.inventory_item_id = condition.inventory_item_id and level.location_id = condition.location_id
     join inventory.inventory_items item on item.id = condition.inventory_item_id and item.organization_id = condition.organization_id
@@ -1869,6 +1879,7 @@ export async function listInventoryBalances(
       variantId: row.variant_id,
       sku: row.sku,
       productTitle: row.product_title,
+      optionSummary: row.option_summary,
       locationName: row.location_name,
     })),
     totalCount: Number(countResult.rows[0]?.count ?? '0'),

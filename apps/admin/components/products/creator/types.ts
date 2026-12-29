@@ -183,6 +183,7 @@ export interface ProductCreatorDraft {
   readonly requestId?: string;
   readonly baseVersion?: number;
   readonly handleLocked?: boolean;
+  readonly sizeGuideSettings?: import('@maevelle/contracts/sizing').UpdateProductSizeGuideInput;
   readonly mediaItems?: readonly StagedMediaItem[];
   readonly title: string;
   readonly handle: string;

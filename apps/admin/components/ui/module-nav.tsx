@@ -31,6 +31,12 @@ const MODULE_CONTAINER_WIDTHS: Record<Exclude<PageWidthVariant, 'immersive'>, st
 };
 
 function isModuleItemMatch(currentPath: string, item: ModuleNavItem): boolean {
+  if (item.href === '/sizing' && currentPath.startsWith('/sizing/')) {
+    return (
+      !currentPath.startsWith('/sizing/category-defaults') &&
+      !currentPath.startsWith('/sizing/attention')
+    );
+  }
   if (item.exact) {
     return currentPath === item.href;
   }

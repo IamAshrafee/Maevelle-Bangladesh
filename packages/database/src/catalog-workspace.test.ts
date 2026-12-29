@@ -127,6 +127,34 @@ describe('saveCatalogProductWorkspace domain engine', () => {
     ).rejects.toMatchObject({ code: 'STALE_VERSION' });
   });
 
+  it('rolls back the product and its save receipt when sizing assignment fails', async () => {
+    const { organizationId, actorId, productTypeId } = await workspaceFixture();
+    const input = {
+      organizationId,
+      actorId,
+      productTypeId,
+      idempotencyKey: crypto.randomUUID(),
+      title: 'Linen Jacket',
+      handle: 'linen-jacket',
+      variants: [{ sku: 'JACKET-001' }],
+    };
+    await expect(
+      saveCatalogProductWorkspace(database.db, {
+        ...input,
+        sizing: { sizeGuideMode: 'CUSTOM', sizeGuideId: crypto.randomUUID() },
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED', details: { field: 'sizing' } });
+    const saved = await saveCatalogProductWorkspace(database.db, {
+      ...input,
+      sizing: { sizeGuideMode: 'NONE' },
+    });
+    const result = await sql<{ size_guide_mode: string }>`
+      select size_guide_mode from catalog.products where id = ${saved.id}::uuid
+    `.execute(database.db);
+    expect(result.rows[0]?.size_guide_mode).toBe('NONE');
+    expect(saved.status).toBe('DRAFT');
+  });
+
   it('rolls back a draft with a duplicate SKU and keeps archived slug owners searchable', async () => {
     const { organizationId, actorId, productTypeId } = await workspaceFixture();
     const draft = {

@@ -53,7 +53,7 @@ export function PdpStickyBar({
     : needsOption
       ? `Select ${unselectedAxisName}`
       : !available
-        ? 'Unavailable'
+        ? 'Out of stock'
         : 'Add to Bag';
 
   return (

@@ -378,6 +378,7 @@ function ProductCreatorWorkspace({ productId }: ProductCreatorProps) {
                   state.setIsDirty(true);
                 }}
                 onAddOptionValue={state.addOptionValue}
+                onAddOptionValues={state.addOptionValues}
                 onRemoveOptionValue={state.removeOptionValue}
                 onSetPrimaryVisualValue={state.setPrimaryVisualValue}
                 onToggleAxisVisual={state.toggleAxisVisual}
@@ -511,14 +512,13 @@ function ProductCreatorWorkspace({ productId }: ProductCreatorProps) {
                 selectedOccasionIds={state.selectedOccasionIds}
                 collections={state.references.collections}
                 selectedCollectionIds={state.selectedCollectionIds}
-                sizingData={state.references.sizingData}
-                sizeGuides={state.references.sizeGuides}
-                hasWorkingGuide={Boolean(referenceActions.workingGuideId)}
-                sizingLoading={state.referenceLoading.sizing || state.referenceLoading.sizeGuides}
-                sizeSystemId={state.sizeSystemId}
-                sizeGuideId={state.sizeGuideId}
-                sizingGuideSource={state.sizingGuideSource}
-                noGuideReason={state.noGuideReason}
+                sizeGuideV2={state.sizeGuideV2}
+                optionAxes={state.optionAxes}
+                canAssignSizing={state.canAssignSizing}
+                onSizeGuideV2Change={(next) => {
+                  state.setSizeGuideV2(next);
+                  state.setIsDirty(true);
+                }}
                 readinessChecklist={state.readinessChecklist}
                 onToggleCategory={state.handleToggleCategory}
                 onSelectPrimaryCategory={state.handleSelectPrimaryCategory}
@@ -538,21 +538,6 @@ function ProductCreatorWorkspace({ productId }: ProductCreatorProps) {
                   state.setSelectedCollectionIds((prev) =>
                     prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
                   );
-                  state.setIsDirty(true);
-                }}
-                onSizeSystemChange={referenceActions.chooseSystem}
-                onSizeGuideChange={(guideId) => {
-                  const guide = state.references.sizeGuides.find((item) => item.id === guideId);
-                  if (guide) referenceActions.chooseGuide(guide);
-                }}
-                onSizingGuideSourceChange={(source) => {
-                  state.setSizingGuideSource(source);
-                  if (source !== 'DIRECT') state.setSizeGuideId('');
-                  if (source !== 'NONE') state.setNoGuideReason('');
-                  state.setIsDirty(true);
-                }}
-                onNoGuideReasonChange={(reason) => {
-                  state.setNoGuideReason(reason);
                   state.setIsDirty(true);
                 }}
               />

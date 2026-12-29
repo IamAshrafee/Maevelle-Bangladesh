@@ -2,9 +2,9 @@
 
 import {
   compareMoneyAmounts,
-  type PublicSizeGuideDto,
   type StorefrontProductDto,
 } from '@maevelle/contracts';
+import type { PublicSizeGuideV2Dto } from '@maevelle/contracts/sizing';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -30,6 +30,12 @@ import {
   CheckoutEntry,
   useCheckoutEntryController,
 } from '@/features/checkout/components/checkout-entry';
+import { currentCommerceConsent, permitsAnalytics } from '@/lib/analytics/consent';
+import {
+  createBrowserCommerceEvent,
+  publishCommerceEvent,
+  storefrontAnalyticsSessionId,
+} from '@/lib/analytics/events';
 import { publicMediaPath } from '@/lib/media/url';
 import { replaceUrlInPlace } from '@/lib/navigation/url-state';
 import {
@@ -37,6 +43,7 @@ import {
   type AvailabilityTone,
   type PriceDisplay,
 } from './pdp-commercial-header';
+import { loadPdpVariantStock, type PdpVariantStockSnapshot } from './load-variant-stock';
 import { PdpGallery } from './pdp-gallery';
 import { PdpProductDetails } from './pdp-product-details';
 import { PdpPurchaseBadge } from './pdp-purchase-badge';
@@ -52,7 +59,7 @@ import {
 export interface PdpViewProps {
   readonly initialVariantId?: string | undefined;
   readonly product: StorefrontProductDto;
-  readonly guide: PublicSizeGuideDto | null;
+  readonly guide: PublicSizeGuideV2Dto | null;
   readonly currency: string;
   readonly breadcrumbs?: readonly BreadcrumbItemDef[] | undefined;
   readonly wishlisted?: boolean | null;
@@ -124,6 +131,39 @@ export function PdpView({
   const [highlightMessage, setHighlightMessage] = useState<string | null>(null);
   const [isSizeGuideOpen, setIsSizeGuideOpen] = useState(false);
   const [showStickyBar, setShowStickyBar] = useState(false);
+  const [liveStock, setLiveStock] = useState<Readonly<Record<string, PdpVariantStockSnapshot>> | null>(
+    null,
+  );
+
+  // Hydrate live per-variant sellable quantities quietly after mount so the SSR
+  // product shell stays force-cached while low-stock cues and stepper caps stay accurate.
+  useEffect(() => {
+    let active = true;
+    void loadPdpVariantStock(product.handle, currency).then((snapshot) => {
+      if (active && snapshot) setLiveStock(snapshot);
+    });
+    return () => {
+      active = false;
+    };
+  }, [product.handle, currency, cartEpoch]);
+
+  const effectiveAvailable = useCallback(
+    (variant: StorefrontProductDto['variants'][number]): boolean => {
+      const snap = liveStock?.[variant.id];
+      return snap ? snap.available : variant.available;
+    },
+    [liveStock],
+  );
+
+  const effectiveQuantityLimit = useCallback(
+    (variant: StorefrontProductDto['variants'][number] | undefined): number | undefined => {
+      if (!variant) return undefined;
+      const snap = liveStock?.[variant.id];
+      if (snap) return snap.cartQuantityLimit;
+      return variant.cartQuantityLimit;
+    },
+    [liveStock],
+  );
 
   const submitLockRef = useRef(false);
   const justAddedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -135,8 +175,8 @@ export function PdpView({
   const busy = submitting || checkoutBusy || (hydrated && cartBusy);
 
   const isProductSoldOut = useMemo(
-    () => product.variants.length > 0 && !product.variants.some((v) => v.available),
-    [product.variants],
+    () => product.variants.length > 0 && !product.variants.some((v) => effectiveAvailable(v)),
+    [product.variants, effectiveAvailable],
   );
 
   const selectedVariant = useMemo(() => {
@@ -181,13 +221,18 @@ export function PdpView({
     );
   }, [product, selected]);
 
+  const selectedQuantityLimit = effectiveQuantityLimit(selectedVariant);
+
   const maxQuantity = useMemo(() => {
-    const limit = selectedVariant?.cartQuantityLimit;
-    if (typeof limit === 'number' && Number.isFinite(limit) && limit >= 1) {
-      return Math.trunc(limit);
+    if (
+      typeof selectedQuantityLimit === 'number' &&
+      Number.isFinite(selectedQuantityLimit) &&
+      selectedQuantityLimit >= 1
+    ) {
+      return Math.trunc(selectedQuantityLimit);
     }
     return 99;
-  }, [selectedVariant?.cartQuantityLimit]);
+  }, [selectedQuantityLimit]);
 
   useEffect(() => {
     setQuantity((current) => Math.min(current, maxQuantity));
@@ -229,10 +274,10 @@ export function PdpView({
 
   const availabilityState = useMemo((): AvailabilityTone => {
     if (isProductSoldOut) return 'sold-out';
-    if (selectedVariant) return selectedVariant.available ? 'in-stock' : 'out-of-stock';
+    if (selectedVariant) return effectiveAvailable(selectedVariant) ? 'in-stock' : 'out-of-stock';
     if (unselectedAxes.length > 0) return 'pending';
     return 'out-of-stock';
-  }, [isProductSoldOut, selectedVariant, unselectedAxes.length]);
+  }, [isProductSoldOut, selectedVariant, effectiveAvailable, unselectedAxes.length]);
 
   const selectedSummary = useMemo(() => {
     const labels = product.options
@@ -367,9 +412,11 @@ export function PdpView({
           ),
       );
       if (compatible.length === 0) return 'unavailable';
-      return compatible.some((variant) => variant.available) ? 'available' : 'out-of-stock';
+      return compatible.some((variant) => effectiveAvailable(variant))
+        ? 'available'
+        : 'out-of-stock';
     },
-    [product, selected],
+    [product, selected, effectiveAvailable],
   );
 
   const registerAxisRef = useCallback((axisId: string, node: HTMLFieldSetElement | null) => {
@@ -439,9 +486,33 @@ export function PdpView({
     }
   }
 
-  const sizeAxis = product.options.find(
-    (a) => a.code.toLowerCase().includes('size') || a.name.toLowerCase().includes('size'),
-  );
+  const openSizeGuide = useCallback(() => {
+    setIsSizeGuideOpen(true);
+    try {
+      const consent = currentCommerceConsent();
+      if (!permitsAnalytics(consent)) return;
+      publishCommerceEvent(
+        createBrowserCommerceEvent({
+          name: 'SIZE_GUIDE_OPENED',
+          eventId: crypto.randomUUID(),
+          consent,
+          sessionId: storefrontAnalyticsSessionId(),
+          data: { productId: product.id },
+        }),
+        { firstParty: true, external: false },
+      );
+    } catch {
+      // Optional measurement never blocks opening the size guide.
+    }
+  }, [product.id]);
+
+  const sizeAxis =
+    (guide?.matchedOptionAxisId
+      ? product.options.find((a) => a.id === guide.matchedOptionAxisId)
+      : undefined) ??
+    product.options.find(
+      (a) => a.code.toLowerCase().includes('size') || a.name.toLowerCase().includes('size'),
+    );
 
   useEffect(() => {
     setActionFeedback(null);
@@ -472,7 +543,7 @@ export function PdpView({
       return;
     }
     if (submitLockRef.current || busy) return;
-    if (!selectedVariant || !selectedVariant.available || !selectedVariant.price) return;
+    if (!selectedVariant || !effectiveAvailable(selectedVariant) || !selectedVariant.price) return;
 
     submitLockRef.current = true;
     setSubmitting(true);
@@ -511,13 +582,15 @@ export function PdpView({
     }
   };
 
-  const canPurchaseSelected = Boolean(selectedVariant?.available && selectedVariant?.price);
+  const canPurchaseSelected = Boolean(
+    selectedVariant && effectiveAvailable(selectedVariant) && selectedVariant.price,
+  );
   const needsOption = unselectedAxes.length > 0;
   const primaryButtonLabel = isProductSoldOut
     ? 'Sold out'
     : needsOption
       ? `Select ${unselectedAxes[0]?.name ?? 'Option'}`
-      : !selectedVariant?.available
+      : !selectedVariant || !effectiveAvailable(selectedVariant)
         ? 'Out of stock'
         : !selectedVariant.price
           ? 'Price unavailable'
@@ -591,8 +664,50 @@ export function PdpView({
                 highlightedAxisId={highlightedAxisId}
                 highlightMessage={highlightMessage}
                 registerAxisRef={registerAxisRef}
-                {...(guide ? { onFittingGuide: () => setIsSizeGuideOpen(true) } : {})}
+                guideAxisId={sizeAxis?.id ?? null}
+                {...(guide ? { onFittingGuide: openSizeGuide } : {})}
               />
+
+              {/* Contextual fit info & non-size guide link (for bracelets, waist chains, scarves, etc.) */}
+              {guide && (!sizeAxis || guide.productFitFeedback || guide.productModelNote) ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-caption text-on-surface-variant">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {guide.productFitFeedback ? (
+                      <span className="rounded-full bg-surface-container px-2.5 py-0.5 font-semibold text-on-surface">
+                        {guide.productFitFeedback === 'RUNS_SMALL'
+                          ? 'Runs small'
+                          : guide.productFitFeedback === 'RUNS_LARGE'
+                            ? 'Runs large'
+                            : 'True to size'}
+                      </span>
+                    ) : null}
+                    {guide.productModelNote ? <span>{guide.productModelNote}</span> : null}
+                  </div>
+                  {!sizeAxis ? (
+                    <button
+                      type="button"
+                      onClick={openSizeGuide}
+                      className="inline-flex min-h-8 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 font-semibold text-primary-container underline underline-offset-2 hover:text-primary"
+                    >
+                      Size &amp; Fit Guide
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {/* Authentic low-stock cue when selected variant has 1–3 units left */}
+              {selectedVariant &&
+              effectiveAvailable(selectedVariant) &&
+              selectedQuantityLimit !== undefined &&
+              selectedQuantityLimit > 0 &&
+              selectedQuantityLimit <= 3 ? (
+                <p
+                  role="status"
+                  className="m-0 text-caption font-medium text-primary tabular-nums"
+                >
+                  Only {selectedQuantityLimit} left in stock
+                </p>
+              ) : null}
 
               {/* Primary Buying Actions (observed for mobile sticky bar trigger) */}
               <div ref={buyActionsRef} className="flex flex-col gap-2.5">
@@ -627,7 +742,10 @@ export function PdpView({
                   <>
                     <div className="flex w-full items-center gap-2.5 xl:gap-3">
                       <QuantityStepper
-                        disabled={busy || (Boolean(selectedVariant) && !selectedVariant?.available)}
+                        disabled={
+                          busy ||
+                          (Boolean(selectedVariant) && !effectiveAvailable(selectedVariant!))
+                        }
                         editable={maxQuantity > 1}
                         max={maxQuantity}
                         maxMessage={
@@ -676,7 +794,12 @@ export function PdpView({
                     />
 
                     {/* Single-combination out-of-stock recovery */}
-                    <MotionCollapse open={!needsOption && Boolean(selectedVariant && !selectedVariant.available)}>
+                    <MotionCollapse
+                      open={
+                        !needsOption &&
+                        Boolean(selectedVariant && !effectiveAvailable(selectedVariant))
+                      }
+                    >
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-container-low px-3.5 py-2.5 text-caption text-on-surface-variant">
                         <span>This option is out of stock. Try another option or save it.</span>
                         {onWishlistToggle ? (
@@ -722,7 +845,7 @@ export function PdpView({
               description={product.description}
               productDetails={product.details}
               productFaqs={product.faqs}
-              {...(guide ? { onFittingGuide: () => setIsSizeGuideOpen(true) } : {})}
+              {...(guide ? { onFittingGuide: openSizeGuide } : {})}
               className="order-3 px-4 pt-8 lg:col-span-7 lg:col-start-1 lg:row-start-2 lg:px-0 lg:pt-10"
             />
           </div>
@@ -754,8 +877,12 @@ export function PdpView({
         guide={guide}
         dialogRef={sizeDialogRef}
         productTitle={product.title}
+        selectedOptionValueId={sizeAxis ? selected[sizeAxis.id] : undefined}
         selectedSizeLabel={
           sizeAxis?.values.find((v) => v.id === selected[sizeAxis?.id ?? ''])?.label
+        }
+        optionValueState={(optionValueId) =>
+          sizeAxis ? valueState(sizeAxis.id, optionValueId) : 'available'
         }
         onSelectSize={(_label, productOptionValueId) => {
           if (!sizeAxis) return;

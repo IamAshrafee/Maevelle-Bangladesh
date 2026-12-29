@@ -507,6 +507,7 @@ export interface CatalogCategoryDto {
   readonly childCount: number;
   readonly defaultSizeGuideId?: string | null;
   readonly defaultSizeGuideName?: string | null;
+  readonly expectsSizeGuide?: boolean;
   readonly version: number;
   readonly updatedAt: string;
 }
@@ -732,6 +733,7 @@ export interface CatalogProductWorkspaceDto extends CatalogProductSummaryDto {
 export interface SaveCatalogProductWorkspaceDto {
   readonly version?: number;
   readonly targetStatus?: 'DRAFT' | 'ACTIVE';
+  readonly sizing?: import('./sizing/types.js').UpdateProductSizeGuideInput;
   readonly title: string;
   readonly handle: string;
   readonly description?: string | null;
@@ -1854,6 +1856,7 @@ export interface InventoryBalanceDto {
   readonly variantId: string;
   readonly sku: string;
   readonly productTitle: string;
+  readonly optionSummary?: string | null;
   readonly locationId: string;
   readonly locationName: string;
   readonly condition: 'SELLABLE' | 'DAMAGED' | 'QUARANTINE' | 'INSPECTION';

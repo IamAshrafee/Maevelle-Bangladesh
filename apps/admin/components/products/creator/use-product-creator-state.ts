@@ -9,8 +9,6 @@ import type {
   CatalogProductTypeDefinitionDto,
   CatalogProductWorkspaceDto,
   SaveCatalogProductWorkspaceDto,
-  SizeGuideDetailDto,
-  SizeGuideSummaryDto,
   WarehouseLocationDto,
 } from '@maevelle/contracts';
 
@@ -25,7 +23,6 @@ import type {
   ReferenceLoadingStates,
   ReferenceErrors,
   ShippingPreset,
-  SizingReferenceData,
   VariantMatrixRow,
   VariantStockEntry,
 } from './types';
@@ -35,6 +32,8 @@ import { slugify, generateSkuPrefix, generateVariantSku } from './utils/sku-gene
 import { contentGroupsPayload, customerContentValidationError } from './utils/content-validation';
 import { SHIPPING_PRESETS } from './utils/shipping-presets';
 import { useCreatorContent } from './hooks/use-creator-content';
+import type { CreatorSizeGuideState } from './creator-size-guide-card';
+import { fetchProductSizeGuideV2 } from '@/lib/sizing/v2-api';
 import { useCreatorMedia } from './hooks/use-creator-media';
 import { useCreatorVariantsMatrix } from './hooks/use-creator-variants-matrix';
 import { useCreatorReadiness } from './hooks/use-creator-readiness';
@@ -57,6 +56,7 @@ export function useProductCreatorState({
   const router = useRouter();
   const { organizationId, actorId } = useAdminContext();
   const canPublish = useAdminCapability('catalog.publish');
+  const canAssignSizing = useAdminCapability('sizing.assignments.manage');
   const isEditMode = Boolean(productId);
   const hydratedProductId = useRef<string>(undefined);
 
@@ -123,6 +123,14 @@ export function useProductCreatorState({
     'CATEGORY',
   );
   const [noGuideReason, setNoGuideReason] = useState('');
+  const [sizeGuideV2, setSizeGuideV2] = useState<CreatorSizeGuideState>({
+    mode: 'INHERIT',
+    guideId: '',
+    fitFeedback: '',
+    modelNote: '',
+  });
+  const [sizeGuideV2Dirty, setSizeGuideV2Dirty] = useState(false);
+
   // Taxonomies
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
   const [primaryCategoryId, setPrimaryCategoryId] = useState('');
@@ -199,6 +207,12 @@ export function useProductCreatorState({
       isEditMode || references.types.some((type) => type.id === cached.productTypeId),
     [isEditMode, references.types],
   );
+  const sizing = canAssignSizing && sizeGuideV2Dirty ? {
+    sizeGuideMode: sizeGuideV2.mode,
+    sizeGuideId: sizeGuideV2.mode === 'CUSTOM' ? sizeGuideV2.guideId || null : null,
+    fitFeedback: sizeGuideV2.fitFeedback || null,
+    modelNote: sizeGuideV2.modelNote.trim() || null,
+  } : undefined;
   const draft = useCreatorDraft({
     productId,
     scope: `${organizationId}:${actorId}`,
@@ -207,6 +221,7 @@ export function useProductCreatorState({
     canRestoreLegacy,
     getDraftData: () => ({
       ...(isEditMode ? { baseVersion: restoredBaseVersion ?? productVersion } : {}),
+      ...(sizing ? { sizeGuideSettings: sizing } : {}),
       handleLocked: isHandleLocked,
       mediaItems: media.mediaItems.flatMap((item) => item.assetId ? [{
         ...item,
@@ -277,6 +292,15 @@ export function useProductCreatorState({
       variants.setOptionAxes([...(d.optionAxes ?? [])] as OptionAxisState[]);
       variants.setMatrixRows([...(d.matrixRows ?? [])] as VariantMatrixRow[]);
       if (d.mediaItems) media.setMediaItems([...d.mediaItems]);
+      if (d.sizeGuideSettings && canAssignSizing) {
+        setSizeGuideV2({
+          mode: d.sizeGuideSettings.sizeGuideMode,
+          guideId: d.sizeGuideSettings.sizeGuideId ?? '',
+          fitFeedback: d.sizeGuideSettings.fitFeedback ?? '',
+          modelNote: d.sizeGuideSettings.modelNote ?? '',
+        });
+        setSizeGuideV2Dirty(true);
+      }
       setWeightValue(d.weightValue ?? '400');
       setWeightUnit(d.weightUnit || 'G');
       setLengthValue(d.lengthValue ?? '30');
@@ -583,40 +607,16 @@ export function useProductCreatorState({
     }
   };
 
-  const fetchSizing = async (signal?: AbortSignal) => {
-    setReferenceLoading((prev) => ({ ...prev, sizing: true }));
+  const fetchSizing = async () => {
+    setReferenceLoading((prev) => ({ ...prev, sizing: false }));
     setReferenceErrors((prev) => ({ ...prev, sizing: null }));
-    try {
-      const data = await catalogData<SizingReferenceData>(
-        '/admin/sizing',
-        signal ? { signal } : undefined,
-      );
-      if (signal?.aborted) return;
-      setReferences((prev) => ({ ...prev, sizingData: data }));
-      setReferenceLoading((prev) => ({ ...prev, sizing: false }));
-    } catch {
-      if (signal?.aborted) return;
-      setReferences((prev) => ({ ...prev, sizingData: { systems: [], sizeDefinitions: [] } }));
-      setReferenceLoading((prev) => ({ ...prev, sizing: false }));
-    }
+    setReferences((prev) => ({ ...prev, sizingData: { systems: [], sizeDefinitions: [] } }));
   };
 
-  const fetchSizeGuides = async (signal?: AbortSignal) => {
-    setReferenceLoading((prev) => ({ ...prev, sizeGuides: true }));
+  const fetchSizeGuides = async () => {
+    setReferenceLoading((prev) => ({ ...prev, sizeGuides: false }));
     setReferenceErrors((prev) => ({ ...prev, sizeGuides: null }));
-    try {
-      const data = await catalogData<readonly SizeGuideSummaryDto[]>(
-        '/admin/sizing/guides?status=ACTIVE&publication=PUBLISHED&pageSize=50',
-        signal ? { signal } : undefined,
-      );
-      if (signal?.aborted) return;
-      setReferences((prev) => ({ ...prev, sizeGuides: data }));
-      setReferenceLoading((prev) => ({ ...prev, sizeGuides: false }));
-    } catch {
-      if (signal?.aborted) return;
-      setReferences((prev) => ({ ...prev, sizeGuides: [] }));
-      setReferenceLoading((prev) => ({ ...prev, sizeGuides: false }));
-    }
+    setReferences((prev) => ({ ...prev, sizeGuides: [] }));
   };
 
   const fetchLocations = async (signal?: AbortSignal) => {
@@ -671,12 +671,29 @@ export function useProductCreatorState({
     void fetchTypes(signal);
     void fetchCategories(signal);
     void fetchColors(signal);
-    void fetchSizing(signal);
-    void fetchSizeGuides(signal);
+    void fetchSizing();
+    void fetchSizeGuides();
     void fetchLocations(signal);
     // A repeated effect can refresh references without replacing a mounted product draft.
     if (isEditMode && productId && hydratedProductId.current !== productId) {
       void fetchWorkspace(productId, signal);
+      void fetchProductSizeGuideV2(productId)
+        .then((summary) => {
+          if (signal.aborted) return;
+          setSizeGuideV2Dirty((alreadyEdited) => {
+            if (alreadyEdited) return alreadyEdited;
+            setSizeGuideV2({
+              mode: summary.sizeGuideMode,
+              guideId: summary.sizeGuideId ?? '',
+              fitFeedback: summary.fitFeedback ?? '',
+              modelNote: summary.modelNote ?? '',
+            });
+            return false;
+          });
+        })
+        .catch(() => {
+          // Keep default INHERIT when v2 sizing data is unavailable.
+        });
     }
 
     return () => {
@@ -684,42 +701,7 @@ export function useProductCreatorState({
     };
   }, [productId, isEditMode]);
 
-  const missingSizeGuideId =
-    sizeGuideId && !references.sizeGuides.some((guide) => guide.id === sizeGuideId)
-      ? sizeGuideId
-      : '';
-  useEffect(() => {
-    if (!missingSizeGuideId || referenceLoading.sizeGuides) return;
-    const controller = new AbortController();
-    void catalogData<SizeGuideDetailDto>(
-      '/admin/sizing/guides/' + encodeURIComponent(missingSizeGuideId),
-      { signal: controller.signal },
-    )
-      .then((guide) => {
-        if (controller.signal.aborted) return;
-        setReferences((previous) => {
-          if (previous.sizeGuides.some((item) => item.id === guide.id)) return previous;
-          return {
-            ...previous,
-            sizeGuides: [
-              ...previous.sizeGuides,
-              {
-                id: guide.id,
-                name: guide.name,
-                status: guide.status,
-                sizeSystemId: guide.sizeSystemId,
-                sizingDomainId: guide.sizingDomainId,
-                hasPublishedRevision: Boolean(guide.currentPublishedRevisionId),
-              },
-            ],
-          };
-        });
-      })
-      .catch(() => {
-        // The assigned ID is retained even when its guide is currently unavailable.
-      });
-    return () => controller.abort();
-  }, [missingSizeGuideId, referenceLoading.sizeGuides]);
+  // Legacy missing-guide hydration disabled now that Product Creator uses Sizing V2.
 
   // --------------------------------------------------------------------------
   // Title & Handle Handlers
@@ -861,11 +843,8 @@ export function useProductCreatorState({
     if (!productTypeId) {
       errors.productTypeId = 'Please select a product type.';
     }
-    if (sizingGuideSource === 'DIRECT' && !sizeGuideId) {
-      errors.sizing = 'Choose a published guide for the direct Product assignment.';
-    }
-    if (sizingGuideSource === 'NONE' && !noGuideReason.trim()) {
-      errors.sizing = 'Explain why this sized Product intentionally has no customer guide.';
+    if (sizing?.sizeGuideMode === 'CUSTOM' && !sizing.sizeGuideId) {
+      errors.sizing = 'Choose a size guide or switch back to inherit from category.';
     }
 
     if (variants.variantMode === 'simple') {
@@ -1067,10 +1046,7 @@ export function useProductCreatorState({
         tagIds: Array.from(new Set(selectedTagIds)),
         occasionIds: Array.from(new Set(selectedOccasionIds)),
         collectionIds: Array.from(new Set(selectedCollectionIds)),
-        sizeSystemId: sizeSystemId || null,
-        sizeGuideId: sizeGuideId || null,
-        sizingGuideSource,
-        noGuideReason: sizingGuideSource === 'NONE' ? noGuideReason.trim() : null,
+        ...(sizing ? { sizing } : {}),
         shipping: {
           weight: weightValue.trim() ? { value: weightValue.trim(), unit: weightUnit } : null,
           dimensions:
@@ -1191,6 +1167,7 @@ export function useProductCreatorState({
     conflictSearch,
     savedConflictProduct,
     canPublish,
+    canAssignSizing,
     setGeneralError,
     successMessage,
     references,
@@ -1214,6 +1191,11 @@ export function useProductCreatorState({
     sizeGuideId,
     sizingGuideSource,
     noGuideReason,
+    sizeGuideV2,
+    setSizeGuideV2: (next: CreatorSizeGuideState) => {
+      setSizeGuideV2Dirty(true);
+      setSizeGuideV2(next);
+    },
     priceAmount,
     compareAtAmount,
     costAmount,
@@ -1290,6 +1272,7 @@ export function useProductCreatorState({
     handleToggleCategory,
     handleSelectPrimaryCategory,
     addOptionValue: variants.addOptionValue,
+    addOptionValues: variants.addOptionValues,
     removeOptionValue: variants.removeOptionValue,
     setPrimaryVisualValue: variants.setPrimaryVisualValue,
     toggleAxisVisual: variants.toggleAxisVisual,

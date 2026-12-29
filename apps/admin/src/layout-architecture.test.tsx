@@ -116,24 +116,35 @@ describe('ModuleNav architecture contract', () => {
     expect(createOrdersHtml).toContain('/orders/new');
   });
 
-  it('matches active prefix paths and indicates active overflow items on More', () => {
-    mockPathname = '/sizing/guides/guide-42';
+  it('renders the streamlined Sizing v2 navigation with active matching', () => {
+    mockPathname = '/sizing';
     const sizingCtx = makePartialContext({ capabilities: ['sizing.view'] });
-    const guideHtml = renderToStaticMarkup(
+    const guidesHtml = renderToStaticMarkup(
       <AdminCapabilitiesProvider context={sizingCtx}>
         <ModuleNav moduleId="sizing" ariaLabel="Sizing navigation" />
       </AdminCapabilitiesProvider>,
     );
-    expect(guideHtml).toMatch(/<a[^>]*aria-current="page"[^>]*href="\/sizing\/guides"/);
+    expect(guidesHtml).toMatch(/<a[^>]*aria-current="page"[^>]*href="\/sizing"/);
+    expect(guidesHtml).toContain('Category Defaults');
+    expect(guidesHtml).toContain('Needs Attention');
+    expect(guidesHtml).not.toContain('Sizes &amp; Dimensions');
+    expect(guidesHtml).not.toContain('/sizing/mappings');
 
-    mockPathname = '/sizing/measurements';
-    const aliasOverflowHtml = renderToStaticMarkup(
+    mockPathname = '/sizing/category-defaults';
+    const defaultsHtml = renderToStaticMarkup(
       <AdminCapabilitiesProvider context={sizingCtx}>
         <ModuleNav moduleId="sizing" ariaLabel="Sizing navigation" />
       </AdminCapabilitiesProvider>,
     );
-    expect(aliasOverflowHtml).toContain('Sizes &amp; Dimensions');
-    expect(aliasOverflowHtml).toContain('aria-haspopup="menu"');
+    expect(defaultsHtml).toMatch(/<a[^>]*aria-current="page"[^>]*href="\/sizing\/category-defaults"/);
+
+    mockPathname = '/sizing/guide-42';
+    const editorHtml = renderToStaticMarkup(
+      <AdminCapabilitiesProvider context={sizingCtx}>
+        <ModuleNav moduleId="sizing" ariaLabel="Sizing navigation" />
+      </AdminCapabilitiesProvider>,
+    );
+    expect(editorHtml).toMatch(/<a[^>]*aria-current="page"[^>]*href="\/sizing"/);
   });
 });
 

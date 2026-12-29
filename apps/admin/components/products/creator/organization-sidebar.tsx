@@ -1,23 +1,19 @@
 'use client';
 
-import type { ProductGuideOption } from './types';
-
-import { CreateReferenceButton } from './inline-references/actions';
 import { VocabularyPicker } from './inline-references/vocabulary-picker';
-
-import Link from 'next/link';
-import { Check, ExternalLink, HelpCircle, Ruler } from 'lucide-react';
+import { Check } from 'lucide-react';
 import type { CatalogCategoryChoiceDto, CatalogVocabularyItemDto } from '@maevelle/contracts';
 
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Label } from '@/components/ui/label';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
-import { Textarea } from '@/components/ui/textarea';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
+import {
+  CreatorSizeGuideCard,
+  type CreatorOptionAxisInput,
+  type CreatorSizeGuideState,
+} from './creator-size-guide-card';
 import { HierarchicalCategoryPicker } from './hierarchical-category-picker';
-import type { ReadinessChecklistItem, SizingReferenceData } from './types';
+import type { ReadinessChecklistItem } from './types';
 
 interface OrganizationSidebarProps {
   readonly categories: readonly CatalogCategoryChoiceDto[];
@@ -33,14 +29,10 @@ interface OrganizationSidebarProps {
   readonly selectedOccasionIds: readonly string[];
   readonly collections: readonly CatalogVocabularyItemDto[];
   readonly selectedCollectionIds: readonly string[];
-  readonly sizingData: SizingReferenceData;
-  readonly sizeGuides: readonly ProductGuideOption[];
-  readonly hasWorkingGuide: boolean;
-  readonly sizingLoading?: boolean | undefined;
-  readonly sizeSystemId: string;
-  readonly sizeGuideId: string;
-  readonly sizingGuideSource: 'CATEGORY' | 'DIRECT' | 'NONE';
-  readonly noGuideReason: string;
+  readonly sizeGuideV2: CreatorSizeGuideState;
+  readonly onSizeGuideV2Change: (next: CreatorSizeGuideState) => void;
+  readonly optionAxes?: readonly CreatorOptionAxisInput[];
+  readonly canAssignSizing: boolean;
   readonly readinessChecklist: {
     readonly items: readonly ReadinessChecklistItem[];
     readonly progressPercent: number;
@@ -51,10 +43,6 @@ interface OrganizationSidebarProps {
   readonly onToggleTag: (tagId: string) => void;
   readonly onToggleOccasion: (occId: string) => void;
   readonly onToggleCollection: (collId: string) => void;
-  readonly onSizeSystemChange: (sysId: string) => void;
-  readonly onSizeGuideChange: (guideId: string) => void;
-  readonly onSizingGuideSourceChange: (source: 'CATEGORY' | 'DIRECT' | 'NONE') => void;
-  readonly onNoGuideReasonChange: (reason: string) => void;
 }
 
 export function OrganizationSidebar({
@@ -71,24 +59,16 @@ export function OrganizationSidebar({
   selectedOccasionIds,
   collections,
   selectedCollectionIds,
-  sizingData,
-  sizeGuides,
-  sizingLoading = false,
-  hasWorkingGuide,
-  sizeSystemId,
-  sizeGuideId,
-  sizingGuideSource,
-  noGuideReason,
+  sizeGuideV2,
+  onSizeGuideV2Change,
+  optionAxes,
+  canAssignSizing,
   readinessChecklist,
   onToggleCategory,
   onSelectPrimaryCategory,
   onToggleTag,
   onToggleOccasion,
   onToggleCollection,
-  onSizeSystemChange,
-  onSizeGuideChange,
-  onSizingGuideSourceChange,
-  onNoGuideReasonChange,
 }: OrganizationSidebarProps) {
   return (
     <div className="space-y-6">
@@ -148,179 +128,15 @@ export function OrganizationSidebar({
         onRetry={onRetryCategories}
       />
 
-      {/* Sidebar Card 3: Sizing System & Size Guide */}
-      <Card className="border-border shadow-2xs">
-        <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Ruler className="size-4 text-primary" aria-hidden="true" />
-              <CardTitle className="text-sm font-semibold">
-                Sizing &amp; measurement guide
-              </CardTitle>
-            </div>
-            <Tooltip>
-              <TooltipTrigger render={<span tabIndex={0} className="inline-flex cursor-help" />}>
-                <HelpCircle className="size-3.5 text-muted-foreground" aria-hidden="true" />
-              </TooltipTrigger>
-              <TooltipContent className="max-w-xs">
-                Attach an active size guide to display a measurements table to customers on the
-                storefront.
-              </TooltipContent>
-            </Tooltip>
-          </div>
-          <CardDescription className="text-xs">
-            Standard size definitions and customer-facing measurement charts.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <Label htmlFor="size-guide-source-select" className="text-xs font-medium">
-                Customer guide source
-              </Label>
-              <Link
-                href="/sizing/guides"
-                target="_blank"
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
-              >
-                Manage guides <ExternalLink className="size-2.5" />
-              </Link>
-            </div>
-            <CreateReferenceButton
-              target={{ kind: 'guide' }}
-              label={hasWorkingGuide ? 'Resume size guide' : 'Create size guide'}
-              resume={hasWorkingGuide}
-              disabled={sizingLoading}
-            />
-            <NativeSelect
-              id="size-guide-source-select"
-              disabled={sizingLoading}
-              value={sizingGuideSource === 'DIRECT' ? sizeGuideId : sizingGuideSource}
-              onChange={(event) => {
-                if (event.target.value === 'CATEGORY' || event.target.value === 'NONE') {
-                  onSizingGuideSourceChange(event.target.value);
-                  return;
-                }
-                onSizeGuideChange(event.target.value);
-              }}
-              className="text-xs"
-            >
-              <NativeSelectOption value="CATEGORY">
-                {sizingLoading ? 'Loading sizing guides…' : 'Use primary Category guide'}
-              </NativeSelectOption>
-              {sizingGuideSource === 'DIRECT' &&
-              sizeGuideId &&
-              !sizeGuides.some(
-                (guide) =>
-                  guide.id === sizeGuideId &&
-                  guide.status === 'ACTIVE' &&
-                  guide.hasPublishedRevision,
-              ) ? (
-                <NativeSelectOption value={sizeGuideId} disabled>
-                  {sizeGuides.find((guide) => guide.id === sizeGuideId)?.name ?? 'Saved guide'}{' '}
-                  (unavailable)
-                </NativeSelectOption>
-              ) : null}
-              {sizeGuides
-                .filter((guide) => guide.status === 'ACTIVE' && guide.hasPublishedRevision)
-                .map((guide) => (
-                  <NativeSelectOption key={guide.id} value={guide.id}>
-                    Use {guide.name}
-                  </NativeSelectOption>
-                ))}
-              <NativeSelectOption value="NONE">No customer guide</NativeSelectOption>
-            </NativeSelect>
-            <p className="text-[11px] leading-5 text-muted-foreground">
-              {sizingGuideSource === 'DIRECT'
-                ? 'This Product directly uses the selected published guide instead of its Category default.'
-                : sizingGuideSource === 'NONE'
-                  ? 'The Storefront will intentionally show no Size & Fit Guide for this Product.'
-                  : 'The current published guide from the primary Category becomes effective automatically.'}
-            </p>
-          </div>
-
-          {sizingGuideSource === 'NONE' ? (
-            <div className="space-y-1.5">
-              <Label htmlFor="no-guide-reason" className="text-xs font-medium">
-                Reason <span className="text-destructive">*</span>
-              </Label>
-              <Textarea
-                id="no-guide-reason"
-                value={noGuideReason}
-                onChange={(event) => onNoGuideReasonChange(event.target.value)}
-                placeholder="Why is a customer guide not appropriate for this Product?"
-                className="min-h-20 text-xs"
-              />
-            </div>
-          ) : null}
-
-          {sizeGuideId && sizingGuideSource === 'DIRECT' ? (
-            <div className="rounded-lg border border-border bg-muted/30 p-3">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-xs font-semibold text-foreground">
-                    {sizeGuides.find((guide) => guide.id === sizeGuideId)?.name}
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    Published · Assigned directly
-                  </p>
-                </div>
-                <Link
-                  href={`/sizing/guides/${sizeGuideId}`}
-                  className="text-[11px] font-medium text-primary hover:underline"
-                >
-                  Preview
-                </Link>
-              </div>
-            </div>
-          ) : null}
-
-          <details className="rounded-lg border border-border">
-            <summary className="min-h-10 cursor-pointer px-3 py-2 text-xs font-medium text-muted-foreground">
-              Advanced size standard
-            </summary>
-            <div className="space-y-3 border-t border-border p-3">
-              <CreateReferenceButton
-                target={{ kind: 'system' }}
-                label="Create size system"
-                disabled={sizingLoading}
-              />
-              <NativeSelect
-                id="size-system-select"
-                aria-label="Technical size system"
-                value={sizeSystemId}
-                onChange={(event) => onSizeSystemChange(event.target.value)}
-                className="text-xs"
-              >
-                <NativeSelectOption value="">Not a selectable-size Product</NativeSelectOption>
-                {sizingData.systems
-                  .filter((system) => system.status === 'ACTIVE' || system.id === sizeSystemId)
-                  .map((system) => (
-                    <NativeSelectOption key={system.id} value={system.id}>
-                      {system.name}
-                    </NativeSelectOption>
-                  ))}
-              </NativeSelect>
-              {sizeSystemId ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {sizingData.sizeDefinitions
-                    .filter((size) => size.sizeSystemId === sizeSystemId)
-                    .sort((a, b) => a.sortOrder - b.sortOrder)
-                    .map((size) => (
-                      <Badge
-                        key={size.id}
-                        variant="outline"
-                        className="font-mono text-[10px] tabular-nums"
-                      >
-                        {size.label}
-                      </Badge>
-                    ))}
-                </div>
-              ) : null}
-            </div>
-          </details>
-        </CardContent>
-      </Card>
+      {/* Sidebar Card 3: Sizing V2 Guide */}
+      {canAssignSizing && (
+        <CreatorSizeGuideCard
+          primaryCategoryId={primaryCategoryId}
+          {...(optionAxes ? { optionAxes } : {})}
+          value={sizeGuideV2}
+          onChange={onSizeGuideV2Change}
+        />
+      )}
 
       {/* Sidebar Card 4: Tags, Occasions & Collections */}
       <Card className="border-border shadow-2xs">

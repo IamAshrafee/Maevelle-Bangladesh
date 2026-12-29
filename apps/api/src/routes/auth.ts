@@ -26,6 +26,7 @@ import { registerAccountRoutes } from './account.js';
 import { registerCatalogRoutes } from './catalog.js';
 import { registerMediaRoutes } from './media.js';
 import { registerSizingRoutes } from './sizing.js';
+import { registerSizingV2Routes } from './sizing-v2.js';
 import { registerInventoryRoutes } from './inventory.js';
 import { registerInventoryUnitRoutes } from './inventory-units.js';
 import { registerWarehouseRoutes } from './warehouse.js';
@@ -220,6 +221,7 @@ export function registerAuthRoutes(
     uploadExpirySeconds: config.mediaUploadExpirySeconds,
   });
   registerSizingRoutes(app, database, auth);
+  registerSizingV2Routes(app, database, auth);
   registerInventoryRoutes(app, database, auth);
   registerInventoryReplenishmentRoutes(app, database, auth);
   registerInventoryUnitRoutes(app, database, auth);

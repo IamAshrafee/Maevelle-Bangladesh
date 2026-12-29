@@ -1,5 +1,10 @@
-import { SizeGuideStudioConsole } from '@/components/sizing/guide-detail/size-guide-detail-console';
+import { redirect } from 'next/navigation';
 
-export default function SizeGuideStudioPage() {
-  return <SizeGuideStudioConsole />;
+export default async function LegacyGuideDetailRedirect({
+  params,
+}: {
+  params: Promise<{ guideId: string }>;
+}) {
+  const { guideId } = await params;
+  redirect(`/sizing/${guideId}`);
 }

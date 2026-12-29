@@ -205,6 +205,7 @@ export const migrations = {
   '3271_contact_spam_cleanup_index': contactSpamCleanupIndex,
   '3272_checkout_gifting_and_billing': checkoutGiftingAndBilling,
   '3273_shopper_return_requests': shopperReturnRequests,
+  '3274_sizing_v2_redesign': sizingV2Redesign,
 } satisfies Record<string, Migration>;
 
 export const migrationProvider: MigrationProvider = {
@@ -259,3 +260,4 @@ import * as contactUsModule from './3270_contact_us_module.js';
 import * as contactSpamCleanupIndex from './3271_contact_spam_cleanup_index.js';
 import * as checkoutGiftingAndBilling from './3272_checkout_gifting_and_billing.js';
 import * as shopperReturnRequests from './3273_shopper_return_requests.js';
+import * as sizingV2Redesign from './3274_sizing_v2_redesign.js';

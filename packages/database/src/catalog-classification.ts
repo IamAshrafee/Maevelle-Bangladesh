@@ -27,6 +27,7 @@ export interface CatalogCategoryView {
   readonly childCount: number;
   readonly defaultSizeGuideId: string | null;
   readonly defaultSizeGuideName: string | null;
+  readonly expectsSizeGuide: boolean;
   readonly version: number;
   readonly updatedAt: string;
 }
@@ -125,20 +126,23 @@ export async function listCatalogCategories(
     child_count: number;
     default_size_guide_id: string | null;
     default_size_guide_name: string | null;
+    expects_size_guide: boolean;
     version: string;
     updated_at: string;
     total_count: string;
   }>`
     with recursive tree as (
       select category.id,category.name,category.handle,category.status,category.parent_category_id,
-        category.position,category.version,category.updated_at,category.default_size_guide_id,
+        category.position,category.version,category.updated_at,category.default_guide_id as default_size_guide_id,
+        category.expects_size_guide,
         category.name::text path,0::integer depth,
         (category.status='ACTIVE') effective_active,false ancestor_inactive,array[category.id] visited
       from catalog.categories category
       where category.organization_id=${input.organizationId} and category.parent_category_id is null
       union all
       select child.id,child.name,child.handle,child.status,child.parent_category_id,
-        child.position,child.version,child.updated_at,child.default_size_guide_id,
+        child.position,child.version,child.updated_at,child.default_guide_id as default_size_guide_id,
+        child.expects_size_guide,
         (parent.path || ' / ' || child.name)::text,
         parent.depth+1,(parent.effective_active and child.status='ACTIVE'),
         (not parent.effective_active),parent.visited || child.id
@@ -153,7 +157,7 @@ export async function listCatalogCategories(
         (select count(*)::integer from catalog.categories child
          where child.organization_id=${input.organizationId} and child.parent_category_id=tree.id) child_count
       from tree
-      left join sizing.size_guides g on g.id = tree.default_size_guide_id
+      left join sizing.guides g on g.id = tree.default_size_guide_id and g.organization_id = ${input.organizationId}
       where (${status}::text is null or tree.status=${status})
         and (${query}::text is null or tree.name ilike ('%' || ${query} || '%')
           or tree.handle ilike ('%' || ${query} || '%') or tree.path ilike ('%' || ${query} || '%'))
@@ -193,6 +197,7 @@ export async function listCatalogCategories(
       childCount: row.child_count,
       defaultSizeGuideId: row.default_size_guide_id,
       defaultSizeGuideName: row.default_size_guide_name ?? null,
+      expectsSizeGuide: Boolean(row.expects_size_guide),
       version: Number(row.version),
       updatedAt: row.updated_at,
     })),
@@ -232,10 +237,24 @@ export async function createManagedCategory(
     status?: CatalogClassificationStatus;
     position?: number;
     defaultSizeGuideId?: string | null;
+    expectsSizeGuide?: boolean;
   },
 ): Promise<{ id: string }> {
   const identity = validateIdentity(input.name, input.handle);
   return withClassificationTransaction(db, async (transaction) => {
+    if (input.defaultSizeGuideId) {
+      const guideCheck = await sql<{ status: string }>`
+        select status from sizing.guides
+        where organization_id=${input.organizationId} and id=${input.defaultSizeGuideId}::uuid
+        limit 1
+      `.execute(transaction);
+      if (!guideCheck.rows[0]) {
+        throw new CatalogDomainError('VALIDATION_FAILED', 'Selected size guide was not found.');
+      }
+      if (guideCheck.rows[0].status !== 'ACTIVE') {
+        throw new CatalogDomainError('VALIDATION_FAILED', 'Archived size guides cannot be set as category defaults.');
+      }
+    }
     if (input.parentCategoryId) {
       const parent = await sql<{ id: string }>`select id from catalog.categories
         where organization_id=${input.organizationId} and id=${input.parentCategoryId}`.execute(
@@ -245,9 +264,10 @@ export async function createManagedCategory(
         throw new CatalogDomainError('NOT_FOUND', 'Parent category was not found.');
     }
     const created = await sql<{ id: string }>`insert into catalog.categories
-      (organization_id,name,handle,parent_category_id,status,position,default_size_guide_id)
+      (organization_id,name,handle,parent_category_id,status,position,default_guide_id,expects_size_guide)
       values (${input.organizationId},${identity.name},${identity.handle},${input.parentCategoryId || null}::uuid,
-        ${input.status ?? 'ACTIVE'},${input.position ?? 0},${input.defaultSizeGuideId || null}::uuid) returning id`.execute(
+        ${input.status ?? 'ACTIVE'},${input.position ?? 0},${input.defaultSizeGuideId || null}::uuid,
+        ${input.expectsSizeGuide ?? false}) returning id`.execute(
       transaction,
     );
     const id = created.rows[0]!.id;
@@ -260,6 +280,7 @@ export async function createManagedCategory(
         handle: identity.handle,
         parentCategoryId: input.parentCategoryId,
         defaultSizeGuideId: input.defaultSizeGuideId,
+        expectsSizeGuide: input.expectsSizeGuide ?? false,
       },
     });
     return { id };
@@ -279,6 +300,7 @@ export async function updateManagedCategory(
     parentCategoryId?: string | null;
     position?: number;
     defaultSizeGuideId?: string | null;
+    expectsSizeGuide?: boolean;
   },
 ): Promise<void> {
   await withClassificationTransaction(db, async (transaction) => {
@@ -322,10 +344,25 @@ export async function updateManagedCategory(
           set category_id = excluded.category_id, changed_at = now()`.execute(transaction);
     const parentProvided = input.parentCategoryId !== undefined;
     const guideProvided = input.defaultSizeGuideId !== undefined;
+    const expectsProvided = input.expectsSizeGuide !== undefined;
+    if (guideProvided && input.defaultSizeGuideId) {
+      const guideCheck = await sql<{ status: string }>`
+        select status from sizing.guides
+        where organization_id=${input.organizationId} and id=${input.defaultSizeGuideId}::uuid
+        limit 1
+      `.execute(transaction);
+      if (!guideCheck.rows[0]) {
+        throw new CatalogDomainError('VALIDATION_FAILED', 'Selected size guide was not found.');
+      }
+      if (guideCheck.rows[0].status !== 'ACTIVE') {
+        throw new CatalogDomainError('VALIDATION_FAILED', 'Archived size guides cannot be set as category defaults.');
+      }
+    }
     const updated = await sql`update catalog.categories set
       name=${identity.name},handle=${identity.handle},status=coalesce(${input.status ?? null},status),
       parent_category_id=case when ${parentProvided} then ${input.parentCategoryId || null}::uuid else parent_category_id end,
-      default_size_guide_id=case when ${guideProvided} then ${input.defaultSizeGuideId || null}::uuid else default_size_guide_id end,
+      default_guide_id=case when ${guideProvided} then ${input.defaultSizeGuideId || null}::uuid else default_guide_id end,
+      expects_size_guide=case when ${expectsProvided} then ${input.expectsSizeGuide ?? false} else expects_size_guide end,
       position=coalesce(${input.position ?? null},position),version=version+1,updated_at=now()
       where organization_id=${input.organizationId} and id=${input.categoryId}
         and version=${input.expectedVersion}`.execute(transaction);
@@ -340,6 +377,7 @@ export async function updateManagedCategory(
         status: input.status,
         parentCategoryId: input.parentCategoryId,
         defaultSizeGuideId: input.defaultSizeGuideId,
+        expectsSizeGuide: input.expectsSizeGuide,
       },
     });
   });

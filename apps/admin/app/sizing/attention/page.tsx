@@ -1,12 +1,10 @@
-import { Suspense } from 'react';
+import type { Metadata } from 'next';
+import { SizingAttentionV2 } from '@/components/sizing/v2/attention-list';
 
-import { SizingAttentionConsole } from '@/components/sizing/sizing-attention-console';
-import { PageSkeleton } from '@/components/ui/page-shell';
+export const metadata: Metadata = {
+  title: 'Needs Attention · Sizing · Maevelle',
+};
 
 export default function SizingAttentionPage() {
-  return (
-    <Suspense fallback={<PageSkeleton variant="table" widthVariant="wide" />}>
-      <SizingAttentionConsole />
-    </Suspense>
-  );
+  return <SizingAttentionV2 />;
 }

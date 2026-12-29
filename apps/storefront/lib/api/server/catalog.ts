@@ -4,13 +4,13 @@ import { cache } from 'react';
 
 import type {
   PublicProductReviewsResponseDto,
-  PublicSizeGuideDto,
   StorefrontCategoryDto,
   StorefrontContextDto,
   StorefrontProductDto,
   StorefrontCategoryResolutionDto,
   StorefrontDiscoveryResultDto,
 } from '@maevelle/contracts';
+import type { PublicSizeGuideV2Dto } from '@maevelle/contracts/sizing';
 
 import { catalogParameters, type CatalogQuery } from '@/features/catalog/search-params';
 import {
@@ -91,9 +91,9 @@ export const loadPublicProduct = cache(
 );
 
 export const loadPublicSizeGuide = cache(
-  async (handle: string, organizationId: string): Promise<PublicSizeGuideDto | null> => {
+  async (handle: string, organizationId: string): Promise<PublicSizeGuideV2Dto | null> => {
     try {
-      return await requestStorefrontApi<PublicSizeGuideDto | null>(
+      return await requestStorefrontApi<PublicSizeGuideV2Dto | null>(
         `/storefront/v1/products/${encodeURIComponent(handle)}/size-guide?organizationId=${encodeURIComponent(organizationId)}`,
         {
           cache: 'force-cache',

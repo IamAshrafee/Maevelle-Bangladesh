@@ -28,6 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { useFormDialogLifecycle } from '@/hooks/use-form-dialog-lifecycle';
 
@@ -42,6 +43,7 @@ export interface ClassificationFormValue {
   readonly status: CatalogCategoryStatusDto;
   readonly parentCategoryId?: string;
   readonly defaultSizeGuideId?: string | null;
+  readonly expectsSizeGuide?: boolean;
   readonly position: number;
 }
 
@@ -78,6 +80,7 @@ export function ClassificationDialog(props: {
   const [status, setStatus] = useState<CatalogCategoryStatusDto>('ACTIVE');
   const [parentCategoryId, setParentCategoryId] = useState(initialParentId);
   const [defaultSizeGuideId, setDefaultSizeGuideId] = useState('NONE');
+  const [expectsSizeGuide, setExpectsSizeGuide] = useState(false);
   const [position, setPosition] = useState(0);
 
   useEffect(() => {
@@ -90,6 +93,7 @@ export function ClassificationDialog(props: {
     setStatus(props.item?.status ?? 'ACTIVE');
     setParentCategoryId(category ? (category.parentCategoryId ?? 'NONE') : initialParentId);
     setDefaultSizeGuideId(category?.defaultSizeGuideId ?? 'NONE');
+    setExpectsSizeGuide(Boolean(category?.expectsSizeGuide));
     setPosition(props.item?.position ?? 0);
   }, [props.item, props.open, initialName, initialHandle, initialParentId]);
 
@@ -102,11 +106,16 @@ export function ClassificationDialog(props: {
       handle !== props.item.handle ||
       description !== (editedVocabulary?.description ?? '') ||
       status !== props.item.status ||
-      (editedCategory && parentCategoryId !== (editedCategory.parentCategoryId ?? 'NONE'))
+      (editedCategory &&
+        (parentCategoryId !== (editedCategory.parentCategoryId ?? 'NONE') ||
+          defaultSizeGuideId !== (editedCategory.defaultSizeGuideId ?? 'NONE') ||
+          expectsSizeGuide !== Boolean(editedCategory.expectsSizeGuide)))
     : name !== initialName ||
       handle !== initialHandle ||
       Boolean(description.trim()) ||
-      parentCategoryId !== initialParentId;
+      parentCategoryId !== initialParentId ||
+      defaultSizeGuideId !== 'NONE' ||
+      expectsSizeGuide;
 
   const { handleOpenChange, discardConfirmDialog } = useFormDialogLifecycle({
     isDirty,
@@ -142,6 +151,7 @@ export function ClassificationDialog(props: {
       status,
       ...(parentCategoryId === 'NONE' ? {} : { parentCategoryId }),
       defaultSizeGuideId: defaultSizeGuideId === 'NONE' ? null : defaultSizeGuideId,
+      expectsSizeGuide,
       position,
     });
   }
@@ -269,6 +279,25 @@ export function ClassificationDialog(props: {
                       overridden.
                     </FieldDescription>
                   </Field>
+                  <div className="flex items-start justify-between gap-4 rounded-lg border border-border bg-muted/30 px-3.5 py-3">
+                    <div className="space-y-0.5">
+                      <label
+                        htmlFor="classification-expects-size-guide"
+                        className="text-sm font-medium text-foreground"
+                      >
+                        Expects a size guide
+                      </label>
+                      <p className="text-xs text-muted-foreground">
+                        Flag products in this category under Needs Attention if no size guide
+                        reaches the storefront.
+                      </p>
+                    </div>
+                    <Switch
+                      id="classification-expects-size-guide"
+                      checked={expectsSizeGuide}
+                      onCheckedChange={setExpectsSizeGuide}
+                    />
+                  </div>
                 </>
               ) : null}
               <div className="grid gap-4 sm:grid-cols-2">

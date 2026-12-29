@@ -11,6 +11,7 @@ import { assignProductCollections } from './merchandising/collection-membership.
 import { adjustInventory } from './inventory.js';
 import { syncProductMediaPlacements } from './media/product-media.js';
 import { appendAuditEvent, claimIdempotencyRecord, IdempotencyKeyReuseError } from './platform.js';
+import { SizingV2Error, updateProductSizeGuideV2 } from './sizing-v2.js';
 
 export class CatalogDomainError extends Error {
   public readonly code:
@@ -5226,6 +5227,25 @@ export async function saveCatalogProductWorkspace(
   });
 }
 
+async function applyWorkspaceSizing(
+  db: Kysely<DatabaseSchema>,
+  input: ProductWorkspaceSave,
+  productId: string,
+) {
+  if (!input.sizing) return;
+  try {
+    await updateProductSizeGuideV2(db, {
+      ...input.sizing,
+      organizationId: input.organizationId,
+      actorId: input.actorId,
+      productId,
+    });
+  } catch (error) {
+    if (!(error instanceof SizingV2Error)) throw error;
+    throw new CatalogDomainError('VALIDATION_FAILED', error.message, { field: 'sizing' });
+  }
+}
+
 async function writeCatalogProductWorkspace(
   db: Kysely<DatabaseSchema>,
   input: ProductWorkspaceSave,
@@ -5301,6 +5321,8 @@ async function writeCatalogProductWorkspace(
           seoDescription: input.content.seoDescription ?? input.seoDescription ?? null,
         });
       }
+
+      await applyWorkspaceSizing(transaction, input, targetProductId);
 
       if (input.targetStatus === 'ACTIVE') {
         const latest = await lockCatalogProduct(transaction, input.organizationId, targetProductId);
@@ -5949,6 +5971,8 @@ async function writeCatalogProductWorkspace(
     }
 
     await assertPublishedProductVariantIntegrity(transaction, input.organizationId, product);
+    await applyWorkspaceSizing(transaction, input, targetProductId);
+
     if (input.targetStatus === 'ACTIVE') {
       const latestProd = await lockCatalogProduct(
         transaction,

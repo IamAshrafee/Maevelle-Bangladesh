@@ -2472,8 +2472,110 @@ export default function StorefrontDesignSystemPage() {
         isOpen={isSizeGuideOpen}
         onClose={() => setIsSizeGuideOpen(false)}
         productTitle="Mulberry Silk Embroidered Kurti Top"
+        selectedOptionValueId="demo-s"
         selectedSizeLabel="S"
+        optionValueState={(id) => (id === 'demo-l' ? 'out-of-stock' : 'available')}
         onSelectSize={(s) => showToast(`Selected Size ${s} applied from Size Guide.`)}
+        guide={{
+          id: 'demo-guide',
+          name: 'Women’s Kurti & Dupatta Guide',
+          versionNumber: 1,
+          measurementBasis: 'GARMENT',
+          defaultUnit: 'inch',
+          diagramImageUrl: null,
+          fitNotes: 'Relaxed straight-cut silhouette. Size down for a closer fit.',
+          instructions: 'Lay a similar garment flat and measure edge to edge.',
+          productFitFeedback: 'TRUE_TO_SIZE',
+          productModelNote: 'Model is 5\'5", wearing size S.',
+          matchedOptionAxisId: 'demo-size-axis',
+          sections: [
+            {
+              id: 'sec-kurti',
+              title: 'Kurti',
+              mode: 'PER_SIZE',
+              note: 'Measurements marked ≈ are approximate.',
+              columns: [
+                {
+                  id: 'c-bust',
+                  name: 'Bust',
+                  type: 'MEASURE',
+                  unit: 'inch',
+                  howToMeasure: 'Measure straight across the fullest part of the chest and double.',
+                },
+                { id: 'c-waist', name: 'Waist', type: 'MEASURE', unit: 'inch' },
+                { id: 'c-length', name: 'Length', type: 'MEASURE', unit: 'inch' },
+              ],
+              rows: [
+                {
+                  id: 'r-xs',
+                  label: 'XS',
+                  productOptionValueId: null,
+                  matchStatus: 'UNCARRIED',
+                  cells: {
+                    'c-bust': { exact: '34' },
+                    'c-waist': { exact: '32' },
+                    'c-length': { exact: '42' },
+                  },
+                },
+                {
+                  id: 'r-s',
+                  label: 'S',
+                  productOptionValueId: 'demo-s',
+                  matchStatus: 'MATCHED',
+                  cells: {
+                    'c-bust': { exact: '36' },
+                    'c-waist': { exact: '34' },
+                    'c-length': { exact: '43' },
+                  },
+                },
+                {
+                  id: 'r-m',
+                  label: 'M',
+                  productOptionValueId: 'demo-m',
+                  matchStatus: 'MATCHED',
+                  cells: {
+                    'c-bust': { min: '38', max: '39' },
+                    'c-waist': { exact: '36' },
+                    'c-length': { exact: '44', isApproximate: true },
+                  },
+                },
+                {
+                  id: 'r-l',
+                  label: 'L',
+                  productOptionValueId: 'demo-l',
+                  matchStatus: 'MATCHED',
+                  cells: {
+                    'c-bust': { exact: '40' },
+                    'c-waist': { exact: '38' },
+                    'c-length': { exact: '45' },
+                  },
+                },
+              ],
+            },
+            {
+              id: 'sec-dupatta',
+              title: 'Dupatta',
+              mode: 'FIXED',
+              note: 'Same dimensions across all sizes.',
+              columns: [
+                { id: 'c-dlen', name: 'Length', type: 'MEASURE', unit: 'm' },
+                { id: 'c-dwid', name: 'Width', type: 'MEASURE', unit: 'm' },
+              ],
+              rows: [
+                {
+                  id: 'r-dup',
+                  label: 'Standard',
+                  productOptionValueId: null,
+                  matchStatus: 'FIXED',
+                  cells: {
+                    'c-dlen': { exact: '2.5' },
+                    'c-dwid': { exact: '1.0' },
+                  },
+                },
+              ],
+            },
+          ],
+        }}
       />
     </div>
   );

@@ -22,6 +22,7 @@ import { TrackingModeDialog } from './units/tracking-mode-dialog';
 
 export function InventoryItemDetail({ inventoryItemId }: { inventoryItemId: string }) {
   const canAdjust = useAdminCapability('inventory.adjust');
+  const canManageUnits = useAdminCapability('inventory.units.manage');
   const canViewCosting = useAdminCapability('costing.view');
   const canTransfer = useAdminCapability('inventory.transfer');
   const [item, setItem] = useState<InventoryItemDetailDto | null>(null);
@@ -115,14 +116,16 @@ export function InventoryItemDetail({ inventoryItemId }: { inventoryItemId: stri
               </Button>
             ) : null}
 
-            <Button
-              variant="outline"
-              onClick={() => setTrackingDialogOpen(true)}
-              className="gap-1.5"
-            >
-              <Settings2 className="size-3.5" />
-              <span>Tracking Mode</span>
-            </Button>
+            {canManageUnits ? (
+              <Button
+                variant="outline"
+                onClick={() => setTrackingDialogOpen(true)}
+                className="gap-1.5"
+              >
+                <Settings2 className="size-3.5" />
+                <span>Tracking Mode</span>
+              </Button>
+            ) : null}
 
             {canAdjust ? (
               <Button

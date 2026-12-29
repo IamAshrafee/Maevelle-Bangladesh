@@ -33,6 +33,7 @@ export interface PdpVariantSelectorProps {
   readonly highlightedAxisId?: string | null;
   readonly highlightMessage?: string | null;
   readonly registerAxisRef?: (axisId: string, node: HTMLFieldSetElement | null) => void;
+  readonly guideAxisId?: string | null;
   readonly onFittingGuide?: () => void;
   readonly className?: string;
 }
@@ -47,6 +48,7 @@ export function PdpVariantSelector({
   highlightedAxisId = null,
   highlightMessage = null,
   registerAxisRef,
+  guideAxisId = null,
   onFittingGuide,
   className = '',
 }: PdpVariantSelectorProps) {
@@ -67,8 +69,9 @@ export function PdpVariantSelector({
     <section aria-label="Product options" className={cx('flex flex-col gap-5', className)}>
       {sortedOptions.map((axis) => {
         const isColor = axis.values.some((v) => Boolean(v.colorHex));
-        const isSize =
-          axis.code.toLowerCase().includes('size') || axis.name.toLowerCase().includes('size');
+        const isSize = guideAxisId
+          ? axis.id === guideAxisId
+          : axis.code.toLowerCase().includes('size') || axis.name.toLowerCase().includes('size');
         const selectedValue = axis.values.find((v) => v.id === selected[axis.id]);
         const isHighlighted = highlightedAxisId === axis.id;
         const promptId = `${groupScopeId}-prompt-${axis.id}`;

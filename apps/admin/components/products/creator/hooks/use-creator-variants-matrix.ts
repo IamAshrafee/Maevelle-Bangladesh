@@ -214,6 +214,34 @@ export function useCreatorVariantsMatrix({
     markDirty();
   };
 
+  const addOptionValues = (axisName: string, rawLabels: readonly string[]) => {
+    const cleaned = rawLabels.map((l) => l.trim()).filter(Boolean);
+    if (cleaned.length === 0) return;
+    setOptionAxes((prev) =>
+      prev.map((axis) => {
+        if (axis.name.toLowerCase() !== axisName.toLowerCase()) return axis;
+        const existing = new Set(axis.values.map((v) => v.label.toLowerCase()));
+        const additions: OptionValueState[] = [];
+        let index = 0;
+        for (const label of cleaned) {
+          const key = label.toLowerCase();
+          if (existing.has(key)) continue;
+          existing.add(key);
+          additions.push({
+            id: `optval-${Date.now()}-${index++}-${Math.random().toString(36).slice(2, 7)}`,
+            label,
+            isPrimary: axis.isVisual && axis.values.length === 0 && additions.length === 0,
+            colorId: null,
+            colorHex: null,
+            sizeDefinitionId: null,
+          });
+        }
+        return additions.length > 0 ? { ...axis, values: [...axis.values, ...additions] } : axis;
+      }),
+    );
+    markDirty();
+  };
+
   const removeOptionValue = (axisName: string, valueIdOrLabel: string) => {
     setOptionAxes((prev) =>
       prev.map((axis) => {
@@ -462,6 +490,7 @@ export function useCreatorVariantsMatrix({
     setMatrixRows,
     activeAxes,
     addOptionValue,
+    addOptionValues,
     removeOptionValue,
     setPrimaryVisualValue,
     toggleAxisVisual,

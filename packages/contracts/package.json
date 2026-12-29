@@ -14,6 +14,10 @@
     "./messaging": {
       "types": "./src/messaging/index.ts",
       "default": "./dist/src/messaging/index.js"
+    },
+    "./sizing": {
+      "types": "./src/sizing/index.ts",
+      "default": "./dist/src/sizing/index.js"
     }
   }
 }

@@ -1,60 +1,69 @@
 'use client';
 
-import type { PublicSizeGuideDto, SizingSubjectTypeDto } from '@maevelle/contracts';
-import type { RefObject } from 'react';
-import { useEffect, useId, useMemo, useState } from 'react';
+import {
+  canToggleInchCm,
+  convertLengthValue,
+  resolveDisplayUnit,
+  unitShortLabel,
+  type GuideCellValue,
+  type GuideColumn,
+  type MeasurementBasis,
+  type ProductFitFeedback,
+  type PublicGuideRowV2Dto,
+  type PublicSizeGuideV2Dto,
+  type SizingUnit,
+} from '@maevelle/contracts/sizing';
+import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { Button } from '@/components/ui/button';
 import { cx } from '@/components/ui/classnames';
+import { CheckIcon } from '@/components/ui/icons';
 
-type ConvertibleUnit = 'cm' | 'inch';
-
-const MEASUREMENT_BASIS_LABELS: Record<SizingSubjectTypeDto, string> = {
+const MEASUREMENT_BASIS_LABELS: Record<MeasurementBasis, string> = {
   BODY: 'Body measurements',
   GARMENT: 'Garment measurements',
-  PRODUCT: 'Product measurements',
+  PRODUCT: 'Product dimensions',
 };
 
-export function convertGuideMeasurement(
-  value: string,
-  from: ConvertibleUnit,
-  to: ConvertibleUnit,
-): string {
-  if (from === to) return value;
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) return value;
-  const converted = from === 'inch' ? parsed * 2.54 : parsed / 2.54;
-  return converted.toFixed(Number.isInteger(converted) ? 0 : 2).replace(/\.00$/, '');
-}
+const FIT_FEEDBACK_LABELS: Record<ProductFitFeedback, string> = {
+  RUNS_SMALL: 'Runs small',
+  TRUE_TO_SIZE: 'True to size',
+  RUNS_LARGE: 'Runs large',
+};
 
-function formatValue(
-  value: PublicSizeGuideDto['rows'][number]['values'][number],
-  displayUnit: ConvertibleUnit | null,
+function formatCell(
+  cell: GuideCellValue | undefined,
+  column: GuideColumn,
+  defaultUnit: SizingUnit,
+  displayUnit: 'inch' | 'cm' | null,
 ): string {
-  const targetUnit =
-    displayUnit && (value.unit === 'cm' || value.unit === 'inch') ? displayUnit : value.unit;
-  const convert = (raw: string) =>
-    displayUnit && (value.unit === 'cm' || value.unit === 'inch')
-      ? convertGuideMeasurement(raw, value.unit, displayUnit)
-      : raw;
-  const marker = value.isApproximate ? '≈' : '';
+  if (!cell) return '—';
+  if (column.type === 'LABEL') return cell.text?.trim() || '—';
 
-  if (value.exact !== undefined) return `${marker}${convert(value.exact)} ${targetUnit}`;
-  if (value.min !== undefined && value.max !== undefined) {
-    return `${marker}${convert(value.min)}–${convert(value.max)} ${targetUnit}`;
+  const baseUnit = column.unit ?? defaultUnit;
+  const targetUnit = resolveDisplayUnit(column, defaultUnit, displayUnit);
+  const conv = (raw: string) =>
+    targetUnit === baseUnit ? raw : convertLengthValue(raw, baseUnit, targetUnit);
+  const approx = cell.isApproximate ? '≈' : '';
+  const suffix = unitShortLabel(targetUnit);
+
+  if (cell.exact !== undefined) return `${approx}${conv(cell.exact)} ${suffix}`;
+  if (cell.min !== undefined && cell.max !== undefined) {
+    return `${approx}${conv(cell.min)}–${conv(cell.max)} ${suffix}`;
   }
+  if (cell.min !== undefined) return `${approx}≥${conv(cell.min)} ${suffix}`;
+  if (cell.max !== undefined) return `${approx}≤${conv(cell.max)} ${suffix}`;
   return '—';
 }
 
-function basisLabel(basis: SizingSubjectTypeDto): string {
-  return MEASUREMENT_BASIS_LABELS[basis];
-}
-
 export interface SizeGuideDialogProps {
-  readonly guide?: PublicSizeGuideDto | null;
+  readonly guide?: PublicSizeGuideV2Dto | null;
   readonly productTitle: string;
+  readonly selectedOptionValueId?: string | undefined;
   readonly selectedSizeLabel?: string | undefined;
+  readonly optionValueState?: (optionValueId: string) => 'available' | 'out-of-stock' | 'unavailable';
   readonly onSelectSize?: (label: string, productOptionValueId: string) => void;
   readonly isOpen?: boolean;
   readonly onClose?: () => void;
@@ -62,42 +71,92 @@ export interface SizeGuideDialogProps {
   readonly dialogRef?: RefObject<HTMLDialogElement | null>;
 }
 
-/** Customer fit guidance rendered inside the unified gestural BottomSheet / desktop modal. */
+/**
+ * Customer Size & Fit Guide rendered inside the unified BottomSheet / desktop modal.
+ * Supports multi-section tabs with keyboard navigation, FIXED specs, section-scoped
+ * unit conversion (in <-> cm), product fit feedback, diagrams, and live stock state.
+ */
 export function SizeGuideDialog({
   guide,
   productTitle,
+  selectedOptionValueId,
   selectedSizeLabel,
+  optionValueState,
   onSelectSize,
   isOpen = false,
   onClose,
 }: SizeGuideDialogProps) {
   const titleId = useId();
-  const [displayUnit, setDisplayUnit] = useState<ConvertibleUnit | null>(null);
+  const tabRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const [activeSectionId, setActiveSectionId] = useState<string>('');
+  const [displayUnit, setDisplayUnit] = useState<'inch' | 'cm' | null>(null);
+  const [diagramFailed, setDiagramFailed] = useState(false);
 
-  const canConvertUnits = useMemo(() => {
-    if (!guide || guide.rows.length === 0) return false;
-    const units = guide.rows.flatMap((row) => row.values.map((value) => value.unit));
-    return units.length > 0 && units.every((unit) => unit === 'cm' || unit === 'inch');
+  useEffect(() => {
+    setDiagramFailed(false);
+  }, [guide?.diagramImageUrl]);
+
+  const guideSupportsInchCm = useMemo(() => {
+    if (!guide) return false;
+    return guide.sections.some((section) => canToggleInchCm(section.columns, guide.defaultUnit));
   }, [guide]);
 
   useEffect(() => {
-    if (!guide || !canConvertUnits) {
+    if (!guide) {
+      setActiveSectionId('');
       setDisplayUnit(null);
       return;
     }
-    setDisplayUnit(guide.rows[0]?.values[0]?.unit === 'inch' ? 'inch' : 'cm');
-  }, [canConvertUnits, guide]);
+    setActiveSectionId(guide.sections[0]?.id ?? '');
+    if (!guideSupportsInchCm) {
+      setDisplayUnit(null);
+      return;
+    }
+    const hasCmColumn = guide.sections.some((s) =>
+      s.columns.some((c) => c.type === 'MEASURE' && (c.unit ?? guide.defaultUnit) === 'cm'),
+    );
+    const hasInchColumn = guide.sections.some((s) =>
+      s.columns.some((c) => c.type === 'MEASURE' && (c.unit ?? guide.defaultUnit) === 'inch'),
+    );
+    setDisplayUnit(
+      guide.defaultUnit === 'inch' || guide.defaultUnit === 'cm'
+        ? guide.defaultUnit
+        : hasCmColumn && !hasInchColumn
+          ? 'cm'
+          : 'inch',
+    );
+  }, [guide, guideSupportsInchCm]);
 
-  if (!guide) return null;
+  if (!guide || guide.sections.length === 0) return null;
 
-  const instructionColumns = guide.columns.filter((column) => column.instructions);
-  const selectedRow = guide.rows.find(
-    (row) => row.label.trim().toLocaleLowerCase() === selectedSizeLabel?.trim().toLocaleLowerCase(),
-  );
+  const activeSection =
+    guide.sections.find((s) => s.id === activeSectionId) ?? guide.sections[0]!;
+  // Only show the in/cm toggle when switching actually converts values in the active section.
+  const canConvertActiveSection = canToggleInchCm(activeSection.columns, guide.defaultUnit);
+  const instructionColumns = activeSection.columns.filter((c) => c.howToMeasure?.trim());
+  const normalizedSelected = selectedSizeLabel?.trim().toLocaleLowerCase();
+  const activeTabId = `${titleId}-tab-${activeSection.id}`;
+  const activePanelId = `${titleId}-panel-${activeSection.id}`;
 
-  function selectRow(row: PublicSizeGuideDto['rows'][number]) {
-    if (!row.isSelectable || !row.productOptionValueId || !onSelectSize) return;
+  function selectRow(row: PublicGuideRowV2Dto) {
+    if (!row.productOptionValueId || !onSelectSize) return;
     onSelectSize(row.label, row.productOptionValueId);
+  }
+
+  function handleTabKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>, currentIndex: number) {
+    if (!guide || guide.sections.length < 2) return;
+    let nextIndex = -1;
+    if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % guide.sections.length;
+    else if (event.key === 'ArrowLeft')
+      nextIndex = (currentIndex - 1 + guide.sections.length) % guide.sections.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = guide.sections.length - 1;
+    if (nextIndex === -1) return;
+
+    event.preventDefault();
+    const target = guide.sections[nextIndex]!;
+    setActiveSectionId(target.id);
+    tabRefs.current.get(target.id)?.focus();
   }
 
   return (
@@ -111,7 +170,7 @@ export function SizeGuideDialog({
             onClick={() => onClose?.()}
             variant="primary"
           >
-            Done
+            {selectedSizeLabel ? `Done · ${selectedSizeLabel}` : 'Done'}
           </Button>
         </div>
       }
@@ -119,11 +178,26 @@ export function SizeGuideDialog({
       isOpen={isOpen}
       onClose={() => onClose?.()}
       size="xl"
-      subtitle={`${basisLabel(guide.measurementBasis)} for ${productTitle}`}
+      subtitle={`${MEASUREMENT_BASIS_LABELS[guide.measurementBasis]} for ${productTitle}`}
       title={guide.name}
     >
-      <div className="space-y-6">
-        {(guide.fitNotes || guide.instructions) && (
+      <div className="space-y-5">
+        {/* Product-level fit badge & model note */}
+        {guide.productFitFeedback || guide.productModelNote ? (
+          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border/60 bg-surface-container-low px-4 py-3 text-xs">
+            {guide.productFitFeedback ? (
+              <span className="rounded-full bg-primary-fixed px-2.5 py-1 font-semibold text-primary">
+                {FIT_FEEDBACK_LABELS[guide.productFitFeedback]}
+              </span>
+            ) : null}
+            {guide.productModelNote ? (
+              <span className="text-on-surface-variant">{guide.productModelNote}</span>
+            ) : null}
+          </div>
+        ) : null}
+
+        {/* Fit notes / before measuring */}
+        {(guide.fitNotes || guide.instructions) ? (
           <section className="grid gap-3 sm:grid-cols-2" aria-label="Fit guidance">
             {guide.fitNotes ? (
               <div className="rounded-2xl border border-border/60 bg-surface-container-low p-4">
@@ -144,24 +218,71 @@ export function SizeGuideDialog({
               </div>
             ) : null}
           </section>
-        )}
+        ) : null}
 
-        <section aria-labelledby={`${titleId}-chart`}>
+        {/* Multi-section switcher */}
+        {guide.sections.length > 1 ? (
+          <div
+            className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]"
+            role="tablist"
+            aria-label="Guide sections"
+            data-sheet-no-drag=""
+          >
+            {guide.sections.map((section, index) => {
+              const active = section.id === activeSection.id;
+              return (
+                <button
+                  key={section.id}
+                  ref={(node) => {
+                    if (node) tabRefs.current.set(section.id, node);
+                    else tabRefs.current.delete(section.id);
+                  }}
+                  id={`${titleId}-tab-${section.id}`}
+                  type="button"
+                  role="tab"
+                  tabIndex={active ? 0 : -1}
+                  aria-selected={active}
+                  aria-controls={`${titleId}-panel-${section.id}`}
+                  onClick={() => setActiveSectionId(section.id)}
+                  onKeyDown={(event) => handleTabKeyDown(event, index)}
+                  className={cx(
+                    'min-h-10 shrink-0 cursor-pointer rounded-full px-4 text-xs font-semibold transition-colors press-chip focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
+                    active
+                      ? 'bg-primary text-white'
+                      : 'bg-surface-container text-on-surface-variant hover:text-on-surface',
+                  )}
+                >
+                  {section.title}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+
+        {/* Active chart section */}
+        <section
+          id={guide.sections.length > 1 ? activePanelId : undefined}
+          role={guide.sections.length > 1 ? 'tabpanel' : undefined}
+          aria-labelledby={guide.sections.length > 1 ? activeTabId : `${titleId}-chart`}
+        >
           <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
             <div>
               <h3
                 id={`${titleId}-chart`}
                 className="font-headline-sm text-base font-semibold text-on-surface"
               >
-                {basisLabel(guide.measurementBasis)}
+                {guide.sections.length > 1
+                  ? activeSection.title
+                  : MEASUREMENT_BASIS_LABELS[guide.measurementBasis]}
               </h3>
               <p className="mt-0.5 font-body-sm text-xs text-on-surface-variant">
-                Measurements marked ≈ are approximate.
+                {activeSection.note || 'Measurements marked ≈ are approximate.'}
               </p>
             </div>
-            {canConvertUnits && displayUnit ? (
+            {canConvertActiveSection && displayUnit ? (
               <div
                 className="inline-flex rounded-xl bg-surface-container p-1"
+                role="group"
                 aria-label="Measurement unit"
               >
                 {(['inch', 'cm'] as const).map((unit) => (
@@ -170,7 +291,7 @@ export function SizeGuideDialog({
                     type="button"
                     aria-pressed={displayUnit === unit}
                     className={cx(
-                      'min-h-9 cursor-pointer select-none rounded-lg px-3 font-label-sm text-xs font-semibold press-chip focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
+                      'min-h-9 min-w-10 cursor-pointer select-none rounded-lg px-3 font-label-sm text-xs font-semibold press-chip focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
                       displayUnit === unit
                         ? 'bg-surface-container-lowest text-primary shadow-xs'
                         : 'text-on-surface-variant hover:text-on-surface',
@@ -193,15 +314,15 @@ export function SizeGuideDialog({
                 <tr>
                   <th
                     scope="col"
-                    className="sticky left-0 z-10 min-w-24 border-r border-border/60 bg-surface-container-low px-3 py-3 font-label-sm text-xs font-bold uppercase tracking-wider text-on-surface"
+                    className="sticky left-0 z-10 min-w-28 border-r border-border/60 bg-surface-container-low px-3 py-3 font-label-sm text-xs font-bold uppercase tracking-wider text-on-surface shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)]"
                   >
-                    Size
+                    {activeSection.mode === 'FIXED' ? 'Item' : 'Size'}
                   </th>
-                  {guide.columns.map((column) => (
+                  {activeSection.columns.map((column) => (
                     <th
                       key={column.id}
                       scope="col"
-                      className="min-w-32 px-3 py-3 font-label-sm text-xs font-bold text-on-surface"
+                      className="min-w-28 px-3 py-3 font-label-sm text-xs font-bold text-on-surface"
                     >
                       {column.name}
                     </th>
@@ -209,58 +330,130 @@ export function SizeGuideDialog({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
-                {guide.rows.map((row) => {
-                  const selected = row.id === selectedRow?.id;
-                  return (
-                    <tr key={row.id} className={selected ? 'bg-primary-fixed/35' : undefined}>
-                      <th
-                        scope="row"
+                {activeSection.rows.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={activeSection.columns.length + 1}
+                      className="px-4 py-6 text-center text-xs text-on-surface-variant"
+                    >
+                      No measurements published for this section.
+                    </td>
+                  </tr>
+                ) : (
+                  activeSection.rows.map((row) => {
+                    const selected = selectedOptionValueId
+                      ? row.productOptionValueId === selectedOptionValueId
+                      : Boolean(normalizedSelected) &&
+                        row.label.trim().toLocaleLowerCase() === normalizedSelected;
+                    const state =
+                      row.productOptionValueId && optionValueState
+                        ? optionValueState(row.productOptionValueId)
+                        : null;
+                    const isOutOfStock = state === 'out-of-stock';
+                    const isUnavailable = state === 'unavailable';
+                    const isUncarried = row.matchStatus === 'UNCARRIED';
+                    const isSelectable =
+                      Boolean(row.productOptionValueId && onSelectSize) && !isUnavailable;
+
+                    return (
+                      <tr
+                        key={row.id}
                         className={cx(
-                          'sticky left-0 z-10 border-r border-border/60 px-3 py-3 font-label-md font-semibold',
-                          selected
-                            ? 'bg-primary-fixed text-primary'
-                            : 'bg-surface-container-lowest text-on-surface',
+                          selected && 'bg-primary-fixed/35',
+                          (isUncarried || isUnavailable) && 'opacity-55',
                         )}
                       >
-                        {row.isSelectable && row.productOptionValueId && onSelectSize ? (
-                          <button
-                            type="button"
-                            aria-pressed={selected}
-                            className="min-h-9 min-w-11 cursor-pointer select-none rounded-lg px-2 text-left underline-offset-4 press-chip hover:bg-primary-fixed hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-                            onClick={() => selectRow(row)}
-                          >
-                            {row.label}
-                          </button>
-                        ) : (
-                          row.label
-                        )}
-                      </th>
-                      {guide.columns.map((column) => {
-                        const value = row.values.find(
-                          (candidate) => candidate.columnId === column.id,
-                        );
-                        return (
+                        <th
+                          scope="row"
+                          className={cx(
+                            'sticky left-0 z-10 border-r border-border/60 px-3 py-3 font-label-md font-semibold shadow-[4px_0_8px_-4px_rgba(0,0,0,0.08)]',
+                            selected
+                              ? 'bg-primary-fixed text-primary'
+                              : 'bg-surface-container-lowest text-on-surface',
+                          )}
+                        >
+                          <div className="flex flex-col items-start gap-0.5">
+                            {isSelectable ? (
+                              <button
+                                type="button"
+                                aria-pressed={selected}
+                                className={cx(
+                                  'inline-flex min-h-9 min-w-11 cursor-pointer select-none items-center gap-1 rounded-lg px-2 text-left underline-offset-4 press-chip hover:bg-primary-fixed hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
+                                  isOutOfStock && 'line-through opacity-70',
+                                )}
+                                onClick={() => selectRow(row)}
+                              >
+                                {selected ? (
+                                  <CheckIcon aria-hidden="true" size={13} className="shrink-0" />
+                                ) : null}
+                                <span>{row.label}</span>
+                              </button>
+                            ) : (
+                              <span
+                                className={cx(
+                                  'inline-flex items-center gap-1 px-1',
+                                  (isUncarried || isUnavailable) && 'line-through',
+                                )}
+                              >
+                                {row.label}
+                              </span>
+                            )}
+                            {isOutOfStock ? (
+                              <span className="px-2 text-[10px] font-medium text-danger">
+                                Out of stock
+                              </span>
+                            ) : isUnavailable ? (
+                              <span className="px-1 text-[10px] font-normal text-on-surface-variant">
+                                Not in this option
+                              </span>
+                            ) : isUncarried ? (
+                              <span className="px-1 text-[10px] font-normal text-on-surface-variant">
+                                Not offered
+                              </span>
+                            ) : null}
+                          </div>
+                        </th>
+                        {activeSection.columns.map((column) => (
                           <td
                             key={column.id}
-                            className="px-3 py-3 text-body-md tabular-nums text-on-surface-variant"
+                            className={cx(
+                              'px-3 py-3 text-body-md',
+                              column.type === 'MEASURE'
+                                ? 'tabular-nums text-on-surface'
+                                : 'text-on-surface-variant',
+                            )}
                           >
-                            {value ? formatValue(value, displayUnit) : '—'}
+                            {formatCell(row.cells[column.id], column, guide.defaultUnit, displayUnit)}
                           </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })}
+                        ))}
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
-          {guide.rows.some((row) => row.isSelectable) ? (
+          {activeSection.rows.some((r) => r.matchStatus === 'MATCHED') ? (
             <p className="mt-2 font-body-sm text-xs text-on-surface-variant">
-              Choose a linked size in the first column to apply it to this Product.
+              Tap an available size in the first column to select it for this product.
             </p>
           ) : null}
         </section>
 
+        {/* Diagram image */}
+        {guide.diagramImageUrl && !diagramFailed ? (
+          <div className="overflow-hidden rounded-2xl border border-border/60 bg-surface-container-low p-3">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={guide.diagramImageUrl}
+              alt={`How to measure guide for ${guide.name}`}
+              onError={() => setDiagramFailed(true)}
+              className="mx-auto max-h-72 w-auto rounded-lg object-contain"
+            />
+          </div>
+        ) : null}
+
+        {/* How to measure */}
         {instructionColumns.length > 0 ? (
           <section aria-labelledby={`${titleId}-measure`}>
             <h3
@@ -279,7 +472,7 @@ export function SizeGuideDialog({
                     {column.name}
                   </dt>
                   <dd className="mt-1 font-body-sm text-sm leading-6 text-on-surface-variant">
-                    {column.instructions}
+                    {column.howToMeasure}
                   </dd>
                 </div>
               ))}

@@ -397,6 +397,8 @@ identifiers and can be restored from Products.
 Browser drafts are scoped by workspace and operator and carry their save request
 ID and original edit version. Discard checks the current browser snapshot before
 clearing it. Workspace saves record a retry receipt in the same transaction as
-the product and inventory changes. Ordinary edits preserve
+the product, inventory, and optional Size & Fit changes. Ordinary edits preserve
 inventory, shipping, and variant settings omitted by the form. Save Draft and
-Publish to Store are separate actions, and the API requires publication permission for Publish to Store. Release the API before the Admin.
+Publish to Store are separate actions, and the API checks publishing and sizing
+assignment permissions separately. Release the API before the Admin and apply
+the existing Sizing V2 migration before accepting workspace sizing writes.

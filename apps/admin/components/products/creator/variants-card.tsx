@@ -16,6 +16,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { QUICK_SIZE_PRESETS } from '@maevelle/contracts/sizing';
 import type { CatalogColorDto, WarehouseLocationDto } from '@maevelle/contracts';
 
 import { Badge } from '@/components/ui/badge';
@@ -55,6 +56,7 @@ export interface VariantsCardProps {
   readonly onBarcodeChange: (val: string) => void;
   readonly onSimpleInitialStockChange?: (locationId: string, quantity: string) => void;
   readonly onAddOptionValue: (axisName: string, val: string) => void;
+  readonly onAddOptionValues?: (axisName: string, vals: readonly string[]) => void;
   readonly onRemoveOptionValue: (axisName: string, val: string) => void;
   readonly onSetPrimaryVisualValue?: (axisId: string, valueId: string) => void;
   readonly onToggleAxisVisual?: (axisId: string) => void;
@@ -88,6 +90,7 @@ export function VariantsCard({
   onBarcodeChange,
   onSimpleInitialStockChange,
   onAddOptionValue,
+  onAddOptionValues,
   onRemoveOptionValue,
   onSetPrimaryVisualValue,
   onToggleAxisVisual,
@@ -598,12 +601,55 @@ export function VariantsCard({
                           label="Create catalog color"
                         />
                       ) : null}
-                      {isSize ? (
-                        <CreateReferenceButton
-                          target={{ kind: 'size' }}
-                          label="Add standard size"
-                        />
-                      ) : null}
+                      {(() => {
+                        const lowerAxis = axis.name.toLowerCase();
+                        const isSizeLike =
+                          isSize ||
+                          lowerAxis.includes('size') ||
+                          lowerAxis.includes('waist') ||
+                          lowerAxis.includes('length');
+                        if (!isSizeLike) return null;
+                        return (
+                          <div className="space-y-1 pt-1">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                              Quick-fill size presets:
+                            </span>
+                            <div className="flex flex-wrap gap-1.5">
+                              {QUICK_SIZE_PRESETS.map((preset) => {
+                                const existing = new Set(
+                                  axis.values.map((v) => v.label.toLowerCase()),
+                                );
+                                const allAdded = preset.values.every((v) =>
+                                  existing.has(v.toLowerCase()),
+                                );
+                                return (
+                                  <button
+                                    key={preset.label}
+                                    type="button"
+                                    disabled={allAdded}
+                                    onClick={() => {
+                                      if (onAddOptionValues) {
+                                        onAddOptionValues(axis.name, preset.values);
+                                      } else {
+                                        for (const val of preset.values) {
+                                          onAddOptionValue(axis.name, val);
+                                        }
+                                      }
+                                    }}
+                                    className={`inline-flex min-h-7 items-center rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                                      allAdded
+                                        ? 'cursor-not-allowed border-dashed bg-muted opacity-45'
+                                        : 'cursor-pointer border-border bg-background text-foreground hover:border-primary/60 hover:bg-primary/5'
+                                    }`}
+                                  >
+                                    {preset.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })()}
                       {/* Quick Swatch Presets for Color Axis */}
                       {isColor && colors.length > 0 && (
                         <div className="space-y-1 pt-1">

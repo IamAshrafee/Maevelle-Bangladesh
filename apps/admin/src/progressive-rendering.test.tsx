@@ -195,34 +195,25 @@ describe('Progressive Rendering & Data Loading Architecture', () => {
             occasions={[]}
             collections={[]}
             categories={[]}
-            sizingData={{ systems: [], sizeDefinitions: [] }}
-            sizeGuides={[]}
             selectedTagIds={[]}
             selectedOccasionIds={[]}
             selectedCollectionIds={[]}
             selectedCategoryIds={[]}
             primaryCategoryId=""
-            sizeSystemId=""
-            sizeGuideId=""
-            sizingGuideSource="NONE"
-            noGuideReason=""
+            sizeGuideV2={{ mode: 'INHERIT', guideId: '', fitFeedback: '', modelNote: '' }}
+            onSizeGuideV2Change={vi.fn()}
+            canAssignSizing={false}
             readinessChecklist={{
               items: [],
               progressPercent: 0,
               isReadyToPublish: false,
             }}
-            hasWorkingGuide={false}
             categoriesLoading={true}
-            sizingLoading={true}
             onToggleCategory={vi.fn()}
             onSelectPrimaryCategory={vi.fn()}
             onToggleTag={vi.fn()}
             onToggleOccasion={vi.fn()}
             onToggleCollection={vi.fn()}
-            onSizeSystemChange={vi.fn()}
-            onSizeGuideChange={vi.fn()}
-            onSizingGuideSourceChange={vi.fn()}
-            onNoGuideReasonChange={vi.fn()}
           />,
         );
 

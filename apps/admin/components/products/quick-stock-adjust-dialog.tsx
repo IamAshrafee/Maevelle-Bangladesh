@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Boxes, Check, AlertCircle, ArrowUpRight, ArrowDownRight } from 'lucide-react';
 import type { WarehouseLocationDto } from '@maevelle/contracts';
 import { Button } from '@/components/ui/button';
@@ -50,6 +50,23 @@ export function QuickStockAdjustDialog({
   const [note, setNote] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setError(null);
+    setDeltaValue('');
+    setNote('');
+    setCondition('SELLABLE');
+    setDeltaSign('+');
+    setReasonCode('CORRECTION');
+  }, [open, variantId]);
+
+  useEffect(() => {
+    if (locations.length === 0) return;
+    if (!locationId || !locations.some((l) => l.id === locationId)) {
+      setLocationId(locations[0]!.id);
+    }
+  }, [locations, locationId]);
 
   const numSellable =
     typeof currentSellable === 'number' ? currentSellable : parseInt(currentSellable || '0', 10);
@@ -229,10 +246,26 @@ export function QuickStockAdjustDialog({
 
             {/* Projected Stock Preview */}
             <p className="text-[11px] text-muted-foreground">
-              Resulting available stock:{' '}
-              <span className="font-semibold text-foreground font-mono">
-                {projectedTotal} units
-              </span>
+              {condition === 'SELLABLE' ? (
+                <>
+                  Resulting sellable stock:{' '}
+                  <span className="font-semibold text-foreground font-mono tabular-nums">
+                    {projectedTotal} units
+                  </span>
+                </>
+              ) : (
+                <>
+                  Sellable stock stays{' '}
+                  <span className="font-semibold text-foreground font-mono tabular-nums">
+                    {safeCurrentSellable} units
+                  </span>{' '}
+                  ({condition.toLowerCase()} bucket adjusted by{' '}
+                  <span className="font-mono tabular-nums">
+                    {computedDelta >= 0 ? `+${computedDelta}` : computedDelta}
+                  </span>
+                  ).
+                </>
+              )}
             </p>
           </div>
 
@@ -260,7 +293,14 @@ export function QuickStockAdjustDialog({
             <Button
               type="submit"
               size="sm"
-              disabled={loading || !deltaValue || isNaN(parsedQty) || parsedQty <= 0}
+              disabled={
+                loading ||
+                locations.length === 0 ||
+                !locationId ||
+                !deltaValue ||
+                isNaN(parsedQty) ||
+                parsedQty <= 0
+              }
               className="px-4 text-xs"
             >
               <Check className="size-3.5 mr-1" />

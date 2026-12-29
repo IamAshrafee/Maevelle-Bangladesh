@@ -159,7 +159,7 @@ afterAll(async () => {
   await database.close();
 });
 
-it('saves workspace drafts with retry recovery and enforces separate publication grants', async () => {
+it('saves workspace drafts with retry recovery and enforces separate publication and sizing grants', async () => {
   const productType = await sql<{ id: string }>`
     select id::text from catalog.product_types where organization_id = ${organizationId}::uuid
   `.execute(db);
@@ -177,6 +177,7 @@ it('saves workspace drafts with retry recovery and enforces separate publication
     payload: body,
   });
   expect((await create({ ...payload, targetStatus: 'ACTIVE' })).statusCode).toBe(403);
+  expect((await create({ ...payload, sizing: { sizeGuideMode: 'NONE' } })).statusCode).toBe(403);
   expect((await create({ ...payload, attributes: 'invalid' })).statusCode).toBe(400);
   expect((await create({ ...payload, variants: [{ title: 'Missing SKU' }] })).statusCode).toBe(400);
   const saved = await create({ ...payload, targetStatus: 'DRAFT' });
