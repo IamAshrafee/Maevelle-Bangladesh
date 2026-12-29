@@ -3,6 +3,8 @@ import { sql } from 'kysely';
 
 import { createDatabase } from './index.js';
 import {
+  archiveCatalogProduct,
+  listCatalogProductWorkItems,
   saveCatalogProductWorkspace,
 } from './catalog.js';
 import { createOrganization } from './platform.js';
@@ -58,6 +60,120 @@ async function workspaceFixture() {
 }
 
 describe('saveCatalogProductWorkspace domain engine', () => {
+  it('replays concurrent saves and rejects changing an already committed draft request', async () => {
+    const { organizationId, actorId, productTypeId, locationId } = await workspaceFixture();
+    const input = {
+      organizationId,
+      actorId,
+      productTypeId,
+      idempotencyKey: crypto.randomUUID(),
+      title: 'Canvas Tote',
+      handle: 'canvas-tote',
+      inventoryPolicy: 'CONTINUE' as const,
+      shippingProfile: 'FRAGILE' as const,
+      variants: [{
+        sku: 'TOTE-001',
+        initialStock: [{ locationId, quantity: 12 }],
+        inventoryPolicy: 'CONTINUE' as const,
+        reorderPoint: 3,
+        barcode: '901234567890',
+        barcodeSymbology: 'CODE128' as const,
+      }],
+    };
+    const [first, retry] = await Promise.all([
+      saveCatalogProductWorkspace(database.db, input),
+      saveCatalogProductWorkspace(database.db, input),
+    ]);
+    expect(retry).toMatchObject({ id: first.id, version: first.version });
+    const stock = await sql<{ quantity: number }>`
+      select sum(level.sellable_quantity)::int as quantity
+      from inventory.inventory_levels level
+      join inventory.inventory_items item on item.id = level.inventory_item_id
+      where item.organization_id = ${organizationId}::uuid and item.variant_id = ${first.variants[0]!.id}::uuid
+    `.execute(database.db);
+    expect(stock.rows[0]?.quantity).toBe(12);
+    await expect(
+      saveCatalogProductWorkspace(database.db, { ...input, handle: 'other-tote' }),
+    ).rejects.toMatchObject({ code: 'CONFLICT', details: { savedProductId: first.id } });
+
+    const edit = {
+      organizationId,
+      actorId,
+      productTypeId,
+      handle: input.handle,
+      productId: first.id,
+      version: first.version,
+      title: 'Canvas Tote Updated',
+      variants: [{ id: first.variants[0]!.id, sku: 'TOTE-001' }],
+      idempotencyKey: crypto.randomUUID(),
+    };
+    const edited = await saveCatalogProductWorkspace(database.db, edit);
+    expect(edited).toMatchObject({
+      inventoryPolicy: 'CONTINUE',
+      shippingProfile: 'FRAGILE',
+      variants: [expect.objectContaining({
+        inventoryPolicy: 'CONTINUE',
+        reorderPoint: 3,
+        barcode: '901234567890',
+        barcodeSymbology: 'CODE128',
+      })],
+    });
+    await expect(saveCatalogProductWorkspace(database.db, edit)).resolves.toMatchObject({
+      id: first.id,
+      version: edited.version,
+    });
+    await expect(
+      saveCatalogProductWorkspace(database.db, { ...edit, idempotencyKey: crypto.randomUUID() }),
+    ).rejects.toMatchObject({ code: 'STALE_VERSION' });
+  });
+
+  it('rolls back a draft with a duplicate SKU and keeps archived slug owners searchable', async () => {
+    const { organizationId, actorId, productTypeId } = await workspaceFixture();
+    const draft = {
+      organizationId,
+      actorId,
+      productTypeId,
+      title: 'Striped Summer Bag',
+      handle: 'striped-summer-bag',
+      variants: [{ clientRef: 'default', sku: 'SSB-001' }],
+      targetStatus: 'DRAFT' as const,
+    };
+    const archived = await saveCatalogProductWorkspace(database.db, {
+      ...draft,
+      title: 'Small Shoulder Bag',
+      handle: 'small-shoulder-bag',
+    });
+    await archiveCatalogProduct(database.db, {
+      organizationId,
+      actorId,
+      productId: archived.id,
+      expectedVersion: archived.version,
+    });
+
+    await expect(saveCatalogProductWorkspace(database.db, draft)).rejects.toMatchObject({
+      code: '23505',
+      constraint: 'product_variants_organization_id_sku_normalized_key',
+    });
+    const search = (query: string) =>
+      listCatalogProductWorkItems(database.db, { organizationId, query, status: 'ALL' });
+    expect((await search(draft.handle)).items).toEqual([]);
+    expect((await search(draft.variants[0]!.sku)).items).toEqual([
+      expect.objectContaining({ id: archived.id, status: 'ARCHIVED' }),
+    ]);
+
+    const corrected = { ...draft, variants: [{ clientRef: 'default', sku: 'SSB-002' }] };
+    await expect(
+      saveCatalogProductWorkspace(database.db, { ...corrected, handle: archived.handle }),
+    ).rejects.toMatchObject({ code: '23505', constraint: 'products_organization_id_handle_key' });
+    expect((await search(archived.handle)).items).toEqual([
+      expect.objectContaining({ id: archived.id, status: 'ARCHIVED' }),
+    ]);
+    await expect(saveCatalogProductWorkspace(database.db, corrected)).resolves.toMatchObject({
+      handle: draft.handle,
+      status: 'DRAFT',
+    });
+  });
+
   it('atomically creates a complete multi-variant product workspace', async () => {
     const fix = await workspaceFixture();
 

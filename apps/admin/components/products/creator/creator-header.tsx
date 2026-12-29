@@ -15,6 +15,7 @@ interface CreatorHeaderProps {
   readonly sticky?: boolean | undefined;
   readonly saving: boolean;
   readonly isDirty: boolean;
+  readonly canPublish?: boolean;
   readonly onSaveDraft: () => void;
   readonly onPublish: () => void;
 }
@@ -27,6 +28,7 @@ export function CreatorHeader({
   sticky = true,
   saving,
   isDirty,
+  canPublish = false,
   onSaveDraft,
   onPublish,
 }: CreatorHeaderProps) {
@@ -49,6 +51,7 @@ export function CreatorHeader({
           className="size-9 p-0 text-muted-foreground hover:text-foreground"
           render={<Link href={backHref} aria-label="Back" />}
           nativeButton={false}
+          disabled={saving}
         >
           <ArrowLeft className="size-4" />
         </Button>
@@ -90,7 +93,7 @@ export function CreatorHeader({
           ) : (
             <>
               <Check className="size-3 text-success" />
-              <span>{isEditMode ? 'Saved to server' : 'Draft saved locally'}</span>
+              <span>{isEditMode ? 'Saved to server' : 'No unsaved changes'}</span>
             </>
           )}
         </div>
@@ -121,7 +124,7 @@ export function CreatorHeader({
           <span>{isEditMode ? 'Save Changes' : 'Save Draft'}</span>
         </Button>
 
-        {status !== 'PUBLISHED' && (
+        {canPublish && status !== 'PUBLISHED' && (
           <Button size="sm" onClick={onPublish} disabled={saving} className="gap-1.5 text-xs">
             {saving ? (
               <LoaderCircle className="size-3.5 animate-spin" />

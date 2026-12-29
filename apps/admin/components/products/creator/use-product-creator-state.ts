@@ -1,6 +1,6 @@
 'use client';
 
-import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 import type {
@@ -15,11 +15,13 @@ import type {
 } from '@maevelle/contracts';
 
 import { catalogData, CatalogRequestError, productMediaUrl } from '@/lib/catalog/api';
+import { useAdminCapability, useAdminContext } from '@/components/admin-capabilities';
 
 import type {
   OptionAxisState,
   MediaCardScopeOption,
   ProductCreatorReferences,
+  ProductCreatorDraft,
   ReferenceLoadingStates,
   ReferenceErrors,
   ShippingPreset,
@@ -53,6 +55,8 @@ export function useProductCreatorState({
   productId?: string | undefined;
 } = {}) {
   const router = useRouter();
+  const { organizationId, actorId } = useAdminContext();
+  const canPublish = useAdminCapability('catalog.publish');
   const isEditMode = Boolean(productId);
   const hydratedProductId = useRef<string>(undefined);
 
@@ -71,8 +75,11 @@ export function useProductCreatorState({
   });
   const [referenceErrors, setReferenceErrors] = useState<ReferenceErrors>({});
   const [saving, setSaving] = useState(false);
+  const saveInProgress = useRef(false);
   const [savingStatusText] = useState('Saving product workspace…');
   const [generalError, setGeneralError] = useState<string | null>(null);
+  const [conflictSearch, setConflictSearch] = useState<string | null>(null);
+  const [savedConflictProduct, setSavedConflictProduct] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -80,6 +87,7 @@ export function useProductCreatorState({
   // Workspace Metadata
   const [workspaceData, setWorkspaceData] = useState<CatalogProductWorkspaceDto | null>(null);
   const [productVersion, setProductVersion] = useState<number>(1);
+  const [restoredBaseVersion, setRestoredBaseVersion] = useState<number>();
   const [productStatus, setProductStatus] = useState<'DRAFT' | 'ACTIVE' | 'ARCHIVED'>('DRAFT');
   const [publicationStatus, setPublicationStatus] = useState<'PUBLISHED' | 'UNPUBLISHED'>(
     'UNPUBLISHED',
@@ -115,7 +123,6 @@ export function useProductCreatorState({
     'CATEGORY',
   );
   const [noGuideReason, setNoGuideReason] = useState('');
-
   // Taxonomies
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
   const [primaryCategoryId, setPrimaryCategoryId] = useState('');
@@ -142,7 +149,6 @@ export function useProductCreatorState({
   const [seoDescription, setSeoDescription] = useState('');
 
   // Publishing Intent
-  const [publishImmediately, setPublishImmediately] = useState(false);
 
   // --------------------------------------------------------------------------
   // Sub-Hooks Composition
@@ -188,12 +194,25 @@ export function useProductCreatorState({
     onDirty: () => setIsDirty(true),
   });
 
+  const canRestoreLegacy = useCallback(
+    (cached: ProductCreatorDraft) =>
+      isEditMode || references.types.some((type) => type.id === cached.productTypeId),
+    [isEditMode, references.types],
+  );
   const draft = useCreatorDraft({
     productId,
-    isEditMode,
+    scope: `${organizationId}:${actorId}`,
     isDirty,
     loading,
+    canRestoreLegacy,
     getDraftData: () => ({
+      ...(isEditMode ? { baseVersion: restoredBaseVersion ?? productVersion } : {}),
+      handleLocked: isHandleLocked,
+      mediaItems: media.mediaItems.flatMap((item) => item.assetId ? [{
+        ...item,
+        file: undefined,
+        previewUrl: productMediaUrl(item.assetId, 'PRIVATE'),
+      }] : []),
       title,
       handle,
       productTypeId,
@@ -230,9 +249,11 @@ export function useProductCreatorState({
       faqs: content.faqs,
     }),
     onRestore: (d) => {
+      setRestoredBaseVersion(d.baseVersion);
       setTitle(d.title || '');
       setHandle(d.handle || '');
-      if (d.productTypeId) setProductTypeId(d.productTypeId);
+      setIsHandleLocked(d.handleLocked ?? !isEditMode);
+      setProductTypeId(d.productTypeId || '');
       setDescription(d.description || '');
       setSelectedCategoryIds([...(d.selectedCategoryIds || [])]);
       setPrimaryCategoryId(d.primaryCategoryId || '');
@@ -251,16 +272,16 @@ export function useProductCreatorState({
       setEstimatedCostAmount(d.estimatedCostAmount || d.costAmount || '');
       variants.setSimpleInitialStock((d.initialStock as VariantStockEntry[]) || []);
       variants.setSku(d.sku || '');
+      variants.setSkuEdited(Boolean(d.sku));
       variants.setBarcode(d.barcode || '');
-      if (d.optionAxes && d.optionAxes.length > 0)
-        variants.setOptionAxes(d.optionAxes as OptionAxisState[]);
-      if (d.matrixRows && d.matrixRows.length > 0)
-        variants.setMatrixRows(d.matrixRows as VariantMatrixRow[]);
-      setWeightValue(d.weightValue || '400');
+      variants.setOptionAxes([...(d.optionAxes ?? [])] as OptionAxisState[]);
+      variants.setMatrixRows([...(d.matrixRows ?? [])] as VariantMatrixRow[]);
+      if (d.mediaItems) media.setMediaItems([...d.mediaItems]);
+      setWeightValue(d.weightValue ?? '400');
       setWeightUnit(d.weightUnit || 'G');
-      setLengthValue(d.lengthValue || '30');
-      setWidthValue(d.widthValue || '25');
-      setHeightValue(d.heightValue || '4');
+      setLengthValue(d.lengthValue ?? '30');
+      setWidthValue(d.widthValue ?? '25');
+      setHeightValue(d.heightValue ?? '4');
       setDimensionUnit(d.dimensionUnit || 'CM');
       setSeoTitle(d.seoTitle || '');
       setSeoDescription(d.seoDescription || '');
@@ -809,8 +830,11 @@ export function useProductCreatorState({
     targetStatus: 'DRAFT' | 'ACTIVE' = 'DRAFT',
   ) => {
     if (e) e.preventDefault();
+    if (saveInProgress.current) return;
 
     setGeneralError(null);
+    setConflictSearch(null);
+    setSavedConflictProduct(null);
     setSuccessMessage(null);
 
     // Guard against submission while mandatory taxonomies are still loading
@@ -868,11 +892,15 @@ export function useProductCreatorState({
     if (contentError) {
       errors.customerContent = contentError;
     }
+    if (media.mediaItems.some((item) => item.isUploading || item.pendingImport)) {
+      errors.media = 'Wait for media uploads to finish before saving.';
+    }
 
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
       setGeneralError(
         errors.matrix ||
+          errors.media ||
           errors.customerContent ||
           'Please complete all required fields highlighted below.',
       );
@@ -880,7 +908,10 @@ export function useProductCreatorState({
       return;
     }
 
+    setFieldErrors({});
+    saveInProgress.current = true;
     setSaving(true);
+    let navigatingAfterSave = false;
 
     try {
       // 1. Attributes
@@ -929,7 +960,7 @@ export function useProductCreatorState({
             clientRef: 'simple_var',
             sku: variants.sku.trim().toUpperCase(),
             barcode: variants.barcode.trim() || null,
-            status: 'ACTIVE',
+            status: workspaceData?.variants[0]?.status ?? 'ACTIVE',
             priceAmount: priceAmount.trim() || null,
             compareAtAmount: compareAtAmount.trim() || null,
             currency: 'BDT',
@@ -1024,8 +1055,9 @@ export function useProductCreatorState({
       };
 
       // 6. Complete Workspace Payload
+      const saveVersion = restoredBaseVersion ?? productVersion;
       const payload: SaveCatalogProductWorkspaceDto = {
-        ...(isEditMode && productId ? { version: productVersion } : {}),
+        ...(productId ? { version: saveVersion } : {}),
         title: title.trim(),
         handle: handle.trim(),
         productTypeId,
@@ -1039,8 +1071,6 @@ export function useProductCreatorState({
         sizeGuideId: sizeGuideId || null,
         sizingGuideSource,
         noGuideReason: sizingGuideSource === 'NONE' ? noGuideReason.trim() : null,
-        inventoryPolicy: 'DENY',
-        shippingProfile: 'STANDARD',
         shipping: {
           weight: weightValue.trim() ? { value: weightValue.trim(), unit: weightUnit } : null,
           dimensions:
@@ -1060,31 +1090,21 @@ export function useProductCreatorState({
         content: contentPayload,
         seoTitle: seoTitle.trim() || null,
         seoDescription: seoDescription.trim() || null,
-        targetStatus: targetStatus === 'ACTIVE' || publishImmediately ? 'ACTIVE' : 'DRAFT',
+        targetStatus,
       };
 
-      let savedId = productId;
-      if (isEditMode && productId) {
-        const updated = await catalogData<CatalogProductWorkspaceDto>(
-          `/admin/catalog/products/${productId}/workspace`,
-          {
-            method: 'PUT',
-            headers: { 'if-match': `"${productVersion}"` },
-            body: JSON.stringify(payload),
+      const saved = await catalogData<CatalogProductWorkspaceDto>(
+        productId ? `/admin/catalog/products/${productId}/workspace` : '/admin/catalog/products/workspace',
+        {
+          method: productId ? 'PUT' : 'POST',
+          headers: {
+            'idempotency-key': draft.persistDraft(),
+            'x-organization-id': organizationId,
+            ...(productId ? { 'if-match': `"${saveVersion}"` } : {}),
           },
-        );
-        savedId = updated.id;
-        setProductVersion(updated.version);
-      } else {
-        const created = await catalogData<CatalogProductWorkspaceDto>(
-          '/admin/catalog/products/workspace',
-          {
-            method: 'POST',
-            body: JSON.stringify(payload),
-          },
-        );
-        savedId = created.id;
-      }
+          body: JSON.stringify(payload),
+        },
+      );
 
       // Cleanup local draft
       draft.clearDraft();
@@ -1096,12 +1116,38 @@ export function useProductCreatorState({
           : 'Product created successfully! Redirecting…',
       );
 
+      navigatingAfterSave = true;
       setTimeout(() => {
-        router.push(`/products/${savedId}`);
+        router.replace(`/products/${saved.id}`);
       }, 500);
     } catch (err: unknown) {
       if (err instanceof CatalogRequestError) {
         setGeneralError(err.message);
+        if (
+          err.details && typeof err.details === 'object' && 'savedProductId' in err.details &&
+          typeof err.details.savedProductId === 'string' &&
+          /^[0-9a-f-]{36}$/i.test(err.details.savedProductId)
+        ) {
+          setSavedConflictProduct(err.details.savedProductId);
+        }
+        if (
+          err.code === 'CONFLICT' &&
+          err.details &&
+          typeof err.details === 'object' &&
+          'field' in err.details
+        ) {
+          const field = err.details.field;
+          const isSimple = variants.variantMode === 'simple';
+          if (field === 'handle') {
+            setFieldErrors({ handle: err.message });
+            setConflictSearch(handle.trim());
+          } else if (field === 'sku' || field === 'barcode') {
+            setFieldErrors({ [isSimple ? field : 'variants']: err.message });
+            if (isSimple && field === 'sku') setConflictSearch(variants.sku.trim());
+          } else if (field === 'variants') {
+            setFieldErrors({ variants: err.message });
+          }
+        }
       } else {
         setGeneralError(
           err instanceof Error
@@ -1113,7 +1159,10 @@ export function useProductCreatorState({
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
-      setSaving(false);
+      if (!navigatingAfterSave) {
+        saveInProgress.current = false;
+        setSaving(false);
+      }
     }
   };
 
@@ -1139,6 +1188,9 @@ export function useProductCreatorState({
     saving,
     savingStatusText,
     generalError,
+    conflictSearch,
+    savedConflictProduct,
+    canPublish,
     setGeneralError,
     successMessage,
     references,
@@ -1189,7 +1241,6 @@ export function useProductCreatorState({
     informationGroups: content.informationGroups,
     faqs: content.faqs,
     showAdvancedContent: content.showAdvancedContent,
-    publishImmediately,
     isDirty,
     fieldErrors,
     readinessChecklist,
@@ -1217,13 +1268,13 @@ export function useProductCreatorState({
     setSeoTitle,
     setSeoDescription,
     setShowAdvancedContent: content.setShowAdvancedContent,
-    setPublishImmediately,
     setSelectedTagIds,
     setSelectedOccasionIds,
     setSelectedCollectionIds,
     setIsDirty,
     handleRestoreDraft: draft.handleRestoreDraft,
     handleDiscardDraft: draft.handleDiscardDraft,
+    clearOwnedDraft: draft.clearDraft,
     handleProductTypeChange,
     handleTitleChange,
     handleHandleChange,

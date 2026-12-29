@@ -14,8 +14,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
-import { Separator } from '@/components/ui/separator';
-import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 import { HierarchicalCategoryPicker } from './hierarchical-category-picker';
@@ -43,7 +41,6 @@ interface OrganizationSidebarProps {
   readonly sizeGuideId: string;
   readonly sizingGuideSource: 'CATEGORY' | 'DIRECT' | 'NONE';
   readonly noGuideReason: string;
-  readonly publishImmediately: boolean;
   readonly readinessChecklist: {
     readonly items: readonly ReadinessChecklistItem[];
     readonly progressPercent: number;
@@ -58,7 +55,6 @@ interface OrganizationSidebarProps {
   readonly onSizeGuideChange: (guideId: string) => void;
   readonly onSizingGuideSourceChange: (source: 'CATEGORY' | 'DIRECT' | 'NONE') => void;
   readonly onNoGuideReasonChange: (reason: string) => void;
-  readonly onPublishImmediatelyChange: (val: boolean) => void;
 }
 
 export function OrganizationSidebar({
@@ -83,7 +79,6 @@ export function OrganizationSidebar({
   sizeGuideId,
   sizingGuideSource,
   noGuideReason,
-  publishImmediately,
   readinessChecklist,
   onToggleCategory,
   onSelectPrimaryCategory,
@@ -94,7 +89,6 @@ export function OrganizationSidebar({
   onSizeGuideChange,
   onSizingGuideSourceChange,
   onNoGuideReasonChange,
-  onPublishImmediatelyChange,
 }: OrganizationSidebarProps) {
   return (
     <div className="space-y-6">
@@ -138,17 +132,6 @@ export function OrganizationSidebar({
             </div>
           ))}
 
-          <Separator className="my-2" />
-
-          <div className="flex items-center justify-between pt-1">
-            <div className="flex flex-col">
-              <span className="text-xs font-medium">Publish Immediately</span>
-              <span className="text-[10px] text-muted-foreground">
-                Set status to Active upon saving
-              </span>
-            </div>
-            <Switch checked={publishImmediately} onCheckedChange={onPublishImmediatelyChange} />
-          </div>
         </CardContent>
       </Card>
 

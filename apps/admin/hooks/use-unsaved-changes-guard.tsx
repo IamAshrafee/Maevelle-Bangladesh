@@ -17,6 +17,7 @@ import { toAppRoutePath } from '@/lib/navigation/route-registry';
 export interface UseUnsavedChangesGuardOptions {
   readonly when: boolean;
   readonly message?: string;
+  readonly onDiscard?: () => void;
 }
 
 /**
@@ -26,6 +27,7 @@ export interface UseUnsavedChangesGuardOptions {
 export function useUnsavedChangesGuard({
   when,
   message = 'You have unsaved changes. Leave this page without saving?',
+  onDiscard,
 }: UseUnsavedChangesGuardOptions) {
   const router = useRouter();
   const [pendingHref, setPendingHref] = useState<string | null>(null);
@@ -87,9 +89,10 @@ export function useUnsavedChangesGuard({
   const confirmNavigation = useCallback(() => {
     if (!pendingHref) return;
     const dest = pendingHref;
+    onDiscard?.();
     setPendingHref(null);
     router.push(dest);
-  }, [pendingHref, router]);
+  }, [onDiscard, pendingHref, router]);
 
   const cancelNavigation = useCallback(() => {
     setPendingHref(null);

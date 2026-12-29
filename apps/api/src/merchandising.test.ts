@@ -159,6 +159,44 @@ afterAll(async () => {
   await database.close();
 });
 
+it('saves workspace drafts with retry recovery and enforces separate publication grants', async () => {
+  const productType = await sql<{ id: string }>`
+    select id::text from catalog.product_types where organization_id = ${organizationId}::uuid
+  `.execute(db);
+  const payload = {
+    title: 'Workspace Draft',
+    handle: 'workspace-draft',
+    productTypeId: productType.rows[0]!.id,
+    variants: [{ sku: 'WORKSPACE-DRAFT-001' }],
+  };
+  const key = crypto.randomUUID();
+  const create = (body: object, cookie = editor, requestKey = key) => app.inject({
+    method: 'POST',
+    url: '/admin/catalog/products/workspace',
+    headers: { cookie, 'idempotency-key': requestKey },
+    payload: body,
+  });
+  expect((await create({ ...payload, targetStatus: 'ACTIVE' })).statusCode).toBe(403);
+  expect((await create({ ...payload, attributes: 'invalid' })).statusCode).toBe(400);
+  expect((await create({ ...payload, variants: [{ title: 'Missing SKU' }] })).statusCode).toBe(400);
+  const saved = await create({ ...payload, targetStatus: 'DRAFT' });
+  expect(saved.statusCode, saved.body).toBe(201);
+  const { id, version } = saved.json().data;
+  const replayed = await create({ ...payload, targetStatus: 'DRAFT' });
+  expect(replayed.statusCode, replayed.body).toBe(201);
+  expect(replayed.json().data).toMatchObject({ id, version, publicationStatus: 'UNPUBLISHED' });
+  const conflict = await create({ ...payload, title: 'Changed draft' });
+  expect(conflict.statusCode, conflict.body).toBe(409);
+  expect(conflict.json().error.details).toEqual({ savedProductId: id });
+  const update = await app.inject({
+    method: 'PUT',
+    url: `/admin/catalog/products/${id}/workspace`,
+    headers: { cookie: editor },
+    payload,
+  });
+  expect(update.statusCode, update.body).toBe(428);
+});
+
 function admin(
   path: string,
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' = 'GET',

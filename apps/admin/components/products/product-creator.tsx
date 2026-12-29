@@ -1,12 +1,14 @@
 'use client';
 
 import { Suspense, useEffect } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { AdminPage } from '@/components/ui/page-shell';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useAdminContext } from '@/components/admin-capabilities';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
 
 import { ReferenceActions } from './creator/inline-references/actions';
@@ -57,10 +59,21 @@ function ProductCreatorSectionObserver({ loading }: { readonly loading: boolean 
 }
 
 export function ProductCreator({ productId }: ProductCreatorProps = {}) {
+  const { organizationId, actorId } = useAdminContext();
+  return (
+    <ProductCreatorWorkspace
+      key={`${organizationId}:${actorId}:${productId ?? 'new'}`}
+      productId={productId}
+    />
+  );
+}
+
+function ProductCreatorWorkspace({ productId }: ProductCreatorProps) {
   const state = useProductCreatorState({ productId });
   const referenceActions = useReferenceActions(state);
   const { guardDialog } = useUnsavedChangesGuard({
     when: state.isDirty && !state.saving,
+    onDiscard: state.clearOwnedDraft,
   });
 
   if (state.loading) {
@@ -162,6 +175,7 @@ export function ProductCreator({ productId }: ProductCreatorProps = {}) {
           status={state.publicationStatus}
           saving={state.saving}
           isDirty={state.isDirty}
+          canPublish={state.canPublish}
           onSaveDraft={() => void state.handleSubmit(undefined, 'DRAFT')}
           onPublish={() => void state.handleSubmit(undefined, 'ACTIVE')}
         />
@@ -184,7 +198,29 @@ export function ProductCreator({ productId }: ProductCreatorProps = {}) {
           <Alert variant="destructive" className="shadow-xs">
             <AlertCircle className="size-4" />
             <AlertTitle>Unable to Save Product</AlertTitle>
-            <AlertDescription className="text-xs">{state.generalError}</AlertDescription>
+            <AlertDescription className="text-xs">
+              <p>{state.generalError}</p>
+              {state.conflictSearch && (
+                <Link
+                  href={{ pathname: '/products', query: { q: state.conflictSearch, status: 'ALL' } }}
+                  target="_blank"
+                  rel="noopener"
+                  className="mt-1 inline-flex min-h-9 items-center underline underline-offset-4"
+                >
+                  Search all products, including archived (new tab)
+                </Link>
+              )}
+              {state.savedConflictProduct && (
+                <Link
+                  href={`/products/${state.savedConflictProduct}`}
+                  target="_blank"
+                  rel="noopener"
+                  className="mt-1 inline-flex min-h-9 items-center"
+                >
+                  Open the saved product (new tab)
+                </Link>
+              )}
+            </AlertDescription>
           </Alert>
         )}
 
@@ -200,7 +236,7 @@ export function ProductCreator({ productId }: ProductCreatorProps = {}) {
         )}
 
         {/* Main 2-Column Responsive Layout */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12" inert={state.saving}>
           {/* LEFT COLUMN: Core Product Attributes, Media, Pricing, Matrix, Shipping, Content */}
           <div className="space-y-6 lg:col-span-8">
             {/* Card 1: Basic Information */}
@@ -483,7 +519,6 @@ export function ProductCreator({ productId }: ProductCreatorProps = {}) {
                 sizeGuideId={state.sizeGuideId}
                 sizingGuideSource={state.sizingGuideSource}
                 noGuideReason={state.noGuideReason}
-                publishImmediately={state.publishImmediately}
                 readinessChecklist={state.readinessChecklist}
                 onToggleCategory={state.handleToggleCategory}
                 onSelectPrimaryCategory={state.handleSelectPrimaryCategory}
@@ -518,10 +553,6 @@ export function ProductCreator({ productId }: ProductCreatorProps = {}) {
                 }}
                 onNoGuideReasonChange={(reason) => {
                   state.setNoGuideReason(reason);
-                  state.setIsDirty(true);
-                }}
-                onPublishImmediatelyChange={(val) => {
-                  state.setPublishImmediately(val);
                   state.setIsDirty(true);
                 }}
               />

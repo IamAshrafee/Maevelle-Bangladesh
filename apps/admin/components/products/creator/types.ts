@@ -180,6 +180,10 @@ export interface ReferenceErrors {
 
 export interface ProductCreatorDraft {
   readonly timestamp: number;
+  readonly requestId?: string;
+  readonly baseVersion?: number;
+  readonly handleLocked?: boolean;
+  readonly mediaItems?: readonly StagedMediaItem[];
   readonly title: string;
   readonly handle: string;
   readonly productTypeId: string;

@@ -206,7 +206,6 @@ describe('Progressive Rendering & Data Loading Architecture', () => {
             sizeGuideId=""
             sizingGuideSource="NONE"
             noGuideReason=""
-            publishImmediately={false}
             readinessChecklist={{
               items: [],
               progressPercent: 0,
@@ -224,7 +223,6 @@ describe('Progressive Rendering & Data Loading Architecture', () => {
             onSizeGuideChange={vi.fn()}
             onSizingGuideSourceChange={vi.fn()}
             onNoGuideReasonChange={vi.fn()}
-            onPublishImmediatelyChange={vi.fn()}
           />,
         );
 

@@ -207,9 +207,15 @@ export function VariantsCard({
                   value={sku}
                   placeholder="PANJ-001"
                   className="font-mono text-xs uppercase"
+                  aria-invalid={Boolean(fieldErrors.sku)}
+                  aria-describedby={fieldErrors.sku ? 'sku-error' : undefined}
                   onChange={(e) => onSkuChange(e.target.value)}
                 />
-                {fieldErrors.sku && <p className="text-xs text-destructive">{fieldErrors.sku}</p>}
+                {fieldErrors.sku && (
+                  <p id="sku-error" className="text-xs text-destructive">
+                    {fieldErrors.sku}
+                  </p>
+                )}
               </div>
 
               {/* Barcode */}
@@ -233,6 +239,8 @@ export function VariantsCard({
                     value={barcode}
                     placeholder="890123456789"
                     className="font-mono text-xs flex-1"
+                    aria-invalid={Boolean(fieldErrors.barcode)}
+                    aria-describedby={fieldErrors.barcode ? 'barcode-error' : undefined}
                     onChange={(e) => onBarcodeChange(e.target.value)}
                   />
                   <Button
@@ -246,6 +254,11 @@ export function VariantsCard({
                     <Camera className="size-4 text-muted-foreground" />
                   </Button>
                 </div>
+                {fieldErrors.barcode && (
+                  <p id="barcode-error" className="text-xs text-destructive">
+                    {fieldErrors.barcode}
+                  </p>
+                )}
               </div>
             </div>
 

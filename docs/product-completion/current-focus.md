@@ -386,3 +386,17 @@ events may contain plaintext review tokens and need a target-specific recovery
 and retention review. Release 97e14552 is deployed; the production preflight found
 no old review invitation events and no orders. See the production release record
 for verification and remaining live provider checks.
+
+## Admin product draft conflicts
+
+Workspace saves now distinguish storefront slug, SKU, barcode, and option
+conflicts. The form keeps the draft open and offers a search across all product
+statuses for slug and simple SKU conflicts. Archived products retain their
+identifiers and can be restored from Products.
+
+Browser drafts are scoped by workspace and operator and carry their save request
+ID and original edit version. Discard checks the current browser snapshot before
+clearing it. Workspace saves record a retry receipt in the same transaction as
+the product and inventory changes. Ordinary edits preserve
+inventory, shipping, and variant settings omitted by the form. Save Draft and
+Publish to Store are separate actions, and the API requires publication permission for Publish to Store. Release the API before the Admin.

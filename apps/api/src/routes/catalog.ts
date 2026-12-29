@@ -48,6 +48,7 @@ import { registerPublicCatalogRoutes } from './public-catalog.js';
 import { registerCatalogClassificationRoutes } from './catalog-classification.js';
 import { registerCatalogProductTypeRoutes } from './catalog-product-types.js';
 import { registerCatalogVariantRoutes } from './catalog-variants.js';
+import { workspaceUuid, workspaceWriteBody, workspaceWriteHeaders } from './catalog-workspace-schema.js';
 import {
   type CatalogAuth as Auth,
   requireCatalogCapability as requireCapability,
@@ -1020,55 +1021,49 @@ export function registerCatalogRoutes(
     },
   );
 
-  app.put(
-    '/admin/catalog/products/:productId/workspace',
-    {
-      preValidation: validateCatalogAttributeValues('attributes'),
-    },
-    async (request, reply) => {
-      const context = await requireCapability(database, auth, request.headers, 'catalog.manage');
-      if (!context) return reply.code(403).send({ error: 'FORBIDDEN' });
-      try {
-        const body = request.body as SaveCatalogProductWorkspaceDto;
-        const productId = (request.params as { productId: string }).productId;
-        const ifMatch = expectedVersion(request.headers['if-match']);
-        const version = ifMatch !== undefined ? ifMatch : body.version;
-
-        const workspace = await saveCatalogProductWorkspace(database.db, {
-          ...body,
-          productId,
-          organizationId: context.organizationId,
-          actorId: context.actorId,
-          ...(version !== undefined ? { version } : {}),
-        });
-        return { data: workspace };
-      } catch (error) {
-        return domainError(reply, error);
+  async function writeWorkspace(request: FastifyRequest, reply: FastifyReply, productId?: string) {
+    const context = await requireCapability(database, auth, request.headers, 'catalog.manage');
+    if (!context) return reply.code(403).send({ error: 'FORBIDDEN' });
+    const body = request.body as SaveCatalogProductWorkspaceDto;
+    const scopedHeaders = { ...request.headers, 'x-organization-id': context.organizationId };
+    for (const [required, capability, message] of [
+      [body.targetStatus === 'ACTIVE', 'catalog.publish', 'You do not have permission to publish products.'],
+    ] as const) {
+      if (required && !(await requireCapability(database, auth, scopedHeaders, capability))) {
+        return reply.code(403).send({ error: { code: 'FORBIDDEN', message } });
       }
-    },
-  );
+    }
+    const version = expectedVersion(request.headers['if-match']) ?? body.version;
+    if (productId && version === undefined) {
+      return reply.code(428).send({
+        error: { code: 'VERSION_REQUIRED', message: 'Reload the product before saving changes.' },
+      });
+    }
+    const key = request.headers['idempotency-key'];
+    try {
+      const workspace = await saveCatalogProductWorkspace(database.db, {
+        ...body,
+        productId,
+        idempotencyKey: typeof key === 'string' ? key : undefined,
+        organizationId: context.organizationId,
+        actorId: context.actorId,
+        ...(version !== undefined ? { version } : {}),
+      });
+      return reply.code(productId ? 200 : 201).send({ data: workspace });
+    } catch (error) {
+      return domainError(reply, error);
+    }
+  }
 
-  app.post(
-    '/admin/catalog/products/workspace',
-    {
-      preValidation: validateCatalogAttributeValues('attributes'),
-    },
-    async (request, reply) => {
-      const context = await requireCapability(database, auth, request.headers, 'catalog.manage');
-      if (!context) return reply.code(403).send({ error: 'FORBIDDEN' });
-      try {
-        const body = request.body as SaveCatalogProductWorkspaceDto;
-        const workspace = await saveCatalogProductWorkspace(database.db, {
-          ...body,
-          organizationId: context.organizationId,
-          actorId: context.actorId,
-        });
-        return reply.code(201).send({ data: workspace });
-      } catch (error) {
-        return domainError(reply, error);
-      }
-    },
-  );
+  app.put('/admin/catalog/products/:productId/workspace', {
+    schema: { params: Type.Object({ productId: workspaceUuid }), body: workspaceWriteBody, headers: workspaceWriteHeaders },
+    preHandler: validateCatalogAttributeValues('attributes'),
+  }, (request, reply) => writeWorkspace(request, reply, (request.params as { productId: string }).productId));
+
+  app.post('/admin/catalog/products/workspace', {
+    schema: { body: workspaceWriteBody, headers: workspaceWriteHeaders },
+    preHandler: validateCatalogAttributeValues('attributes'),
+  }, (request, reply) => writeWorkspace(request, reply));
 
   for (const action of ['publish', 'unpublish'] as const) {
     app.post(

@@ -1,4 +1,5 @@
-import { normalizeDisplayReference } from '@maevelle/contracts';
+import { normalizeDisplayReference, type SaveCatalogProductWorkspaceDto } from '@maevelle/contracts';
+import { hashToken } from '@maevelle/security';
 import { sql, type Kysely } from 'kysely';
 
 import type { DatabaseSchema } from './index.js';
@@ -9,7 +10,7 @@ import {
 import { assignProductCollections } from './merchandising/collection-membership.js';
 import { adjustInventory } from './inventory.js';
 import { syncProductMediaPlacements } from './media/product-media.js';
-import { appendAuditEvent } from './platform.js';
+import { appendAuditEvent, claimIdempotencyRecord, IdempotencyKeyReuseError } from './platform.js';
 
 export class CatalogDomainError extends Error {
   public readonly code:
@@ -1397,6 +1398,8 @@ export async function createCatalogProduct(
         unit: 'MM' | 'CM' | 'IN';
       } | null;
     } | null;
+    inventoryPolicy?: 'DENY' | 'CONTINUE';
+    shippingProfile?: 'STANDARD' | 'FRAGILE' | 'HEAVY';
     initialVariant?: {
       sku: string;
       barcode?: string | null;
@@ -1435,8 +1438,12 @@ export async function createCatalogProduct(
     variants?: readonly {
       clientRef?: string;
       sku: string;
+      status?: 'ACTIVE' | 'ARCHIVED';
       title?: string | null;
       barcode?: string | null;
+      barcodeSymbology?: 'EAN13' | 'CODE128' | 'UPCA' | null;
+      inventoryPolicy?: 'DENY' | 'CONTINUE' | null;
+      reorderPoint?: number | null;
       optionValueRefs?: readonly string[];
       optionValueIds?: readonly string[];
       optionSelections?: readonly {
@@ -1552,12 +1559,13 @@ export async function createCatalogProduct(
     }>`
       insert into catalog.products
         (organization_id,product_type_id,handle,title,description,primary_category_id,seo_title,seo_description,
-         weight_value,weight_unit,length_value,width_value,height_value,dimension_unit)
+         weight_value,weight_unit,length_value,width_value,height_value,dimension_unit,inventory_policy,shipping_profile)
       values (${input.organizationId},${input.productTypeId},${input.handle},${input.title},
         ${input.description ?? null},${input.primaryCategoryId ?? null}::uuid,
         ${input.seoTitle ?? null},${input.seoDescription ?? null},
         ${baseWeightVal},${baseWeightUnit},
-        ${baseLenVal},${baseWidthVal},${baseHeightVal},${baseDimUnit})
+        ${baseLenVal},${baseWidthVal},${baseHeightVal},${baseDimUnit},
+        ${input.inventoryPolicy ?? 'DENY'},${input.shippingProfile ?? 'STANDARD'})
       returning id, handle, title, status, publication_status, version::text
     `.execute(transaction);
     const product = created.rows[0];
@@ -1824,15 +1832,17 @@ export async function createCatalogProduct(
 
         const variantResult = await sql<{ id: string }>`
             insert into catalog.product_variants (
-              organization_id, product_id, title, sku, sku_normalized, barcode, option_signature,
+              organization_id, product_id, title, sku, sku_normalized, barcode, barcode_symbology,
+              inventory_policy, reorder_point, option_signature,
               weight_value, weight_unit, length_value, width_value, height_value, dimension_unit,
               estimated_cost_amount, status
             ) values (
               ${input.organizationId}, ${product.id}::uuid, ${v.title?.trim() || null}, ${v.sku.trim()},
-              ${normalizedSku}, ${v.barcode?.trim() || null}, ${signature},
+              ${normalizedSku}, ${v.barcode?.trim() || null}, ${v.barcodeSymbology ?? null},
+              ${v.inventoryPolicy ?? null}, ${v.reorderPoint ?? null}, ${signature},
               ${weightVal}, ${weightUnit},
               ${lenVal}, ${widthVal}, ${heightVal}, ${dimUnit},
-              ${estimatedCost}, 'ACTIVE'
+              ${estimatedCost}, ${v.status ?? 'ACTIVE'}
             ) returning id::text
           `.execute(transaction);
         const variantId = variantResult.rows[0]?.id;
@@ -5152,126 +5162,99 @@ export async function updateCatalogCategory(
   });
 }
 
-export interface CatalogProductWorkspaceWrite {
-  readonly version?: number;
-  readonly targetStatus?: 'DRAFT' | 'ACTIVE';
-  readonly title: string;
-  readonly handle: string;
-  readonly description?: string | null;
-  readonly productTypeId: string;
-  readonly primaryCategoryId?: string | null;
-  readonly categoryIds?: readonly string[];
-  readonly tagIds?: readonly string[];
-  readonly occasionIds?: readonly string[];
-  readonly collectionIds?: readonly string[];
-  readonly sizeSystemId?: string | null;
-  readonly sizeGuideId?: string | null;
-  readonly sizingGuideSource?: 'CATEGORY' | 'DIRECT' | 'NONE';
-  readonly noGuideReason?: string | null;
-  readonly inventoryPolicy?: 'DENY' | 'CONTINUE';
-  readonly shippingProfile?: 'STANDARD' | 'FRAGILE' | 'HEAVY';
-  readonly shipping?: {
-    readonly weight?: { readonly value: string; readonly unit: 'G' | 'KG' | 'OZ' | 'LB' } | null;
-    readonly dimensions?: {
-      readonly length: string;
-      readonly width: string;
-      readonly height: string;
-      readonly unit: 'MM' | 'CM' | 'IN';
-    } | null;
-  } | null;
-  readonly attributes?: readonly {
-    readonly attributeDefinitionId: string;
-    readonly value: string | boolean | null;
-  }[];
-  readonly options?: readonly {
-    readonly id?: string;
-    readonly clientRef?: string;
-    readonly code?: string;
-    readonly name: string;
-    readonly position?: number;
-    readonly isVisual?: boolean;
-    readonly values: readonly {
-      readonly id?: string;
-      readonly clientRef?: string;
-      readonly code?: string;
-      readonly displayValue: string;
-      readonly position?: number;
-      readonly colorId?: string | null;
-      readonly sizeDefinitionId?: string | null;
-      readonly isPrimary?: boolean;
-    }[];
-  }[];
-  readonly variants: readonly {
-    readonly id?: string;
-    readonly clientRef?: string;
-    readonly sku: string;
-    readonly title?: string | null;
-    readonly barcode?: string | null;
-    readonly barcodeSymbology?: 'EAN13' | 'CODE128' | 'UPCA' | null;
-    readonly inventoryPolicy?: 'DENY' | 'CONTINUE' | null;
-    readonly reorderPoint?: number | null;
-    readonly status?: 'ACTIVE' | 'ARCHIVED';
-    readonly optionValueIds?: readonly string[];
-    readonly optionSelections?: readonly {
-      readonly axisName: string;
-      readonly valueDisplay: string;
-    }[];
-    readonly priceAmount?: string | null;
-    readonly compareAtAmount?: string | null;
-    readonly currency?: string;
-    readonly estimatedCostAmount?: string | null;
-    readonly initialStock?: readonly {
-      readonly locationId: string;
-      readonly quantity: number;
-    }[];
-    readonly weight?: { readonly value: string; readonly unit: 'G' | 'KG' | 'OZ' | 'LB' } | null;
-    readonly dimensions?: {
-      readonly length: string;
-      readonly width: string;
-      readonly height: string;
-      readonly unit: 'MM' | 'CM' | 'IN';
-    } | null;
-    readonly primaryColorId?: string | null;
-    readonly associatedColorIds?: readonly string[];
-  }[];
-  readonly media?: readonly {
-    readonly id?: string;
-    readonly assetId: string;
-    readonly optionValueId?: string | null;
-    readonly optionValueRef?: string | null;
-    readonly variantId?: string | null;
-    readonly variantRef?: string | null;
-    readonly role: 'GALLERY' | 'THUMBNAIL' | 'COLOR_GALLERY' | 'SIZE_DIAGRAM';
-    readonly altTextOverride?: string | null;
-    readonly isPrimary?: boolean;
-    readonly position?: number;
-  }[];
-  readonly content?: {
-    readonly informationGroups?: readonly {
-      readonly title: string;
-      readonly items: readonly { readonly label: string; readonly value: string }[];
-    }[];
-    readonly faqs?: readonly {
-      readonly question: string;
-      readonly answer: string;
-    }[];
-    readonly seoTitle?: string | null;
-    readonly seoDescription?: string | null;
-  };
-  readonly seoTitle?: string | null;
-  readonly seoDescription?: string | null;
-}
+export type CatalogProductWorkspaceWrite = SaveCatalogProductWorkspaceDto;
+
+type ProductWorkspaceSave = {
+  organizationId: string;
+  actorId: string;
+  productId?: string | undefined;
+} & CatalogProductWorkspaceWrite;
 
 export async function saveCatalogProductWorkspace(
   db: Kysely<DatabaseSchema>,
-  input: {
-    organizationId: string;
-    actorId: string;
-    productId?: string;
-  } & CatalogProductWorkspaceWrite,
+  { idempotencyKey, ...input }: ProductWorkspaceSave & { idempotencyKey?: string | undefined },
+): Promise<CatalogProductWorkspace> {
+  if (!idempotencyKey) return writeCatalogProductWorkspace(db, input);
+
+  return withCatalogTransaction(db, async (transaction) => {
+    const operationType = input.productId ? 'catalog.workspace.update' : 'catalog.workspace.create';
+    const claim = {
+      organizationId: input.organizationId,
+      principalType: 'STAFF',
+      principalId: input.actorId,
+      operationType,
+      idempotencyKey,
+      requestFingerprint: hashToken(JSON.stringify(input)),
+    };
+    try {
+      const record = await claimIdempotencyRecord(transaction, claim);
+      if (record.created) {
+        const saved = await writeCatalogProductWorkspace(transaction, input);
+        await sql`
+          update platform.idempotency_records
+          set status = 'SUCCEEDED', result_entity_type = 'catalog.product',
+              result_entity_id = ${saved.id}::uuid, completed_at = now()
+          where id = ${record.id}::uuid
+        `.execute(transaction);
+        return saved;
+      }
+      const prior = await sql<{ id: string }>`
+        select result_entity_id::text as id from platform.idempotency_records
+        where id = ${record.id}::uuid and status = 'SUCCEEDED'
+      `.execute(transaction);
+      const productId = prior.rows[0]?.id;
+      const saved = productId
+        ? await getCatalogProductWorkspace(transaction, input.organizationId, productId)
+        : undefined;
+      if (saved) return saved;
+      throw new CatalogDomainError('CONFLICT', 'The previous save could not be recovered. Refresh Products before retrying.');
+    } catch (error) {
+      if (!(error instanceof IdempotencyKeyReuseError)) throw error;
+      const prior = await sql<{ id: string }>`
+        select result_entity_id::text as id from platform.idempotency_records
+        where organization_id = ${claim.organizationId}::uuid and principal_type = ${claim.principalType}
+          and principal_id = ${claim.principalId}::uuid and operation_type = ${claim.operationType}
+          and idempotency_key = ${idempotencyKey} and status = 'SUCCEEDED'
+      `.execute(transaction);
+      const productId = prior.rows[0]?.id;
+      throw new CatalogDomainError(
+        'CONFLICT',
+        'This draft was already saved. Open the saved product before applying further changes.',
+        productId ? { savedProductId: productId } : undefined,
+      );
+    }
+  });
+}
+
+async function writeCatalogProductWorkspace(
+  db: Kysely<DatabaseSchema>,
+  input: ProductWorkspaceSave,
 ): Promise<CatalogProductWorkspace> {
   return withCatalogTransaction(db, async (transaction) => {
     let targetProductId = input.productId;
+    const title = input.title.trim();
+    if (!title) throw new CatalogDomainError('VALIDATION_FAILED', 'Product title is required.');
+    const skus = new Set<string>();
+    for (const variant of input.variants ?? []) {
+      const sku = normalizeSku(variant.sku);
+      if (!sku) continue;
+      if (skus.has(sku)) {
+        throw new CatalogDomainError(
+          'CONFLICT',
+          `SKU ${sku} is assigned to multiple variants. Enter a unique SKU for each variant in Variants & Stock.`,
+          { field: 'sku' },
+        );
+      }
+      skus.add(sku);
+      const stockLocations = variant.initialStock?.map((stock) => stock.locationId) ?? [];
+      if (new Set(stockLocations).size !== stockLocations.length) {
+        throw new CatalogDomainError(
+          'VALIDATION_FAILED',
+          `Enter one opening stock quantity per warehouse for SKU ${sku}.`,
+          { field: 'variants' },
+        );
+      }
+    }
 
     if (!targetProductId) {
       const seoTitleVal = input.seoTitle ?? input.content?.seoTitle;
@@ -5280,7 +5263,7 @@ export async function saveCatalogProductWorkspace(
         organizationId: input.organizationId,
         actorId: input.actorId,
         productTypeId: input.productTypeId,
-        title: input.title,
+        title,
         handle: input.handle,
         ...(input.description ? { description: input.description } : {}),
         ...(input.categoryIds ? { categoryIds: input.categoryIds } : {}),
@@ -5294,6 +5277,8 @@ export async function saveCatalogProductWorkspace(
           ? { sizingGuideSource: input.sizingGuideSource }
           : {}),
         ...(input.noGuideReason !== undefined ? { noGuideReason: input.noGuideReason } : {}),
+        ...(input.inventoryPolicy ? { inventoryPolicy: input.inventoryPolicy } : {}),
+        ...(input.shippingProfile ? { shippingProfile: input.shippingProfile } : {}),
         ...(input.attributes ? { attributes: input.attributes } : {}),
         ...(input.shipping ? { shipping: input.shipping } : {}),
         ...(input.options ? { options: input.options } : {}),
@@ -5347,8 +5332,6 @@ export async function saveCatalogProductWorkspace(
       );
     }
 
-    const title = input.title.trim();
-    if (!title) throw new CatalogDomainError('VALIDATION_FAILED', 'Product title is required.');
     const handle = input.handle.trim();
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(handle)) {
       throw new CatalogDomainError(
@@ -5401,8 +5384,8 @@ export async function saveCatalogProductWorkspace(
           primary_category_id = ${input.primaryCategoryId ?? null}::uuid,
           seo_title = ${input.seoTitle ?? input.content?.seoTitle ?? null},
           seo_description = ${input.seoDescription ?? input.content?.seoDescription ?? null},
-          inventory_policy = ${input.inventoryPolicy ?? 'DENY'},
-          shipping_profile = ${input.shippingProfile ?? 'STANDARD'},
+          inventory_policy = coalesce(${input.inventoryPolicy ?? null}, inventory_policy),
+          shipping_profile = coalesce(${input.shippingProfile ?? null}, shipping_profile),
           weight_value = ${baseWeightVal},
           weight_unit = ${baseWeightUnit},
           length_value = ${baseLenVal},
@@ -5771,12 +5754,17 @@ export async function saveCatalogProductWorkspace(
               update catalog.product_variants
               set sku = ${v.sku.trim()},
                   sku_normalized = ${normalizedSku},
-                  title = ${v.title?.trim() || null},
-                  barcode = ${v.barcode?.trim() || null},
-                  barcode_symbology = ${v.barcodeSymbology ?? null},
-                  inventory_policy = ${v.inventoryPolicy ?? null},
-                  reorder_point = ${v.reorderPoint ?? null},
-                  status = ${v.status ?? 'ACTIVE'},
+                  title = case when ${v.title !== undefined} then ${v.title?.trim() || null} else title end,
+                  barcode = case when ${v.barcode !== undefined} then ${v.barcode?.trim() || null} else barcode end,
+                  barcode_symbology = case
+                    when ${v.barcodeSymbology !== undefined} then ${v.barcodeSymbology ?? null}
+                    when ${v.barcode !== undefined && !v.barcode?.trim()} then null
+                    else barcode_symbology end,
+                  inventory_policy = case when ${v.inventoryPolicy !== undefined}
+                    then ${v.inventoryPolicy ?? null} else inventory_policy end,
+                  reorder_point = case when ${v.reorderPoint !== undefined}
+                    then ${v.reorderPoint ?? null} else reorder_point end,
+                  status = coalesce(${v.status ?? null}, status),
                   weight_value = ${weightVal},
                   weight_unit = ${weightUnit},
                   length_value = ${lenVal},
@@ -5830,9 +5818,14 @@ export async function saveCatalogProductWorkspace(
           }
         }
 
-        await sql`delete from catalog.variant_colors where variant_id = ${variantId}::uuid and organization_id = ${input.organizationId}`.execute(
-          transaction,
-        );
+        if (v.primaryColorId !== undefined || v.associatedColorIds !== undefined) {
+          await sql`
+            delete from catalog.variant_colors
+            where variant_id = ${variantId}::uuid and organization_id = ${input.organizationId}
+              and ((role = 'PRIMARY' and ${v.primaryColorId !== undefined})
+                or (role = 'ASSOCIATED' and ${v.associatedColorIds !== undefined}))
+          `.execute(transaction);
+        }
         if (v.primaryColorId) {
           await sql`
             insert into catalog.variant_colors (organization_id, variant_id, color_id, role, position)
@@ -5955,6 +5948,7 @@ export async function saveCatalogProductWorkspace(
       });
     }
 
+    await assertPublishedProductVariantIntegrity(transaction, input.organizationId, product);
     if (input.targetStatus === 'ACTIVE') {
       const latestProd = await lockCatalogProduct(
         transaction,
