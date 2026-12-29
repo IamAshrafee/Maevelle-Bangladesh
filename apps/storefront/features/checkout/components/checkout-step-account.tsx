@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import type { CheckoutDeliveryInput } from '@maevelle/contracts';
 import {
@@ -14,6 +14,7 @@ import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { SegmentedControl } from '@/components/ui/segmented-control';
+import { Checkbox } from '@/components/ui/selection-control';
 import { CheckCircleIcon, CheckIcon, LockIcon, ShieldCheckIcon } from '@/components/ui/icons';
 import {
   clearChangedDeliveryErrors,
@@ -56,6 +57,7 @@ export function CheckoutStepAccount({
 }) {
   const [mode, setMode] = useState<'guest' | 'signin'>('guest');
   const [errors, setErrors] = useState<DeliveryErrors & { email?: string }>({});
+  const personalSnapshotRef = useRef<CheckoutDeliveryInput | null>(null);
 
   function handleFieldBlur(field: 'recipientName' | 'mobile' | 'email', nextValue?: CheckoutDeliveryInput) {
     const current = nextValue ?? value;
@@ -247,13 +249,61 @@ export function CheckoutStepAccount({
           <fieldset disabled={disabled} className="min-w-0 space-y-4">
             <legend className="sr-only">Contact details</legend>
 
-            {isSignedIn && prefilledFromAccount && (
+            {isSignedIn && prefilledFromAccount && !value.isGift && (
               <p className="text-caption text-on-surface-variant">
                 Prefilled from your account — edit if you are ordering for someone else.
               </p>
             )}
 
-            <Field id="checkout-step-name" label="Full name" required error={errors.recipientName}>
+            <div className="rounded-xl border border-border-subtle bg-surface-container-low/55 px-3.5 py-2.5">
+              <Checkbox
+                checked={value.isGift === true}
+                disabled={disabled}
+                id="checkout-order-for-someone-else"
+                label="Deliver to someone else / This is a gift"
+                description={
+                  accountEmail
+                    ? `Receipt & updates will still go to ${accountEmail}.`
+                    : 'Enter the recipient details for the courier below.'
+                }
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  setErrors({});
+                  if (checked) {
+                    personalSnapshotRef.current = value;
+                    onChange({
+                      ...value,
+                      recipientName: '',
+                      mobile: '',
+                      geographyNodeId: '',
+                      addressLine1: '',
+                      addressLine2: null,
+                      instructions: null,
+                      isGift: true,
+                      hidePricesOnParcel: true,
+                      giftMessage: value.giftMessage ?? null,
+                    });
+                  } else {
+                    const restored = personalSnapshotRef.current;
+                    personalSnapshotRef.current = null;
+                    onChange({
+                      ...(restored ?? value),
+                      email: value.email ?? restored?.email ?? null,
+                      isGift: false,
+                      hidePricesOnParcel: false,
+                      giftMessage: null,
+                    });
+                  }
+                }}
+              />
+            </div>
+
+            <Field
+              id="checkout-step-name"
+              label={value.isGift ? "Recipient's full name" : 'Full name'}
+              required
+              error={errors.recipientName}
+            >
               <Input
                 name="recipientName"
                 sizeVariant="lg"
@@ -261,7 +311,7 @@ export function CheckoutStepAccount({
                 enterKeyHint="next"
                 autoCapitalize="words"
                 autoComplete="shipping name"
-                placeholder="Your full name"
+                placeholder={value.isGift ? "Recipient's full name" : 'Your full name'}
                 value={value.recipientName}
                 onChange={(event) => {
                   const next = { ...value, recipientName: event.target.value };
@@ -281,10 +331,14 @@ export function CheckoutStepAccount({
             </Field>
 
             <Field
-              description="Used by the courier to call before delivery (বাংলা digits welcome)."
+              description={
+                value.isGift
+                  ? 'Used by the courier to contact the recipient (বাংলা digits welcome).'
+                  : 'Used by the courier to call before delivery (বাংলা digits welcome).'
+              }
               error={errors.mobile}
               id="checkout-step-mobile"
-              label="Mobile number"
+              label={value.isGift ? "Recipient's mobile number" : 'Mobile number'}
               required
             >
               <PhoneInput
@@ -324,10 +378,14 @@ export function CheckoutStepAccount({
 
             {!isSignedIn && (
               <Field
-                description="Add your email to receive order confirmation and updates."
+                description={
+                  value.isGift
+                    ? 'Order updates & receipt go only to you — never sent to the recipient.'
+                    : 'Add your email to receive order confirmation and updates.'
+                }
                 error={errors.email}
                 id="checkout-step-email"
-                label="Email address"
+                label={value.isGift ? 'Your email address (buyer receipt)' : 'Email address'}
                 optional
               >
                 <EmailInput

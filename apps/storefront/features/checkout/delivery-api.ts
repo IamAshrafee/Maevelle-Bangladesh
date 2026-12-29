@@ -28,6 +28,20 @@ function invalid(): never {
 }
 export function deliveryInput(value: CheckoutDeliveryInput): CheckoutDeliveryInput {
   const email = value.email?.trim() ? value.email.trim().toLowerCase() : null;
+  const isGift = value.isGift === true;
+  const giftMessage = isGift && value.giftMessage?.trim() ? value.giftMessage.trim() : null;
+  const hidePricesOnParcel = isGift && value.hidePricesOnParcel === true;
+  const billingSameAsDelivery = value.billingSameAsDelivery !== false;
+  const billingAddress =
+    !billingSameAsDelivery && value.billingAddress
+      ? {
+          recipientName: value.billingAddress.recipientName,
+          mobile: value.billingAddress.mobile,
+          geographyNodeId: value.billingAddress.geographyNodeId || null,
+          addressLine1: value.billingAddress.addressLine1,
+          addressLine2: value.billingAddress.addressLine2?.trim() || null,
+        }
+      : null;
   return {
     recipientName: value.recipientName,
     mobile: value.mobile,
@@ -36,9 +50,15 @@ export function deliveryInput(value: CheckoutDeliveryInput): CheckoutDeliveryInp
     addressLine1: value.addressLine1,
     addressLine2: value.addressLine2 ?? null,
     instructions: value.instructions ?? null,
+    ...(isGift
+      ? { isGift: true, giftMessage, hidePricesOnParcel }
+      : { isGift: false, giftMessage: null, hidePricesOnParcel: false }),
+    billingSameAsDelivery,
+    billingAddress,
   };
 }
 export function addressInput(value: ShopperAddressInput): ShopperAddressInput {
+  const recipientKind = value.recipientKind === 'RECIPIENT' ? 'RECIPIENT' : 'PERSONAL';
   return {
     recipientName: value.recipientName,
     mobile: value.mobile,
@@ -47,8 +67,24 @@ export function addressInput(value: ShopperAddressInput): ShopperAddressInput {
     addressLine2: value.addressLine2 ?? null,
     instructions: value.instructions ?? null,
     label: value.label ?? null,
-    ...(value.isDefault === undefined ? {} : { isDefault: value.isDefault }),
+    recipientKind,
+    ...(recipientKind === 'RECIPIENT'
+      ? { isDefault: false }
+      : value.isDefault === undefined
+        ? {}
+        : { isDefault: value.isDefault }),
   };
+}
+function validBilling(value: CheckoutDeliveryInput['billingAddress']) {
+  if (value == null) return true;
+  return (
+    typeof value === 'object' &&
+    text(value.recipientName, 120) &&
+    text(value.mobile, 40) &&
+    (value.geographyNodeId == null || uuid(value.geographyNodeId)) &&
+    text(value.addressLine1, 500) &&
+    optionalText(value.addressLine2, 300)
+  );
 }
 function contact(value: CheckoutDeliveryInput) {
   return (
@@ -59,7 +95,12 @@ function contact(value: CheckoutDeliveryInput) {
     uuid(value.geographyNodeId) &&
     text(value.addressLine1, 500) &&
     optionalText(value.addressLine2, 300) &&
-    optionalText(value.instructions, 500)
+    optionalText(value.instructions, 500) &&
+    (value.isGift === undefined || typeof value.isGift === 'boolean') &&
+    optionalText(value.giftMessage, 300) &&
+    (value.hidePricesOnParcel === undefined || typeof value.hidePricesOnParcel === 'boolean') &&
+    (value.billingSameAsDelivery === undefined || typeof value.billingSameAsDelivery === 'boolean') &&
+    validBilling(value.billingAddress)
   );
 }
 function state(value: CheckoutDeliveryStateDto, id: string) {
@@ -136,7 +177,10 @@ export async function readAddressPage(path: string, headers: HeadersInit, signal
         typeof a.countryCode !== 'string' ||
         (a.geographyNodeId !== null && !uuid(a.geographyNodeId)) ||
         !optionalText(a.geographyName, 300) ||
-        typeof a.isDefault !== 'boolean',
+        typeof a.isDefault !== 'boolean' ||
+        (a.recipientKind !== undefined &&
+          a.recipientKind !== 'PERSONAL' &&
+          a.recipientKind !== 'RECIPIENT'),
     )
   )
     invalid();

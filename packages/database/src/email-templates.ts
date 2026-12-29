@@ -60,6 +60,9 @@ export interface TransactionalEmailModel {
   readonly deliveryAddress?: string | null;
   readonly deliveryRecipientName?: string | null;
   readonly deliveryPhone?: string | null;
+  readonly isGift?: boolean;
+  readonly giftMessage?: string | null;
+  readonly hidePricesOnParcel?: boolean;
   readonly courierName?: string | null;
   readonly trackingNumber?: string | null;
   readonly courierTrackingUrl?: string | null;
@@ -325,6 +328,24 @@ export function renderTransactionalEmail(
   }
 
   const stageCallout = stage.callout?.(model);
+  const giftNoteText = model.giftMessage ? stripUnsafeControlChars(model.giftMessage).trim() : '';
+  const giftCallout =
+    model.isGift && (templateKey === 'order-received' || templateKey === 'order-confirmed')
+      ? {
+          tone: 'brand' as const,
+          title: model.hidePricesOnParcel
+            ? 'Gift order — prices hidden on parcel'
+            : 'Gift order',
+          body: [
+            model.deliveryRecipientName
+              ? `Delivering to ${model.deliveryRecipientName}. This receipt is emailed only to you.`
+              : 'This receipt is emailed only to you.',
+            giftNoteText ? `Gift note: "${giftNoteText}"` : null,
+          ]
+            .filter(Boolean)
+            .join(' '),
+        }
+      : null;
   const safeCourierUrl = sanitizeEmailUrl(model.courierTrackingUrl);
   const ctaButtons = [
     { label: template.cta, href: model.trackingUrl, variant: 'primary' as const },
@@ -351,6 +372,16 @@ export function renderTransactionalEmail(
             tone: stageCallout.tone,
             title: stageCallout.title,
             body: stageCallout.body,
+          }),
+          emailSpacer(28),
+        ])
+      : null,
+    giftCallout
+      ? emailStack([
+          emailCallout({
+            tone: giftCallout.tone,
+            title: giftCallout.title,
+            body: giftCallout.body,
           }),
           emailSpacer(28),
         ])
@@ -441,6 +472,7 @@ export function renderTransactionalEmail(
       template.heading,
       template.message,
       stageCallout ? textCallout(stageCallout.title, stageCallout.body) : null,
+      giftCallout ? textCallout(giftCallout.title, giftCallout.body) : null,
       textKeyValue([
         { label: 'Order', value: model.orderNumber },
         { label: 'Placed on', value: formattedOrderDate },

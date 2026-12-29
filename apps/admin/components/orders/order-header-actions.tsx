@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import {
   CheckCircle2,
+  Gift,
   MoreVertical,
   PauseCircle,
   PhoneCall,
@@ -33,6 +34,8 @@ import { RecordVerificationDialog } from './record-verification-dialog';
 interface OrderHeaderActionsProps {
   readonly order: OrderDetailDto;
   readonly onRefresh: () => void;
+  readonly onPrintInvoice?: () => void;
+  readonly onPrintGiftSlip?: () => void;
   readonly onConfirmed: (feedback?: {
     orderMessage: string;
     smsEffect: string;
@@ -40,7 +43,13 @@ interface OrderHeaderActionsProps {
   }) => void;
 }
 
-export function OrderHeaderActions({ order, onRefresh, onConfirmed }: OrderHeaderActionsProps) {
+export function OrderHeaderActions({
+  order,
+  onRefresh,
+  onPrintInvoice,
+  onPrintGiftSlip,
+  onConfirmed,
+}: OrderHeaderActionsProps) {
   const [resuming, setResuming] = useState(false);
   const [, setVerificationOpen] = useState(false);
 
@@ -70,12 +79,24 @@ export function OrderHeaderActions({ order, onRefresh, onConfirmed }: OrderHeade
         type="button"
         variant="outline"
         size="sm"
-        onClick={() => window.print()}
+        onClick={() => (onPrintInvoice ? onPrintInvoice() : window.print())}
         className="print:hidden"
       >
         <Printer className="mr-1.5 size-3.5" />
         Print Invoice
       </Button>
+      {order.isGift && onPrintGiftSlip && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onPrintGiftSlip}
+          className="print:hidden"
+        >
+          <Gift className="mr-1.5 size-3.5" />
+          Print Gift Slip
+        </Button>
+      )}
 
       {/* Primary Action Button */}
       {capabilities.canConfirm && (

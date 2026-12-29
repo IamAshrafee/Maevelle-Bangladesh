@@ -1010,6 +1010,7 @@ export async function addCustomerAddress(
     district?: string;
     postalCode?: string;
     isDefault?: boolean;
+    recipientKind?: 'PERSONAL' | 'RECIPIENT';
     instructions?: string | null;
     addressSource?: AddressActor['addressSource'];
   },
@@ -1024,6 +1025,8 @@ export async function addCustomerAddress(
       'Recipient, address line, and ISO country code are required.',
     );
   }
+  const recipientKind = input.recipientKind ?? 'PERSONAL';
+  const effectiveDefault = recipientKind === 'RECIPIENT' ? false : Boolean(input.isDefault);
   return customerAddressTransaction(db, async (transaction) => {
     const customer = await sql<{
       id: string;
@@ -1040,7 +1043,7 @@ export async function addCustomerAddress(
       if (!geography.rows[0])
         throw new CustomerDomainError('NOT_FOUND', 'Geography node was not found.');
     }
-    if (input.isDefault) {
+    if (effectiveDefault) {
       await sql`update customers.customer_addresses set is_default = false, version = version + 1, updated_at = now() where organization_id = ${input.organizationId} and customer_id = ${input.customerId} and status = 'ACTIVE' and is_default`.execute(
         transaction,
       );
@@ -1048,12 +1051,12 @@ export async function addCustomerAddress(
     const created = await sql<{ id: string }>`
       insert into customers.customer_addresses (
         organization_id, customer_id, label, recipient_name, phone, address_line_1, address_line_2,
-        geography_node_id, area, city, district, postal_code, country_code, is_default, delivery_instructions
+        geography_node_id, area, city, district, postal_code, country_code, is_default, recipient_kind, delivery_instructions
       ) values (
         ${input.organizationId}, ${input.customerId}, ${input.label?.trim() ?? null}, ${input.recipientName.trim()},
         ${input.phone?.trim() ?? null}, ${input.addressLine1.trim()}, ${input.addressLine2?.trim() ?? null},
         ${input.geographyNodeId ?? null}, ${input.area?.trim() ?? null}, ${input.city?.trim() ?? null},
-        ${input.district?.trim() ?? null}, ${input.postalCode?.trim() ?? null}, ${input.countryCode}, ${input.isDefault ?? false}, ${input.instructions ?? null}
+        ${input.district?.trim() ?? null}, ${input.postalCode?.trim() ?? null}, ${input.countryCode}, ${effectiveDefault}, ${recipientKind}, ${input.instructions ?? null}
       ) returning id
     `.execute(transaction);
     const id = created.rows[0]?.id;
@@ -2383,6 +2386,7 @@ export async function updateCustomerAddress(
     district?: string | null;
     postalCode?: string | null;
     isDefault?: boolean;
+    recipientKind?: 'PERSONAL' | 'RECIPIENT';
     instructions?: string | null;
     addressSource?: AddressActor['addressSource'];
     expectedRevision?: string;
@@ -2407,8 +2411,8 @@ export async function updateCustomerAddress(
     `.execute(transaction);
     if (!customer.rows[0]) throw new CustomerDomainError('NOT_FOUND', 'Customer was not found.');
 
-    const address = await sql<{ version: string }>`
-      select version::text from customers.customer_addresses
+    const address = await sql<{ version: string; recipient_kind: 'PERSONAL' | 'RECIPIENT' }>`
+      select version::text, recipient_kind from customers.customer_addresses
       where organization_id = ${input.organizationId} and id = ${input.addressId}
         and customer_id = ${input.customerId} and status = 'ACTIVE'
       for update
@@ -2416,6 +2420,9 @@ export async function updateCustomerAddress(
     if (!address.rows[0])
       throw new CustomerDomainError('NOT_FOUND', 'Customer address was not found.');
     checkAddressRevision(address.rows[0].version, input.expectedRevision);
+    const nextRecipientKind = input.recipientKind ?? address.rows[0].recipient_kind;
+    const effectiveDefault =
+      nextRecipientKind === 'RECIPIENT' ? false : input.isDefault;
 
     if (input.geographyNodeId) {
       const geography = await sql<{
@@ -2427,7 +2434,7 @@ export async function updateCustomerAddress(
         throw new CustomerDomainError('NOT_FOUND', 'Geography node was not found.');
     }
 
-    if (input.isDefault) {
+    if (effectiveDefault) {
       await sql`
         update customers.customer_addresses
         set is_default = false, version = version + 1, updated_at = now()
@@ -2450,7 +2457,8 @@ export async function updateCustomerAddress(
           postal_code = case when ${input.addressSource === 'SHOPPER'} then postal_code else ${input.postalCode?.trim() ?? null} end,
           country_code = ${input.countryCode},
           delivery_instructions = case when ${input.instructions === undefined} then delivery_instructions else ${input.instructions ?? null} end,
-          is_default = coalesce(${input.isDefault ?? null}, is_default),
+          recipient_kind = ${nextRecipientKind},
+          is_default = coalesce(${effectiveDefault ?? null}, is_default),
           version = version + 1,
           updated_at = now()
       where organization_id = ${input.organizationId} and id = ${input.addressId} and customer_id = ${input.customerId}
@@ -2559,8 +2567,12 @@ export async function setDefaultCustomerAddress(
     `.execute(transaction);
     if (!customer.rows[0]) throw new CustomerDomainError('NOT_FOUND', 'Customer was not found.');
 
-    const targetAddress = await sql<{ is_default: boolean; version: string }>`
-      select is_default, version::text from customers.customer_addresses
+    const targetAddress = await sql<{
+      is_default: boolean;
+      recipient_kind: 'PERSONAL' | 'RECIPIENT';
+      version: string;
+    }>`
+      select is_default, recipient_kind, version::text from customers.customer_addresses
       where organization_id = ${input.organizationId} and customer_id = ${input.customerId}
         and id = ${input.addressId} and status = 'ACTIVE'
       for update
@@ -2568,6 +2580,12 @@ export async function setDefaultCustomerAddress(
     if (!targetAddress.rows[0])
       throw new CustomerDomainError('NOT_FOUND', 'Customer address was not found.');
     checkAddressRevision(targetAddress.rows[0].version, input.expectedRevision);
+    if (targetAddress.rows[0].recipient_kind === 'RECIPIENT') {
+      throw new CustomerDomainError(
+        'VALIDATION_FAILED',
+        'Gift recipient addresses cannot be set as your default personal address.',
+      );
+    }
     if (targetAddress.rows[0].is_default) return;
 
     // Clear the previous default first so the partial unique index is valid throughout.

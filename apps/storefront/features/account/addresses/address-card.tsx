@@ -39,6 +39,9 @@ export function AddressCard({
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          {address.recipientKind === 'RECIPIENT' && (
+            <Badge variant="neutral">Gift recipient</Badge>
+          )}
           {address.isDefault && <Badge variant="brand">Default</Badge>}
           {selected && <Badge variant="success">Selected</Badge>}
         </div>

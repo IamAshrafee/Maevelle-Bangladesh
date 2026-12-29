@@ -505,7 +505,16 @@ function OrderContent({
             </ul>
           </Section>
 
-          <Section title="Delivery">
+          <Section
+            title={order.isGift ? 'Delivering to (Gift recipient)' : 'Delivery'}
+            action={
+              order.isGift ? (
+                <Badge variant="brand">
+                  {order.hidePricesOnParcel ? 'Gift · Prices hidden on parcel' : 'Gift order'}
+                </Badge>
+              ) : undefined
+            }
+          >
             {order.deliveryAddress && (
               <address className="not-italic text-body-sm text-on-surface-variant">
                 <p className="font-semibold text-on-surface">{order.deliveryAddress.recipient}</p>
@@ -525,6 +534,39 @@ function OrderContent({
                     .join(', ')}
                 </p>
               </address>
+            )}
+            {order.giftMessage && (
+              <div className="mt-3 rounded-xl border border-primary/20 bg-primary-subtle/50 p-3.5 text-body-sm">
+                <p className="text-caption font-semibold uppercase tracking-wide text-on-surface-variant">
+                  Gift message
+                </p>
+                <p className="mt-1 whitespace-pre-wrap text-on-surface">{order.giftMessage}</p>
+              </div>
+            )}
+            {order.billingAddress && (
+              <div className="mt-4 border-t border-border-subtle pt-3 text-body-sm text-on-surface-variant">
+                <p className="mb-1 text-caption font-semibold uppercase tracking-wide text-on-surface-variant">
+                  Billing address
+                </p>
+                <address className="not-italic">
+                  <p className="font-semibold text-on-surface">{order.billingAddress.recipient}</p>
+                  {order.billingAddress.phone && (
+                    <p className="tabular-nums">{order.billingAddress.phone}</p>
+                  )}
+                  <p>{order.billingAddress.line1}</p>
+                  {order.billingAddress.line2 && <p>{order.billingAddress.line2}</p>}
+                  <p>
+                    {[
+                      order.billingAddress.area,
+                      order.billingAddress.city,
+                      order.billingAddress.district,
+                      order.billingAddress.postalCode,
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}
+                  </p>
+                </address>
+              </div>
             )}
             {order.shipments.length > 0 ? (
               <ol className="mt-4 grid gap-3">

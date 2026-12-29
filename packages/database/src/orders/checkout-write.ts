@@ -32,29 +32,73 @@ export async function writeCheckoutOrder(
     await sql<{ id: string; display_reference: string | null }>`
     insert into orders.orders(organization_id,checkout_draft_id,order_number,customer_id,source,currency_code,order_status,
       payment_method,subtotal_amount,discount_amount,delivery_amount,tax_amount,total_amount,
-      payment_fee_amount,rounding_adjustment,commercial_policy_snapshot)
+      payment_fee_amount,rounding_adjustment,commercial_policy_snapshot,
+      is_gift,gift_message,hide_prices_on_parcel)
     values(${org},${input.draftId},${orderNumber},${customerId},'STOREFRONT','BDT','PENDING',${terms.method},
       ${terms.merchandiseSubtotal}::numeric,${terms.discountTotal}::numeric,${terms.shipping}::numeric,
       ${terms.tax}::numeric,${terms.payable}::numeric,${terms.paymentFees}::numeric,
-      ${terms.roundingAdjustment}::numeric,${terms.wholeTakaPolicy ? JSON.stringify(terms.wholeTakaPolicy) : null}::jsonb) returning id, display_reference`.execute(
-      tx,
-    )
+      ${terms.roundingAdjustment}::numeric,${terms.wholeTakaPolicy ? JSON.stringify(terms.wholeTakaPolicy) : null}::jsonb,
+      ${d.isGift === true},${d.isGift ? (d.giftMessage ?? null) : null},${d.isGift === true && d.hidePricesOnParcel === true})
+    returning id, display_reference`.execute(tx)
   ).rows[0]!;
   const orderId = orderRecord.id;
   await fault?.('order');
+
+  const isGiftOrder = d.isGift === true;
+  const separateBilling = d.billingSameAsDelivery === false && d.billingAddress ? d.billingAddress : null;
+  let customerDisplayName = d.recipientName;
+  let customerPhone = d.mobile;
+  let customerEmail: string | null = d.email ?? null;
+
+  // On gift/third-party orders OR orders with a separate billing address, keep
+  // order_customer_snapshots anchored to the buyer (never overwrite buyer identity
+  // or send confirmation emails to a gift recipient).
+  if (isGiftOrder || separateBilling !== null) {
+    if (input.actorType === 'USER') {
+      const buyer = (
+        await sql<{
+          display_name: string | null;
+          phone: string | null;
+          email: string | null;
+        }>`select c.display_name,
+            (select p.normalized_value from customers.customer_phones p
+              where p.organization_id = c.organization_id and p.customer_id = c.id
+              order by p.is_primary desc, p.id limit 1) as phone,
+            (select e.normalized_value from customers.customer_emails e
+              where e.organization_id = c.organization_id and e.customer_id = c.id
+              order by e.is_primary desc, e.id limit 1) as email
+          from customers.customers c
+          where c.organization_id = ${org} and c.id = ${customerId}
+          limit 1`.execute(tx)
+      ).rows[0];
+      customerDisplayName = separateBilling?.recipientName ?? buyer?.display_name ?? d.recipientName;
+      customerPhone = separateBilling?.mobile ?? buyer?.phone ?? d.mobile;
+      customerEmail = buyer?.email ?? d.email ?? null;
+    } else if (separateBilling) {
+      customerDisplayName = separateBilling.recipientName;
+      customerPhone = separateBilling.mobile;
+    }
+  }
+
   await sql`insert into orders.order_customer_snapshots(order_id,organization_id,customer_id,display_name,phone,normalized_phone,email)
     values(
-      ${orderId},${org},${customerId},${d.recipientName},${d.mobile},${normalizeCustomerPhone(d.mobile)},
+      ${orderId},${org},${customerId},${customerDisplayName},${customerPhone},${normalizeCustomerPhone(customerPhone)},
       coalesce(
-        ${d.email ?? null},
+        ${customerEmail},
         (select normalized_value from customers.customer_emails
           where organization_id=${org} and customer_id=${customerId} and is_primary limit 1)
       )
     )`.execute(tx);
-  await sql`insert into orders.order_addresses(organization_id,order_id,source_customer_address_id,geography_node_id,
+  await sql`insert into orders.order_addresses(organization_id,order_id,address_type,source_customer_address_id,geography_node_id,
     recipient_name,phone,address_line_1,address_line_2,country_code)
-    values(${org},${orderId},${savedAddress?.id ?? null},${d.geographyNodeId},${d.recipientName},${d.mobile},
+    values(${org},${orderId},'DELIVERY',${savedAddress?.id ?? null},${d.geographyNodeId},${d.recipientName},${d.mobile},
       ${d.addressLine1},${d.addressLine2 ?? null},${d.countryCode})`.execute(tx);
+  if (separateBilling) {
+    await sql`insert into orders.order_addresses(organization_id,order_id,address_type,source_customer_address_id,geography_node_id,
+      recipient_name,phone,address_line_1,address_line_2,country_code)
+      values(${org},${orderId},'BILLING',null,${separateBilling.geographyNodeId ?? null},${separateBilling.recipientName},${separateBilling.mobile},
+        ${separateBilling.addressLine1},${separateBilling.addressLine2 ?? null},'BD')`.execute(tx);
+  }
   await sql`insert into orders.order_delivery_pricing_snapshots(order_id,organization_id,delivery_pricing_rule_id,
     rule_name_snapshot,country_code_snapshot,geography_node_id,amount,currency_code)
     select ${orderId},${org},id,name,${d.countryCode},${d.geographyNodeId},${terms.shipping}::numeric,'BDT'

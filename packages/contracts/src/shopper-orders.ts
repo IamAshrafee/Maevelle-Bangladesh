@@ -20,6 +20,7 @@ export interface ShopperOrderSummary {
   readonly deliveryStatus:
     'PREPARING' | 'SHIPPING' | 'PARTIALLY_DELIVERED' | 'DELIVERED' | 'ISSUE' | 'CANCELLED';
   readonly previewItems: readonly ShopperOrderPreviewItem[];
+  readonly isGift?: boolean;
 }
 export interface ShopperOrderPage {
   readonly orders: readonly ShopperOrderSummary[];
@@ -88,6 +89,9 @@ export interface ShopperOrderDetail extends ShopperOrderSummary {
   readonly lines: readonly ShopperOrderLineDto[];
   readonly deliveryAddress: ShopperOrderAddressSnapshot | null;
   readonly billingAddress?: ShopperOrderAddressSnapshot | null;
+  readonly isGift?: boolean;
+  readonly giftMessage?: string | null;
+  readonly hidePricesOnParcel?: boolean;
   readonly shipments: readonly {
     id: string;
     status: string;

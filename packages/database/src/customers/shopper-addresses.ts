@@ -31,6 +31,7 @@ export async function ownedShopperAddress(
     await sql<ShopperAddressDto>`select id,version::text revision,recipient_name as "recipientName",
     phone mobile,country_code as "countryCode",geography_node_id as "geographyNodeId",address_line_1 as "addressLine1",
     address_line_2 as "addressLine2",delivery_instructions instructions,label,is_default as "isDefault",
+    recipient_kind as "recipientKind",
     (select canonical_name from geography.nodes n where n.id=geography_node_id) as "geographyName"
     from customers.customer_addresses where organization_id=${owner.organizationId} and customer_id=${owner.customerId}
       and id=${id} and status='ACTIVE' for share`.execute(tx);
@@ -49,9 +50,10 @@ export async function listShopperAddresses(
       await sql<ShopperAddressDto>`select id,version::text revision,recipient_name as "recipientName",phone mobile,
       country_code as "countryCode",geography_node_id as "geographyNodeId",address_line_1 as "addressLine1",
       address_line_2 as "addressLine2",delivery_instructions instructions,label,is_default as "isDefault",
+      recipient_kind as "recipientKind",
       (select canonical_name from geography.nodes n where n.id=geography_node_id) as "geographyName"
       from customers.customer_addresses where organization_id=${owner.organizationId} and customer_id=${owner.customerId}
-        and status='ACTIVE' order by is_default desc,id limit 21 offset ${offset}`.execute(tx);
+        and status='ACTIVE' order by is_default desc, recipient_kind asc, id limit 21 offset ${offset}`.execute(tx);
     return {
       items: rows.rows.slice(0, 20),
       nextOffset: rows.rows.length > 20 ? offset + 20 : null,
@@ -141,20 +143,34 @@ export async function mutateShopperAddress(
         throw error;
       }
       await requireBangladeshAddressArea(tx, contact.geographyNodeId);
+      const recipientKind: 'PERSONAL' | 'RECIPIENT' =
+        command.address.recipientKind === 'RECIPIENT' ? 'RECIPIENT' : 'PERSONAL';
+      if (recipientKind === 'RECIPIENT' && command.address.isDefault === true) {
+        throw new CheckoutError(
+          'INVALID_CONTACT',
+          'Gift recipient addresses cannot be set as your default personal address.',
+        );
+      }
       const fields = {
         ...base,
         ...contact,
         phone: contact.mobile,
         label,
-        ...(command.address.isDefault === undefined
-          ? {}
-          : { isDefault: command.address.isDefault }),
+        recipientKind,
+        ...(recipientKind === 'RECIPIENT'
+          ? { isDefault: false }
+          : command.address.isDefault === undefined
+            ? {}
+            : { isDefault: command.address.isDefault }),
         addressLine2: contact.addressLine2 ?? null,
       };
       if (command.kind === 'CREATE') {
         const count = await sql<{
           count: number;
-        }>`select count(*)::integer count from customers.customer_addresses
+          personal_count: number;
+        }>`select count(*)::integer count,
+            count(*) filter (where recipient_kind = 'PERSONAL')::integer personal_count
+          from customers.customer_addresses
           where organization_id=${owner.organizationId} and customer_id=${owner.customerId} and status='ACTIVE'`.execute(
           tx,
         );
@@ -163,7 +179,9 @@ export async function mutateShopperAddress(
         id = (
           await addCustomerAddress(tx, {
             ...fields,
-            isDefault: count.rows[0]!.count === 0 || fields.isDefault === true,
+            isDefault:
+              recipientKind === 'PERSONAL' &&
+              (count.rows[0]!.personal_count === 0 || fields.isDefault === true),
             label: label ?? '',
             addressLine2: fields.addressLine2 ?? '',
           })

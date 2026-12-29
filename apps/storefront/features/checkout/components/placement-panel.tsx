@@ -432,6 +432,12 @@ export function PlacementPanel({
                     <WalletPreviewSteps method={item} detail={detail} />
                   </MotionCollapse>
                 )}
+                {item === 'COD' && selected && review.delivery.confirmed?.delivery?.isGift && (
+                  <Notice className="mt-3" variant="warning" title="Sending a surprise gift?">
+                    With Cash on Delivery, the recipient will be asked to pay when the parcel
+                    arrives. Choose bKash or Nagad to prepay instead.
+                  </Notice>
+                )}
               </div>
             );
           })}

@@ -3191,6 +3191,21 @@ export interface OrderDetailDto extends OrderSummaryDto {
     readonly postalCode?: string;
     readonly countryCode: string;
   };
+  readonly billingAddress?: {
+    readonly recipientName: string;
+    readonly phone: string;
+    readonly addressLine1: string;
+    readonly addressLine2?: string;
+    readonly geographyNodeId?: string;
+    readonly area?: string;
+    readonly city?: string;
+    readonly district?: string;
+    readonly postalCode?: string;
+    readonly countryCode: string;
+  } | null;
+  readonly isGift?: boolean;
+  readonly giftMessage?: string | null;
+  readonly hidePricesOnParcel?: boolean;
   readonly fulfillments?: readonly {
     readonly id: string;
     readonly fulfillmentNumber: string;

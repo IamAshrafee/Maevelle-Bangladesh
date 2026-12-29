@@ -66,6 +66,9 @@ async function orderEmailModel(
     delivery_address: string | null;
     delivery_recipient_name: string | null;
     delivery_phone: string | null;
+    is_gift: boolean;
+    gift_message: string | null;
+    hide_prices_on_parcel: boolean;
     courier_name: string | null;
     tracking_number: string | null;
     courier_tracking_url: string | null;
@@ -81,6 +84,9 @@ async function orderEmailModel(
       concat_ws(', ',address.address_line_1,address.address_line_2,address.area,address.city,address.district,address.postal_code) delivery_address,
       address.recipient_name delivery_recipient_name,
       address.phone delivery_phone,
+      order_row.is_gift,
+      order_row.gift_message,
+      order_row.hide_prices_on_parcel,
       booking.provider_code courier_name,
       booking.tracking_number,
       booking.tracking_url courier_tracking_url,
@@ -512,7 +518,12 @@ export async function previewOrderEmail(
       'This event has no transactional email template.',
     );
 
-  let orderData: Omit<SampleFixture['data'], 'email'> & { email: string | null };
+  let orderData: Omit<SampleFixture['data'], 'email'> & {
+    email: string | null;
+    is_gift?: boolean;
+    gift_message?: string | null;
+    hide_prices_on_parcel?: boolean;
+  };
 
   if (input.fixtureKey && !Object.hasOwn(sampleFixtures, input.fixtureKey))
     throw new EmailNotificationError('VALIDATION_FAILED', 'The selected sample does not exist.');
@@ -540,6 +551,9 @@ export async function previewOrderEmail(
     ...(orderData.delivery_address ? { deliveryAddress: orderData.delivery_address } : {}),
     deliveryRecipientName: orderData.delivery_recipient_name ?? null,
     deliveryPhone: orderData.delivery_phone ?? null,
+    isGift: orderData.is_gift === true,
+    giftMessage: orderData.gift_message ?? null,
+    hidePricesOnParcel: orderData.hide_prices_on_parcel === true,
     courierName: orderData.courier_name ?? null,
     trackingNumber: orderData.tracking_number ?? null,
     courierTrackingUrl: orderData.courier_tracking_url ?? null,
@@ -639,6 +653,9 @@ export async function createManualOrderEmail(
       ...(order.delivery_address ? { deliveryAddress: order.delivery_address } : {}),
       deliveryRecipientName: order.delivery_recipient_name,
       deliveryPhone: order.delivery_phone,
+      isGift: order.is_gift === true,
+      giftMessage: order.gift_message ?? null,
+      hidePricesOnParcel: order.hide_prices_on_parcel === true,
       courierName: order.courier_name,
       trackingNumber: order.tracking_number,
       courierTrackingUrl: order.courier_tracking_url,
@@ -745,6 +762,9 @@ export async function sendTestEmail(
   let orderData: Omit<SampleFixture['data'], 'email'> & {
     customerId?: string;
     orderId?: string;
+    is_gift?: boolean;
+    gift_message?: string | null;
+    hide_prices_on_parcel?: boolean;
   };
 
   if (input.orderId?.trim()) {
@@ -776,6 +796,9 @@ export async function sendTestEmail(
     ...(orderData.delivery_address ? { deliveryAddress: orderData.delivery_address } : {}),
     deliveryRecipientName: orderData.delivery_recipient_name ?? null,
     deliveryPhone: orderData.delivery_phone ?? null,
+    isGift: orderData.is_gift === true,
+    giftMessage: orderData.gift_message ?? null,
+    hidePricesOnParcel: orderData.hide_prices_on_parcel === true,
     courierName: orderData.courier_name ?? null,
     trackingNumber: orderData.tracking_number ?? null,
     courierTrackingUrl: orderData.courier_tracking_url ?? null,

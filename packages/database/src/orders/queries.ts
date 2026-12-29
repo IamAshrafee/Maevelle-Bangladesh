@@ -59,12 +59,16 @@ export async function orderView(db: Kysely<DatabaseSchema>, orderId: string): Pr
     district: string | null;
     postal_code: string | null;
     country_code: string;
+    is_gift: boolean;
+    gift_message: string | null;
+    hide_prices_on_parcel: boolean;
   }>`
     select order_row.id, order_row.organization_id, order_row.order_number, order_row.display_reference, order_row.order_status,
       order_row.source, order_row.sales_channel, order_row.currency_code, order_row.payment_method, order_row.version::text,
       order_row.subtotal_amount::text, order_row.discount_amount::text, order_row.delivery_amount::text,
       (order_row.subtotal_amount - order_row.discount_amount)::text as merchandise_net,
       order_row.tax_amount::text, order_row.rounding_adjustment::text, order_row.payment_fee_amount::text, order_row.total_amount::text, order_row.created_at,
+      order_row.is_gift, order_row.gift_message, order_row.hide_prices_on_parcel,
       customer.customer_id::text as customer_id, customer.display_name, customer.phone, customer.email, address.recipient_name, address.phone as delivery_phone, address.address_line_1, address.address_line_2,
       address.geography_node_id, address.area, address.city, address.district, address.postal_code, address.country_code
     from orders.orders order_row
@@ -74,6 +78,23 @@ export async function orderView(db: Kysely<DatabaseSchema>, orderId: string): Pr
   `.execute(db);
   const row = order.rows[0];
   if (!row) throw new OrderDomainError('NOT_FOUND', 'Order was not found.');
+  const billingRow = (
+    await sql<{
+      recipient_name: string;
+      phone: string;
+      address_line_1: string;
+      address_line_2: string | null;
+      geography_node_id: string | null;
+      area: string | null;
+      city: string | null;
+      district: string | null;
+      postal_code: string | null;
+      country_code: string;
+    }>`select recipient_name, phone, address_line_1, address_line_2, geography_node_id, area, city, district, postal_code, country_code
+      from orders.order_addresses
+      where organization_id = ${row.organization_id} and order_id = ${orderId} and address_type = 'BILLING'
+      limit 1`.execute(db)
+  ).rows[0];
   const lines = await sql<{
     id: string;
     variant_id: string | null;
@@ -149,6 +170,25 @@ export async function orderView(db: Kysely<DatabaseSchema>, orderId: string): Pr
       ...(row.postal_code ? { postalCode: row.postal_code } : {}),
       countryCode: row.country_code,
     },
+    billingAddress: billingRow
+      ? {
+          recipientName: billingRow.recipient_name,
+          phone: billingRow.phone,
+          addressLine1: billingRow.address_line_1,
+          ...(billingRow.address_line_2 ? { addressLine2: billingRow.address_line_2 } : {}),
+          ...(billingRow.geography_node_id
+            ? { geographyNodeId: billingRow.geography_node_id }
+            : {}),
+          ...(billingRow.area ? { area: billingRow.area } : {}),
+          ...(billingRow.city ? { city: billingRow.city } : {}),
+          ...(billingRow.district ? { district: billingRow.district } : {}),
+          ...(billingRow.postal_code ? { postalCode: billingRow.postal_code } : {}),
+          countryCode: billingRow.country_code,
+        }
+      : null,
+    isGift: row.is_gift === true,
+    giftMessage: row.gift_message ?? null,
+    hidePricesOnParcel: row.hide_prices_on_parcel === true,
     lines: lines.rows.map((line) => {
       const fulfilled = line.fulfilled_quantity ?? '0';
       const remaining =

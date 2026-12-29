@@ -130,12 +130,13 @@ type Row = {
   deliveryStatus: ShopperOrderSummary['deliveryStatus'];
   intentId: string;
   method: CheckoutOrderPaymentDtoMethod;
+  isGift?: boolean;
 };
 type CheckoutOrderPaymentDtoMethod = ShopperOrderDetail['payment']['method'];
 const columns = sql`o.id::text, o.order_number number, o.display_reference "displayReference",
   to_char(o.created_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') "placedAt",
   o.order_status status, o.currency_code currency, o.total_amount::text total,
-  o.payment_method method, p.intent_id::text "intentId"`;
+  o.payment_method method, p.intent_id::text "intentId", o.is_gift "isGift"`;
 const summaries = sql`
   (select coalesce(sum(line.quantity),0)::double precision from orders.order_lines line where line.organization_id=o.organization_id and line.order_id=o.id) "itemCount",
   case when o.order_status='CANCELLED' then 'CANCELLED'
@@ -197,6 +198,7 @@ function summary(
     deliveryStatus: row.deliveryStatus,
     paymentStatus: status,
     previewItems,
+    isGift: row.isGift === true,
   };
 }
 
@@ -352,6 +354,9 @@ type DetailRow = Row &
     | 'confirmedAt'
     | 'completedAt'
     | 'cancelledAt'
+    | 'isGift'
+    | 'giftMessage'
+    | 'hidePricesOnParcel'
   > & {
     finalTerms: { terms: CheckoutPlacementReceiptDto['terms'] };
   };
@@ -402,7 +407,8 @@ export function getShopperOrder(
     ) select ${columns}, ${summaries},p.draft_id::text "checkoutId",p.final_terms "finalTerms",
       o.subtotal_amount::text subtotal,o.discount_amount::text discount,o.tax_amount::text tax,
       o.payment_fee_amount::text "paymentFee",o.rounding_adjustment::text "roundingAdjustment",
-      o.delivery_amount::text "deliveryCharge",o.confirmed_at "confirmedAt",o.completed_at "completedAt",o.cancelled_at "cancelledAt"
+      o.delivery_amount::text "deliveryCharge",o.confirmed_at "confirmedAt",o.completed_at "completedAt",o.cancelled_at "cancelledAt",
+      o.is_gift "isGift",o.gift_message "giftMessage",o.hide_prices_on_parcel "hidePricesOnParcel"
     from candidate p join orders.orders o on o.organization_id=p.organization_id and o.id=p.id ${deliverySummary}`.execute(
         tx,
       );
@@ -593,6 +599,9 @@ export function getShopperOrder(
         lines,
         deliveryAddress,
         billingAddress,
+        isGift: row.isGift === true,
+        giftMessage: row.giftMessage ?? null,
+        hidePricesOnParcel: row.hidePricesOnParcel === true,
         shipments: shipments.rows.map((shipment) => ({
           ...shipment,
           trackingUrl: publicTrackingUrl(shipment.trackingUrl),

@@ -57,12 +57,22 @@ export function createAccountReadCache(now: () => number = Date.now) {
     },
     invalidateKey(key: string) {
       mutationSeq += 1;
+      if (keyMutations.size >= 100 && !keyMutations.has(key)) {
+        const oldestKey = keyMutations.keys().next().value;
+        if (oldestKey !== undefined) keyMutations.delete(oldestKey);
+      }
+      keyMutations.delete(key);
       keyMutations.set(key, mutationSeq);
       remove(key);
       emit();
     },
     invalidatePrefix(prefix: string) {
       mutationSeq += 1;
+      if (prefixMutations.size >= 50 && !prefixMutations.has(prefix)) {
+        const oldestPrefix = prefixMutations.keys().next().value;
+        if (oldestPrefix !== undefined) prefixMutations.delete(oldestPrefix);
+      }
+      prefixMutations.delete(prefix);
       prefixMutations.set(prefix, mutationSeq);
       for (const key of Array.from(entries.keys())) {
         if (key.startsWith(prefix)) remove(key);

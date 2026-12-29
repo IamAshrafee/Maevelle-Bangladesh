@@ -22,6 +22,15 @@ interface DeliveryRow {
   address_line_1: string;
   address_line_2: string | null;
   instructions: string | null;
+  is_gift: boolean;
+  gift_message: string | null;
+  hide_prices_on_parcel: boolean;
+  billing_same_as_delivery: boolean;
+  billing_recipient_name: string | null;
+  billing_mobile: string | null;
+  billing_geography_node_id: string | null;
+  billing_address_line_1: string | null;
+  billing_address_line_2: string | null;
   configuration_revision: string;
   saved_address_id: string | null;
   saved_address_revision: string | null;
@@ -103,6 +112,23 @@ export async function checkoutDeliveryInTransaction(
           addressLine1: d.address_line_1,
           addressLine2: d.address_line_2,
           instructions: d.instructions,
+          isGift: d.is_gift === true,
+          giftMessage: d.gift_message ?? null,
+          hidePricesOnParcel: d.hide_prices_on_parcel === true,
+          billingSameAsDelivery: d.billing_same_as_delivery !== false,
+          billingAddress:
+            d.billing_same_as_delivery === false &&
+            d.billing_recipient_name &&
+            d.billing_mobile &&
+            d.billing_address_line_1
+              ? {
+                  recipientName: d.billing_recipient_name,
+                  mobile: d.billing_mobile,
+                  geographyNodeId: d.billing_geography_node_id ?? null,
+                  addressLine1: d.billing_address_line_1,
+                  addressLine2: d.billing_address_line_2 ?? null,
+                }
+              : null,
         }
       : null,
     savedAddress,
@@ -162,10 +188,23 @@ export async function updateCheckoutDelivery(
           );
         if (saved.countryCode !== 'BD' || !saved.geographyNodeId || !saved.mobile)
           throw new CheckoutError('INVALID_CONTACT', 'Complete the saved delivery address first.');
+        // Preserve any active gift options and separate billing details already on the draft
+        // so selecting a saved RECIPIENT (or PERSONAL) address never silently wipes them.
+        const current = await checkoutDeliveryInTransaction(tx, row);
+        const existingDraft = current.delivery;
+        const preserveGift =
+          existingDraft?.isGift === true || saved.recipientKind === 'RECIPIENT';
         delivery = normalizeDeliveryContact({
           ...saved,
           mobile: saved.mobile,
           geographyNodeId: saved.geographyNodeId,
+          email: existingDraft?.email ?? null,
+          isGift: preserveGift,
+          giftMessage: preserveGift ? (existingDraft?.giftMessage ?? null) : null,
+          hidePricesOnParcel:
+            preserveGift && (existingDraft?.isGift === true ? existingDraft.hidePricesOnParcel === true : true),
+          billingSameAsDelivery: existingDraft?.billingSameAsDelivery ?? true,
+          billingAddress: existingDraft?.billingAddress ?? null,
         });
         addressId = saved.id;
         addressRevision = saved.revision;
@@ -187,7 +226,9 @@ export async function updateCheckoutDelivery(
       if (error instanceof CustomerIdentityValidationError)
         throw new CheckoutError(
           'INVALID_CONTACT',
-          'Check the recipient, mobile and address fields.',
+          error.message && error.message.length <= 160
+            ? error.message
+            : 'Check the recipient, mobile and address fields.',
         );
       throw error;
     }
@@ -210,15 +251,31 @@ export async function updateCheckoutDelivery(
         address_line_1: string;
         address_line_2: string | null;
         instructions: string | null;
+        is_gift: boolean;
+        gift_message: string | null;
+        hide_prices_on_parcel: boolean;
+        billing_same_as_delivery: boolean;
+        billing_recipient_name: string | null;
+        billing_mobile: string | null;
+        billing_geography_node_id: string | null;
+        billing_address_line_1: string | null;
+        billing_address_line_2: string | null;
         saved_address_id: string | null;
         saved_address_revision: string | null;
         configuration_revision: string;
       }>`select recipient_name,mobile,email,geography_node_id,address_line_1,address_line_2,instructions,
+        is_gift,gift_message,hide_prices_on_parcel,billing_same_as_delivery,
+        billing_recipient_name,billing_mobile,billing_geography_node_id,billing_address_line_1,billing_address_line_2,
         saved_address_id,saved_address_revision::text,configuration_revision
         from orders.checkout_draft_delivery where organization_id=${owner.organizationId} and draft_id=${id}`.execute(
         tx,
       )
     ).rows[0];
+    const isGift = delivery.isGift === true;
+    const giftMessage = isGift ? (delivery.giftMessage ?? null) : null;
+    const hidePricesOnParcel = isGift && delivery.hidePricesOnParcel === true;
+    const billingSame = delivery.billingSameAsDelivery !== false;
+    const billing = billingSame ? null : (delivery.billingAddress ?? null);
     const unchanged =
       existing &&
       existing.recipient_name === delivery.recipientName &&
@@ -228,6 +285,15 @@ export async function updateCheckoutDelivery(
       existing.address_line_1 === delivery.addressLine1 &&
       (existing.address_line_2 ?? null) === (delivery.addressLine2 ?? null) &&
       (existing.instructions ?? null) === (delivery.instructions ?? null) &&
+      existing.is_gift === isGift &&
+      (existing.gift_message ?? null) === giftMessage &&
+      existing.hide_prices_on_parcel === hidePricesOnParcel &&
+      existing.billing_same_as_delivery === billingSame &&
+      (existing.billing_recipient_name ?? null) === (billing?.recipientName ?? null) &&
+      (existing.billing_mobile ?? null) === (billing?.mobile ?? null) &&
+      (existing.billing_geography_node_id ?? null) === (billing?.geographyNodeId ?? null) &&
+      (existing.billing_address_line_1 ?? null) === (billing?.addressLine1 ?? null) &&
+      (existing.billing_address_line_2 ?? null) === (billing?.addressLine2 ?? null) &&
       (existing.saved_address_id ?? null) === (addressId ?? null) &&
       (existing.saved_address_revision ?? null) === (addressRevision ?? null) &&
       existing.configuration_revision === eligible.configurationRevision;
@@ -236,11 +302,19 @@ export async function updateCheckoutDelivery(
       return checkoutDeliveryInTransaction(tx, row);
     }
     await sql`insert into orders.checkout_draft_delivery(organization_id,draft_id,recipient_name,mobile,email,geography_node_id,country_code,address_line_1,address_line_2,instructions,
+      is_gift,gift_message,hide_prices_on_parcel,billing_same_as_delivery,
+      billing_recipient_name,billing_mobile,billing_geography_node_id,billing_address_line_1,billing_address_line_2,
       saved_address_id,saved_customer_id,saved_address_revision,configuration_revision)
       values(${owner.organizationId},${id},${delivery.recipientName},${delivery.mobile},${delivery.email ?? null},${delivery.geographyNodeId},'BD',${delivery.addressLine1},${delivery.addressLine2 ?? null},${delivery.instructions ?? null},
+        ${isGift},${giftMessage},${hidePricesOnParcel},${billingSame},
+        ${billing?.recipientName ?? null},${billing?.mobile ?? null},${billing?.geographyNodeId ?? null},${billing?.addressLine1 ?? null},${billing?.addressLine2 ?? null},
         ${addressId},${addressId && owner.kind === 'ACCOUNT' ? owner.customerId : null},${addressRevision}::bigint,${eligible.configurationRevision})
       on conflict(draft_id) do update set recipient_name=excluded.recipient_name,mobile=excluded.mobile,email=excluded.email,geography_node_id=excluded.geography_node_id,
         address_line_1=excluded.address_line_1,address_line_2=excluded.address_line_2,instructions=excluded.instructions,
+        is_gift=excluded.is_gift,gift_message=excluded.gift_message,hide_prices_on_parcel=excluded.hide_prices_on_parcel,
+        billing_same_as_delivery=excluded.billing_same_as_delivery,billing_recipient_name=excluded.billing_recipient_name,
+        billing_mobile=excluded.billing_mobile,billing_geography_node_id=excluded.billing_geography_node_id,
+        billing_address_line_1=excluded.billing_address_line_1,billing_address_line_2=excluded.billing_address_line_2,
         saved_address_id=excluded.saved_address_id,saved_customer_id=excluded.saved_customer_id,saved_address_revision=excluded.saved_address_revision,configuration_revision=excluded.configuration_revision`.execute(
       tx,
     );

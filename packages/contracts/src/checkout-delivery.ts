@@ -11,6 +11,16 @@ export type CheckoutDeliveryRatesDto = Readonly<
   Record<keyof typeof checkoutDeliveryAreas, { amount: string; currency: string } | null>
 >;
 
+export type AddressRecipientKind = 'PERSONAL' | 'RECIPIENT';
+
+export interface CheckoutBillingInput {
+  readonly recipientName: string;
+  readonly mobile: string;
+  readonly geographyNodeId?: string | null;
+  readonly addressLine1: string;
+  readonly addressLine2?: string | null;
+}
+
 /** Purchase contact only. Saving an account address always requires a separate explicit command. */
 export interface CheckoutDeliveryInput {
   readonly recipientName: string;
@@ -20,6 +30,11 @@ export interface CheckoutDeliveryInput {
   readonly addressLine1: string;
   readonly addressLine2?: string | null;
   readonly instructions?: string | null;
+  readonly isGift?: boolean;
+  readonly giftMessage?: string | null;
+  readonly hidePricesOnParcel?: boolean;
+  readonly billingSameAsDelivery?: boolean;
+  readonly billingAddress?: CheckoutBillingInput | null;
 }
 export interface CheckoutDeliverySnapshot extends CheckoutDeliveryInput {
   readonly countryCode: 'BD';
@@ -62,6 +77,7 @@ export type UpdateCheckoutDeliveryDto = { readonly revision: string } & (
 export interface ShopperAddressInput extends CheckoutDeliveryInput {
   readonly label?: string | null;
   readonly isDefault?: boolean;
+  readonly recipientKind?: AddressRecipientKind;
 }
 export interface ShopperAddressDto {
   readonly id: string;
@@ -76,6 +92,7 @@ export interface ShopperAddressDto {
   readonly instructions: string | null;
   readonly label: string | null;
   readonly isDefault: boolean;
+  readonly recipientKind?: AddressRecipientKind;
 }
 export interface CheckoutAreaPageDto {
   readonly items: readonly {

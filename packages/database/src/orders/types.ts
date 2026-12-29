@@ -94,6 +94,10 @@ export interface OrderView {
   readonly paymentFees?: string;
   readonly customer: { displayName: string; phone: string; email: string | null };
   readonly address: CheckoutAddressInput;
+  readonly billingAddress?: CheckoutAddressInput | null;
+  readonly isGift?: boolean;
+  readonly giftMessage?: string | null;
+  readonly hidePricesOnParcel?: boolean;
   readonly lines: readonly {
     id: string;
     variantId: string | null;

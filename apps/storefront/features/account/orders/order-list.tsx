@@ -166,6 +166,8 @@ function Orders({
       savedView.orderPages > 1
         ? Math.min(savedView.orderPages, 5)
         : 1;
+    // Reset tracked page depth whenever switching filters via client state.
+    loadedPagesRef.current = targetPages;
 
     const hydrateOrders = async () => {
       try {
@@ -410,6 +412,7 @@ function Orders({
                   <Badge variant={paymentStatusBadgeVariant(order.paymentStatus)}>
                     {paymentStatusLabel(order.paymentStatus)}
                   </Badge>
+                  {order.isGift && <Badge variant="brand">Gift</Badge>}
                 </div>
               </div>
 

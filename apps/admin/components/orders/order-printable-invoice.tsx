@@ -39,16 +39,22 @@ export function OrderPrintableInvoice({ order }: { readonly order: OrderDetailDt
         </div>
       </header>
 
-      <div className="grid grid-cols-2 gap-6 border-b border-neutral-200 pb-4 text-xs">
+      <div
+        className={`grid gap-6 border-b border-neutral-200 pb-4 text-xs ${
+          order.billingAddress ? 'grid-cols-3' : 'grid-cols-2'
+        }`}
+      >
         <div className="space-y-1">
-          <p className="font-semibold uppercase tracking-wider text-neutral-600">Customer</p>
+          <p className="font-semibold uppercase tracking-wider text-neutral-600">
+            {order.isGift ? 'Buyer (Customer)' : 'Customer'}
+          </p>
           <p className="text-sm font-semibold">{order.customer.displayName || 'Customer'}</p>
           <p className="font-mono">{order.customer.phone}</p>
           {order.customer.email ? <p>{order.customer.email}</p> : null}
         </div>
         <div className="space-y-1">
           <p className="font-semibold uppercase tracking-wider text-neutral-600">
-            Delivery Address
+            {order.isGift ? 'Recipient (Delivery)' : 'Delivery Address'}
           </p>
           <p className="text-sm font-semibold">{order.address.recipientName}</p>
           <p className="font-mono">{order.address.phone}</p>
@@ -61,6 +67,26 @@ export function OrderPrintableInvoice({ order }: { readonly order: OrderDetailDt
           </p>
           {tracking ? <p className="pt-1 font-mono text-[11px]">Tracking: {tracking}</p> : null}
         </div>
+        {order.billingAddress ? (
+          <div className="space-y-1">
+            <p className="font-semibold uppercase tracking-wider text-neutral-600">
+              Billing Address
+            </p>
+            <p className="text-sm font-semibold">{order.billingAddress.recipientName}</p>
+            <p className="font-mono">{order.billingAddress.phone}</p>
+            <p>{order.billingAddress.addressLine1}</p>
+            {order.billingAddress.addressLine2 ? <p>{order.billingAddress.addressLine2}</p> : null}
+            <p className="text-neutral-700">
+              {[
+                order.billingAddress.area,
+                order.billingAddress.city,
+                order.billingAddress.district,
+              ]
+                .filter(Boolean)
+                .join(', ')}
+            </p>
+          </div>
+        ) : null}
       </div>
 
       <table className="w-full border-collapse text-xs">

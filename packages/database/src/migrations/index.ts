@@ -203,6 +203,7 @@ export const migrations = {
   '3269_shopper_auth_otp_security_and_funnel': shopperAuthOtpSecurityAndFunnel,
   '3270_contact_us_module': contactUsModule,
   '3271_contact_spam_cleanup_index': contactSpamCleanupIndex,
+  '3272_checkout_gifting_and_billing': checkoutGiftingAndBilling,
 } satisfies Record<string, Migration>;
 
 export const migrationProvider: MigrationProvider = {
@@ -255,3 +256,4 @@ import * as sevenCharacterDisplayReferences from './3268_seven_character_display
 import * as shopperAuthOtpSecurityAndFunnel from './3269_shopper_auth_otp_security_and_funnel.js';
 import * as contactUsModule from './3270_contact_us_module.js';
 import * as contactSpamCleanupIndex from './3271_contact_spam_cleanup_index.js';
+import * as checkoutGiftingAndBilling from './3272_checkout_gifting_and_billing.js';

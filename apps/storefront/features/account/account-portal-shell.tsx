@@ -83,10 +83,12 @@ function AccountPortalFrame({ children }: { readonly children: ReactNode }) {
   const [headerOverride, setHeaderOverride] = useState<AccountMobileHeaderOverride | null>(null);
 
   const routeMeta = resolveAccountPortalRoute(pathname);
+  // Only render the persistent checking shell automatically on deep links once this tab
+  // has already seen an authenticated session (`accountLayoutKnown`), avoiding a sidebar
+  // flash for signed-out guests landing cold on `/account/orders`, `/addresses`, or `/profile`.
   const showPersistentFrame =
     routeMeta !== null &&
-    (scope.status === 'account' ||
-      (scope.status === 'checking' && (accountLayoutKnown || pathname !== accountPath)));
+    (scope.status === 'account' || (scope.status === 'checking' && accountLayoutKnown));
 
   if (!showPersistentFrame || !routeMeta) {
     return <>{children}</>;

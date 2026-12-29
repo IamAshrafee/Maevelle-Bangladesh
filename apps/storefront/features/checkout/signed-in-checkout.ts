@@ -16,7 +16,9 @@ export type SignedInLandingDecision = 'payment' | 'delivery' | 'account' | 'auto
 export function findUsableDefaultSavedAddress(
   addresses: readonly ShopperAddressDto[],
 ): ShopperAddressDto | null {
-  const defaultAddress = addresses.find((address) => address.isDefault);
+  const defaultAddress = addresses.find(
+    (address) => address.isDefault && (address.recipientKind ?? 'PERSONAL') === 'PERSONAL',
+  );
   if (!defaultAddress) return null;
   if (!addressHasDeliveryDetails(defaultAddress)) return null;
   if (defaultAddress.addressLine1.trim().length < 3) return null;

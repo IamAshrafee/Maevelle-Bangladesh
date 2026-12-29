@@ -84,6 +84,25 @@ describe('Stepped Checkout components', () => {
 
     expect(markup).toContain('Order updates &amp; receipt go to amina@example.com');
     expect(markup).toContain('Prefilled from your account');
+    expect(markup).toContain('Deliver to someone else / This is a gift');
+  });
+
+  it('relabels contact fields for gift orders in Step 1', () => {
+    const markup = renderToStaticMarkup(
+      <CheckoutStepAccount
+        isSignedIn
+        accountEmail="amina@example.com"
+        value={{ ...blankDelivery, isGift: true, hidePricesOnParcel: true }}
+        email="amina@example.com"
+        onChange={vi.fn()}
+        onEmailChange={vi.fn()}
+        onContinue={vi.fn()}
+      />,
+    );
+
+    expect(markup).toContain('Recipient&#x27;s full name');
+    expect(markup).toContain('Recipient&#x27;s mobile number');
+    expect(markup).toContain('Receipt &amp; updates will still go to amina@example.com');
   });
 
   it('renders collapsed summary chip with Edit links for Step 3', () => {
@@ -131,6 +150,38 @@ describe('Stepped Checkout components', () => {
     expect(markup).toContain('Home');
     expect(markup).toContain('Note: Call before arriving');
     expect(markup).toContain('Change');
+  });
+
+  it('renders gift badge, gift message, and separate billing address in summary chip', () => {
+    const markup = renderToStaticMarkup(
+      <CheckoutStepSummaryChip
+        delivery={{
+          ...blankDelivery,
+          recipientName: 'Nadia Islam',
+          mobile: '01811223344',
+          addressLine1: 'House 7, Gulshan 2',
+          geographyNodeId: '00000000-0000-4000-8000-000000003271',
+          isGift: true,
+          hidePricesOnParcel: true,
+          giftMessage: 'Happy Birthday!',
+          billingSameAsDelivery: false,
+          billingAddress: {
+            recipientName: 'Amina Rahman',
+            mobile: '01712345678',
+            addressLine1: 'House 12, Banani',
+          },
+        }}
+        accountEmail="amina@example.com"
+        onEditAccount={vi.fn()}
+        onEditDelivery={vi.fn()}
+      />,
+    );
+
+    expect(markup).toContain('Delivering gift to');
+    expect(markup).toContain('Gift · No prices');
+    expect(markup).toContain('Happy Birthday!');
+    expect(markup).toContain('Billing');
+    expect(markup).toContain('House 12, Banani');
   });
 
   function buildReview(

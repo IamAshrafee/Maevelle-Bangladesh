@@ -344,7 +344,9 @@ function AddressBook({
             >
               Edit
             </Button>
-            {!address.isDefault && addressHasDeliveryDetails(address) && (
+            {!address.isDefault &&
+              (address.recipientKind ?? 'PERSONAL') === 'PERSONAL' &&
+              addressHasDeliveryDetails(address) && (
               <Button
                 variant="ghost"
                 size="sm"

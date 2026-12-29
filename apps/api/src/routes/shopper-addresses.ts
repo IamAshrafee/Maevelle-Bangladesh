@@ -14,13 +14,31 @@ import type { CartShopperResolver } from './cart-context.js';
 import { checkoutRequestContext } from './checkout-context.js';
 import { CheckoutRequestError } from './checkout-errors.js';
 import { intentKey } from './checkout-input.js';
-import { contact, offset, params, revision, strict } from './delivery-input.js';
+import {
+  contact,
+  offset,
+  params,
+  recipientKindSchema,
+  revision,
+  strict,
+} from './delivery-input.js';
+
+const {
+  email: _email,
+  isGift: _isGift,
+  giftMessage: _giftMessage,
+  hidePricesOnParcel: _hidePricesOnParcel,
+  billingSameAsDelivery: _billingSameAsDelivery,
+  billingAddress: _billingAddress,
+  ...addressContact
+} = contact;
 
 const address = Type.Object(
   {
-    ...contact,
+    ...addressContact,
     label: Type.Optional(Type.Union([Type.String({ maxLength: 60 }), Type.Null()])),
     isDefault: Type.Optional(Type.Boolean()),
+    recipientKind: recipientKindSchema,
   },
   { additionalProperties: false },
 );

@@ -66,6 +66,11 @@ describe('checkout delivery draft persistence', () => {
       addressLine1: 'House 12, Road 4',
       addressLine2: 'Flat 3B',
       instructions: 'Call on arrival',
+      isGift: false,
+      giftMessage: null,
+      hidePricesOnParcel: false,
+      billingSameAsDelivery: true,
+      billingAddress: null,
     });
     expect(Object.keys(sanitized ?? {})).not.toContain('cardNumber');
     expect(Object.keys(sanitized ?? {})).not.toContain('cvv');

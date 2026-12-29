@@ -53,6 +53,9 @@ describe('signed-in checkout helpers', () => {
     expect(findUsableDefaultSavedAddress([{ ...baseAddress, geographyNodeId: null }])).toBeNull();
     expect(findUsableDefaultSavedAddress([{ ...baseAddress, countryCode: 'US' }])).toBeNull();
     expect(findUsableDefaultSavedAddress([{ ...baseAddress, addressLine1: 'ab' }])).toBeNull();
+    expect(findUsableDefaultSavedAddress([{ ...baseAddress, recipientKind: 'RECIPIENT' }])).toBeNull();
+    const personalAddress = { ...baseAddress, recipientKind: 'PERSONAL' as const };
+    expect(findUsableDefaultSavedAddress([personalAddress])).toEqual(personalAddress);
   });
 
   it('prefills only blank profile fields and normalizes Bangladesh mobile numbers', () => {

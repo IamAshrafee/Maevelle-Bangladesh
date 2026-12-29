@@ -21,6 +21,7 @@ import { OrderHeaderActions } from './order-header-actions';
 import { OrderItemsCard } from './order-items-card';
 import { OrderPaymentCard } from './order-payment-card';
 import { OrderPrintableInvoice } from './order-printable-invoice';
+import { OrderGiftPackingSlip } from './order-gift-packing-slip';
 import { OrderReturnsRefundsCard } from './order-returns-refunds-card';
 import { OrderReviewStatusCard } from './order-review-status-card';
 import { OrderRiskCard } from './order-risk-card';
@@ -43,6 +44,8 @@ export function OrderDetailConsole({ orderId }: { readonly orderId: string }) {
   const [order, setOrder] = useState<OrderDetailDto>();
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [message, setMessage] = useState('');
+  const [printMode, setPrintMode] = useState<'invoice' | 'gift-slip'>('invoice');
+  const [printRequestSeq, setPrintRequestSeq] = useState(0);
   const [transitionFeedback, setTransitionFeedback] = useState<{
     orderMessage: string;
     smsEffect: string;
@@ -54,6 +57,8 @@ export function OrderDetailConsole({ orderId }: { readonly orderId: string }) {
     try {
       const data = await fetchApiData<OrderDetailDto>(`/admin/orders/${orderId}`);
       setOrder(data);
+      // Default Ctrl+P / Cmd+P to the price-redacted slip on gift orders so prices cannot leak accidentally.
+      setPrintMode(data.isGift && data.hidePricesOnParcel ? 'gift-slip' : 'invoice');
       setMessage('');
       setState('ready');
     } catch (error) {
@@ -65,6 +70,12 @@ export function OrderDetailConsole({ orderId }: { readonly orderId: string }) {
   useEffect(() => {
     void load();
   }, [orderId]);
+
+  // Run window.print() strictly after React commits the requested printMode DOM.
+  useEffect(() => {
+    if (printRequestSeq === 0) return;
+    window.print();
+  }, [printRequestSeq, printMode]);
 
   if (state === 'loading') {
     return <PageSkeleton variant="detail" widthVariant="wide" />;
@@ -107,6 +118,14 @@ export function OrderDetailConsole({ orderId }: { readonly orderId: string }) {
                 <OrderHeaderActions
                   order={order}
                   onRefresh={() => void load()}
+                  onPrintInvoice={() => {
+                    setPrintMode('invoice');
+                    setPrintRequestSeq((seq) => seq + 1);
+                  }}
+                  onPrintGiftSlip={() => {
+                    setPrintMode('gift-slip');
+                    setPrintRequestSeq((seq) => seq + 1);
+                  }}
                   onConfirmed={(feedback) => {
                     if (feedback) setTransitionFeedback(feedback);
                     void load();
@@ -244,7 +263,11 @@ export function OrderDetailConsole({ orderId }: { readonly orderId: string }) {
           }
         />
       </div>
-      <OrderPrintableInvoice order={order} />
+      {printMode === 'gift-slip' && order.isGift ? (
+        <OrderGiftPackingSlip order={order} />
+      ) : (
+        <OrderPrintableInvoice order={order} />
+      )}
     </>
   );
 }

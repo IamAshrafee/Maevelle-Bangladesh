@@ -147,14 +147,28 @@ export function CheckoutReview() {
     [stepInitializedFor, setStepInitializedFor] = useState(''),
     [formValue, setFormValue] = useState<CheckoutDeliveryInput>(blankDelivery),
     [bagChangedInOtherTab, setBagChangedInOtherTab] = useState(false),
-    [profileSummary, setProfileSummary] = useState<ShopperProfile | null>(null),
+    [profileEntry, setProfileEntry] = useState<{
+      partition: string;
+      profile: ShopperProfile;
+    } | null>(null),
     [profileLoadedFor, setProfileLoadedFor] = useState(''),
     [autoSelectingDefault, setAutoSelectingDefault] = useState(false),
     [prefilledFromAccount, setPrefilledFromAccount] = useState(false);
+  const profileSummary =
+    state.partition && profileEntry?.partition === state.partition
+      ? profileEntry.profile
+      : null;
   const stepTransitionClass =
     stepDirection === 'back' ? 'checkout-step-back' : 'checkout-step-forward';
 
   const stepAnchorRef = useRef<HTMLDivElement>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const draftWriterRef = useRef<ReturnType<typeof createDebouncedDraftWriter> | null>(null);
   if (!draftWriterRef.current) {
     draftWriterRef.current = createDebouncedDraftWriter();
@@ -234,7 +248,7 @@ export function CheckoutReview() {
       setActionError('');
       setActiveStep('account');
       setStepInitializedFor('');
-      setProfileSummary(null);
+      setProfileEntry(null);
       setProfileLoadedFor('');
       setAutoSelectingDefault(false);
       setPrefilledFromAccount(false);
@@ -308,7 +322,7 @@ export function CheckoutReview() {
     accountReadCache().authorize(partition);
     const cached = accountReadCache().read<ShopperProfile>(partition, 'profile');
     if (cached) {
-      setProfileSummary(cached);
+      setProfileEntry({ partition, profile: cached });
       setProfileLoadedFor(token);
       return;
     }
@@ -318,7 +332,7 @@ export function CheckoutReview() {
       .then((profile) => {
         if (abort.signal.aborted) return;
         accountReadCache().write(partition, 'profile', profile, ticket);
-        setProfileSummary(profile);
+        setProfileEntry({ partition, profile });
         setProfileLoadedFor(token);
       })
       .catch(() => {
@@ -418,7 +432,9 @@ export function CheckoutReview() {
           setStepInitializedFor(runToken);
         })
         .finally(() => {
-          setAutoSelectingDefault(false);
+          if (mountedRef.current && previousPartitionRef.current === state.partition) {
+            setAutoSelectingDefault(false);
+          }
         });
       return;
     }

@@ -1,4 +1,4 @@
-import type { CheckoutDeliveryInput } from '@maevelle/contracts';
+import type { CheckoutBillingInput, CheckoutDeliveryInput } from '@maevelle/contracts';
 import {
   safeReadStorage,
   safeRemoveStorage,
@@ -27,6 +27,19 @@ function clampNullableString(value: unknown, maxLength: number): string | null {
   return clamped.length > 0 ? clamped : null;
 }
 
+function sanitizeBillingAddress(raw: unknown): CheckoutBillingInput | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const source = raw as Record<string, unknown>;
+  const geographyNodeId = clampNullableString(source.geographyNodeId, 100);
+  return {
+    recipientName: clampString(source.recipientName, 120),
+    mobile: clampString(source.mobile, 40),
+    geographyNodeId,
+    addressLine1: clampString(source.addressLine1, 500),
+    addressLine2: clampNullableString(source.addressLine2, 300),
+  };
+}
+
 /**
  * Strict allow-list projection of non-sensitive contact and delivery fields only.
  * Payment instruments, card numbers, CVVs, passwords, OTPs, and tokens are never stored.
@@ -34,6 +47,8 @@ function clampNullableString(value: unknown, maxLength: number): string | null {
 export function sanitizeCheckoutDeliveryDraft(raw: unknown): CheckoutDeliveryInput | null {
   if (!raw || typeof raw !== 'object') return null;
   const source = raw as Record<string, unknown>;
+  const isGift = source.isGift === true;
+  const billingSameAsDelivery = source.billingSameAsDelivery !== false;
   return {
     recipientName: clampString(source.recipientName, 120),
     mobile: clampString(source.mobile, 40),
@@ -42,6 +57,11 @@ export function sanitizeCheckoutDeliveryDraft(raw: unknown): CheckoutDeliveryInp
     addressLine1: clampString(source.addressLine1, 500),
     addressLine2: clampNullableString(source.addressLine2, 300),
     instructions: clampNullableString(source.instructions, 500),
+    isGift,
+    giftMessage: isGift ? clampNullableString(source.giftMessage, 300) : null,
+    hidePricesOnParcel: isGift && source.hidePricesOnParcel === true,
+    billingSameAsDelivery,
+    billingAddress: billingSameAsDelivery ? null : sanitizeBillingAddress(source.billingAddress),
   };
 }
 

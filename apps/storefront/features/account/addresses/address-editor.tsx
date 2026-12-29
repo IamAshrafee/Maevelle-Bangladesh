@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Notice } from '@/components/ui/notice';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Checkbox } from '@/components/ui/selection-control';
 import {
   blankDelivery,
@@ -43,8 +44,13 @@ export function AddressEditor({
   const resolvedFormId = formId ?? `${prefix}-form`;
   const [value, setValue] = useState<ShopperAddressInput>(() =>
     address
-      ? { ...address, mobile: address.mobile ?? '', geographyNodeId: address.geographyNodeId ?? '' }
-      : { ...blankDelivery, label: '', isDefault: false },
+      ? {
+          ...address,
+          mobile: address.mobile ?? '',
+          geographyNodeId: address.geographyNodeId ?? '',
+          recipientKind: address.recipientKind ?? 'PERSONAL',
+        }
+      : { ...blankDelivery, label: '', isDefault: false, recipientKind: 'PERSONAL' },
   );
   const [errors, setErrors] = useState<DeliveryErrors>({}),
     [message, setMessage] = useState('');
@@ -80,8 +86,16 @@ export function AddressEditor({
       return;
     }
     try {
-      const { isDefault, ...fields } = normalizedValue;
-      await onSave(address || isDefault === undefined ? fields : { ...fields, isDefault });
+      const recipientKind: 'PERSONAL' | 'RECIPIENT' =
+        value.recipientKind === 'RECIPIENT' ? 'RECIPIENT' : 'PERSONAL';
+      const { isDefault, ...fields } = { ...normalizedValue, recipientKind };
+      await onSave(
+        recipientKind === 'RECIPIENT'
+          ? { ...fields, isDefault: false }
+          : address || isDefault === undefined
+            ? fields
+            : { ...fields, isDefault },
+      );
       onClose();
     } catch (error) {
       setMessage(
@@ -126,6 +140,33 @@ export function AddressEditor({
           });
         }}
       />
+      <div className="space-y-1.5">
+        <span className="block text-body-sm font-medium text-on-surface" id={`${prefix}-kind-label`}>
+          Address type
+        </span>
+        <SegmentedControl
+          ariaLabel="Address type"
+          disabled={busy}
+          onChange={(nextKind) =>
+            setValue((old) => ({
+              ...old,
+              recipientKind: nextKind,
+              ...(nextKind === 'RECIPIENT' ? { isDefault: false } : {}),
+            }))
+          }
+          options={[
+            { value: 'PERSONAL', label: 'My address' },
+            { value: 'RECIPIENT', label: 'Gift recipient' },
+          ]}
+          size="md"
+          value={value.recipientKind === 'RECIPIENT' ? 'RECIPIENT' : 'PERSONAL'}
+        />
+        {value.recipientKind === 'RECIPIENT' && (
+          <p className="text-caption text-on-surface-variant">
+            Recipient addresses are kept separate from your default home address.
+          </p>
+        )}
+      </div>
       <Field id={`${prefix}-label`} label="Address label" optional>
         <Input
           id={`${prefix}-label`}
@@ -133,12 +174,12 @@ export function AddressEditor({
           enterKeyHint="done"
           value={value.label ?? ''}
           maxLength={60}
-          placeholder="Home, work…"
+          placeholder={value.recipientKind === 'RECIPIENT' ? "e.g. Mom's House, Nadia" : 'Home, work…'}
           disabled={busy}
           onChange={(e) => setValue((old) => ({ ...old, label: e.target.value }))}
         />
       </Field>
-      {!address && (
+      {!address && (value.recipientKind ?? 'PERSONAL') === 'PERSONAL' && (
         <Checkbox
           id={`${prefix}-default`}
           checked={value.isDefault ?? false}

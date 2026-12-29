@@ -76,6 +76,7 @@ export function OrderInvoicePrint({ order }: { readonly order: ShopperOrderDetai
               Billing details
             </p>
             <p className="font-medium">{billing.recipient}</p>
+            {billing.phone && <p className="tabular-nums">{billing.phone}</p>}
             <p>{billing.line1}</p>
             {billing.line2 && <p>{billing.line2}</p>}
             <p>

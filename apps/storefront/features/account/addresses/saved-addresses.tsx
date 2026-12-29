@@ -120,7 +120,7 @@ export function SavedAddresses({
             >
               Edit
             </Button>
-            {!address.isDefault && (
+            {!address.isDefault && (address.recipientKind ?? 'PERSONAL') === 'PERSONAL' && (
               <Button
                 size="sm"
                 className="rounded-full text-on-surface-variant"

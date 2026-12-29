@@ -124,7 +124,7 @@ const deliveryFieldOrder: readonly (keyof CheckoutDeliveryInput)[] = [
 export function focusFirstDeliveryError(prefix: string, errors: DeliveryErrors): void {
   const firstKey = deliveryFieldOrder.find((key) => Boolean(errors[key]));
   if (!firstKey) return;
-  const idMap: Record<keyof CheckoutDeliveryInput, string> = {
+  const idMap: Partial<Record<keyof CheckoutDeliveryInput, string>> = {
     recipientName: `${prefix}-name`,
     mobile: `${prefix}-mobile`,
     email: `${prefix}-email`,
@@ -148,6 +148,7 @@ export function DeliveryFields({
   showDeliveryEstimate = false,
   allowAreaSearch = false,
   mode = 'full',
+  isGift = false,
   savedAreaName,
   deliveryRates,
 }: {
@@ -160,6 +161,7 @@ export function DeliveryFields({
   showDeliveryEstimate?: boolean;
   allowAreaSearch?: boolean;
   mode?: 'full' | 'delivery-only';
+  isGift?: boolean;
   savedAreaName?: string | undefined;
   deliveryRates?: CheckoutDeliveryRatesDto | undefined;
 }) {
@@ -180,7 +182,12 @@ export function DeliveryFields({
       </legend>
       {mode === 'full' && (
         <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-          <Field id={`${prefix}-name`} label="Full name" required error={errors.recipientName}>
+          <Field
+            id={`${prefix}-name`}
+            label={isGift ? "Recipient's full name" : 'Full name'}
+            required
+            error={errors.recipientName}
+          >
             <Input
               name="recipientName"
               sizeVariant="lg"
@@ -188,7 +195,7 @@ export function DeliveryFields({
               enterKeyHint="next"
               autoCapitalize="words"
               autoComplete="shipping name"
-              placeholder="Your full name"
+              placeholder={isGift ? "Recipient's full name" : 'Your full name'}
               value={value.recipientName}
               onChange={(e) => change('recipientName', e.target.value)}
               onBlur={() => {
@@ -202,10 +209,14 @@ export function DeliveryFields({
             />
           </Field>
           <Field
-            description="Used by the courier (বাংলা digits welcome)."
+            description={
+              isGift
+                ? "Used by the courier to call the recipient (বাংলা digits welcome)."
+                : 'Used by the courier (বাংলা digits welcome).'
+            }
             error={errors.mobile}
             id={`${prefix}-mobile`}
-            label="Mobile number"
+            label={isGift ? "Recipient's mobile number" : 'Mobile number'}
             required
           >
             <PhoneInput
@@ -339,7 +350,7 @@ export function DeliveryFields({
       </div>
       <Field
         id={`${prefix}-address`}
-        label="Detailed address"
+        label={isGift ? "Recipient's delivery address" : 'Detailed address'}
         required
         error={errors.addressLine1}
       >

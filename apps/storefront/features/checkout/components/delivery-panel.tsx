@@ -1,6 +1,10 @@
 'use client';
 import { useQuery } from '@tanstack/react-query';
-import { checkoutDeliveryAreas, type CheckoutDeliveryInput } from '@maevelle/contracts';
+import {
+  checkoutDeliveryAreas,
+  type CheckoutBillingInput,
+  type CheckoutDeliveryInput,
+} from '@maevelle/contracts';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   checkoutDeliveryDraftKey,
@@ -16,6 +20,8 @@ import { CheckIcon } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
 import { Notice } from '@/components/ui/notice';
 import { Checkbox } from '@/components/ui/selection-control';
+import { PhoneInput } from '@/components/ui/phone-input';
+import { Textarea } from '@/components/ui/textarea';
 import { showStorefrontToast } from '@/components/ui/storefront-toast';
 import { accountReadCache } from '@/features/account/account-read-cache';
 import { SavedAddresses } from '@/features/account/addresses/saved-addresses';
@@ -32,7 +38,36 @@ import {
   type DeliveryErrors,
 } from './delivery-fields';
 import { CheckoutStepFooter } from './checkout-step-footer';
-import { canonicalizeBdMobileE164, canonicalizeBdMobileForDisplay } from '@/lib/forms/mobile-form-utils';
+import {
+  canonicalizeBdMobileE164,
+  canonicalizeBdMobileForDisplay,
+  isValidBdMobile,
+  scrollToFirstInvalidField,
+} from '@/lib/forms/mobile-form-utils';
+import { StorefrontClientApiError } from '@/lib/api/client/http';
+
+const blankBilling: CheckoutBillingInput = {
+  recipientName: '',
+  mobile: '',
+  geographyNodeId: null,
+  addressLine1: '',
+  addressLine2: null,
+};
+
+function sameBillingAddress(
+  a: CheckoutBillingInput | null | undefined,
+  b: CheckoutBillingInput | null | undefined,
+): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return (
+    a.recipientName.trim() === b.recipientName.trim() &&
+    canonicalizeBdMobileE164(a.mobile) === canonicalizeBdMobileE164(b.mobile) &&
+    (a.geographyNodeId ?? null) === (b.geographyNodeId ?? null) &&
+    a.addressLine1.trim() === b.addressLine1.trim() &&
+    (a.addressLine2 ?? '').trim() === (b.addressLine2 ?? '').trim()
+  );
+}
 
 function sameDeliveryDetails(
   a: CheckoutDeliveryInput,
@@ -45,7 +80,12 @@ function sameDeliveryDetails(
     a.geographyNodeId === b.geographyNodeId &&
     a.addressLine1.trim() === b.addressLine1.trim() &&
     (a.addressLine2 ?? '').trim() === (b.addressLine2 ?? '').trim() &&
-    (a.instructions ?? '').trim() === (b.instructions ?? '').trim()
+    (a.instructions ?? '').trim() === (b.instructions ?? '').trim() &&
+    Boolean(a.isGift) === Boolean(b.isGift) &&
+    (a.giftMessage ?? '').trim() === (b.giftMessage ?? '').trim() &&
+    Boolean(a.hidePricesOnParcel) === Boolean(b.hidePricesOnParcel) &&
+    (a.billingSameAsDelivery !== false) === (b.billingSameAsDelivery !== false) &&
+    sameBillingAddress(a.billingAddress, b.billingAddress)
   );
 }
 
@@ -97,6 +137,11 @@ export function DeliveryPanel({
     [dirty, setDirty] = useState(() => Boolean(readCheckoutDeliveryDraft(cacheKey))),
     [expanded, setExpanded] = useState(stepMode),
     [errors, setErrors] = useState<DeliveryErrors>({}),
+    [billingErrors, setBillingErrors] = useState<{
+      recipientName?: string;
+      mobile?: string;
+      addressLine1?: string;
+    }>({}),
     [localMessage, setLocalMessage] = useState(''),
     [saveToAccount, setSaveToAccount] = useState(false),
     [addressLabel, setAddressLabel] = useState(''),
@@ -208,6 +253,18 @@ export function DeliveryPanel({
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (locked) return;
+    const isGift = value.isGift === true;
+    const billingSame = value.billingSameAsDelivery !== false;
+    const normalizedBilling =
+      !billingSame && value.billingAddress
+        ? {
+            recipientName: value.billingAddress.recipientName.trim(),
+            mobile: canonicalizeBdMobileForDisplay(value.billingAddress.mobile),
+            geographyNodeId: value.billingAddress.geographyNodeId || null,
+            addressLine1: value.billingAddress.addressLine1.trim(),
+            addressLine2: value.billingAddress.addressLine2?.trim() || null,
+          }
+        : null;
     const normalizedValue: CheckoutDeliveryInput = {
       ...value,
       recipientName: value.recipientName.trim(),
@@ -215,22 +272,56 @@ export function DeliveryPanel({
       addressLine1: value.addressLine1.trim(),
       addressLine2: value.addressLine2?.trim() || null,
       instructions: value.instructions?.trim() || null,
+      isGift,
+      giftMessage: isGift ? value.giftMessage?.trim() || null : null,
+      hidePricesOnParcel: isGift && value.hidePricesOnParcel === true,
+      billingSameAsDelivery: billingSame,
+      billingAddress: normalizedBilling,
     };
     const next = validateDelivery(normalizedValue);
+    const nextBillingErrors: {
+      recipientName?: string;
+      mobile?: string;
+      addressLine1?: string;
+    } = {};
+    if (!billingSame) {
+      if (!normalizedBilling?.recipientName) {
+        nextBillingErrors.recipientName = 'Enter the billing full name.';
+      }
+      if (!normalizedBilling?.mobile || !isValidBdMobile(normalizedBilling.mobile)) {
+        nextBillingErrors.mobile = 'Enter a valid Bangladesh billing mobile number.';
+      }
+      if (!normalizedBilling?.addressLine1 || normalizedBilling.addressLine1.length < 3) {
+        nextBillingErrors.addressLine1 = 'Enter a complete billing address.';
+      }
+    }
     setValue(normalizedValue);
     setErrors(next);
+    setBillingErrors(nextBillingErrors);
     const count = Object.keys(next).length;
-    if (count) {
+    const billingCount = Object.keys(nextBillingErrors).length;
+    if (count || billingCount) {
       if (stepMode && (next.recipientName || next.mobile) && onRequireAccountStep) {
         onRequireAccountStep();
         return;
       }
+      const totalErrors = count + billingCount;
       setLocalMessage(
-        count === 1
+        totalErrors === 1
           ? 'Please fix the highlighted field below.'
-          : `Please fix the ${count} highlighted fields below.`,
+          : `Please fix the ${totalErrors} highlighted fields below.`,
       );
-      requestAnimationFrame(() => focusFirstDeliveryError('checkout-delivery', next));
+      if (count) {
+        requestAnimationFrame(() => focusFirstDeliveryError('checkout-delivery', next));
+      } else {
+        requestAnimationFrame(() =>
+          scrollToFirstInvalidField([
+            nextBillingErrors.recipientName ? 'checkout-billing-name' : null,
+            nextBillingErrors.mobile ? 'checkout-billing-mobile' : null,
+            nextBillingErrors.addressLine1 ? 'checkout-billing-line1' : null,
+          ]),
+        );
+      }
       return;
     }
     if (
@@ -254,18 +345,32 @@ export function DeliveryPanel({
       reviewActions.deliveryEditing(false);
       if (saveToAccount && review.partition !== 'guest') {
         try {
+          const recipientKind = normalizedValue.isGift ? 'RECIPIENT' : 'PERSONAL';
           await actions.address({
             ...normalizedValue,
             label: addressLabel.trim().slice(0, 60) || null,
-            isDefault: makeDefault,
+            recipientKind,
+            isDefault: recipientKind === 'RECIPIENT' ? false : makeDefault,
           });
           accountReadCache().invalidateKey('addresses');
           accountReadCache().invalidateKey('overview');
           showStorefrontToast({ message: 'Address saved to your account.', icon: 'check' });
-        } catch {
+        } catch (saveError) {
+          // Never mask revoked/changed shopper sessions; stop progression so Checkout re-authenticates.
+          if (
+            saveError instanceof StorefrontClientApiError &&
+            (saveError.status === 401 ||
+              saveError.status === 403 ||
+              ['OWNER_CHANGED', 'SHOPPER_SCOPE_CHANGED'].includes(saveError.code))
+          ) {
+            throw saveError;
+          }
+          const detailMessage =
+            saveError instanceof StorefrontClientApiError && saveError.message
+              ? saveError.message
+              : "Delivery saved for this order, but we couldn't save it to your address book.";
           showStorefrontToast({
-            message:
-              "Delivery saved for this order, but we couldn't save it to your address book.",
+            message: detailMessage,
             icon: 'alert',
             tone: 'danger',
           });
@@ -540,25 +645,40 @@ export function DeliveryPanel({
               )}
           </Notice>
         )}
-      {review.partition !== 'guest' && projection.addressesLoaded && projection.addresses.length > 0 && (
-        <SavedAddresses
-          successKey={projection.addressOutcomeKey}
-          selectedId={confirmed?.savedAddress?.id ?? null}
-          items={projection.addresses}
-          nextOffset={projection.nextOffset}
-          busy={locked}
-          actions={actions}
-          onSelected={() => {
-            clearDraft();
-            setDirty(false);
-            setExpanded(false);
-            reviewActions.deliveryEditing(false);
-            setErrors({});
-            setLocalMessage('');
-            onSaved?.();
-          }}
-        />
-      )}
+      {review.partition !== 'guest' && projection.addressesLoaded && projection.addresses.length > 0 && (() => {
+        const isGift = value.isGift === true;
+        const recipientAddresses = projection.addresses.filter(
+          (address) => address.recipientKind === 'RECIPIENT',
+        );
+        const visibleAddresses = isGift ? recipientAddresses : projection.addresses;
+        if (isGift && recipientAddresses.length === 0) {
+          return (
+            <Notice variant="info">
+              No saved gift recipient addresses yet. Enter the recipient&rsquo;s address below (your
+              personal home address is kept separate).
+            </Notice>
+          );
+        }
+        return (
+          <SavedAddresses
+            successKey={projection.addressOutcomeKey}
+            selectedId={confirmed?.savedAddress?.id ?? null}
+            items={visibleAddresses}
+            nextOffset={isGift ? null : projection.nextOffset}
+            busy={locked}
+            actions={actions}
+            onSelected={() => {
+              clearDraft();
+              setDirty(false);
+              setExpanded(false);
+              reviewActions.deliveryEditing(false);
+              setErrors({});
+              setLocalMessage('');
+              onSaved?.();
+            }}
+          />
+        );
+      })()}
       <div className={review.partition !== 'guest' && projection.addressesLoaded && projection.addresses.length > 0 ? 'border-t border-border-subtle pt-5' : ''}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           {review.partition !== 'guest' && projection.addressesLoaded && projection.addresses.length > 0 ? (
@@ -586,6 +706,7 @@ export function DeliveryPanel({
             value={value}
             errors={errors}
             showDeliveryEstimate
+            isGift={value.isGift === true}
             mode={stepMode ? 'delivery-only' : 'full'}
             deliveryRates={deliveryRates.data}
             disabled={busy || pending || expired}
@@ -611,14 +732,221 @@ export function DeliveryPanel({
               });
             }}
           />
+          {value.isGift && (
+            <div className="space-y-3 rounded-2xl border border-primary/25 bg-primary-subtle/40 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-body-sm font-semibold text-on-surface">Gift options</p>
+                <span className="text-caption tabular-nums text-on-surface-variant">
+                  {[...(value.giftMessage ?? '')].length}/300
+                </span>
+              </div>
+              <Field
+                id="checkout-gift-message"
+                label="Gift message"
+                optional
+                description="Printed on a card inside the parcel."
+              >
+                <Textarea
+                  disabled={locked}
+                  id="checkout-gift-message"
+                  maxLength={300}
+                  placeholder="Write a warm note for the recipient…"
+                  rows={3}
+                  sizeVariant="compact"
+                  value={value.giftMessage ?? ''}
+                  onChange={(event) => {
+                    const next = { ...value, giftMessage: event.target.value };
+                    draftWriterRef.current?.schedule(cacheKey, next);
+                    setValue(next);
+                    setDirty(true);
+                  }}
+                />
+              </Field>
+              <Checkbox
+                checked={value.hidePricesOnParcel !== false}
+                disabled={locked}
+                id="checkout-hide-prices-parcel"
+                label="Hide prices on the parcel"
+                description="We'll include a price-free gift packing slip and email the receipt only to you."
+                onChange={(event) => {
+                  const next = { ...value, hidePricesOnParcel: event.target.checked };
+                  draftWriterRef.current?.schedule(cacheKey, next);
+                  setValue(next);
+                  setDirty(true);
+                }}
+              />
+            </div>
+          )}
+          <div className="space-y-3 rounded-2xl border border-border-subtle bg-surface-container-low/55 px-4 py-3">
+              <Checkbox
+                checked={value.billingSameAsDelivery !== false}
+                disabled={locked}
+                id="checkout-billing-same"
+                label="Billing address same as delivery address"
+                onChange={(event) => {
+                  const same = event.target.checked;
+                  const next: CheckoutDeliveryInput = {
+                    ...value,
+                    billingSameAsDelivery: same,
+                    billingAddress: same ? null : (value.billingAddress ?? blankBilling),
+                  };
+                  draftWriterRef.current?.schedule(cacheKey, next);
+                  setValue(next);
+                  setBillingErrors({});
+                  if (same) setLocalMessage('');
+                  setDirty(true);
+                }}
+              />
+              {value.billingSameAsDelivery === false && (
+                <div className="space-y-3 border-t border-border-subtle pt-3">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field
+                      error={billingErrors.recipientName}
+                      id="checkout-billing-name"
+                      label="Billing full name"
+                      required
+                    >
+                      <Input
+                        aria-required="true"
+                        disabled={locked}
+                        id="checkout-billing-name"
+                        maxLength={120}
+                        placeholder="Buyer or company name"
+                        sizeVariant="md"
+                        value={value.billingAddress?.recipientName ?? ''}
+                        onChange={(event) => {
+                          const next = {
+                            ...value,
+                            billingAddress: {
+                              ...(value.billingAddress ?? blankBilling),
+                              recipientName: event.target.value,
+                            },
+                          };
+                          draftWriterRef.current?.schedule(cacheKey, next);
+                          setValue(next);
+                          if (billingErrors.recipientName) {
+                            setBillingErrors((prev) => {
+                              const updated = { ...prev };
+                              delete updated.recipientName;
+                              return updated;
+                            });
+                          }
+                          setDirty(true);
+                        }}
+                      />
+                    </Field>
+                    <Field
+                      error={billingErrors.mobile}
+                      id="checkout-billing-mobile"
+                      label="Billing mobile"
+                      required
+                    >
+                      <PhoneInput
+                        aria-required="true"
+                        disabled={locked}
+                        id="checkout-billing-mobile"
+                        name="billingMobile"
+                        sizeVariant="md"
+                        value={value.billingAddress?.mobile ?? ''}
+                        onValueChange={(local) => {
+                          const next = {
+                            ...value,
+                            billingAddress: {
+                              ...(value.billingAddress ?? blankBilling),
+                              mobile: local,
+                            },
+                          };
+                          draftWriterRef.current?.schedule(cacheKey, next);
+                          setValue(next);
+                          if (billingErrors.mobile) {
+                            setBillingErrors((prev) => {
+                              const updated = { ...prev };
+                              delete updated.mobile;
+                              return updated;
+                            });
+                          }
+                          setDirty(true);
+                        }}
+                      />
+                    </Field>
+                  </div>
+                  <Field
+                    error={billingErrors.addressLine1}
+                    id="checkout-billing-line1"
+                    label="Billing address"
+                    required
+                  >
+                    <Textarea
+                      aria-required="true"
+                      disabled={locked}
+                      id="checkout-billing-line1"
+                      maxLength={500}
+                      placeholder="House, road, apartment or office address"
+                      rows={2}
+                      sizeVariant="compact"
+                      value={value.billingAddress?.addressLine1 ?? ''}
+                      onChange={(event) => {
+                        const next = {
+                          ...value,
+                          billingAddress: {
+                            ...(value.billingAddress ?? blankBilling),
+                            addressLine1: event.target.value,
+                          },
+                        };
+                        draftWriterRef.current?.schedule(cacheKey, next);
+                        setValue(next);
+                        if (billingErrors.addressLine1) {
+                          setBillingErrors((prev) => {
+                            const updated = { ...prev };
+                            delete updated.addressLine1;
+                            return updated;
+                          });
+                        }
+                        setDirty(true);
+                      }}
+                    />
+                  </Field>
+                  <Field id="checkout-billing-line2" label="Apartment or suite" optional>
+                    <Input
+                      disabled={locked}
+                      id="checkout-billing-line2"
+                      maxLength={300}
+                      placeholder="e.g. Level 4, Suite B"
+                      sizeVariant="md"
+                      value={value.billingAddress?.addressLine2 ?? ''}
+                      onChange={(event) => {
+                        const next = {
+                          ...value,
+                          billingAddress: {
+                            ...(value.billingAddress ?? blankBilling),
+                            addressLine2: event.target.value,
+                          },
+                        };
+                        draftWriterRef.current?.schedule(cacheKey, next);
+                        setValue(next);
+                        setDirty(true);
+                      }}
+                    />
+                  </Field>
+                </div>
+              )}
+          </div>
           {review.partition !== 'guest' && stepMode && (dirty || !confirmed?.savedAddress) && (
             <div className="space-y-3 rounded-2xl border border-border-subtle bg-surface-container-low/55 px-4 py-3">
               <Checkbox
                 checked={saveToAccount}
                 disabled={locked}
                 id="checkout-save-address-to-account"
-                label="Save this address to my account"
-                description="Reuse it for faster checkout next time."
+                label={
+                  value.isGift
+                    ? 'Save this recipient address to my account'
+                    : 'Save this address to my account'
+                }
+                description={
+                  value.isGift
+                    ? 'Saved separately as a gift recipient (never replaces your home address).'
+                    : 'Reuse it for faster checkout next time.'
+                }
                 onChange={(event) => {
                   const checked = event.target.checked;
                   setSaveToAccount(checked);
@@ -639,19 +967,21 @@ export function DeliveryPanel({
                       disabled={locked}
                       id="checkout-save-address-label"
                       maxLength={60}
-                      placeholder="e.g. Home, Office"
+                      placeholder={value.isGift ? "e.g. Mom's House, Nadia" : 'e.g. Home, Office'}
                       sizeVariant="md"
                       value={addressLabel}
                       onChange={(event) => setAddressLabel(event.target.value)}
                     />
                   </Field>
-                  <Checkbox
-                    checked={makeDefault}
-                    disabled={locked}
-                    id="checkout-save-address-default"
-                    label="Set as my default address"
-                    onChange={(event) => setMakeDefault(event.target.checked)}
-                  />
+                  {!value.isGift && (
+                    <Checkbox
+                      checked={makeDefault}
+                      disabled={locked}
+                      id="checkout-save-address-default"
+                      label="Set as my default address"
+                      onChange={(event) => setMakeDefault(event.target.checked)}
+                    />
+                  )}
                 </div>
               )}
             </div>
