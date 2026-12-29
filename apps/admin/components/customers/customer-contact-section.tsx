@@ -46,6 +46,31 @@ import {
 import { useAdminCapability } from '@/components/admin-capabilities';
 import { fetchApiData } from '@/lib/api';
 
+const PHONE_VERIFICATION_OPTIONS = [
+  { value: 'CALL_VERIFIED', label: 'Operator Phone Call Confirmed' },
+  { value: 'MANUAL_STAFF', label: 'Manual Staff Verification' },
+  { value: 'ORDER_DELIVERED', label: 'Confirmed via Completed Order Delivery' },
+] as const;
+
+const EMAIL_VERIFICATION_OPTIONS = [
+  { value: 'MANUAL_STAFF', label: 'Manual Staff Verification' },
+] as const;
+
+const VERIFICATION_SOURCE_LABELS: Record<string, string> = {
+  CALL_VERIFIED: 'Operator Phone Call Confirmed',
+  MANUAL_STAFF: 'Manual Staff Verification',
+  ORDER_DELIVERED: 'Completed Order Delivery',
+  OTP_SMS: 'SMS OTP',
+  OTP_EMAIL: 'Email OTP',
+  MAGIC_LINK: 'Magic Link',
+  IMPORT: 'Import',
+};
+
+function formatVerificationSource(source?: string | null): string {
+  if (!source) return 'Verified contact';
+  return `Verified via ${VERIFICATION_SOURCE_LABELS[source] ?? source}`;
+}
+
 interface CustomerContactSectionProps {
   readonly customerId: string;
   readonly phones: readonly CustomerPhoneDto[];
@@ -85,9 +110,15 @@ export function CustomerContactSection({
     id: string;
     value: string;
   } | null>(null);
-  const [verifySource, setVerifySource] = useState('OPERATOR_CONFIRMED');
+  const [verifySource, setVerifySource] = useState('CALL_VERIFIED');
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [verifyError, setVerifyError] = useState('');
+
+  function openVerifyDialog(target: { type: 'phone' | 'email'; id: string; value: string }) {
+    setVerifyTarget(target);
+    setVerifySource(target.type === 'phone' ? 'CALL_VERIFIED' : 'MANUAL_STAFF');
+    setVerifyError('');
+  }
 
   // Action Error & Delete Contact Confirmation
   const [actionError, setActionError] = useState<string | null>(null);
@@ -296,11 +327,7 @@ export function CustomerContactSection({
                       {isVerified ? (
                         <span
                           className="inline-flex items-center gap-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400"
-                          title={
-                            p.verificationSource
-                              ? `Verified via ${p.verificationSource}`
-                              : 'Verified contact'
-                          }
+                          title={formatVerificationSource(p.verificationSource)}
                         >
                           <CheckCircle2 className="size-3" aria-hidden="true" />
                           Verified
@@ -356,7 +383,7 @@ export function CustomerContactSection({
                             {!isVerified && (
                               <DropdownMenuItem
                                 onClick={() =>
-                                  setVerifyTarget({
+                                  openVerifyDialog({
                                     type: 'phone',
                                     id: p.id,
                                     value: p.phone,
@@ -440,11 +467,7 @@ export function CustomerContactSection({
                       {isVerified ? (
                         <span
                           className="inline-flex items-center gap-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400"
-                          title={
-                            e.verificationSource
-                              ? `Verified via ${e.verificationSource}`
-                              : 'Verified contact'
-                          }
+                          title={formatVerificationSource(e.verificationSource)}
                         >
                           <CheckCircle2 className="size-3" aria-hidden="true" />
                           Verified
@@ -500,7 +523,7 @@ export function CustomerContactSection({
                             {!isVerified && (
                               <DropdownMenuItem
                                 onClick={() =>
-                                  setVerifyTarget({
+                                  openVerifyDialog({
                                     type: 'email',
                                     id: e.id,
                                     value: e.email,
@@ -649,7 +672,15 @@ export function CustomerContactSection({
       </Sheet>
 
       {/* Verify Dialog */}
-      <Dialog open={Boolean(verifyTarget)} onOpenChange={(open) => !open && setVerifyTarget(null)}>
+      <Dialog
+        open={Boolean(verifyTarget)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setVerifyTarget(null);
+            setVerifyError('');
+          }
+        }}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
@@ -661,7 +692,10 @@ export function CustomerContactSection({
             </DialogDescription>
           </DialogHeader>
           {verifyError && (
-            <div className="rounded-md border border-rose-200 bg-rose-50 p-2 text-xs text-rose-800">
+            <div
+              role="alert"
+              className="rounded-md border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive"
+            >
               {verifyError}
             </div>
           )}
@@ -673,23 +707,24 @@ export function CustomerContactSection({
                 value={verifySource}
                 onChange={(e) => setVerifySource(e.target.value)}
               >
-                <NativeSelectOption value="OPERATOR_CONFIRMED">
-                  Operator Phone Call Confirmed
-                </NativeSelectOption>
-                <NativeSelectOption value="WHATSAPP_CONFIRMED">
-                  WhatsApp Confirmed
-                </NativeSelectOption>
-                <NativeSelectOption value="ORDER_DELIVERED">
-                  Confirmed via Completed Order Delivery
-                </NativeSelectOption>
-                <NativeSelectOption value="MANUAL_AUDIT">Manual Merchant Audit</NativeSelectOption>
+                {(verifyTarget?.type === 'email'
+                  ? EMAIL_VERIFICATION_OPTIONS
+                  : PHONE_VERIFICATION_OPTIONS
+                ).map((option) => (
+                  <NativeSelectOption key={option.value} value={option.value}>
+                    {option.label}
+                  </NativeSelectOption>
+                ))}
               </NativeSelect>
             </div>
             <DialogFooter>
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setVerifyTarget(null)}
+                onClick={() => {
+                  setVerifyTarget(null);
+                  setVerifyError('');
+                }}
                 disabled={verifyBusy}
               >
                 Cancel
