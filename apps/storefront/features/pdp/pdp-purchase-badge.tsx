@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ShopperProductPurchaseContextDto } from '@maevelle/contracts';
 import { CheckIcon, StarIcon } from '@/components/ui/icons';
 import { ACTION_TOAST_DURATION_MS, showStorefrontToast } from '@/components/ui/storefront-toast';
@@ -26,9 +26,15 @@ export function PdpPurchaseBadge({ productId }: { readonly productId: string }) 
   const { scope, check } = useShopperAuthority();
   const partition = scope.status === 'account' ? scope.partition : null;
   const cacheKey = `pdp-purchase:${productId}`;
+  const cacheVersion = useSyncExternalStore(
+    (onChange) => accountReadCache().subscribe(onChange),
+    () => accountReadCache().getVersion(),
+    () => 0,
+  );
   const [fetched, setFetched] = useState<{
     partition: string;
     productId: string;
+    version: number;
     context: ShopperProductPurchaseContextDto;
   } | null>(null);
   const [openingReview, setOpeningReview] = useState(false);
@@ -41,7 +47,9 @@ export function PdpPurchaseBadge({ productId }: { readonly productId: string }) 
       ? null
       : cached !== undefined
         ? cached
-        : fetched?.partition === partition && fetched.productId === productId
+        : fetched?.partition === partition &&
+            fetched.productId === productId &&
+            fetched.version === cacheVersion
           ? fetched.context
           : null;
 
@@ -59,7 +67,7 @@ export function PdpPurchaseBadge({ productId }: { readonly productId: string }) 
       .then((next) => {
         if (abort.signal.aborted) return;
         cache.write(partition, cacheKey, next, ticket);
-        setFetched({ partition, productId, context: next });
+        setFetched({ partition, productId, version: cache.getVersion(), context: next });
       })
       .catch((cause) => {
         if (abort.signal.aborted) return;
@@ -69,7 +77,7 @@ export function PdpPurchaseBadge({ productId }: { readonly productId: string }) 
         }
       });
     return () => abort.abort();
-  }, [cacheKey, cached, check, partition, productId]);
+  }, [cacheKey, cacheVersion, cached, check, partition, productId]);
 
   if (!partition || !context || !context.hasPurchased || !context.latestOrder) {
     return null;
@@ -85,6 +93,7 @@ export function PdpPurchaseBadge({ productId }: { readonly productId: string }) 
       const access = await requestShopperReviewAccess(partition, orderLineId);
       router.push(buildReviewSubmitHref(access));
     } catch (cause) {
+      setOpeningReview(false);
       if (isOrderSessionError(cause)) {
         void check();
         return;
@@ -98,8 +107,6 @@ export function PdpPurchaseBadge({ productId }: { readonly productId: string }) 
         tone: 'danger',
         durationMs: ACTION_TOAST_DURATION_MS,
       });
-    } finally {
-      setOpeningReview(false);
     }
   }
 

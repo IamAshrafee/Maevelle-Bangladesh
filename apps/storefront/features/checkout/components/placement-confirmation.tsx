@@ -16,6 +16,7 @@ import { InlineTokenSkeleton } from '@/components/ui/inline-token-skeleton';
 import { Money } from '@/components/commerce/price';
 import { openStorefrontChat } from '@/features/chat/page-context';
 import { CopyOrderButton } from '@/features/orders/components/copy-order-button';
+import { accountReadCache } from '@/features/account/account-read-cache';
 import { reviewActions } from '../foundation-runtime';
 import type { ReviewSnapshot } from '../foundation-types';
 import { orderStatusLabel, paymentStatusLabel } from '../placement-labels';
@@ -106,6 +107,18 @@ export function PlacementConfirmation({
   const p = review.placement;
   const heading = useRef<HTMLHeadingElement>(null);
   const orderId = p.receipt?.orderId;
+  const invalidatedForRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!orderId || invalidatedForRef.current === orderId) return;
+    invalidatedForRef.current = orderId;
+    // Invalidate account caches so header badge, orders, overview, and PDP purchase
+    // badge reflect the newly placed order immediately (#4).
+    const cache = accountReadCache();
+    cache.invalidateKey('overview');
+    cache.invalidatePrefix('orders:');
+    cache.invalidateKey('orders:recent');
+    cache.invalidatePrefix('pdp-purchase:');
+  }, [orderId]);
   useEffect(() => {
     heading.current?.focus();
   }, [orderId]);

@@ -332,6 +332,7 @@ export async function checkReviewEligibility(
       left join delivery.deliveries d on d.fulfillment_id = f.id and d.organization_id = l.organization_id
       where l.organization_id = ${input.organizationId}
         and l.id = ${resolvedOrderLineId}::uuid
+      order by (d.outcome_status = 'DELIVERED') desc nulls last, (f.status = 'DISPATCHED') desc nulls last
       limit 1
     `.execute(db);
     const line = lineRow.rows[0];

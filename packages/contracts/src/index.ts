@@ -2983,6 +2983,18 @@ export type {
   ShopperReviewModerationStatus,
 } from './shopper-reviews.js';
 export type {
+  ShopperCreateReturnLineInput,
+  ShopperCreateReturnRequestDto,
+  ShopperCreateReturnResponseDto,
+  ShopperReturnEligibilityDto,
+  ShopperReturnEligibilityLineDto,
+  ShopperReturnExchangeOptionDto,
+  ShopperReturnIneligibilityReason,
+  ShopperReturnOriginChannel,
+  ShopperReturnReasonCode,
+  ShopperReturnResolution,
+} from './shopper-returns.js';
+export type {
   ShopperActiveSession,
   ShopperProfile,
   ShopperProfileInput,

@@ -23,6 +23,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { StatusBadge } from '@/components/status-badge';
 import {
   InventoryDispositionBadge,
   ReturnAuthStatusBadge,
@@ -150,6 +151,19 @@ export function ReturnDetailView({ id }: ReturnDetailViewProps) {
               <Badge variant="outline" className="text-xs font-mono uppercase">
                 {isCustomer ? 'Customer Return' : 'Return to Origin (RTO)'}
               </Badge>
+              {returnCase.origin_channel === 'STOREFRONT_ACCOUNT' && (
+                <StatusBadge status="Self-service" tone="info" />
+              )}
+              {returnCase.preferred_resolution && isCustomer && (
+                <Badge variant="secondary" className="text-xs">
+                  Prefers:{' '}
+                  {returnCase.preferred_resolution === 'EXCHANGE'
+                    ? 'Exchange'
+                    : returnCase.preferred_resolution === 'STORE_CREDIT'
+                      ? 'Store credit'
+                      : 'Refund'}
+                </Badge>
+              )}
             </div>
           }
           description={`Order #${returnCase.order_display_reference ?? returnCase.order_number} · Created ${
@@ -363,6 +377,14 @@ export function ReturnDetailView({ id }: ReturnDetailViewProps) {
                             <>
                               <span>•</span>
                               <span>Unit: {formatWholeTaka(line.unit_price)}</span>
+                            </>
+                          )}
+                          {line.requested_variant_label && (
+                            <>
+                              <span>•</span>
+                              <span className="font-sans font-medium text-primary">
+                                Exchange for: {line.requested_variant_label}
+                              </span>
                             </>
                           )}
                         </div>
@@ -594,13 +616,13 @@ export function ReturnDetailView({ id }: ReturnDetailViewProps) {
                     </p>
                   </div>
 
-                  {returnCase.reason_text && (
+                  {(returnCase.customer_note || returnCase.reason_text) && (
                     <div className="bg-muted/40 p-3 rounded-lg border text-xs">
                       <strong className="text-foreground block mb-0.5">
                         Customer Context Note:
                       </strong>
                       <p className="text-muted-foreground whitespace-pre-wrap">
-                        {returnCase.reason_text}
+                        {returnCase.customer_note || returnCase.reason_text}
                       </p>
                     </div>
                   )}

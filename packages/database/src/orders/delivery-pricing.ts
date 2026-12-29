@@ -323,7 +323,7 @@ export async function createDeliveryPricingRule(
       );
     const result = await sql<{ id: string; version: string }>`
       insert into orders.delivery_pricing_rules (organization_id,name,country_code,geography_node_id,flat_amount,currency_code,priority,checkout_serviceability,allowed_payment_methods)
-      values (${input.organizationId},${input.name.trim()},${input.countryCode},${input.geographyNodeId ?? null},${input.flatAmount}::numeric,${input.currency},${input.priority ?? 0},${input.checkoutServiceability ?? 'UNVERIFIED'},${sql.raw(`ARRAY[${allowedMethods.map((m) => `'${m}'`).join(',')}]::text[]`)})
+      values (${input.organizationId},${input.name.trim()},${input.countryCode},${input.geographyNodeId ?? null},${input.flatAmount}::numeric,${input.currency},${input.priority ?? 0},${input.checkoutServiceability ?? 'UNVERIFIED'},${allowedMethods}::text[])
       returning id,version::text
     `.execute(transaction);
     await appendAuditEvent(transaction, {
@@ -407,7 +407,7 @@ export async function updateDeliveryPricingRule(
       set name=${input.name.trim()},country_code=${input.countryCode},geography_node_id=${input.geographyNodeId ?? null},
           flat_amount=${input.flatAmount}::numeric,currency_code=${input.currency},priority=${input.priority},status=${input.status},
           checkout_serviceability=coalesce(${input.checkoutServiceability ?? null},checkout_serviceability),
-          allowed_payment_methods=${allowedMethods ? sql.raw(`ARRAY[${allowedMethods.map((m) => `'${m}'`).join(',')}]::text[]`) : sql`allowed_payment_methods`},
+          allowed_payment_methods=${allowedMethods ? sql`${allowedMethods}::text[]` : sql`allowed_payment_methods`},
           version=version+1,updated_at=now()
       where organization_id=${input.organizationId} and id=${input.ruleId} and version=${input.expectedVersion}
       returning version::text

@@ -72,6 +72,7 @@ export function PendingReviewsCard({
       const access = await requestShopperReviewAccess(partition, orderLineId);
       router.push(buildReviewSubmitHref(access));
     } catch (cause) {
+      setOpeningId(null);
       if (isOrderSessionError(cause)) {
         recheck();
         return;
@@ -85,8 +86,6 @@ export function PendingReviewsCard({
         tone: 'danger',
         durationMs: ACTION_TOAST_DURATION_MS,
       });
-    } finally {
-      setOpeningId(null);
     }
   }
 

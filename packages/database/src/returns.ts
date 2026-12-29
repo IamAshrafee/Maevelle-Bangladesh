@@ -63,7 +63,7 @@ export async function listReturnCasePage(
     or (${queue} = 'RESOLVED' and return_case.case_status = 'RESOLVED'))`;
 
   const [items, total] = await Promise.all([
-    sql`select return_case.id,return_case.return_number,return_case.case_type,return_case.case_status,return_case.authorization_status,return_case.transport_status,return_case.receipt_status,return_case.inspection_status,return_case.commercial_resolution_status,return_case.version::text,return_case.created_at::text,return_case.order_id,orders.order_number,orders.display_reference as order_display_reference,customer.display_name as customer_name,customer_phone.raw_value as customer_phone,return_case.reason_code
+    sql`select return_case.id,return_case.return_number,return_case.case_type,return_case.case_status,return_case.authorization_status,return_case.transport_status,return_case.receipt_status,return_case.inspection_status,return_case.commercial_resolution_status,return_case.origin_channel,return_case.preferred_resolution,return_case.version::text,return_case.created_at::text,return_case.order_id,orders.order_number,orders.display_reference as order_display_reference,customer.display_name as customer_name,customer_phone.raw_value as customer_phone,return_case.reason_code
       from returns.return_cases return_case
       join orders.orders orders on orders.id=return_case.order_id and orders.organization_id=return_case.organization_id
       left join customers.customers customer on customer.id=return_case.customer_id and customer.organization_id=return_case.organization_id
@@ -170,13 +170,17 @@ export async function getReturnCase(
     customer_email: string | null;
     reason_code: string;
     reason_text: string | null;
+    origin_channel: string;
+    preferred_resolution: string;
+    customer_note: string | null;
   }>`select return_case.id,return_case.return_number,return_case.case_type,return_case.case_status,
       return_case.authorization_status,return_case.transport_status,return_case.receipt_status,
       return_case.inspection_status,return_case.commercial_resolution_status,return_case.version::text,
       return_case.created_at::text,return_case.authorized_at::text,return_case.resolved_at::text,
       return_case.cancelled_at::text,return_case.rejection_reason,return_case.cancellation_reason,
       return_case.delivery_id,return_case.order_id,orders.order_number,orders.display_reference as order_display_reference,customer.display_name as customer_name,
-      customer_phone.raw_value as customer_phone,customer_email.raw_value as customer_email,return_case.reason_code,return_case.reason_text
+      customer_phone.raw_value as customer_phone,customer_email.raw_value as customer_email,return_case.reason_code,return_case.reason_text,
+      return_case.origin_channel,return_case.preferred_resolution,return_case.customer_note
     from returns.return_cases return_case
     join orders.orders orders on orders.id=return_case.order_id and orders.organization_id=return_case.organization_id
     left join customers.customers customer on customer.id=return_case.customer_id and customer.organization_id=return_case.organization_id
@@ -199,14 +203,18 @@ export async function getReturnCase(
         unit_price: string | null;
         sku: string;
         product_title: string;
+        requested_variant_id: string | null;
+        requested_variant_label: string | null;
       }>`select line.id, line.order_line_id, line.fulfillment_line_id, line.delivery_line_id,
       line.requested_quantity::text, line.authorized_quantity::text, line.received_quantity::text,
       order_line.unit_price::text as unit_price,
-      variant.sku, product.title as product_title
+      coalesce(variant.sku, order_line.sku_snapshot) as sku,
+      coalesce(product.title, order_line.product_title_snapshot) as product_title,
+      line.requested_variant_id::text, line.requested_variant_label
       from returns.return_lines line
       join orders.order_lines order_line on order_line.id=line.order_line_id
-      join catalog.product_variants variant on variant.id=order_line.variant_id
-      join catalog.products product on product.id=variant.product_id
+      left join catalog.product_variants variant on variant.id=order_line.variant_id
+      left join catalog.products product on product.id=coalesce(variant.product_id, order_line.product_id)
       where line.organization_id=${input.organizationId} and line.return_case_id=${input.returnCaseId}
       order by line.created_at, line.id`.execute(db),
       sql<{
@@ -517,7 +525,7 @@ export async function createReturnCase(
       );
       const used = await sql<{
         quantity: string;
-      }>`select coalesce(sum(return_line.authorized_quantity),0)::text as quantity from returns.return_lines return_line join returns.return_cases return_case on return_case.organization_id=return_line.organization_id and return_case.id=return_line.return_case_id where return_line.organization_id=${input.organizationId} and return_case.order_id=${input.orderId} and return_line.order_line_id=${line.orderLineId} and return_case.case_status <> 'CANCELLED'`.execute(
+      }>`select coalesce(sum(case when return_case.authorization_status = 'PENDING' then return_line.requested_quantity else return_line.authorized_quantity end),0)::text as quantity from returns.return_lines return_line join returns.return_cases return_case on return_case.organization_id=return_line.organization_id and return_case.id=return_line.return_case_id where return_line.organization_id=${input.organizationId} and return_case.order_id=${input.orderId} and return_line.order_line_id=${line.orderLineId} and return_case.case_status <> 'CANCELLED' and return_case.authorization_status <> 'REJECTED'`.execute(
         tx,
       );
       if (
@@ -1299,3 +1307,10 @@ export async function inspectReturnReceiptLine(
     return { id: inspection.rows[0]!.id };
   });
 }
+
+export {
+  cancelShopperReturnRequest,
+  createShopperReturnRequest,
+  getShopperReturnEligibility,
+  RETURN_WINDOW_DAYS,
+} from './returns-shopper.js';

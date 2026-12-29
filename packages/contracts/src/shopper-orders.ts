@@ -109,6 +109,11 @@ export interface ShopperOrderDetail extends ShopperOrderSummary {
     authorization: string;
     resolution: string;
     placedAt: string;
+    version?: string;
+    originChannel?: 'ADMIN' | 'STOREFRONT_ACCOUNT';
+    preferredResolution?: 'EXCHANGE' | 'REFUND' | 'STORE_CREDIT';
+    rejectionReason?: string | null;
+    canCancel?: boolean;
   }[];
   readonly refunds: readonly { id: string; status: string; amount: string; requestedAt: string }[];
   readonly confirmedAt: string | null;

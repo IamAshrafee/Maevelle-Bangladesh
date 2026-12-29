@@ -22,6 +22,19 @@ import { isTransactionalEmailTemplateKey } from './email-templates.js';
 import { renderPublishedOrderEmail, securityEmailVersion } from './email-template-versions.js';
 import { finishReviewInvitationChannel, purgeExpiredReviewInvitationPayloads, readReviewInvitationEmail, renderReviewInvitationEmail, renderReviewInvitationSms } from './review-invitation-email.js';
 import { renderReviewResponseEmail } from './review-response-email.js';
+import { renderReturnRequestSubmittedEmail } from './return-request-email.js';
+
+function returnReasonLabel(code?: string | null): string {
+  switch (code) {
+    case 'WRONG_SIZE': return 'Wrong size / fit issue';
+    case 'DAMAGED_ON_ARRIVAL': return 'Damaged on arrival';
+    case 'DEFECTIVE': return 'Defective item';
+    case 'WRONG_ITEM_SENT': return 'Wrong item received';
+    case 'QUALITY_NOT_EXPECTED': return 'Quality not as expected';
+    case 'CUSTOMER_CHANGED_MIND': return 'Changed mind';
+    default: return 'Return / exchange request';
+  }
+}
 import {
   buildEmailUnsubscribeUrl,
   createEmailUnsubscribeToken,
@@ -942,6 +955,38 @@ export async function createNotificationFromOutbox(
         smsMetrics = rendered;
         templateKey = rendered.templateKey; templateVersion = rendered.templateVersion;
         renderedSubject = null; renderedBody = rendered.renderedText;
+      } else if (rule.notificationType === 'RETURN_REQUEST_SUBMITTED' && channel === 'EMAIL') {
+        const payload = (event.payload ?? {}) as {
+          orderId?: string;
+          returnNumber?: string;
+          reasonCode?: string;
+          preferredResolution?: 'EXCHANGE' | 'REFUND' | 'STORE_CREDIT';
+          customerNote?: string | null;
+          isGift?: boolean;
+        };
+        const baseUrl = (options.storefrontBaseUrl ?? 'http://localhost:3000').replace(/\/+$/, '');
+        const orderUrl = payload.orderId
+          ? `${baseUrl}/account/orders/${encodeURIComponent(payload.orderId)}`
+          : `${baseUrl}/account/orders`;
+        const rendered = renderReturnRequestSubmittedEmail({
+          customerName: context.display_name,
+          orderNumber: context.display_reference ?? context.order_number,
+          returnNumber: payload.returnNumber ?? '',
+          preferredResolution: payload.preferredResolution ?? 'REFUND',
+          reasonLabel: returnReasonLabel(payload.reasonCode),
+          customerNote: payload.customerNote ?? null,
+          ...(payload.isGift ? { isGift: true } : {}),
+          orderUrl,
+          supportEmail: options.supportEmail ?? '',
+          storefrontUrl: baseUrl,
+          submittedAt: event.occurred_at,
+          ...(options.environmentLabel ? { environmentLabel: options.environmentLabel } : {}),
+        });
+        templateKey = rendered.templateKey;
+        templateVersion = rendered.templateVersion;
+        renderedSubject = rendered.subject;
+        renderedBody = rendered.text;
+        renderedHtml = rendered.html;
       } else if (reviewPayload && channel === 'EMAIL') {
         const version = await securityEmailVersion(tx, event.organization_id, 'review-invitation');
         const rendered = renderReviewInvitationEmail(undefined, version.copy);

@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { StatusBadge } from '@/components/status-badge';
 import {
   ReturnAuthStatusBadge,
   ReturnCaseStatusBadge,
@@ -205,6 +206,9 @@ export function ReturnsTable({
                         </div>
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <ReturnCaseStatusBadge status={item.case_status} />
+                          {item.origin_channel === 'STOREFRONT_ACCOUNT' && (
+                            <StatusBadge status="Self-service" tone="info" />
+                          )}
                         </div>
                         <span className="block text-[11px] font-mono text-muted-foreground">
                           {formattedDate}
@@ -362,7 +366,12 @@ export function ReturnsTable({
                       {formattedDate}
                     </span>
                   </div>
-                  <ReturnCaseStatusBadge status={item.case_status} />
+                  <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                    {item.origin_channel === 'STOREFRONT_ACCOUNT' && (
+                      <StatusBadge status="Self-service" tone="info" />
+                    )}
+                    <ReturnCaseStatusBadge status={item.case_status} />
+                  </div>
                 </div>
 
                 {/* Middle Row: Customer & Order */}

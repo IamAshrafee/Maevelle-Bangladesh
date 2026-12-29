@@ -210,7 +210,7 @@ export async function listEmailPolicies(db: Kysely<DatabaseSchema>, organization
     left join notifications.organization_policy_overrides override
       on override.organization_id=${organizationId} and override.notification_type=policy.notification_type and override.channel='EMAIL'
     order by policy.notification_type`.execute(db);
-  return result.rows.map((row) => ({ ...row, template_supported: row.template_key === null ? null : row.template_key === 'review-request' || row.template_key === 'review-response' || isTransactionalEmailTemplateKey(row.template_key) }));
+  return result.rows.map((row) => ({ ...row, template_supported: row.template_key === null ? null : row.template_key === 'review-request' || row.template_key === 'review-response' || row.template_key === 'return-request-submitted' || isTransactionalEmailTemplateKey(row.template_key) }));
 }
 
 export async function updateEmailPolicy(

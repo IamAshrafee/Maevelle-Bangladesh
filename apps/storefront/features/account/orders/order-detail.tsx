@@ -7,12 +7,14 @@ import type {
   ShopperOrderDetail,
   ShopperOrderLineDto,
   ShopperOrderLineReviewStateDto,
+  ShopperReturnEligibilityDto,
 } from '@maevelle/contracts';
 import { Money } from '@/components/commerce/price';
 import { IntentPrefetchLink } from '@/components/navigation/intent-prefetch-link';
 import { TopProgressActivity } from '@/components/navigation/navigation-progress-store';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { cx } from '@/components/ui/classnames';
 import {
   ArrowLeftIcon,
@@ -50,6 +52,12 @@ import {
   requestShopperReviewAccess,
   reviewModerationLabel,
 } from '../reviews/shopper-review-api';
+import {
+  cancelShopperReturnRequest,
+  formatResolutionLabel,
+  getShopperReturnEligibility,
+} from '../returns/shopper-return-api';
+import { ReturnRequestDialog } from '../returns/return-request-dialog';
 import { OrderInvoicePrint } from './order-invoice-print';
 import {
   deliveryLabels,
@@ -202,7 +210,12 @@ function Details({
       ) : (
         <>
           <div className="print:hidden">
-            <OrderContent order={order} partition={partition} recheck={recheck} />
+            <OrderContent
+              order={order}
+              partition={partition}
+              recheck={recheck}
+              onRefreshOrder={() => setAttempt((value) => value + 1)}
+            />
           </div>
           <OrderInvoicePrint order={order} />
         </>
@@ -242,10 +255,12 @@ function OrderContent({
   order,
   partition,
   recheck,
+  onRefreshOrder,
 }: {
   order: ShopperOrderDetail;
   partition: string;
   recheck: () => void;
+  onRefreshOrder: () => void;
 }) {
   const router = useRouter();
   const currency = order.currency;
@@ -254,6 +269,17 @@ function OrderContent({
   const lineById = new Map(order.lines.map((line) => [line.id, line.title]));
   const [addingKey, setAddingKey] = useState<string | null>(null);
   const [reviewingLineId, setReviewingLineId] = useState<string | null>(null);
+  const [returnEligibility, setReturnEligibility] = useState<ShopperReturnEligibilityDto | null>(
+    null,
+  );
+  const [returnDialogOpen, setReturnDialogOpen] = useState(false);
+  const [cancellingReturn, setCancellingReturn] = useState<{
+    id: string;
+    number: string;
+    version: number;
+  } | null>(null);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [returnRefreshSeq, setReturnRefreshSeq] = useState(0);
   const reviewCacheKey = `order-review:${order.id}`;
   const [reviewStates, setReviewStates] = useState<
     ReadonlyMap<string, ShopperOrderLineReviewStateDto>
@@ -291,6 +317,52 @@ function OrderContent({
     return () => abort.abort();
   }, [cancelled, order.id, partition, recheck, reviewCacheKey]);
 
+  useEffect(() => {
+    if (cancelled || order.deliveryStatus === 'PREPARING' || order.deliveryStatus === 'SHIPPING') {
+      setReturnEligibility(null);
+      return;
+    }
+    const abort = new AbortController();
+    void getShopperReturnEligibility(partition, order.id, abort.signal)
+      .then((data) => {
+        if (!abort.signal.aborted) setReturnEligibility(data);
+      })
+      .catch((cause) => {
+        if (abort.signal.aborted) return;
+        if (isOrderSessionError(cause)) recheck();
+      });
+    return () => abort.abort();
+  }, [cancelled, order.deliveryStatus, order.id, partition, recheck, returnRefreshSeq]);
+
+  async function confirmCancelReturn() {
+    if (!cancellingReturn || cancelBusy) return;
+    setCancelBusy(true);
+    try {
+      await cancelShopperReturnRequest(partition, cancellingReturn.id, cancellingReturn.version);
+      showStorefrontToast({
+        message: `Return request ${cancellingReturn.number} cancelled.`,
+        icon: 'check',
+      });
+      accountReadCache().invalidateKey(`order:${order.id}`);
+      accountReadCache().invalidatePrefix('orders:');
+      setCancellingReturn(null);
+      setReturnRefreshSeq((s) => s + 1);
+      onRefreshOrder();
+    } catch (cause) {
+      showStorefrontToast({
+        message:
+          cause instanceof Error && cause.message
+            ? cause.message
+            : 'Could not cancel this return request right now.',
+        icon: 'alert',
+        tone: 'danger',
+        durationMs: ACTION_TOAST_DURATION_MS,
+      });
+    } finally {
+      setCancelBusy(false);
+    }
+  }
+
   async function openReviewForLine(orderLineId: string) {
     if (reviewingLineId) return;
     setReviewingLineId(orderLineId);
@@ -298,6 +370,7 @@ function OrderContent({
       const access = await requestShopperReviewAccess(partition, orderLineId);
       router.push(buildReviewSubmitHref(access));
     } catch (cause) {
+      setReviewingLineId(null);
       if (isOrderSessionError(cause)) {
         recheck();
         return;
@@ -311,8 +384,6 @@ function OrderContent({
         tone: 'danger',
         durationMs: ACTION_TOAST_DURATION_MS,
       });
-    } finally {
-      setReviewingLineId(null);
     }
   }
 
@@ -452,6 +523,25 @@ function OrderContent({
               <DownloadIcon size={15} />
               Print / Invoice
             </Button>
+            {returnEligibility?.eligible && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-full"
+                onClick={() => setReturnDialogOpen(true)}
+              >
+                Request return / exchange
+              </Button>
+            )}
+            {returnEligibility?.reason === 'WINDOW_EXPIRED' &&
+              order.deliveryStatus === 'DELIVERED' &&
+              returnEligibility.windowEndsAt && (
+                <span className="text-caption text-on-surface-variant">
+                  {returnEligibility.windowDays}-day return window ended{' '}
+                  {formatOrderDate(returnEligibility.windowEndsAt)}
+                </span>
+              )}
             {reorderableLines.length > 0 && (
               <Button
                 type="button"
@@ -756,10 +846,59 @@ function OrderContent({
             <Section title="Returns and refunds">
               <ul className="grid gap-2.5 text-body-sm">
                 {order.returns.map((entry) => (
-                  <li key={entry.id} className="rounded-xl border border-border-subtle p-3">
-                    <span className="font-semibold tabular-nums">Return {entry.number}</span> ·{' '}
-                    {words(entry.status)} · {words(entry.authorization)}
-                    {entry.resolution !== 'PENDING' && ` · ${words(entry.resolution)}`}
+                  <li key={entry.id} className="space-y-1.5 rounded-xl border border-border-subtle p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold tabular-nums">Return {entry.number}</span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {entry.preferredResolution && (
+                          <Badge variant="neutral">
+                            {formatResolutionLabel(entry.preferredResolution)}
+                          </Badge>
+                        )}
+                        <Badge
+                          variant={
+                            entry.status === 'CANCELLED'
+                              ? 'neutral'
+                              : entry.authorization === 'REJECTED'
+                                ? 'danger'
+                                : entry.authorization === 'APPROVED' ||
+                                    entry.authorization === 'PARTIALLY_APPROVED'
+                                  ? 'success'
+                                  : 'info'
+                          }
+                        >
+                          {entry.status === 'CANCELLED'
+                            ? 'Cancelled'
+                            : entry.authorization === 'PENDING'
+                              ? 'Awaiting review'
+                              : words(entry.authorization)}
+                        </Badge>
+                      </div>
+                    </div>
+                    <p className="text-caption text-on-surface-variant">
+                      Requested {formatOrderDate(entry.placedAt)}
+                      {entry.resolution !== 'PENDING' && ` · ${words(entry.resolution)}`}
+                    </p>
+                    {entry.rejectionReason && (
+                      <p className="text-caption text-danger">Reason: {entry.rejectionReason}</p>
+                    )}
+                    {entry.canCancel && entry.version && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="mt-1 h-8 rounded-full px-3 text-caption text-danger hover:bg-error-container/50"
+                        onClick={() =>
+                          setCancellingReturn({
+                            id: entry.id,
+                            number: entry.number,
+                            version: Number(entry.version),
+                          })
+                        }
+                      >
+                        Cancel request
+                      </Button>
+                    )}
                   </li>
                 ))}
                 {order.refunds.map((entry) => (
@@ -897,6 +1036,49 @@ function OrderContent({
           </Section>
         </div>
       </div>
+
+      {returnEligibility && (
+        <ReturnRequestDialog
+          open={returnDialogOpen}
+          orderId={order.id}
+          orderLabel={order.displayReference ?? order.number}
+          partition={partition}
+          eligibility={returnEligibility}
+          isGift={Boolean(order.isGift)}
+          onClose={() => setReturnDialogOpen(false)}
+          onConflict={() => {
+            setReturnRefreshSeq((s) => s + 1);
+            onRefreshOrder();
+          }}
+          onSubmitted={(returnNumber) => {
+            setReturnDialogOpen(false);
+            showStorefrontToast({
+              message: `Return request ${returnNumber} submitted.`,
+              icon: 'check',
+            });
+            accountReadCache().invalidateKey(`order:${order.id}`);
+            accountReadCache().invalidatePrefix('orders:');
+            setReturnRefreshSeq((s) => s + 1);
+            onRefreshOrder();
+          }}
+        />
+      )}
+
+      <ConfirmDialog
+        open={Boolean(cancellingReturn)}
+        title="Cancel return request?"
+        confirmLabel="Cancel request"
+        variant="danger"
+        confirmDisabled={cancelBusy}
+        onClose={() => setCancellingReturn(null)}
+        onConfirm={() => confirmCancelReturn()}
+      >
+        <p className="text-body-sm text-on-surface-variant">
+          {cancellingReturn
+            ? `This will cancel pending request ${cancellingReturn.number}. You can submit a new request while your ${returnEligibility?.windowDays ?? 7}-day return window is open.`
+            : ''}
+        </p>
+      </ConfirmDialog>
     </>
   );
 }

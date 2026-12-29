@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Field } from '@/components/ui/field';
 import { FormHoneypot, readFormHoneypot } from '@/components/ui/form-honeypot';
+import { accountReadCache } from '@/features/account/account-read-cache';
 import { fetchWithTrafficChallenge } from '@/lib/api/client/traffic-challenge';
 import { CheckIcon } from '@/components/ui/icons';
 import { Input } from '@/components/ui/input';
@@ -140,6 +141,10 @@ export function ReviewForm({
         );
       }
 
+      const cache = accountReadCache();
+      cache.invalidateKey('reviews:pending');
+      cache.invalidatePrefix('order-review:');
+      cache.invalidatePrefix('pdp-purchase:');
       onSuccess?.();
     } catch (err) {
       setErrorMessage(
@@ -172,6 +177,10 @@ export function ReviewForm({
       }
 
       setSuccessMessage('Your review has been successfully removed.');
+      const cache = accountReadCache();
+      cache.invalidateKey('reviews:pending');
+      cache.invalidatePrefix('order-review:');
+      cache.invalidatePrefix('pdp-purchase:');
       onWithdrawn?.();
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Unable to remove your review.');

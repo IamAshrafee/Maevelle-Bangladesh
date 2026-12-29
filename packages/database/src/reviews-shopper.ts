@@ -8,82 +8,21 @@ import type {
 } from '@maevelle/contracts';
 import type { DatabaseSchema } from './index.js';
 import type { ShopperPrincipal } from './shopper.js';
+import {
+  formatPublicThumbnailUrl,
+  liveLineMediaLateralSql,
+} from './checkout/order-line-media.js';
 import { ownedShopperOrders } from './checkout/shopper-order-history.js';
 import { createReviewAccess, formatVariantLabel, ReviewDomainError } from './reviews.js';
 
 type ShopperAccountOwner = ShopperPrincipal & { kind: 'ACCOUNT'; sessionKeyHash: string };
-
-const sha256Pattern = /^[0-9a-f]{64}$/i;
-
-function formatPublicThumbnailUrl(
-  assetId: string | null,
-  renditionVersion: string | null,
-): string | null {
-  if (!assetId) return null;
-  const base = `/api/media/${encodeURIComponent(assetId)}`;
-  return renditionVersion && sha256Pattern.test(renditionVersion)
-    ? `${base}?rendition=thumbnail&v=${renditionVersion}`
-    : `${base}?rendition=thumbnail`;
-}
 
 function asModerationStatus(value: string | null): ShopperReviewModerationStatus | null {
   if (value === 'PENDING' || value === 'APPROVED' || value === 'REJECTED') return value;
   return null;
 }
 
-const lineMediaLateralSql = sql`
-  left join lateral (
-    select media_link.asset_id::text as asset_id,
-      (
-        select rendition.checksum_sha256
-        from media.media_renditions rendition
-        where rendition.organization_id = asset.organization_id
-          and rendition.asset_id = asset.id
-          and rendition.source_object_id = asset.current_object_id
-          and asset.asset_type = 'IMAGE'
-          and rendition.storage_provider <> 'url'
-          and rendition.mime_type in ('image/webp', 'image/avif')
-          and rendition.rendition_key = 'thumbnail'
-        order by rendition.created_at desc
-        limit 1
-      ) as rendition_version
-    from catalog.product_media media_link
-    join media.media_assets asset
-      on asset.id = media_link.asset_id
-      and asset.organization_id = media_link.organization_id
-    where product.id is not null
-      and media_link.organization_id = line.organization_id
-      and media_link.product_id = product.id
-      and asset.visibility_class = 'PUBLIC'
-      and asset.status in ('READY', 'ARCHIVED')
-      and media_link.role in ('GALLERY', 'THUMBNAIL', 'COLOR_GALLERY')
-      and (
-        media_link.variant_id = line.variant_id
-        or (media_link.variant_id is null and media_link.option_value_id is null)
-        or (
-          media_link.variant_id is null
-          and line.variant_id is not null
-          and exists (
-            select 1 from catalog.variant_option_values selected_option
-            where selected_option.organization_id = line.organization_id
-              and selected_option.variant_id = line.variant_id
-              and selected_option.option_value_id = media_link.option_value_id
-          )
-        )
-      )
-    order by
-      case
-        when media_link.variant_id = line.variant_id then 0
-        when media_link.option_value_id is not null and media_link.is_primary then 1
-        when media_link.option_value_id is not null then 2
-        when media_link.is_primary then 3
-        else 4
-      end,
-      media_link.position asc,
-      media_link.id asc
-    limit 1
-  ) media on true
-`;
+const lineMediaLateralSql = liveLineMediaLateralSql;
 
 /**
  * Lists delivered/dispatched order lines awaiting review for the authenticated shopper.
@@ -154,6 +93,8 @@ export async function listShopperPendingReviews(
       )}
         and o.order_status <> 'CANCELLED'
         and line.cancelled_at is null
+        and line.product_id is not null
+        and product.id is not null
         and (d.outcome_status = 'DELIVERED' or f.status = 'DISPATCHED')
         and not exists (
           select 1 from reviews.reviews existing
@@ -273,7 +214,7 @@ export async function getShopperOrderReviewState(
       orderLineId: row.order_line_id,
       productId: row.product_id,
       isDeliveredOrDispatched,
-      isEligible: isDeliveredOrDispatched && !reviewSubmitted,
+      isEligible: isDeliveredOrDispatched && !reviewSubmitted && Boolean(row.product_id),
       reviewSubmitted,
       reviewId: row.review_id,
       reviewRating: row.review_rating,
@@ -413,6 +354,19 @@ export async function issueShopperReviewAccess(
   if (!ownership.rows.length) {
     throw new ReviewDomainError('NOT_FOUND', 'Eligible order item not found for this account.');
   }
+
+  // Revoke any prior unused MANUAL bearer tokens for this order line so repeated clicks
+  // never accumulate multiple active 30-day review links (#5).
+  await sql`
+    update reviews.review_access_tokens
+    set revoked_at = now()
+    where organization_id = ${owner.organizationId}::uuid
+      and customer_id = ${owner.customerId}::uuid
+      and order_line_id = ${orderLineId}::uuid
+      and invitation_channel = 'MANUAL'
+      and used_at is null
+      and revoked_at is null
+  `.execute(db);
 
   const access = await createReviewAccess(db, {
     organizationId: owner.organizationId,

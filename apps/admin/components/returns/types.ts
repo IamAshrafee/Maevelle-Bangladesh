@@ -52,6 +52,8 @@ export interface ReturnCaseListItem {
   readonly customer_name: string | null;
   readonly customer_phone: string | null;
   readonly reason_code: string;
+  readonly origin_channel?: 'ADMIN' | 'STOREFRONT_ACCOUNT';
+  readonly preferred_resolution?: 'EXCHANGE' | 'REFUND' | 'STORE_CREDIT';
 }
 
 export interface ReturnInspectionDto {
@@ -67,6 +69,7 @@ export interface ReturnInspectionDto {
 
 export interface ReturnCaseDetailItem extends ReturnCaseListItem {
   readonly reason_text: string | null;
+  readonly customer_note?: string | null | undefined;
   readonly customer_email?: string | null | undefined;
   readonly authorized_at: string | null;
   readonly resolved_at: string | null;
@@ -85,6 +88,8 @@ export interface ReturnCaseDetailItem extends ReturnCaseListItem {
     readonly unit_price?: string | null | undefined;
     readonly sku: string;
     readonly product_title: string;
+    readonly requested_variant_id?: string | null | undefined;
+    readonly requested_variant_label?: string | null | undefined;
   }[];
   readonly receipts: readonly {
     readonly id: string;

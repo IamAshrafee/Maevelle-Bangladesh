@@ -116,6 +116,7 @@ export const notificationEventCatalog: readonly NotificationEventDefinition[] = 
   customer('delivery.attempt_failed', 'DELIVERY_ATTEMPT_FAILED', false),
   customer('delivery.failed', 'DELIVERY_FAILED', true, 'HIGH'),
   customer('rto.initiated', 'DELIVERY_RTO_INITIATED', true, 'HIGH'),
+  customer('returns.request.submitted', 'RETURN_REQUEST_SUBMITTED', true),
   customer('returns.authorized', 'RETURN_AUTHORIZED', true),
   customer('returns.rejected', 'RETURN_REJECTED', true),
   customer('returns.received', 'RETURN_RECEIVED', true),
