@@ -31,7 +31,7 @@ export function createCategoriesSeedModule(
       // 1. Fetch current categories for this organization
       const existingRows = (
         await sql<ExistingCategoryRow>`
-          select id::text, handle, name, parent_category_id::text, position, status, version::text, default_size_guide_id::text
+          select id::text, handle, name, parent_category_id::text, position, status, version::text, default_guide_id::text as default_size_guide_id
           from catalog.categories
           where organization_id = ${context.organizationId}
         `.execute(context.db)

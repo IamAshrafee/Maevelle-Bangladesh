@@ -421,7 +421,12 @@ permission gating, and Storefront PDP live stock hydration, `guideAxisId`
 trigger matching, `SIZE_GUIDE_OPENED` analytics, accessible multi-section
 `SizeGuideDialog`, `308` handle redirects, and UI Lab sample.
 
-Remaining gates: live desktop/mobile browser QA across Admin and Storefront,
-production rollout of `3274` on `maevelle.bd` (API before Admin/Storefront),
-and follow-up migration `3275` to retire legacy `sizing.*` tables after
-production verification and row-count preflight.
+Automatic cleanup implemented: forward-only migration `3275_retire_legacy_sizing`
+drops all 11 legacy Sizing V1 tables (including old test rows) and the legacy
+`catalog.categories.default_size_guide_id` /
+`catalog.product_option_values.size_definition_id` columns, and runtime code
+(`catalog.ts`, `apps/api/src/routes/auth.ts`, `categories.seed.ts`,
+`products.seed.ts`, `seed/runner.ts`) is decoupled from them.
+
+Remaining gates: deploy `3274` + `3275` together with the updated API, Admin,
+and Storefront images on `maevelle.bd`, and complete live desktop/mobile browser QA.

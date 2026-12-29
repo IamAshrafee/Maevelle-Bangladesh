@@ -6,7 +6,6 @@ import { collectionsSeedModule } from './modules/collections.seed.js';
 import { occasionsSeedModule } from './modules/occasions.seed.js';
 import { productTypesSeedModule } from './modules/product-types.seed.js';
 import { productTypeAttributesSeedModule } from './modules/product-type-attributes.seed.js';
-import { sizingSeedModule } from './modules/sizing.seed.js';
 import { tagsSeedModule } from './modules/tags.seed.js';
 import { warehousesSeedModule } from './modules/warehouses.seed.js';
 import { colorsSeedModule } from './modules/colors.seed.js';
@@ -21,7 +20,6 @@ export const DEFAULT_SEED_MODULES: readonly SeedModule[] = [
   tagsSeedModule,
   occasionsSeedModule,
   collectionsSeedModule,
-  sizingSeedModule,
   warehousesSeedModule,
   colorsSeedModule,
   accountsSeedModule,

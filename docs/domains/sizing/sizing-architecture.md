@@ -60,7 +60,7 @@ Version snapshots (`DRAFT` editable in place; `PUBLISHED` immutable via trigger 
   - `fit_feedback` (`'RUNS_SMALL' | 'TRUE_TO_SIZE' | 'RUNS_LARGE' | null`)
   - `model_note` (`text | null`)
 
-> **Rollback safety:** Legacy `sizing.*` tables remain untouched in `3274`. A separate follow-up migration (`3275`) will retire them only after `3274` is verified in production (`maevelle.bd`) and a read-only row-count preflight confirms no needed legacy data remains.
+> **Legacy cleanup implemented:** Migration [`3275_retire_legacy_sizing.ts`](../../../packages/database/src/migrations/3275_retire_legacy_sizing.ts) automatically wipes and drops all 11 legacy Sizing V1 tables plus `catalog.categories.default_size_guide_id` and `catalog.product_option_values.size_definition_id`, leaving all Sizing V2 tables and columns intact. Deploy `3274` + `3275` together with the updated API image (which removes legacy `registerSizingRoutes` and decouples `catalog.ts`).
 
 ## 4. Matching & Unit Conversion (`@maevelle/contracts/sizing`)
 

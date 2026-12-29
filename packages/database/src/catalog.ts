@@ -588,10 +588,10 @@ export async function createProductOptionValue(
 
     const result = await sql<{ id: string }>`
       insert into catalog.product_option_values (
-        organization_id, product_id, option_axis_id, code, display_value, is_primary, position, color_id, size_definition_id
+        organization_id, product_id, option_axis_id, code, display_value, is_primary, position, color_id
       ) values (
         ${input.organizationId}, ${productId}::uuid, ${input.optionAxisId}, ${input.code}, ${input.displayValue},
-        ${input.isPrimary ?? false}, ${input.position ?? 0}, ${input.colorId ?? null}, ${input.sizeDefinitionId ?? null}
+        ${input.isPrimary ?? false}, ${input.position ?? 0}, ${input.colorId ?? null}
       ) returning id
     `.execute(transaction);
     const row = result.rows[0];
@@ -808,8 +808,6 @@ export async function updateProductOptionValue(
         is_primary=coalesce(${input.isPrimary ?? null},is_primary),
         status=coalesce(${input.status ?? null},status),
         color_id=case when ${input.colorId !== undefined} then ${input.colorId ?? null}::uuid else color_id end,
-        size_definition_id=case when ${input.sizeDefinitionId !== undefined}
-          then ${input.sizeDefinitionId ?? null}::uuid else size_definition_id end,
         version=version+1,updated_at=now()
       where organization_id=${input.organizationId} and option_axis_id=${input.axisId}::uuid
         and id=${input.valueId}::uuid and version=${input.expectedVersion}`.execute(transaction);
@@ -1582,58 +1580,6 @@ export async function createCatalogProduct(
         values (${input.organizationId},${product.id},${occasionId})`.execute(transaction);
     await assignProductCollections(transaction, { ...input, productId: product.id, collectionIds });
 
-    if (input.sizeSystemId) {
-      const sizingGuideSource = input.sizeGuideId
-        ? 'DIRECT'
-        : (input.sizingGuideSource ?? 'CATEGORY');
-      if (sizingGuideSource === 'NONE' && !input.noGuideReason?.trim()) {
-        throw new CatalogDomainError(
-          'VALIDATION_FAILED',
-          'Explain why this sized Product intentionally has no customer guide.',
-        );
-      }
-      if (input.sizeGuideId) {
-        const guide = await sql<{ size_system_id: string | null; sizing_domain_id: string }>`
-          select size_system_id::text, sizing_domain_id::text from sizing.size_guides
-          where organization_id=${input.organizationId} and id=${input.sizeGuideId}::uuid
-            and status='ACTIVE' and current_published_revision_id is not null
-        `.execute(transaction);
-        const guideRow = guide.rows[0];
-        const selectedSystem = await sql<{ sizing_domain_id: string }>`
-          select sizing_domain_id::text from sizing.size_systems
-          where organization_id=${input.organizationId} and id=${input.sizeSystemId}::uuid and status='ACTIVE'
-        `.execute(transaction);
-        if (
-          !guideRow ||
-          !selectedSystem.rows[0] ||
-          (guideRow.size_system_id !== null && guideRow.size_system_id !== input.sizeSystemId) ||
-          guideRow.sizing_domain_id !== selectedSystem.rows[0].sizing_domain_id
-        ) {
-          throw new CatalogDomainError(
-            'VALIDATION_FAILED',
-            'Selected published size guide is not compatible with the Product size system.',
-          );
-        }
-      }
-      await sql`
-        insert into sizing.product_size_configurations (
-          organization_id, product_id, size_system_id, size_guide_id,
-          guide_outcome, no_guide_reason, assignment_origin,
-          assigned_by_actor_id, assigned_at, status
-        )
-        values (
-          ${input.organizationId}, ${product.id}::uuid, ${input.sizeSystemId}::uuid,
-          ${input.sizeGuideId ?? null}::uuid,
-          ${sizingGuideSource === 'DIRECT' ? 'DIRECT' : sizingGuideSource === 'NONE' ? 'NONE' : 'INHERIT'},
-          ${sizingGuideSource === 'NONE' ? input.noGuideReason!.trim() : null},
-          ${sizingGuideSource === 'DIRECT' ? 'MANUAL' : null},
-          ${sizingGuideSource === 'DIRECT' ? input.actorId : null}::uuid,
-          ${sizingGuideSource === 'DIRECT' ? sql`now()` : null},
-          'ACTIVE'
-        )
-      `.execute(transaction);
-    }
-
     // Validate the complete Product-level definition set even when no values were supplied.
     {
       const definitions = await sql<{
@@ -1770,10 +1716,10 @@ export async function createCatalogProduct(
           const valCode = rawValCode || `val-${valIdx + 1}`;
           const valResult = await sql<{ id: string }>`
             insert into catalog.product_option_values (
-              organization_id, product_id, option_axis_id, code, display_value, is_primary, position, color_id, size_definition_id
+              organization_id, product_id, option_axis_id, code, display_value, is_primary, position, color_id
             ) values (
               ${input.organizationId}, ${product.id}::uuid, ${axisId}::uuid, ${valCode}, ${val.displayValue.trim()},
-              ${val.isPrimary ?? false}, ${val.position ?? valIdx}, ${val.colorId ?? null}::uuid, ${val.sizeDefinitionId ?? null}::uuid
+              ${val.isPrimary ?? false}, ${val.position ?? valIdx}, ${val.colorId ?? null}::uuid
             ) returning id::text
           `.execute(transaction);
           const valId = valResult.rows[0]?.id;
@@ -3897,10 +3843,6 @@ export async function getCatalogProductWorkspace(
     height_value: string | null;
     dimension_unit: string | null;
     updated_at: string;
-    size_system_id: string | null;
-    size_guide_id: string | null;
-    guide_outcome: 'INHERIT' | 'DIRECT' | 'NONE' | null;
-    no_guide_reason: string | null;
   }>`
     select product.id::text,product.display_reference,product.handle,product.title,product.description,product.status,
       product.publication_status,product.version::text,product.product_type_id::text,
@@ -3910,14 +3852,10 @@ export async function getCatalogProductWorkspace(
       product.weight_value::text as weight_value,product.weight_unit,
       product.length_value::text as length_value,product.width_value::text as width_value,
       product.height_value::text as height_value,product.dimension_unit,
-      product.updated_at::text,
-      sc.size_system_id::text as size_system_id, sc.size_guide_id::text as size_guide_id,
-      sc.guide_outcome, sc.no_guide_reason
+      product.updated_at::text
     from catalog.products product
     join catalog.product_types product_type
       on product_type.id=product.product_type_id and product_type.organization_id=product.organization_id
-    left join sizing.product_size_configurations sc 
-      on sc.product_id=product.id and sc.organization_id=product.organization_id and sc.status='ACTIVE'
     where product.organization_id=${organizationId} and product.id=${productId}::uuid
   `.execute(db);
   const row = product.rows[0];
@@ -3956,7 +3894,6 @@ export async function getCatalogProductWorkspace(
       code: string;
       label: string;
       is_primary: boolean;
-      size_definition_id: string | null;
       color_id: string | null;
       color_code: string | null;
       color_name: string | null;
@@ -3968,7 +3905,7 @@ export async function getCatalogProductWorkspace(
       version: string;
     }>`
       select value.id::text,value.option_axis_id::text,value.code,value.display_value as label,
-        value.is_primary,value.size_definition_id::text,color.id::text color_id,color.code color_code,
+        value.is_primary,color.id::text color_id,color.code color_code,
         color.name color_name,color.hex_value color_hex,color.status color_status,
         color.version::text color_version,value.status,value.position,value.version::text
       from catalog.product_option_values value
@@ -4223,17 +4160,10 @@ export async function getCatalogProductWorkspace(
     productTypeName: row.product_type_name,
     inventoryPolicy: (row.inventory_policy as 'DENY' | 'CONTINUE') ?? 'DENY',
     shippingProfile: (row.shipping_profile as 'STANDARD' | 'FRAGILE' | 'HEAVY') ?? 'STANDARD',
-    sizeSystemId: row.size_system_id,
-    sizeGuideId: row.size_guide_id,
-    sizingGuideSource:
-      row.guide_outcome === 'DIRECT'
-        ? 'DIRECT'
-        : row.guide_outcome === 'NONE'
-          ? 'NONE'
-          : row.guide_outcome === 'INHERIT'
-            ? 'CATEGORY'
-            : null,
-    noGuideReason: row.no_guide_reason,
+    sizeSystemId: null,
+    sizeGuideId: null,
+    sizingGuideSource: null,
+    noGuideReason: null,
     shipping:
       row.weight_value && row.weight_unit
         ? {
@@ -4280,7 +4210,7 @@ export async function getCatalogProductWorkspace(
           status: value.status,
           position: value.position,
           version: Number(value.version),
-          sizeDefinitionId: value.size_definition_id,
+          sizeDefinitionId: null,
           color:
             value.color_id && value.color_code && value.color_name && value.color_status
               ? {
@@ -5511,74 +5441,6 @@ async function writeCatalogProductWorkspace(
       });
     }
 
-    if (input.sizeSystemId) {
-      const sizingGuideSource = input.sizeGuideId
-        ? 'DIRECT'
-        : (input.sizingGuideSource ?? 'CATEGORY');
-      if (sizingGuideSource === 'NONE' && !input.noGuideReason?.trim()) {
-        throw new CatalogDomainError(
-          'VALIDATION_FAILED',
-          'Explain why this sized Product intentionally has no customer guide.',
-        );
-      }
-      if (input.sizeGuideId) {
-        const guide = await sql<{ size_system_id: string | null; sizing_domain_id: string }>`
-          select size_system_id::text, sizing_domain_id::text from sizing.size_guides
-          where organization_id=${input.organizationId} and id=${input.sizeGuideId}::uuid
-            and status='ACTIVE' and current_published_revision_id is not null
-        `.execute(transaction);
-        const guideRow = guide.rows[0];
-        const selectedSystem = await sql<{ sizing_domain_id: string }>`
-          select sizing_domain_id::text from sizing.size_systems
-          where organization_id=${input.organizationId} and id=${input.sizeSystemId}::uuid and status='ACTIVE'
-        `.execute(transaction);
-        if (
-          !guideRow ||
-          !selectedSystem.rows[0] ||
-          (guideRow.size_system_id !== null && guideRow.size_system_id !== input.sizeSystemId) ||
-          guideRow.sizing_domain_id !== selectedSystem.rows[0].sizing_domain_id
-        ) {
-          throw new CatalogDomainError(
-            'VALIDATION_FAILED',
-            'Selected published size guide is not compatible with the Product size system.',
-          );
-        }
-      }
-      await sql`
-        insert into sizing.product_size_configurations (
-          organization_id, product_id, size_system_id, size_guide_id,
-          guide_outcome, no_guide_reason, assignment_origin,
-          assigned_by_actor_id, assigned_at, status
-        )
-        values (
-          ${input.organizationId}, ${targetProductId}::uuid, ${input.sizeSystemId}::uuid,
-          ${input.sizeGuideId ?? null}::uuid,
-          ${sizingGuideSource === 'DIRECT' ? 'DIRECT' : sizingGuideSource === 'NONE' ? 'NONE' : 'INHERIT'},
-          ${sizingGuideSource === 'NONE' ? input.noGuideReason!.trim() : null},
-          ${sizingGuideSource === 'DIRECT' ? 'MANUAL' : null},
-          ${sizingGuideSource === 'DIRECT' ? input.actorId : null}::uuid,
-          ${sizingGuideSource === 'DIRECT' ? sql`now()` : null},
-          'ACTIVE'
-        )
-        on conflict (organization_id, product_id) do update
-        set size_system_id = excluded.size_system_id,
-            size_guide_id = excluded.size_guide_id,
-            guide_outcome = excluded.guide_outcome,
-            no_guide_reason = excluded.no_guide_reason,
-            assignment_origin = excluded.assignment_origin,
-            source_purchase_id = null,
-            assigned_by_actor_id = excluded.assigned_by_actor_id,
-            assigned_at = excluded.assigned_at,
-            status = 'ACTIVE', version = sizing.product_size_configurations.version + 1,
-            updated_at = now()
-      `.execute(transaction);
-    } else {
-      await sql`
-        delete from sizing.product_size_configurations
-        where organization_id=${input.organizationId} and product_id=${targetProductId}::uuid
-      `.execute(transaction);
-    }
-
     if (input.attributes) {
       await sql`delete from catalog.product_attribute_values where organization_id=${input.organizationId} and product_id=${targetProductId}::uuid`.execute(
         transaction,
@@ -5694,7 +5556,7 @@ async function writeCatalogProductWorkspace(
               await sql`
                 update catalog.product_option_values
                 set display_value = ${val.displayValue.trim()}, is_primary = ${val.isPrimary ?? false}, position = ${val.position ?? valIdx},
-                    color_id = ${val.colorId ?? null}::uuid, size_definition_id = ${val.sizeDefinitionId ?? null}::uuid,
+                    color_id = ${val.colorId ?? null}::uuid,
                     status = 'ACTIVE', version = version + 1, updated_at = now()
                 where id = ${valId}::uuid and organization_id = ${input.organizationId}
               `.execute(transaction);
@@ -5706,10 +5568,10 @@ async function writeCatalogProductWorkspace(
           if (!valId) {
             const newVal = await sql<{ id: string }>`
               insert into catalog.product_option_values (
-                organization_id, product_id, option_axis_id, code, display_value, is_primary, position, color_id, size_definition_id
+                organization_id, product_id, option_axis_id, code, display_value, is_primary, position, color_id
               ) values (
                 ${input.organizationId}, ${targetProductId}::uuid, ${axisId}::uuid, ${valCode}, ${val.displayValue.trim()},
-                ${val.isPrimary ?? false}, ${val.position ?? valIdx}, ${val.colorId ?? null}::uuid, ${val.sizeDefinitionId ?? null}::uuid
+                ${val.isPrimary ?? false}, ${val.position ?? valIdx}, ${val.colorId ?? null}::uuid
               ) returning id::text
             `.execute(transaction);
             valId = newVal.rows[0]?.id;

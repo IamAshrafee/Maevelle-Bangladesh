@@ -48,8 +48,6 @@ export function createProductsSeedModule(
         occasionRows,
         collectionRows,
         colorRows,
-        sizeSystemRows,
-        sizeDefinitionRows,
         warehouseRows,
         existingProducts,
       ] = await Promise.all([
@@ -70,12 +68,6 @@ export function createProductsSeedModule(
         `.execute(context.db),
         sql<{ id: string; code: string }>`
           select id::text, code from catalog.colors where organization_id = ${context.organizationId}
-        `.execute(context.db),
-        sql<{ id: string; code: string }>`
-          select id::text, code from sizing.size_systems where organization_id = ${context.organizationId}
-        `.execute(context.db),
-        sql<{ id: string; size_system_id: string; code: string }>`
-          select id::text, size_system_id::text, code from sizing.size_definitions where organization_id = ${context.organizationId}
         `.execute(context.db),
         sql<{ id: string; code: string }>`
           select id::text, code from warehouse.locations where organization_id = ${context.organizationId}
@@ -111,9 +103,6 @@ export function createProductsSeedModule(
         ]),
       );
       const colorsByCode = new Map(colorRows.rows.map((r) => [r.code.toLowerCase(), r.id]));
-      const sizeSystemsByCode = new Map(
-        sizeSystemRows.rows.map((r) => [r.code.toLowerCase(), r.id]),
-      );
       const warehousesByCode = new Map<string, string>();
       for (const r of warehouseRows.rows) {
         warehousesByCode.set(r.code.toUpperCase(), r.id);
@@ -127,12 +116,6 @@ export function createProductsSeedModule(
           warehousesByCode.set('WH-EAST-MAISHA', r.id);
           warehousesByCode.set('EAST', r.id);
         }
-      }
-
-      // Size definitions mapped by: `${sizeSystemId}:::${code.toLowerCase()}`
-      const sizeDefsBySystemAndCode = new Map<string, string>();
-      for (const r of sizeDefinitionRows.rows) {
-        sizeDefsBySystemAndCode.set(`${r.size_system_id}:::${r.code.toLowerCase()}`, r.id);
       }
 
       const existingByHandle = new Map(
@@ -250,10 +233,6 @@ export function createProductsSeedModule(
           if (colId && !collectionIds.includes(colId)) collectionIds.push(colId);
         }
 
-        const sizeSystemId = item.sizeSystemCode
-          ? sizeSystemsByCode.get(item.sizeSystemCode.toLowerCase())
-          : undefined;
-
         // Map Option Axes & Values
         let visualAxisFound = false;
         const mappedOptions = item.options.map((axis, axisIdx) => {
@@ -271,10 +250,6 @@ export function createProductsSeedModule(
               const colorId = val.colorCode
                 ? colorsByCode.get(val.colorCode.toLowerCase())
                 : undefined;
-              const sizeDefinitionId =
-                sizeSystemId && val.sizeCode
-                  ? sizeDefsBySystemAndCode.get(`${sizeSystemId}:::${val.sizeCode.toLowerCase()}`)
-                  : undefined;
 
               return {
                 displayValue: val.displayValue,
@@ -282,7 +257,6 @@ export function createProductsSeedModule(
                 position: val.position ?? valIdx,
                 isPrimary: isVisual && valIdx === 0,
                 ...(colorId ? { colorId } : {}),
-                ...(sizeDefinitionId ? { sizeDefinitionId } : {}),
               };
             }),
           };
@@ -324,7 +298,6 @@ export function createProductsSeedModule(
           occasionIds,
           collectionIds,
           ...(item.description ? { description: item.description } : {}),
-          ...(sizeSystemId ? { sizeSystemId } : {}),
           options: mappedOptions,
           variants: mappedVariants,
         });

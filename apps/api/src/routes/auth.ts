@@ -25,7 +25,6 @@ import { registerAdminContextRoute } from './admin-context.js';
 import { registerAccountRoutes } from './account.js';
 import { registerCatalogRoutes } from './catalog.js';
 import { registerMediaRoutes } from './media.js';
-import { registerSizingRoutes } from './sizing.js';
 import { registerSizingV2Routes } from './sizing-v2.js';
 import { registerInventoryRoutes } from './inventory.js';
 import { registerInventoryUnitRoutes } from './inventory-units.js';
@@ -220,7 +219,6 @@ export function registerAuthRoutes(
     maxUploadBytes: config.mediaMaxUploadBytes,
     uploadExpirySeconds: config.mediaUploadExpirySeconds,
   });
-  registerSizingRoutes(app, database, auth);
   registerSizingV2Routes(app, database, auth);
   registerInventoryRoutes(app, database, auth);
   registerInventoryReplenishmentRoutes(app, database, auth);
