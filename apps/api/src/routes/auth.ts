@@ -4,6 +4,7 @@ import { trafficMonitor } from '../security/traffic-monitor.js';
 import { rateLimitClientIp, verifiedAuthHeaders } from '../rate-limit-client.js';
 import { accountQuota, requestBodyRecord } from '../security/traffic-policy.js';
 import { registerShopperOrders } from './shopper-orders.js';
+import { registerShopperReviews } from './shopper-reviews.js';
 import { registerCheckoutRoutes } from './checkout.js';
 import type { CheckoutCommerce } from './checkout-commerce.js';
 import { assertShareRecoveryKeysAvailable } from '@maevelle/database/wishlist-share-lifecycle';
@@ -230,6 +231,7 @@ export function registerAuthRoutes(
   registerCartRoutes(app, database, config, resolveShopper);
   registerCheckoutRoutes(app, database, config, resolveShopper, testCheckoutCommerce);
   registerShopperOrders(app, database, config.betterAuthSecret, resolveShopper);
+  registerShopperReviews(app, database, config.betterAuthSecret, resolveShopper);
   registerOrderRoutes(app, database, auth, config, resolveShopper);
   registerPaymentRoutes(app, database, auth, config);
   registerFulfillmentDeliveryRoutes(app, database, auth, config);

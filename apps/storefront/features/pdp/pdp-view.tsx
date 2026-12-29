@@ -39,6 +39,7 @@ import {
 } from './pdp-commercial-header';
 import { PdpGallery } from './pdp-gallery';
 import { PdpProductDetails } from './pdp-product-details';
+import { PdpPurchaseBadge } from './pdp-purchase-badge';
 import { PdpStickyBar } from './pdp-sticky-bar';
 import { PdpTrustGrid } from './pdp-trust-grid';
 import { PdpVariantSelector, type OptionValueState } from './pdp-variant-selector';
@@ -577,6 +578,8 @@ export function PdpView({
                 availabilityState={availabilityState}
                 selectedSku={selectedVariant?.sku ?? null}
               />
+
+              <PdpPurchaseBadge productId={product.id} />
 
               <PdpVariantSelector
                 disabled={busy}

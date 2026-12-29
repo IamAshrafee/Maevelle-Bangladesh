@@ -2976,6 +2976,13 @@ export type {
   ShopperOrderSummary,
 } from './shopper-orders.js';
 export type {
+  ShopperOrderLineReviewStateDto,
+  ShopperPendingReviewItemDto,
+  ShopperProductPurchaseContextDto,
+  ShopperReviewAccessResponseDto,
+  ShopperReviewModerationStatus,
+} from './shopper-reviews.js';
+export type {
   ShopperActiveSession,
   ShopperProfile,
   ShopperProfileInput,

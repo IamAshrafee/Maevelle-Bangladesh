@@ -36,6 +36,7 @@ import { addressesPath, orderDetailHref, ordersPath, profilePath } from './accou
 import { formatOrderDate, isOrderSessionError } from './orders/order-api';
 import { deliveryLabels, orderStatusBadgeVariant } from './orders/order-labels';
 import { fetchAccountOverview, shopperMonogram } from './use-account-summary';
+import { PendingReviewsCard } from './reviews/pending-reviews-card';
 
 const card =
   'min-w-0 rounded-2xl border border-border-subtle bg-surface-container-lowest p-5 sm:p-6';
@@ -235,22 +236,25 @@ export function AccountOverview({
       )}
 
       {summary.kind === 'ready' && (
-        <OverviewContent
-          overview={summary.overview}
-          action={action}
-          wishlistCount={wishlistCount}
-          cartCount={cartCount}
-          wishlistNotice={
-            wishlist.ownerPartition === partition && wishlist.message
-              ? {
-                  text: wishlist.message,
-                  alert: wishlist.sync === 'error' || wishlist.sync === 'conflicted',
-                }
-              : null
-          }
-          signOut={signOut}
-          busy={busy}
-        />
+        <>
+          <OverviewContent
+            overview={summary.overview}
+            action={action}
+            wishlistCount={wishlistCount}
+            cartCount={cartCount}
+            wishlistNotice={
+              wishlist.ownerPartition === partition && wishlist.message
+                ? {
+                    text: wishlist.message,
+                    alert: wishlist.sync === 'error' || wishlist.sync === 'conflicted',
+                  }
+                : null
+            }
+            signOut={signOut}
+            busy={busy}
+          />
+          <PendingReviewsCard partition={partition} recheck={recheck} />
+        </>
       )}
 
       {/* Desktop understated Privacy section */}

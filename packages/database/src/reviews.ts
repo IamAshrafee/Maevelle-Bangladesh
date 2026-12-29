@@ -69,7 +69,7 @@ export function formatSafeAuthorName(displayName: string | null | undefined): st
 /**
  * Derives a human-readable variant label from an order line's option snapshot or SKU.
  */
-function formatVariantLabel(optionSnapshot: unknown, skuSnapshot?: string | null): string | null {
+export function formatVariantLabel(optionSnapshot: unknown, skuSnapshot?: string | null): string | null {
   if (Array.isArray(optionSnapshot) && optionSnapshot.length > 0) {
     const parts = optionSnapshot
       .map((opt) =>
@@ -2393,3 +2393,10 @@ export async function dispatchPostDeliveryReviewInvitations(
 
   return { processed: eligibleCandidates.rows.length, created };
 }
+
+export {
+  getShopperOrderReviewState,
+  getShopperProductPurchaseContext,
+  issueShopperReviewAccess,
+  listShopperPendingReviews,
+} from './reviews-shopper.js';

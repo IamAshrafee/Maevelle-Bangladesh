@@ -2,7 +2,12 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import type { ShopperOrderDetail, ShopperOrderLineDto } from '@maevelle/contracts';
+import { useRouter } from 'next/navigation';
+import type {
+  ShopperOrderDetail,
+  ShopperOrderLineDto,
+  ShopperOrderLineReviewStateDto,
+} from '@maevelle/contracts';
 import { Money } from '@/components/commerce/price';
 import { IntentPrefetchLink } from '@/components/navigation/intent-prefetch-link';
 import { TopProgressActivity } from '@/components/navigation/navigation-progress-store';
@@ -14,6 +19,7 @@ import {
   CopyIcon,
   DownloadIcon,
   ShoppingBagIcon,
+  StarIcon,
   TruckIcon,
 } from '@/components/ui/icons';
 import { Notice } from '@/components/ui/notice';
@@ -38,6 +44,12 @@ import { orderDetailHref } from '../account-routes';
 import { AccountSupportButton } from '../account-support-button';
 import { ShopperAccountAccess } from '../shopper-account-access';
 import { formatOrderDate, isOrderSessionError, ordersApi, readShopperOrders } from './order-api';
+import {
+  buildReviewSubmitHref,
+  getOrderReviewState,
+  requestShopperReviewAccess,
+  reviewModerationLabel,
+} from '../reviews/shopper-review-api';
 import { OrderInvoicePrint } from './order-invoice-print';
 import {
   deliveryLabels,
@@ -235,11 +247,74 @@ function OrderContent({
   partition: string;
   recheck: () => void;
 }) {
+  const router = useRouter();
   const currency = order.currency;
   const pay = order.payment;
   const cancelled = order.status === 'CANCELLED';
   const lineById = new Map(order.lines.map((line) => [line.id, line.title]));
   const [addingKey, setAddingKey] = useState<string | null>(null);
+  const [reviewingLineId, setReviewingLineId] = useState<string | null>(null);
+  const reviewCacheKey = `order-review:${order.id}`;
+  const [reviewStates, setReviewStates] = useState<
+    ReadonlyMap<string, ShopperOrderLineReviewStateDto>
+  >(() => {
+    const cached = accountReadCache().read<readonly ShopperOrderLineReviewStateDto[]>(
+      partition,
+      reviewCacheKey,
+    );
+    return new Map((cached ?? []).map((entry) => [entry.orderLineId, entry]));
+  });
+
+  useEffect(() => {
+    if (cancelled) {
+      setReviewStates(new Map());
+      return;
+    }
+    const cache = accountReadCache();
+    cache.authorize(partition);
+    const cached = cache.read<readonly ShopperOrderLineReviewStateDto[]>(partition, reviewCacheKey);
+    if (cached) {
+      setReviewStates(new Map(cached.map((entry) => [entry.orderLineId, entry])));
+    }
+    const abort = new AbortController();
+    const ticket = cache.ticket();
+    void getOrderReviewState(partition, order.id, abort.signal)
+      .then((lines) => {
+        if (abort.signal.aborted) return;
+        cache.write(partition, reviewCacheKey, lines, ticket);
+        setReviewStates(new Map(lines.map((entry) => [entry.orderLineId, entry])));
+      })
+      .catch((cause) => {
+        if (abort.signal.aborted) return;
+        if (isOrderSessionError(cause)) recheck();
+      });
+    return () => abort.abort();
+  }, [cancelled, order.id, partition, recheck, reviewCacheKey]);
+
+  async function openReviewForLine(orderLineId: string) {
+    if (reviewingLineId) return;
+    setReviewingLineId(orderLineId);
+    try {
+      const access = await requestShopperReviewAccess(partition, orderLineId);
+      router.push(buildReviewSubmitHref(access));
+    } catch (cause) {
+      if (isOrderSessionError(cause)) {
+        recheck();
+        return;
+      }
+      showStorefrontToast({
+        message:
+          cause instanceof Error && cause.message
+            ? cause.message
+            : 'Could not open the review form right now.',
+        icon: 'alert',
+        tone: 'danger',
+        durationMs: ACTION_TOAST_DURATION_MS,
+      });
+    } finally {
+      setReviewingLineId(null);
+    }
+  }
 
   const reorderableLines = order.lines.filter(
     (line) => !line.cancelledAt && line.canReorder && line.variantId,
@@ -425,6 +500,7 @@ function OrderContent({
             <ul className="divide-y divide-border-subtle">
               {order.lines.map((line) => {
                 const isUnavailable = !line.canReorder && !line.cancelledAt;
+                const reviewState = reviewStates.get(line.id);
                 return (
                   <li key={line.id} className="py-3.5 first:pt-0 last:pb-0">
                     <div className="flex items-start justify-between gap-3">
@@ -476,6 +552,23 @@ function OrderContent({
                                 : 'No longer available'}
                             </p>
                           )}
+                          {reviewState?.reviewSubmitted && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                              <Badge
+                                variant={
+                                  reviewState.reviewStatus === 'APPROVED'
+                                    ? 'success'
+                                    : reviewState.reviewStatus === 'REJECTED'
+                                      ? 'neutral'
+                                      : 'info'
+                                }
+                              >
+                                <StarIcon aria-hidden="true" size={11} />
+                                {reviewState.reviewRating ? ` ${reviewState.reviewRating}/5 · ` : ' '}
+                                {reviewModerationLabel(reviewState.reviewStatus)}
+                              </Badge>
+                            </div>
+                          )}
                         </div>
                       </div>
                       <div className="flex shrink-0 flex-col items-end gap-2">
@@ -484,6 +577,20 @@ function OrderContent({
                           currency={currency}
                           className="text-body-md font-semibold tabular-nums text-on-surface"
                         />
+                        {reviewState?.isEligible && !line.cancelledAt && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-8 rounded-full px-3 text-caption"
+                            loading={reviewingLineId === line.id}
+                            disabled={Boolean(reviewingLineId)}
+                            onClick={() => void openReviewForLine(line.id)}
+                          >
+                            <StarIcon aria-hidden="true" size={12} />
+                            Write a review
+                          </Button>
+                        )}
                         {line.canReorder && line.variantId && !line.cancelledAt && (
                           <Button
                             type="button"
