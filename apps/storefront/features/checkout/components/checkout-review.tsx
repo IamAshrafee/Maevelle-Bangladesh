@@ -3,7 +3,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { checkoutDeliveryAreas, type CheckoutDeliveryInput } from '@maevelle/contracts';
+import {
+  checkoutDeliveryAreas,
+  type CheckoutDeliveryInput,
+  type ShopperProfile,
+} from '@maevelle/contracts';
 import { Container } from '@/components/layout/container';
 import { setCheckoutBackTarget } from '@/components/layout/checkout-back-link';
 import { MotionChevron, MotionCollapse, RollingNumber } from '@/components/motion/storefront-motion';
@@ -19,8 +23,16 @@ import {
 } from '@/components/ui/icons';
 import { Notice } from '@/components/ui/notice';
 import { InlineTokenSkeleton, NumericValueSlot } from '@/components/ui/inline-token-skeleton';
+import { accountReadCache } from '@/features/account/account-read-cache';
+import { profileRequest } from '@/features/account/profile/profile-api';
 import { openStorefrontChat } from '@/features/chat/page-context';
 import { cartStore } from '@/features/cart/browser-runtime';
+import {
+  buildContactPrefillFromProfile,
+  findUsableDefaultSavedAddress,
+  hasCompleteContact,
+  resolveSignedInLandingStep,
+} from '../signed-in-checkout';
 import { formatExactMoney } from '@/lib/format/exact-money';
 import { formatMoney } from '@/lib/format/money';
 import {
@@ -134,7 +146,11 @@ export function CheckoutReview() {
     [stepDirection, setStepDirection] = useState<'forward' | 'back'>('forward'),
     [stepInitializedFor, setStepInitializedFor] = useState(''),
     [formValue, setFormValue] = useState<CheckoutDeliveryInput>(blankDelivery),
-    [bagChangedInOtherTab, setBagChangedInOtherTab] = useState(false);
+    [bagChangedInOtherTab, setBagChangedInOtherTab] = useState(false),
+    [profileSummary, setProfileSummary] = useState<ShopperProfile | null>(null),
+    [profileLoadedFor, setProfileLoadedFor] = useState(''),
+    [autoSelectingDefault, setAutoSelectingDefault] = useState(false),
+    [prefilledFromAccount, setPrefilledFromAccount] = useState(false);
   const stepTransitionClass =
     stepDirection === 'back' ? 'checkout-step-back' : 'checkout-step-forward';
 
@@ -146,6 +162,7 @@ export function CheckoutReview() {
   const autoQuoteToken = useRef('');
   const autoAckToken = useRef('');
   const autoAdvanceArmed = useRef(false);
+  const autoSelectAttemptedFor = useRef('');
 
   // Flush debounced draft writes when the shopper switches apps or closes/reloads the tab.
   useEffect(() => {
@@ -217,9 +234,14 @@ export function CheckoutReview() {
       setActionError('');
       setActiveStep('account');
       setStepInitializedFor('');
+      setProfileSummary(null);
+      setProfileLoadedFor('');
+      setAutoSelectingDefault(false);
+      setPrefilledFromAccount(false);
       deliveryInitLoaded.current = '';
       autoQuoteToken.current = '';
       autoAckToken.current = '';
+      autoSelectAttemptedFor.current = '';
     }
   }, [state.partition]);
 
@@ -278,17 +300,48 @@ export function CheckoutReview() {
     ? draft.lines.reduce((sum, line) => sum + (Number(line.quantity) || 0), 0)
     : 0;
 
-  // Hydrate initial contact/address values when a checkout draft mounts.
+  // Load signed-in shopper profile (cache-first) for contact prefill and receipt email reassurance.
+  useEffect(() => {
+    if (!isSignedIn || !state.partition || !draft?.id || orderStage) return;
+    const partition = state.partition;
+    const token = `${partition}:${draft.id}`;
+    accountReadCache().authorize(partition);
+    const cached = accountReadCache().read<ShopperProfile>(partition, 'profile');
+    if (cached) {
+      setProfileSummary(cached);
+      setProfileLoadedFor(token);
+      return;
+    }
+    const abort = new AbortController();
+    const ticket = accountReadCache().ticket();
+    void profileRequest<ShopperProfile>(partition, '', { signal: abort.signal })
+      .then((profile) => {
+        if (abort.signal.aborted) return;
+        accountReadCache().write(partition, 'profile', profile, ticket);
+        setProfileSummary(profile);
+        setProfileLoadedFor(token);
+      })
+      .catch(() => {
+        if (!abort.signal.aborted) setProfileLoadedFor(token);
+      });
+    return () => abort.abort();
+  }, [isSignedIn, state.partition, draft?.id, orderStage]);
+
+  // Hydrate initial contact/address values, auto-select default saved address once, or prefill from profile.
   useEffect(() => {
     if (!draft?.id) return;
     const token = `${state.partition ?? 'guest'}:${draft.id}`;
-    if (stepInitializedFor === token) return;
+    if (stepInitializedFor === token || autoSelectingDefault) return;
     const confirmed = state.delivery.confirmed?.delivery;
     const cached = readInitialContact(state.partition, draft.id);
+    const hasLocalDraft = Boolean(
+      cached.recipientName || cached.mobile || cached.addressLine1 || cached.geographyNodeId,
+    );
+
     if (confirmed) {
       setFormValue(confirmed);
       setSelectedAreaId(confirmed.geographyNodeId);
-    } else if (cached.recipientName || cached.mobile || cached.addressLine1) {
+    } else if (hasLocalDraft) {
       setFormValue(cached);
       setSelectedAreaId(cached.geographyNodeId);
     } else {
@@ -296,20 +349,111 @@ export function CheckoutReview() {
       setFormValue(blankDelivery);
       setSelectedAreaId('');
     }
+
     if (deliveryDone) {
       setActiveStep('payment');
       setStepInitializedFor(token);
-    } else if (state.delivery.phase === 'ready' || state.delivery.phase === 'error') {
+      return;
+    }
+
+    if (state.delivery.phase !== 'ready' && state.delivery.phase !== 'error') {
+      return;
+    }
+
+    if (!isSignedIn) {
       setActiveStep('account');
       setStepInitializedFor(token);
+      return;
     }
+
+    // Wait for saved addresses when delivery refresh succeeded.
+    if (state.delivery.phase === 'ready' && !state.delivery.addressesLoaded) {
+      return;
+    }
+
+    const usableDefault =
+      state.delivery.phase === 'ready' && !expired && draft.status === 'ACTIVE'
+        ? findUsableDefaultSavedAddress(state.delivery.addresses)
+        : null;
+    const baseContact = confirmed ?? (hasLocalDraft ? cached : blankDelivery);
+    const prefilled =
+      !confirmed && !hasLocalDraft && profileSummary
+        ? buildContactPrefillFromProfile(baseContact, profileSummary)
+        : baseContact;
+
+    const decision = resolveSignedInLandingStep({
+      isSignedIn,
+      deliveryDone,
+      hasConfirmedDelivery: Boolean(confirmed),
+      hasLocalDraft,
+      hasAttemptedAutoSelect: autoSelectAttemptedFor.current === token,
+      usableDefaultAddress: usableDefault,
+      contact: prefilled,
+    });
+
+    if (decision === 'auto-select-default' && usableDefault) {
+      autoSelectAttemptedFor.current = token;
+      setAutoSelectingDefault(true);
+      const runToken = token;
+      void reviewActions
+        .delivery()
+        .select(usableDefault.id, usableDefault.revision)
+        .then(() => {
+          if (previousPartitionRef.current !== state.partition) return;
+          autoAdvanceArmed.current = true;
+          autoQuoteToken.current = '';
+          autoAckToken.current = '';
+          setStepInitializedFor('');
+        })
+        .catch(() => {
+          if (previousPartitionRef.current !== state.partition) return;
+          const fallback = profileSummary
+            ? buildContactPrefillFromProfile(blankDelivery, profileSummary)
+            : blankDelivery;
+          if (fallback !== blankDelivery) {
+            setFormValue(fallback);
+            setPrefilledFromAccount(true);
+          }
+          setActiveStep(hasCompleteContact(fallback) ? 'delivery' : 'account');
+          setStepInitializedFor(runToken);
+        })
+        .finally(() => {
+          setAutoSelectingDefault(false);
+        });
+      return;
+    }
+
+    // When no usable default address exists, wait briefly for profile load so we can prefill cleanly.
+    if (
+      !confirmed &&
+      !hasLocalDraft &&
+      state.delivery.phase === 'ready' &&
+      profileLoadedFor !== token
+    ) {
+      return;
+    }
+
+    if (prefilled !== baseContact) {
+      setFormValue(prefilled);
+      setPrefilledFromAccount(true);
+    }
+    setActiveStep(decision === 'auto-select-default' ? 'delivery' : decision);
+    setStepInitializedFor(token);
   }, [
     draft?.id,
+    draft?.status,
+    expired,
     state.partition,
     state.delivery.confirmed?.delivery,
     state.delivery.phase,
+    state.delivery.addressesLoaded,
+    state.delivery.addresses,
     deliveryDone,
     stepInitializedFor,
+    autoSelectingDefault,
+    isSignedIn,
+    profileSummary,
+    profileLoadedFor,
   ]);
 
   // Also ensure server-loaded delivery populates formValue if still blank.
@@ -623,12 +767,36 @@ export function CheckoutReview() {
       ? state.guestCandidate
       : null;
 
+  const resolvingSignedInCheckout = Boolean(
+    draft &&
+      !orderStage &&
+      isSignedIn &&
+      !state.issue &&
+      !pending &&
+      !expired &&
+      (autoSelectingDefault ||
+        (stepInitializedFor !== `${state.partition}:${draft.id}` &&
+          state.delivery.phase !== 'error')),
+  );
+
   const isHydrating =
-    !draft &&
-    !orderStage &&
-    !state.issue &&
-    !state.pending &&
-    (!bootstrapped || busy);
+    (!draft &&
+      !orderStage &&
+      !state.issue &&
+      !state.pending &&
+      (!bootstrapped || busy)) ||
+    resolvingSignedInCheckout;
+
+  const selectedSavedAddress = state.delivery.confirmed?.savedAddress?.id
+    ? state.delivery.addresses.find(
+        (address) => address.id === state.delivery.confirmed?.savedAddress?.id,
+      )
+    : undefined;
+  const selectedAddressLabel = selectedSavedAddress
+    ? selectedSavedAddress.label || (selectedSavedAddress.isDefault ? 'Default' : null)
+    : null;
+  const hasSavedAddresses = isSignedIn && state.delivery.addresses.length > 0;
+  const accountEmail = isSignedIn ? (profileSummary?.email ?? formValue.email ?? null) : null;
 
   const isEmpty =
     bootstrapped &&
@@ -1147,6 +1315,8 @@ export function CheckoutReview() {
                   )}
                   <CheckoutStepAccount
                     isSignedIn={isSignedIn}
+                    accountEmail={accountEmail}
+                    prefilledFromAccount={prefilledFromAccount}
                     value={formValue}
                     email={formValue.email ?? ''}
                     disabled={busy || pending || expired}
@@ -1203,6 +1373,9 @@ export function CheckoutReview() {
                 <div className={`${stepTransitionClass} space-y-4`}>
                   <CheckoutStepSummaryChip
                     delivery={state.delivery.confirmed?.delivery ?? formValue}
+                    accountEmail={accountEmail}
+                    addressLabel={selectedAddressLabel}
+                    hasSavedAddresses={hasSavedAddresses}
                     disabled={busy || pending}
                     onEditAccount={() => goToStep('account')}
                     onEditDelivery={() => goToStep('delivery')}

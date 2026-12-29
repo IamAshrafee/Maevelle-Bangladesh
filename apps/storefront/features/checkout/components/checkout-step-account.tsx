@@ -31,6 +31,8 @@ import {
 
 export function CheckoutStepAccount({
   isSignedIn,
+  accountEmail,
+  prefilledFromAccount = false,
   value,
   email,
   disabled = false,
@@ -41,6 +43,8 @@ export function CheckoutStepAccount({
   onContinue,
 }: {
   readonly isSignedIn: boolean;
+  readonly accountEmail?: string | null | undefined;
+  readonly prefilledFromAccount?: boolean | undefined;
   readonly value: CheckoutDeliveryInput;
   readonly email: string;
   readonly disabled?: boolean;
@@ -143,14 +147,21 @@ export function CheckoutStepAccount({
 
       {/* Account status or Guest / Sign in pill switcher */}
       {isSignedIn ? (
-        <div className="flex items-center gap-2.5 rounded-xl bg-success-subtle/70 px-3.5 py-2.5 text-body-sm text-on-surface">
+        <div className="flex items-start gap-2.5 rounded-xl bg-success-subtle/70 px-3.5 py-2.5 text-body-sm text-on-surface">
           <span
             aria-hidden="true"
-            className="flex size-5 shrink-0 items-center justify-center rounded-full bg-success text-white"
+            className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-success text-white"
           >
             <CheckIcon size={12} strokeWidth="3" />
           </span>
-          <span className="font-medium">Signed in to your Maevelle account</span>
+          <div className="min-w-0">
+            <p className="font-medium">Signed in to your Maevelle account</p>
+            {accountEmail && (
+              <p className="break-all text-caption text-on-surface-variant">
+                Order updates &amp; receipt go to {accountEmail}
+              </p>
+            )}
+          </div>
         </div>
       ) : (
         <SegmentedControl
@@ -235,6 +246,12 @@ export function CheckoutStepAccount({
           >
           <fieldset disabled={disabled} className="min-w-0 space-y-4">
             <legend className="sr-only">Contact details</legend>
+
+            {isSignedIn && prefilledFromAccount && (
+              <p className="text-caption text-on-surface-variant">
+                Prefilled from your account — edit if you are ordering for someone else.
+              </p>
+            )}
 
             <Field id="checkout-step-name" label="Full name" required error={errors.recipientName}>
               <Input

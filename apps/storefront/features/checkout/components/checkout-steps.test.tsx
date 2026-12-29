@@ -68,6 +68,24 @@ describe('Stepped Checkout components', () => {
     expect(markup).not.toContain('Email address');
   });
 
+  it('shows buyer receipt email and prefill hint for signed-in Step 1', () => {
+    const markup = renderToStaticMarkup(
+      <CheckoutStepAccount
+        isSignedIn
+        accountEmail="amina@example.com"
+        prefilledFromAccount
+        value={{ ...blankDelivery, recipientName: 'Amina', mobile: '01712345678' }}
+        email="amina@example.com"
+        onChange={vi.fn()}
+        onEmailChange={vi.fn()}
+        onContinue={vi.fn()}
+      />,
+    );
+
+    expect(markup).toContain('Order updates &amp; receipt go to amina@example.com');
+    expect(markup).toContain('Prefilled from your account');
+  });
+
   it('renders collapsed summary chip with Edit links for Step 3', () => {
     const markup = renderToStaticMarkup(
       <CheckoutStepSummaryChip
@@ -88,6 +106,31 @@ describe('Stepped Checkout components', () => {
     expect(markup).toContain('House 12, Road 4, Banani');
     expect(markup).toContain('Inside Dhaka City');
     expect(markup).toContain('Edit');
+  });
+
+  it('renders saved address label, account email, delivery note, and Change action in summary chip', () => {
+    const markup = renderToStaticMarkup(
+      <CheckoutStepSummaryChip
+        delivery={{
+          ...blankDelivery,
+          recipientName: 'Amina Rahman',
+          mobile: '01712345678',
+          addressLine1: 'House 12, Road 4, Banani',
+          geographyNodeId: '00000000-0000-4000-8000-000000003271',
+          instructions: 'Call before arriving',
+        }}
+        accountEmail="amina@example.com"
+        addressLabel="Home"
+        hasSavedAddresses
+        onEditAccount={vi.fn()}
+        onEditDelivery={vi.fn()}
+      />,
+    );
+
+    expect(markup).toContain('Confirmation email: amina@example.com');
+    expect(markup).toContain('Home');
+    expect(markup).toContain('Note: Call before arriving');
+    expect(markup).toContain('Change');
   });
 
   function buildReview(

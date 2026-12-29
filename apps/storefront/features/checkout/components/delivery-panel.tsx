@@ -11,8 +11,13 @@ import {
 import { getCheckoutDeliveryRates } from '../delivery-api';
 import { TopProgressActivity } from '@/components/navigation/navigation-progress-store';
 import { Button } from '@/components/ui/button';
+import { Field } from '@/components/ui/field';
 import { CheckIcon } from '@/components/ui/icons';
+import { Input } from '@/components/ui/input';
 import { Notice } from '@/components/ui/notice';
+import { Checkbox } from '@/components/ui/selection-control';
+import { showStorefrontToast } from '@/components/ui/storefront-toast';
+import { accountReadCache } from '@/features/account/account-read-cache';
 import { SavedAddresses } from '@/features/account/addresses/saved-addresses';
 import { reviewActions } from '../foundation-runtime';
 import type { ReviewSnapshot } from '../foundation-types';
@@ -92,7 +97,10 @@ export function DeliveryPanel({
     [dirty, setDirty] = useState(() => Boolean(readCheckoutDeliveryDraft(cacheKey))),
     [expanded, setExpanded] = useState(stepMode),
     [errors, setErrors] = useState<DeliveryErrors>({}),
-    [localMessage, setLocalMessage] = useState('');
+    [localMessage, setLocalMessage] = useState(''),
+    [saveToAccount, setSaveToAccount] = useState(false),
+    [addressLabel, setAddressLabel] = useState(''),
+    [makeDefault, setMakeDefault] = useState(false);
 
   const clearDraft = () => {
     draftWriterRef.current?.cancel();
@@ -244,6 +252,28 @@ export function DeliveryPanel({
       setDirty(false);
       setExpanded(false);
       reviewActions.deliveryEditing(false);
+      if (saveToAccount && review.partition !== 'guest') {
+        try {
+          await actions.address({
+            ...normalizedValue,
+            label: addressLabel.trim().slice(0, 60) || null,
+            isDefault: makeDefault,
+          });
+          accountReadCache().invalidateKey('addresses');
+          accountReadCache().invalidateKey('overview');
+          showStorefrontToast({ message: 'Address saved to your account.', icon: 'check' });
+        } catch {
+          showStorefrontToast({
+            message:
+              "Delivery saved for this order, but we couldn't save it to your address book.",
+            icon: 'alert',
+            tone: 'danger',
+          });
+        }
+        setSaveToAccount(false);
+        setAddressLabel('');
+        setMakeDefault(false);
+      }
       onSaved?.();
     });
   }
@@ -581,6 +611,51 @@ export function DeliveryPanel({
               });
             }}
           />
+          {review.partition !== 'guest' && stepMode && (dirty || !confirmed?.savedAddress) && (
+            <div className="space-y-3 rounded-2xl border border-border-subtle bg-surface-container-low/55 px-4 py-3">
+              <Checkbox
+                checked={saveToAccount}
+                disabled={locked}
+                id="checkout-save-address-to-account"
+                label="Save this address to my account"
+                description="Reuse it for faster checkout next time."
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  setSaveToAccount(checked);
+                  if (!checked) {
+                    setAddressLabel('');
+                    setMakeDefault(false);
+                  }
+                }}
+              />
+              {saveToAccount && (
+                <div className="space-y-3 border-t border-border-subtle pt-3 pl-8">
+                  <Field
+                    id="checkout-save-address-label"
+                    label="Address label"
+                    optional
+                  >
+                    <Input
+                      disabled={locked}
+                      id="checkout-save-address-label"
+                      maxLength={60}
+                      placeholder="e.g. Home, Office"
+                      sizeVariant="md"
+                      value={addressLabel}
+                      onChange={(event) => setAddressLabel(event.target.value)}
+                    />
+                  </Field>
+                  <Checkbox
+                    checked={makeDefault}
+                    disabled={locked}
+                    id="checkout-save-address-default"
+                    label="Set as my default address"
+                    onChange={(event) => setMakeDefault(event.target.checked)}
+                  />
+                </div>
+              )}
+            </div>
+          )}
           {stepMode ? (
             <CheckoutStepFooter
               {...(onBack ? { onBack } : {})}

@@ -1,6 +1,7 @@
 'use client';
 
 import { checkoutDeliveryAreas, type CheckoutDeliveryInput } from '@maevelle/contracts';
+import { Badge } from '@/components/ui/badge';
 import { CheckIcon } from '@/components/ui/icons';
 
 function areaLabel(id: string): string {
@@ -11,15 +12,23 @@ function areaLabel(id: string): string {
 
 export function CheckoutStepSummaryChip({
   delivery,
+  accountEmail,
+  addressLabel,
+  hasSavedAddresses = false,
   onEditAccount,
   onEditDelivery,
   disabled = false,
 }: {
   readonly delivery: CheckoutDeliveryInput;
+  readonly accountEmail?: string | null | undefined;
+  readonly addressLabel?: string | null | undefined;
+  readonly hasSavedAddresses?: boolean | undefined;
   readonly onEditAccount: () => void;
   readonly onEditDelivery: () => void;
   readonly disabled?: boolean;
 }) {
+  const confirmationEmail = delivery.email?.trim() || accountEmail?.trim() || null;
+
   return (
     <div className="divide-y divide-border-subtle rounded-2xl border border-border-subtle bg-surface-container-lowest">
       <div className="flex items-start justify-between gap-3 px-4 py-3 sm:px-5">
@@ -38,9 +47,9 @@ export function CheckoutStepSummaryChip({
                 {delivery.mobile}
               </span>
             </p>
-            {delivery.email && (
+            {confirmationEmail && (
               <p className="break-words text-caption text-on-surface-variant">
-                Confirmation email: {delivery.email}
+                Confirmation email: {confirmationEmail}
               </p>
             )}
           </div>
@@ -49,7 +58,7 @@ export function CheckoutStepSummaryChip({
           type="button"
           disabled={disabled}
           onClick={onEditAccount}
-          className="shrink-0 text-caption font-semibold text-primary underline-offset-4 hover:underline disabled:opacity-50"
+          className="inline-flex min-h-9 shrink-0 items-center rounded-full px-2.5 text-caption font-semibold text-primary underline-offset-4 hover:underline disabled:opacity-50"
         >
           Edit
         </button>
@@ -64,21 +73,29 @@ export function CheckoutStepSummaryChip({
             <CheckIcon size={11} strokeWidth="3" />
           </span>
           <div className="min-w-0 text-body-sm">
-            <span className="text-caption text-on-surface-variant">Delivering to</span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-caption text-on-surface-variant">Delivering to</span>
+              {addressLabel && <Badge variant="brand">{addressLabel}</Badge>}
+            </div>
             <p className="break-words font-medium text-on-surface">
               {delivery.addressLine1}
               {delivery.addressLine2 ? `, ${delivery.addressLine2}` : ''} ·{' '}
               <span className="text-on-surface-variant">{areaLabel(delivery.geographyNodeId)}</span>
             </p>
+            {delivery.instructions && (
+              <p className="break-words text-caption text-on-surface-variant">
+                Note: {delivery.instructions}
+              </p>
+            )}
           </div>
         </div>
         <button
           type="button"
           disabled={disabled}
           onClick={onEditDelivery}
-          className="shrink-0 text-caption font-semibold text-primary underline-offset-4 hover:underline disabled:opacity-50"
+          className="inline-flex min-h-9 shrink-0 items-center rounded-full px-2.5 text-caption font-semibold text-primary underline-offset-4 hover:underline disabled:opacity-50"
         >
-          Edit
+          {hasSavedAddresses ? 'Change' : 'Edit'}
         </button>
       </div>
     </div>
