@@ -31,6 +31,13 @@ export default function ReturnsPolicyPage() {
           >
             Terms of Purchase
           </Link>
+          , or{' '}
+          <Link
+            className="font-semibold text-primary underline underline-offset-4 hover:text-primary-hover"
+            href="/contact"
+          >
+            Contact Us
+          </Link>
           .
         </p>
       }

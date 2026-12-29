@@ -26,6 +26,9 @@ export function storefrontTagsForAdminMutation(
   if (path.startsWith('/admin/settings')) {
     return ['storefront:context'];
   }
+  if (path.startsWith('/admin/contact/settings')) {
+    return ['storefront:contact'];
+  }
   if (path.startsWith('/admin/catalog/categories')) {
     return ['storefront:categories', 'storefront:catalog'];
   }

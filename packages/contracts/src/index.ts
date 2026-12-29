@@ -1,4 +1,5 @@
 export * from './csv.js';
+export * from './contact.js';
 export * from './display-reference.js';
 export * from './checkout-delivery.js';
 export * from './email-qa.js';

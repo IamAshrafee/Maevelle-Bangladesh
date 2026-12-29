@@ -12,6 +12,7 @@ import {
   ArrowRightIcon,
   ChevronDownIcon,
   HeartIcon,
+  MailIcon,
   PersonIcon,
   SearchIcon,
   ShoppingBagIcon,
@@ -908,6 +909,16 @@ export function DesktopNavbar({
                 >
                   <TruckIcon size={15} />
                   <span>Track Order</span>
+                </Link>
+
+                <span className="h-3 w-px bg-border/60" />
+
+                <Link
+                  className="flex items-center gap-1.5 font-label-md text-xs font-medium text-on-surface-variant hover:text-primary transition-colors"
+                  href="/contact"
+                >
+                  <MailIcon size={15} />
+                  <span>Contact Us</span>
                 </Link>
 
                 <span className="h-3 w-px bg-border/60" />

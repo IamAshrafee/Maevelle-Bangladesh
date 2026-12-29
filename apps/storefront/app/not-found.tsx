@@ -19,6 +19,9 @@ export default async function NotFound() {
           <Link className={catalogPillLinkStyle} href="/shop" prefetch={false}>
             Explore catalog
           </Link>
+          <Link className={catalogPillLinkStyle} href="/contact" prefetch={false}>
+            Contact Us
+          </Link>
         </>
       }
       description="The product, collection, or page you were looking for does not exist or is no longer available."

@@ -42,6 +42,7 @@ describe('email architecture guardrails', () => {
       'packages/database/src/staff-security-notice.ts',
       'packages/database/src/review-invitation-email.ts',
       'packages/database/src/review-response-email.ts',
+      'packages/database/src/contact-email.ts',
       'packages/database/src/iam-invitations.ts',
       'packages/database/src/notifications.ts',
       'apps/worker/src/invitation-email-adapter.ts',

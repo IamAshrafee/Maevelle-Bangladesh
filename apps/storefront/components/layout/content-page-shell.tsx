@@ -15,6 +15,7 @@ export const POLICY_NAV_LINKS: readonly ContentNavLink[] = [
   { href: '/policies/returns', label: 'Returns & Refunds' },
   { href: '/policies/privacy', label: 'Privacy' },
   { href: '/policies/terms', label: 'Terms of Purchase' },
+  { href: '/contact', label: 'Contact Us' },
 ];
 
 export function ContentPageShell({

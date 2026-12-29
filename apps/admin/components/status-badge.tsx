@@ -19,6 +19,8 @@ const success = new Set([
   'FULFILLED',
   'CONFIRMED',
   'POSTED',
+  'RESOLVED',
+  'REPLIED',
 ]);
 
 const warning = new Set([
@@ -49,6 +51,7 @@ const warning = new Set([
   'NEEDS_REVIEW',
   'COUNTING',
   'REVIEW',
+  'IN_PROGRESS',
 ]);
 
 const danger = new Set([
@@ -64,6 +67,7 @@ const danger = new Set([
   'COMPLAINED',
   'SUPPRESSED',
   'EXPIRED',
+  'SPAM',
 ]);
 
 const info = new Set([
@@ -74,6 +78,7 @@ const info = new Set([
   'IMPORT',
   'UNFULFILLED',
   'NOT_STARTED',
+  'NEW',
 ]);
 
 const toneStyles: Record<string, string> = {

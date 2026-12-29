@@ -77,6 +77,12 @@ export function CheckoutShell({
             >
               Terms
             </CheckoutPolicyLink>
+            <CheckoutPolicyLink
+              className="font-medium transition-colors duration-150 hover:text-primary"
+              href="/contact"
+            >
+              Contact
+            </CheckoutPolicyLink>
           </nav>
         </Container>
       </footer>

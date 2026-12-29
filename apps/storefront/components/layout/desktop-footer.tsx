@@ -3,7 +3,7 @@
 import Link from 'next/link';
 
 import { cx } from '@/components/ui/classnames';
-import { ArrowUpIcon, ChatCheckIcon } from '@/components/ui/icons';
+import { ArrowUpIcon, ChatCheckIcon, MailIcon } from '@/components/ui/icons';
 import { openStorefrontChat } from '@/features/chat/page-context';
 import { PrivacyChoices } from './privacy-choices';
 
@@ -26,6 +26,7 @@ const orderLinks = [
   { href: '/account/orders', label: 'My Orders' },
   { href: '/account', label: 'My Account' },
   { href: '/cart', label: 'Shopping Bag' },
+  { href: '/contact', label: 'Contact Us' },
 ] as const;
 
 const policyLinks = [
@@ -73,14 +74,23 @@ export function DesktopFooter({
               Curated fashion, jewelry, and everyday pieces delivered across all 64 districts of
               Bangladesh.
             </p>
-            <button
-              type="button"
-              onClick={() => openStorefrontChat()}
-              className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-border-subtle bg-surface-container-low/70 px-3.5 text-xs font-medium text-on-surface transition-colors duration-150 hover:border-primary/40 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-            >
-              <ChatCheckIcon aria-hidden="true" size={14} className="text-primary" />
-              <span>Need help? Live chat</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => openStorefrontChat()}
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-border-subtle bg-surface-container-low/70 px-3.5 text-xs font-medium text-on-surface transition-colors duration-150 hover:border-primary/40 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              >
+                <ChatCheckIcon aria-hidden="true" size={14} className="text-primary" />
+                <span>Need help? Live chat</span>
+              </button>
+              <Link
+                href="/contact"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border-subtle bg-surface-container-low/70 px-3.5 text-xs font-medium text-on-surface transition-colors duration-150 hover:border-primary/40 hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              >
+                <MailIcon aria-hidden="true" size={14} className="text-primary" />
+                <span>Contact us</span>
+              </Link>
+            </div>
           </div>
 
           <nav aria-label="Shop links" className="col-span-2 space-y-2.5">

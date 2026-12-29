@@ -14,6 +14,7 @@ import {
   ChevronRightIcon,
   HeartIcon,
   LogOutIcon,
+  MailIcon,
   MapPinIcon,
   PersonIcon,
   ReceiptIcon,
@@ -536,6 +537,16 @@ function OverviewContent({
             </span>
             <ChevronRightIcon size={16} className="text-on-surface-variant/70" />
           </button>
+          <IntentPrefetchLink
+            href="/contact"
+            className="flex min-h-13 w-full items-center justify-between gap-3 px-4 py-3 text-left press-row focus-visible:outline-2 focus-visible:outline-focus"
+          >
+            <span className="flex items-center gap-3">
+              <MailIcon size={19} className="text-on-surface-variant" />
+              <span className="text-body-md font-medium text-on-surface">Contact Us</span>
+            </span>
+            <ChevronRightIcon size={16} className="text-on-surface-variant/70" />
+          </IntentPrefetchLink>
           <div className="px-4 py-3">
             <PrivacyChoices />
           </div>

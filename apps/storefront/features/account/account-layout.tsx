@@ -13,6 +13,7 @@ import {
   ArrowLeftIcon,
   HomeIcon,
   LogOutIcon,
+  MailIcon,
   MapPinIcon,
   PersonIcon,
   ReceiptIcon,
@@ -217,6 +218,13 @@ export function AccountLayout({
                 <SupportAgentIcon size={17} />
                 <span>Need help?</span>
               </button>
+              <Link
+                href="/contact"
+                className="flex min-h-10 w-full items-center gap-2.5 rounded-xl px-3 text-body-sm font-medium text-on-surface-variant transition-colors duration-150 press-row hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
+              >
+                <MailIcon size={17} />
+                <span>Contact Us</span>
+              </Link>
               {partition && (
                 <button
                   type="button"

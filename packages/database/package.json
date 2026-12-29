@@ -112,6 +112,14 @@
       "types": "./src/announcements.ts",
       "default": "./dist/src/announcements.js"
     },
+    "./contact": {
+      "types": "./src/contact.ts",
+      "default": "./dist/src/contact.js"
+    },
+    "./contact-email": {
+      "types": "./src/contact-email.ts",
+      "default": "./dist/src/contact-email.js"
+    },
     "./cart": {
       "types": "./src/cart.ts",
       "default": "./dist/src/cart.js"

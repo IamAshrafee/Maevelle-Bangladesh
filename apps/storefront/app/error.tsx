@@ -31,6 +31,9 @@ export default function ErrorPage({ retry }: { retry: () => void }) {
           <Link className={catalogPillLinkStyle} href="/shop" prefetch={false}>
             Return to catalog
           </Link>
+          <Link className={catalogPillLinkStyle} href="/contact" prefetch={false}>
+            Contact Us
+          </Link>
         </>
       }
       description={

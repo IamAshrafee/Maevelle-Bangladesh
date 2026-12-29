@@ -29,6 +29,7 @@ import {
 import { processCatalogImports } from '@maevelle/database/admin-operations';
 import { processIntegrityRuns, scheduleDueIntegrityRuns } from '@maevelle/database/integrity';
 import { deliverPendingInvitationEmails } from '@maevelle/database/iam';
+import { deliverPendingContactEmails, purgeExpiredContactSpam } from '@maevelle/database/contact';
 import { processStorefrontSearchOutbox, readStorefrontSearchBacklog } from '@maevelle/database/storefront';
 import { cleanupWishlistShares } from '@maevelle/database/wishlist-share-lifecycle';
 import { processExpiredPaymentOrders, processOrderOutbox } from '@maevelle/database/orders';
@@ -370,6 +371,23 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
               ),
             )
           : Promise.resolve(0),
+        options.emailEnabled !== false
+          ? runJob(() =>
+              deliverPendingContactEmails(
+                options.database.db,
+                emailAdapter,
+                15,
+                options.emailSenderDefaults,
+              ),
+            )
+          : (() => {
+              options.logger?.debug(
+                { component: 'contact-email' },
+                'Contact email dispatch paused because EMAIL_ENABLED is false.',
+              );
+              return Promise.resolve(0);
+            })(),
+        runJob(() => purgeExpiredContactSpam(options.database.db, 100)),
         options.encryptionKey && options.emailStorefrontBaseUrl &&
         ((options.emailEnabled !== false && emailAdapter.name === 'resend' && !options.allowEmailTestRecipientOverride) ||
           (smsProvider && smsRuntime?.enabled && smsRuntime.providerConfigured && !smsRuntime.recipientOverride))

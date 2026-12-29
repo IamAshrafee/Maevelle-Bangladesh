@@ -31,6 +31,7 @@ import { registerCrmRoutes } from './crm.js';
 import { registerPricingRoutes } from './pricing.js';
 import { registerPromotionRoutes } from './promotions.js';
 import { registerAnnouncementRoutes } from './announcements.js';
+import { registerContactRoutes } from './contact.js';
 import { registerCartRoutes } from './cart.js';
 import { registerOrderRoutes } from './orders.js';
 import { registerPaymentRoutes } from './payments.js';
@@ -225,6 +226,7 @@ export function registerAuthRoutes(
   registerPricingRoutes(app, database, auth);
   registerPromotionRoutes(app, database, auth);
   registerAnnouncementRoutes(app, database, auth);
+  registerContactRoutes(app, database, auth, config);
   registerCartRoutes(app, database, config, resolveShopper);
   registerCheckoutRoutes(app, database, config, resolveShopper, testCheckoutCommerce);
   registerShopperOrders(app, database, config.betterAuthSecret, resolveShopper);

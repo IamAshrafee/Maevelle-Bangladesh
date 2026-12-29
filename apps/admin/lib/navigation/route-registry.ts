@@ -72,6 +72,7 @@ export type ModuleNavId =
   | 'inventory'
   | 'supply'
   | 'finance'
+  | 'contact'
   | 'settings';
 
 export interface RouteEntry {
@@ -201,6 +202,31 @@ export const ROUTE_REGISTRY: readonly RouteEntry[] = [
     capability: 'messaging.inbox.view_assigned',
     icon: 'inbox',
     keywords: 'inbox chat messenger instagram conversations support',
+  },
+  {
+    pattern: '/contact',
+    href: '/contact',
+    label: 'Contact Us',
+    description: 'Monitor, triage, and reply to storefront Contact Us submissions.',
+    pillar: 'inbox',
+    pageVariant: 'wide',
+    moduleId: 'contact',
+    capability: 'contact.submissions.view',
+    icon: 'mail',
+    keywords: 'contact us inquiry inquiries form submissions support email pickup',
+  },
+  {
+    pattern: '/contact/settings',
+    href: '/contact/settings',
+    label: 'Contact Page Settings',
+    description: 'Customize storefront Contact Us copy, location, emails, and anti-spam controls.',
+    pillar: 'inbox',
+    pageVariant: 'standard',
+    moduleId: 'contact',
+    capability: 'contact.settings.manage',
+    breadcrumbParent: '/contact',
+    icon: 'settings',
+    keywords: 'contact settings map mirpur kazipara email recipients turnstile',
   },
 
   // 3. Sales & Delivery
@@ -1759,6 +1785,15 @@ export const SIDEBAR_PILLARS: readonly SidebarPillarGroup[] = [
         icon: 'inbox',
         capability: 'messaging.inbox.view_assigned',
       },
+      {
+        id: 'contact',
+        label: 'Contact Us',
+        href: '/contact',
+        icon: 'mail',
+        capability: 'contact.submissions.view',
+        matchPrefixes: ['/contact'],
+        keywords: 'contact inquiries submissions form support',
+      },
     ],
   },
   {
@@ -2505,6 +2540,21 @@ export const MODULE_NAV_CONFIGS: Record<ModuleNavId, readonly ModuleNavItem[]> =
       icon: 'landmark',
       capability: 'finance.capital.view',
       overflow: true,
+    },
+  ],
+  contact: [
+    {
+      label: 'Submissions',
+      href: '/contact',
+      icon: 'mail',
+      capability: 'contact.submissions.view',
+      exact: true,
+    },
+    {
+      label: 'Page Settings',
+      href: '/contact/settings',
+      icon: 'settings',
+      capability: 'contact.settings.manage',
     },
   ],
   settings: [

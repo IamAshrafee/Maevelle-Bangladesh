@@ -201,6 +201,8 @@ export const migrations = {
   '3267_security_probe_policy': securityProbePolicy,
   '3268_seven_character_display_references': sevenCharacterDisplayReferences,
   '3269_shopper_auth_otp_security_and_funnel': shopperAuthOtpSecurityAndFunnel,
+  '3270_contact_us_module': contactUsModule,
+  '3271_contact_spam_cleanup_index': contactSpamCleanupIndex,
 } satisfies Record<string, Migration>;
 
 export const migrationProvider: MigrationProvider = {
@@ -251,3 +253,5 @@ import * as securityProbePolicy from './3267_security_probe_policy.js';
 
 import * as sevenCharacterDisplayReferences from './3268_seven_character_display_references.js';
 import * as shopperAuthOtpSecurityAndFunnel from './3269_shopper_auth_otp_security_and_funnel.js';
+import * as contactUsModule from './3270_contact_us_module.js';
+import * as contactSpamCleanupIndex from './3271_contact_spam_cleanup_index.js';

@@ -23,6 +23,7 @@ const mobileShopLinks = [
 const mobileCareLinks = [
   { href: '/orders/track', label: 'Track Order' },
   { href: '/account/orders', label: 'My Orders' },
+  { href: '/contact', label: 'Contact Us' },
   { href: '/policies/shipping', label: 'Shipping' },
   { href: '/policies/returns', label: 'Returns' },
 ] as const;
@@ -230,6 +231,14 @@ export function MobileFooter({
                   href="/orders/track"
                 >
                   Track Order
+                </Link>
+              </li>
+              <li>
+                <Link
+                  className="inline-flex min-h-8 items-center transition-colors hover:text-primary"
+                  href="/contact"
+                >
+                  Contact Us
                 </Link>
               </li>
             </ul>

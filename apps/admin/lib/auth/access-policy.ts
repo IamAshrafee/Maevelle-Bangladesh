@@ -95,6 +95,8 @@ const pageCapabilities: readonly (readonly [string, string])[] = [
   ['/analytics', 'analytics.view'],
   ['/integrity', 'admin.integrity.view'],
   ['/messaging', 'messaging.inbox.view_assigned'],
+  ['/contact/settings', 'contact.settings.manage'],
+  ['/contact', 'contact.submissions.view'],
   ['/notifications', 'notifications.view'],
   ['/email', 'notifications.view'],
   ['/sms', 'notifications.sms.view'],

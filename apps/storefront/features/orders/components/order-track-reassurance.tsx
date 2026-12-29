@@ -41,10 +41,16 @@ export function OrderTrackReassurance() {
             My Orders
           </Link>
           <Link
-            className="inline-flex min-h-9 items-center text-on-surface-variant underline underline-offset-4 transition-colors hover:text-primary"
+            className="inline-flex min-h-9 items-center font-medium text-on-surface-variant underline underline-offset-4 transition-colors hover:text-primary"
             href="/policies/shipping"
           >
             Shipping &amp; delivery
+          </Link>
+          <Link
+            className="inline-flex min-h-9 items-center font-semibold text-primary underline underline-offset-4 transition-colors hover:text-primary-hover"
+            href="/contact"
+          >
+            Contact Us
           </Link>
         </div>
       </div>
