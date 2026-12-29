@@ -12,6 +12,7 @@ import {
   ReceiptIcon,
   ShieldCheckIcon,
 } from '@/components/ui/icons';
+import { showStorefrontToast } from '@/components/ui/storefront-toast';
 import { accountPath, addressesPath, ordersPath, profilePath } from '@/features/account/account-routes';
 import { shopperMonogram, useAccountShellSummary } from '@/features/account/use-account-summary';
 import { cartStore } from '@/features/cart/browser-runtime';
@@ -24,6 +25,12 @@ const menuItems = [
   { id: 'addresses', label: 'Saved Addresses', href: addressesPath, Icon: MapPinIcon },
   { id: 'profile', label: 'Profile & Security', href: profilePath, Icon: ShieldCheckIcon },
 ] as const;
+
+function isMenuItemCurrent(pathname: string | null, href: string): boolean {
+  if (!pathname) return false;
+  if (href === accountPath) return pathname === accountPath;
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
 
 export function DesktopAccountMenu({
   compact = false,
@@ -38,8 +45,10 @@ export function DesktopAccountMenu({
   const summary = useAccountShellSummary(partition);
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState('');
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   const slotClass = compact
     ? 'relative flex h-8 w-[88px] shrink-0 items-center justify-end'
@@ -54,11 +63,22 @@ export function DesktopAccountMenu({
 
   useEffect(() => {
     setOpen(false);
+    setSignOutError('');
   }, [pathname]);
 
   useEffect(() => {
     if (!open) return;
-    const onPointerDown = (event: MouseEvent) => {
+
+    const getMenuItems = () =>
+      Array.from(
+        menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? [],
+      );
+
+    // Focus the first menu item when opened via trigger click or keyboard (#6).
+    const firstItem = getMenuItems()[0];
+    firstItem?.focus();
+
+    const onPointerDown = (event: PointerEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         setOpen(false);
       }
@@ -67,14 +87,32 @@ export function DesktopAccountMenu({
       if (event.key === 'Escape') {
         setOpen(false);
         triggerRef.current?.focus();
+        return;
+      }
+      if (!menuRef.current?.contains(document.activeElement)) return;
+      const items = getMenuItems();
+      if (items.length === 0) return;
+      const currentIndex = items.indexOf(document.activeElement as HTMLElement);
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        items[(currentIndex + 1) % items.length]?.focus();
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        items[(currentIndex - 1 + items.length) % items.length]?.focus();
+      } else if (event.key === 'Home') {
+        event.preventDefault();
+        items[0]?.focus();
+      } else if (event.key === 'End') {
+        event.preventDefault();
+        items[items.length - 1]?.focus();
       }
     };
     const onPopState = () => setOpen(false);
-    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
     window.addEventListener('popstate', onPopState, { passive: true });
     return () => {
-      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('popstate', onPopState);
     };
@@ -83,12 +121,19 @@ export function DesktopAccountMenu({
   async function handleSignOut() {
     if (signingOut) return;
     setSigningOut(true);
+    setSignOutError('');
     try {
       await cartStore.signOutShopper();
       wishlistStore.signOut();
       setOpen(false);
-    } catch {
-      // Session remains authoritative via useShopperAuthority.
+    } catch (error) {
+      // Surface sign-out failure clearly instead of resetting silently (#5).
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : 'Could not sign out right now. Please try again.';
+      setSignOutError(message);
+      showStorefrontToast({ message, icon: 'alert', tone: 'danger' });
     } finally {
       setSigningOut(false);
     }
@@ -102,7 +147,10 @@ export function DesktopAccountMenu({
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label={triggerLabel}
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => {
+          setSignOutError('');
+          setOpen((prev) => !prev);
+        }}
         className={cx(
           'group relative flex shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary ring-1 ring-primary/25 transition-[background-color,color,box-shadow,opacity] duration-150 select-none cursor-pointer hover:bg-primary/15 hover:ring-primary/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus animate-in fade-in',
           compact ? 'h-8 w-8' : 'h-9 w-9',
@@ -127,6 +175,7 @@ export function DesktopAccountMenu({
 
       {open && (
         <div
+          ref={menuRef}
           role="menu"
           aria-label="Account menu"
           className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-64 rounded-2xl border border-border-subtle bg-surface-container-lowest p-2 shadow-md animate-in fade-in duration-150"
@@ -145,13 +194,20 @@ export function DesktopAccountMenu({
           <div className="py-1">
             {menuItems.map(({ id, label, href, Icon }) => {
               const showBadge = id === 'orders' && activeOrdersCount > 0;
+              const active = isMenuItemCurrent(pathname, href);
               return (
                 <Link
                   key={id}
                   href={href}
                   role="menuitem"
+                  aria-current={active ? 'page' : undefined}
                   onClick={() => setOpen(false)}
-                  className="flex min-h-10 items-center justify-between gap-2 rounded-xl px-3 text-body-sm font-medium text-on-surface-variant transition-colors duration-150 hover:bg-surface-container-low hover:text-on-surface focus-visible:outline-2 focus-visible:outline-focus"
+                  className={cx(
+                    'flex min-h-10 items-center justify-between gap-2 rounded-xl px-3 text-body-sm font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-focus',
+                    active
+                      ? 'bg-primary/10 text-primary'
+                      : 'text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface',
+                  )}
                 >
                   <span className="flex min-w-0 items-center gap-2.5">
                     <Icon size={16} className="shrink-0" />
@@ -167,7 +223,15 @@ export function DesktopAccountMenu({
             })}
           </div>
 
-          <div className="border-t border-border-subtle pt-1">
+          <div className="space-y-1 border-t border-border-subtle pt-1">
+            {signOutError && (
+              <p
+                role="alert"
+                className="rounded-lg bg-error-container/50 px-3 py-1.5 text-caption text-danger"
+              >
+                {signOutError}
+              </p>
+            )}
             <button
               type="button"
               role="menuitem"

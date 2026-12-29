@@ -10,6 +10,7 @@ import { accountReadCache } from '@/features/account/account-read-cache';
 import { orderDetailHref, ordersPath } from '@/features/account/account-routes';
 import {
   formatOrderDate,
+  isOrderSessionError,
   ordersApi,
   readShopperOrders,
 } from '@/features/account/orders/order-api';
@@ -22,9 +23,14 @@ import { orderStatusLabel } from '@/features/checkout/placement-labels';
 import { useShopperAuthority } from '@/lib/auth/use-shopper-authority';
 
 const MAX_RECENT_ORDERS = 5;
+const RECENT_ORDERS_CACHE_KEY = 'orders:recent';
 
-export function AccountRecentOrdersCard() {
-  const { scope } = useShopperAuthority();
+export function AccountRecentOrdersCard({
+  onHasOrdersChange,
+}: {
+  readonly onHasOrdersChange?: ((hasOrders: boolean) => void) | undefined;
+}) {
+  const { scope, check } = useShopperAuthority();
   const partition = scope.status === 'account' ? scope.partition : null;
   const [entry, setEntry] = useState<{
     partition: string;
@@ -36,26 +42,45 @@ export function AccountRecentOrdersCard() {
       setEntry(null);
       return;
     }
-    accountReadCache().authorize(partition);
-    const cached = accountReadCache().read<ShopperOrderPage>(partition, 'orders:');
+    const cache = accountReadCache();
+    cache.authorize(partition);
+    // Prefer an already-cached OrderList page (which may hold multiple pages) without
+    // ever overwriting 'orders:' with a single page-1 snapshot (#1 cache truncation fix).
+    const listCached = cache.read<ShopperOrderPage>(partition, 'orders:');
+    const recentCached = cache.read<ShopperOrderPage>(partition, RECENT_ORDERS_CACHE_KEY);
+    const cached = listCached ?? recentCached;
     if (cached) {
       setEntry({ partition, orders: cached.orders.slice(0, MAX_RECENT_ORDERS) });
+      return;
     }
     const abort = new AbortController();
-    const ticket = accountReadCache().ticket();
+    const ticket = cache.ticket();
     void readShopperOrders<ShopperOrderPage>(`${ordersApi}?`, partition, abort.signal)
       .then((page) => {
         if (abort.signal.aborted) return;
-        accountReadCache().write(partition, 'orders:', page, ticket);
+        cache.write(partition, RECENT_ORDERS_CACHE_KEY, page, ticket);
         setEntry({ partition, orders: page.orders.slice(0, MAX_RECENT_ORDERS) });
       })
-      .catch(() => {
-        // Keep the guest lookup form usable without noisy errors.
+      .catch((error) => {
+        if (abort.signal.aborted) return;
+        if (isOrderSessionError(error)) {
+          setEntry(null);
+          void check();
+        }
+        // Otherwise keep the guest lookup form usable without noisy errors.
       });
     return () => abort.abort();
-  }, [partition]);
+  }, [check, partition]);
 
-  if (!partition || !entry || entry.partition !== partition || entry.orders.length === 0) {
+  const hasOrders = Boolean(
+    partition && entry && entry.partition === partition && entry.orders.length > 0,
+  );
+
+  useEffect(() => {
+    onHasOrdersChange?.(hasOrders);
+  }, [hasOrders, onHasOrdersChange]);
+
+  if (!hasOrders || !entry) {
     return null;
   }
 

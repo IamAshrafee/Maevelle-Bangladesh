@@ -4,6 +4,7 @@ import Link from 'next/link';
 import type { CartView } from '../types';
 import { CartCheckout } from './cart-checkout';
 import { CartCoupons } from './cart-coupons';
+import { CartDeliveryEstimate } from './cart-delivery-estimate';
 import { CartPricingNote } from './cart-pricing-note';
 import { MerchandiseTotals } from './merchandise-totals';
 
@@ -47,6 +48,7 @@ export function CartSummary({
         <CartCoupons cart={cart} busy={busy} onReviewIssue={onReviewIssue} />
       </div>
       <div className="space-y-3 border-t border-border-subtle pt-4 text-body-sm text-on-surface-variant">
+        {cart.lines.length > 0 && <CartDeliveryEstimate />}
         <CartPricingNote />
         {cart.lines.length > 0 ? (
           <div className={hideCheckoutOnMobile ? 'hidden lg:block' : undefined}>

@@ -44,6 +44,7 @@ export function OrderTrackView() {
   const [isLoading, setIsLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [hasRecentOrders, setHasRecentOrders] = useState(false);
   const [consignment, setConsignment] = useState<ConsignmentData | null>(null);
   const [lastLookup, setLastLookup] = useState<{ orderNumber: string; phone: string } | null>(null);
 
@@ -222,9 +223,10 @@ export function OrderTrackView() {
         {!consignment ? (
           /* Centered, focused lookup flow before an order is loaded */
           <div className="mx-auto flex max-w-xl flex-col gap-4">
-            <AccountRecentOrdersCard />
+            <AccountRecentOrdersCard onHasOrdersChange={setHasRecentOrders} />
             <OrderTrackLookupCard
               errorMessage={errorMessage}
+              hasRecentOrders={hasRecentOrders}
               isLoading={isLoading}
               isSignedIn={isSignedIn}
               onOrderIdChange={setOrderId}

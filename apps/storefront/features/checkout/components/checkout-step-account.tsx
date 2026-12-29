@@ -1,7 +1,6 @@
 'use client';
 
 import { useRef, useState, type FormEvent } from 'react';
-import Link from 'next/link';
 import type { CheckoutDeliveryInput } from '@maevelle/contracts';
 import {
   AnimatePresence,
@@ -15,7 +14,8 @@ import { Input } from '@/components/ui/input';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Checkbox } from '@/components/ui/selection-control';
-import { CheckCircleIcon, CheckIcon, LockIcon, ShieldCheckIcon } from '@/components/ui/icons';
+import { CheckIcon } from '@/components/ui/icons';
+import { CheckoutInlineSignIn } from './checkout-inline-signin';
 import {
   clearChangedDeliveryErrors,
   validateContactFields,
@@ -186,52 +186,11 @@ export function CheckoutStepAccount({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.18, ease: MAEVELLE_EASE }}
-            className="space-y-5 pt-1"
           >
-          <div className="space-y-3 rounded-xl bg-surface-container-low/70 p-4 sm:p-5">
-            <div className="flex items-start gap-3">
-              <span
-                aria-hidden="true"
-                className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-surface-container-lowest text-primary"
-              >
-                <LockIcon size={17} />
-              </span>
-              <div className="space-y-1">
-                <p className="text-body-sm font-semibold text-on-surface">
-                  Have a Maevelle account?
-                </p>
-                <p className="text-caption leading-relaxed text-on-surface-variant">
-                  Sign in to access saved addresses, automatic order confirmation emails, and your
-                  order history in one place.
-                </p>
-              </div>
-            </div>
-            <ul className="space-y-1.5 pl-12 text-caption text-on-surface-variant">
-              <li className="flex items-center gap-1.5">
-                <ShieldCheckIcon aria-hidden="true" size={13} className="text-primary" />
-                <span>Saved addresses ready for faster checkout</span>
-              </li>
-              <li className="flex items-center gap-1.5">
-                <CheckCircleIcon aria-hidden="true" size={13} className="text-primary" />
-                <span>Instant order confirmation &amp; status emails</span>
-              </li>
-            </ul>
-            <p className="pl-12 text-caption text-on-surface-variant">
-              Your bag items stay saved — after signing in, return to Checkout from your bag.
-            </p>
-          </div>
-
-          <CheckoutStepFooter
-            onBack={() => setMode('guest')}
-            backLabel="Continue as guest"
-            primary={
-              <Link
-                href="/account?returnTo=/checkout"
-                className="inline-flex min-h-12 w-full items-center justify-center rounded-full bg-primary px-8 text-label-md font-semibold text-white transition-colors duration-150 hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:w-auto"
-              >
-                Go to sign in
-              </Link>
-            }
+            <CheckoutInlineSignIn
+              disabled={disabled}
+              initialEmail={email}
+              onBackToGuest={() => setMode('guest')}
             />
           </m.div>
         ) : (

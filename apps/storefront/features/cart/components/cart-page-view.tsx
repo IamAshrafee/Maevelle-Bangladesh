@@ -40,6 +40,7 @@ import { CartFeedback } from './cart-feedback';
 import { CartLine } from './cart-line';
 import { CartLoading } from './cart-loading';
 import { CartSummary } from './cart-summary';
+import { CartWishlistRail } from './cart-wishlist-rail';
 
 export function CartPageView() {
   const snapshot = useCartSnapshot();
@@ -293,6 +294,10 @@ export function CartPageView() {
                   </Link>
                   <CartClearAction />
                 </div>
+
+                {cart.lines.length > 0 && (
+                  <CartWishlistRail cart={cart} disabled={sessionLocked} />
+                )}
               </div>
 
               <CartSummary

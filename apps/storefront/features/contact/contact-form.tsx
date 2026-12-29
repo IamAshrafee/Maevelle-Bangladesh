@@ -27,6 +27,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { accountReadCache } from '@/features/account/account-read-cache';
 import {
   formatOrderDate,
+  isOrderSessionError,
   ordersApi,
   readShopperOrders,
 } from '@/features/account/orders/order-api';
@@ -51,9 +52,10 @@ interface FieldErrors {
 }
 
 const emailCheck = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+const RECENT_ORDERS_CACHE_KEY = 'orders:recent';
 
 export function ContactForm({ page }: { readonly page: PublicContactPageDto }) {
-  const { scope } = useShopperAuthority();
+  const { scope, check } = useShopperAuthority();
   const partition = scope.status === 'account' ? scope.partition : null;
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -66,6 +68,7 @@ export function ContactForm({ page }: { readonly page: PublicContactPageDto }) {
     orders: readonly ShopperOrderSummary[];
   } | null>(null);
   const prefilledForRef = useRef<string | null>(null);
+  const prefilledValuesRef = useRef<{ fullName?: string; email?: string }>({});
   const recentOrders =
     partition && recentOrdersEntry?.partition === partition ? recentOrdersEntry.orders : [];
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -92,12 +95,26 @@ export function ContactForm({ page }: { readonly page: PublicContactPageDto }) {
   // Prefill blank contact fields and load recent orders for signed-in shoppers.
   useEffect(() => {
     if (!partition) {
+      // Clear account-prefilled PII on sign-out so it never lingers on a shared device (#2).
+      const prior = prefilledValuesRef.current;
+      if (prior.fullName !== undefined) {
+        setFullName((current) => (current === prior.fullName ? '' : current));
+      }
+      if (prior.email !== undefined) {
+        setEmail((current) => (current === prior.email ? '' : current));
+      }
+      prefilledValuesRef.current = {};
       prefilledForRef.current = null;
       setPrefilledFromAccount(false);
       setRecentOrdersEntry(null);
       return;
     }
-    accountReadCache().authorize(partition);
+
+    // Skip background fetches when the form is paused or a receipt is displayed (#13).
+    if (!page.formEnabled || receipt) return;
+
+    const cache = accountReadCache();
+    cache.authorize(partition);
     const abort = new AbortController();
 
     if (prefilledForRef.current !== partition) {
@@ -110,6 +127,10 @@ export function ContactForm({ page }: { readonly page: PublicContactPageDto }) {
             if (current.trim()) return current;
             if (overview.shopper.displayName) {
               applied = true;
+              prefilledValuesRef.current = {
+                ...prefilledValuesRef.current,
+                fullName: overview.shopper.displayName,
+              };
               return overview.shopper.displayName;
             }
             return current;
@@ -118,6 +139,10 @@ export function ContactForm({ page }: { readonly page: PublicContactPageDto }) {
             if (current.trim()) return current;
             if (overview.shopper.email) {
               applied = true;
+              prefilledValuesRef.current = {
+                ...prefilledValuesRef.current,
+                email: overview.shopper.email,
+              };
               return overview.shopper.email;
             }
             return current;
@@ -130,24 +155,33 @@ export function ContactForm({ page }: { readonly page: PublicContactPageDto }) {
     }
 
     if (page.showOrderRefField) {
-      const cached = accountReadCache().read<ShopperOrderPage>(partition, 'orders:');
+      // Read existing multi-page 'orders:' cache first and write only to 'orders:recent' (#1, #13).
+      const cached =
+        cache.read<ShopperOrderPage>(partition, 'orders:') ??
+        cache.read<ShopperOrderPage>(partition, RECENT_ORDERS_CACHE_KEY);
       if (cached) {
         setRecentOrdersEntry({ partition, orders: cached.orders.slice(0, 5) });
+      } else {
+        const ticket = cache.ticket();
+        void readShopperOrders<ShopperOrderPage>(`${ordersApi}?`, partition, abort.signal)
+          .then((orderPage) => {
+            if (abort.signal.aborted) return;
+            cache.write(partition, RECENT_ORDERS_CACHE_KEY, orderPage, ticket);
+            setRecentOrdersEntry({ partition, orders: orderPage.orders.slice(0, 5) });
+          })
+          .catch((error) => {
+            if (abort.signal.aborted) return;
+            if (isOrderSessionError(error)) {
+              setRecentOrdersEntry(null);
+              void check();
+            }
+            // Optional helper; free-text order reference remains available.
+          });
       }
-      const ticket = accountReadCache().ticket();
-      void readShopperOrders<ShopperOrderPage>(`${ordersApi}?`, partition, abort.signal)
-        .then((orderPage) => {
-          if (abort.signal.aborted) return;
-          accountReadCache().write(partition, 'orders:', orderPage, ticket);
-          setRecentOrdersEntry({ partition, orders: orderPage.orders.slice(0, 5) });
-        })
-        .catch(() => {
-          // Optional helper; free-text order reference remains available.
-        });
     }
 
     return () => abort.abort();
-  }, [partition, page.showOrderRefField]);
+  }, [check, page.formEnabled, page.showOrderRefField, partition, receipt]);
 
   async function refreshFormSession() {
     try {
@@ -259,6 +293,10 @@ export function ContactForm({ page }: { readonly page: PublicContactPageDto }) {
         <div className="mt-6 flex flex-wrap gap-3">
           <Button
             onClick={() => {
+              // Reset prefill tracker so signed-in shoppers get name/email re-prefilled (#8).
+              prefilledForRef.current = null;
+              prefilledValuesRef.current = {};
+              setPrefilledFromAccount(false);
               setReceipt(null);
               setFullName('');
               setEmail('');

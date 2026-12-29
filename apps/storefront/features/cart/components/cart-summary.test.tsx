@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { CartView } from '../types';
 
 vi.mock('@/features/checkout/components/checkout-entry', () => ({
@@ -43,14 +44,16 @@ describe('full bag checkout states', () => {
     } = {},
   ) =>
     renderToStaticMarkup(
-      <CartSummary
-        cart={view}
-        busy={overrides.busy ?? false}
-        refreshing={overrides.refreshing ?? false}
-        hasIssue={overrides.hasIssue ?? false}
-        onReviewIssue={() => {}}
-        {...(overrides.firstIssueId ? { firstIssueId: overrides.firstIssueId } : {})}
-      />,
+      <QueryClientProvider client={new QueryClient()}>
+        <CartSummary
+          cart={view}
+          busy={overrides.busy ?? false}
+          refreshing={overrides.refreshing ?? false}
+          hasIssue={overrides.hasIssue ?? false}
+          onReviewIssue={() => {}}
+          {...(overrides.firstIssueId ? { firstIssueId: overrides.firstIssueId } : {})}
+        />
+      </QueryClientProvider>,
     );
 
   it('blocks checkout and points to recovery for an unresolved bag issue', () => {

@@ -39,7 +39,7 @@ describe('Track Order account awareness', () => {
     expect(guestHtml).toContain('Find your order');
     expect(guestHtml).toContain('Have a Maevelle account?');
 
-    const signedInHtml = renderToStaticMarkup(
+    const signedInNoOrdersHtml = renderToStaticMarkup(
       <OrderTrackLookupCard
         orderId=""
         phone=""
@@ -48,10 +48,27 @@ describe('Track Order account awareness', () => {
         onSubmit={vi.fn()}
         isLoading={false}
         isSignedIn
+        hasRecentOrders={false}
       />,
     );
-    expect(signedInHtml).toContain('Track another order');
-    expect(signedInHtml).toContain('Or look up any order by order number and phone number.');
-    expect(signedInHtml).not.toContain('Have a Maevelle account?');
+    expect(signedInNoOrdersHtml).toContain('Find your order');
+    expect(signedInNoOrdersHtml).not.toContain('Track another order');
+    expect(signedInNoOrdersHtml).not.toContain('Have a Maevelle account?');
+
+    const signedInWithOrdersHtml = renderToStaticMarkup(
+      <OrderTrackLookupCard
+        orderId=""
+        phone=""
+        onOrderIdChange={vi.fn()}
+        onPhoneChange={vi.fn()}
+        onSubmit={vi.fn()}
+        isLoading={false}
+        isSignedIn
+        hasRecentOrders
+      />,
+    );
+    expect(signedInWithOrdersHtml).toContain('Track another order');
+    expect(signedInWithOrdersHtml).toContain('Or look up any order by order number and phone number.');
+    expect(signedInWithOrdersHtml).not.toContain('Have a Maevelle account?');
   });
 });

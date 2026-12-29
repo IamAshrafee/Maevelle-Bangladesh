@@ -17,6 +17,7 @@ export interface OrderTrackLookupCardProps {
   readonly onSubmit: (e: React.FormEvent) => void;
   readonly isLoading: boolean;
   readonly isSignedIn?: boolean;
+  readonly hasRecentOrders?: boolean;
   readonly errorMessage?: string;
   readonly compact?: boolean;
   readonly onClear?: () => void;
@@ -30,6 +31,7 @@ export function OrderTrackLookupCard({
   onSubmit,
   isLoading,
   isSignedIn = false,
+  hasRecentOrders = false,
   errorMessage,
   compact = false,
   onClear,
@@ -42,10 +44,10 @@ export function OrderTrackLookupCard({
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="font-serif text-lg font-semibold text-on-surface sm:text-xl">
-            {compact || isSignedIn ? 'Track another order' : 'Find your order'}
+            {compact || (isSignedIn && hasRecentOrders) ? 'Track another order' : 'Find your order'}
           </h2>
           <p className="mt-1 text-caption leading-relaxed text-on-surface-variant sm:text-body-sm">
-            {isSignedIn
+            {isSignedIn && hasRecentOrders
               ? 'Or look up any order by order number and phone number.'
               : 'Enter your order number and the phone number associated with your order.'}
           </p>

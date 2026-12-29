@@ -8,6 +8,10 @@ const wishlistSummary = vi.hoisted(() => ({ count: 0, mode: 'guest' as string })
 vi.mock('../use-cart', () => ({ useCartSnapshot: () => snapshot.current }));
 vi.mock('@/features/wishlist/use-wishlist', () => ({
   useWishlistSummary: () => wishlistSummary,
+  useWishlist: () => ({ items: [], mode: wishlistSummary.mode, ownerGeneration: 1 }),
+}));
+vi.mock('@/features/wishlist/use-wishlist-catalog', () => ({
+  useWishlistCatalog: () => ({ catalog: new Map(), loadingCatalog: false, loadError: false }),
 }));
 vi.mock('../use-cart-observation', () => ({ useCartObservation: () => undefined }));
 vi.mock('../browser-runtime', () => ({ cartStore: { refresh: vi.fn(), reconcile: vi.fn() } }));
