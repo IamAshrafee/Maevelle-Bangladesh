@@ -8,8 +8,14 @@ import { verifyJWT } from 'better-auth/crypto';
 import type { RuntimeConfig } from '@maevelle/config';
 import { sql, type DatabaseClient } from '@maevelle/database';
 import { resolveStorefrontContext } from '@maevelle/database/storefront';
+import { issueShopperVerificationCode } from '@maevelle/database/shopper';
 import { createAuthSecondaryStorage, type AuthStorageOptions } from './secondary-storage.js';
 import { verifiedAuthIpHeader } from '../rate-limit-client.js';
+
+export const SHOPPER_AUTH_LINK_TTL_SECONDS = 900;
+export const SHOPPER_AUTH_LINK_COPY_MINUTES = 14;
+export const SHOPPER_SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
+export const SHOPPER_SESSION_UPDATE_AGE_SECONDS = 24 * 60 * 60;
 
 export interface ShopperAuthEmail {
   readonly to: string;
@@ -19,12 +25,17 @@ export interface ShopperAuthEmail {
   readonly userId: string;
   readonly kind: 'verification' | 'reset' | 'email-change' | 'email-changed';
   readonly url: string;
+  readonly verificationCode?: string;
 }
 
 export type ShopperAuthEmailSender = (message: ShopperAuthEmail) => Promise<void>;
 
 function realmSecret(secret: string): string {
   return createHmac('sha256', secret).update('maevelle:shopper-auth:v1').digest('hex');
+}
+
+export function shopperOtpSecret(secret: string): string {
+  return realmSecret(secret);
 }
 
 export function shopperAuthStorageOptions(
@@ -120,16 +131,27 @@ export function createShopperAuth(
       shopper.status !== 'ACTIVE'
     )
       return;
+    let verificationCode: string | undefined;
+    if (kind === 'verification') {
+      const issued = await issueShopperVerificationCode(database.db, {
+        organizationId,
+        userId: user.id,
+        secret,
+        ttlMinutes: SHOPPER_AUTH_LINK_COPY_MINUTES,
+      });
+      verificationCode = issued.code;
+    }
     const subject =
-      kind === 'verification' ? 'Verify your Maevelle account' : 'Reset your Maevelle password';
+      kind === 'verification' ? 'Your Maevelle verification code' : 'Reset your Maevelle password';
     await sendEmail({
       to: user.email,
       subject,
-      text: `${subject}. This link expires in 15 minutes:\n${url}`,
+      text: `${subject}. This ${verificationCode ? 'code and link expire' : 'link expires'} in ${SHOPPER_AUTH_LINK_COPY_MINUTES} minutes:${verificationCode ? `\nCode: ${verificationCode}` : ''}\n${url}`,
       organizationId,
       userId: user.id,
       kind,
       url,
+      ...(verificationCode ? { verificationCode } : {}),
     });
   }
 
@@ -195,8 +217,8 @@ export function createShopperAuth(
     },
     session: {
       modelName: 'iam.sessions',
-      expiresIn: 12 * 60 * 60,
-      updateAge: 60,
+      expiresIn: SHOPPER_SESSION_TTL_SECONDS,
+      updateAge: SHOPPER_SESSION_UPDATE_AGE_SECONDS,
       cookieCache: { enabled: false },
       storeSessionInDatabase: false,
       preserveSessionInDatabase: false,
@@ -241,7 +263,7 @@ export function createShopperAuth(
       sendOnSignUp: true,
       sendOnSignIn: false,
       autoSignInAfterVerification: false,
-      expiresIn: 900,
+      expiresIn: SHOPPER_AUTH_LINK_TTL_SECONDS,
       sendVerificationEmail: ({ user, url }) => deliver('verification', user, url),
     },
     emailAndPassword: {
@@ -250,7 +272,7 @@ export function createShopperAuth(
       autoSignIn: false,
       minPasswordLength: 12,
       maxPasswordLength: 128,
-      resetPasswordTokenExpiresIn: 900,
+      resetPasswordTokenExpiresIn: SHOPPER_AUTH_LINK_TTL_SECONDS,
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: ({ user, url }) => deliver('reset', user, url),
     },

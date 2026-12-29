@@ -22,6 +22,7 @@ import { orderStatusLabel, paymentStatusLabel } from '../placement-labels';
 import { placementBusy } from '../placement-types';
 import { FinalTermsSummary } from './final-terms-summary';
 import { OrderPaymentPanel } from './order-payment-panel';
+import { PostCheckoutAccountCard } from './post-checkout-account-card';
 
 function OrderCompletionRail({
   isWalletMethod,
@@ -515,6 +516,13 @@ export function PlacementConfirmation({
           {p.issue?.message && <Notice variant="warning">{p.issue.message}</Notice>}
 
           <OrderPaymentPanel review={review} clock={clock} variant="workspace" hideSummary />
+
+          {!isAccountOrder && !isCancelled && (
+            <PostCheckoutAccountCard
+              defaultEmail={review.delivery.confirmed?.delivery?.email ?? undefined}
+              defaultName={review.delivery.confirmed?.delivery?.recipientName ?? undefined}
+            />
+          )}
         </div>
 
         <div className="min-w-0 lg:col-span-5 lg:sticky lg:top-24">{orderSnapshotCard}</div>

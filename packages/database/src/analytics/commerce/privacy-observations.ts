@@ -69,17 +69,24 @@ export async function ingestAuthorizedObservation(
   };
   const receipt = await ingestStorefrontEvent(tx, owner.organizationId, canonical);
   if (!receipt.accepted) return receipt;
+  const useAccountSubject =
+    Boolean(owner.shopper) && preference.purposes.ANALYTICS.revision !== '0';
+  const subjectId = useAccountSubject ? owner.shopper!.accountId : s.id;
+  const scope = useAccountSubject ? 'ACCOUNT' : 'SESSION';
+  const consentRevision = useAccountSubject
+    ? preference.purposes.ANALYTICS.revision
+    : preference.purposes.ANALYTICS.browserRevision;
   if (receipt.duplicate) {
     const prior =
       await sql`select 1 from analytics.commerce_observation_authority where organization_id=${owner.organizationId}
-      and event_id=${input.eventId} and browser_id=${s.id} and consent_revision=${preference.purposes.ANALYTICS.revision}::bigint
+      and event_id=${input.eventId} and browser_id=${s.id} and consent_revision=${consentRevision}::bigint
       and browser_revision=${preference.purposes.ANALYTICS.browserRevision}::bigint`.execute(tx);
     return prior.rows.length ? receipt : unconsentedObservation();
   }
   await sql`insert into analytics.commerce_observation_authority
     (organization_id,event_id,browser_id,subject_id,scope,consent_revision,browser_revision,policy_version)
-    values(${owner.organizationId},${input.eventId},${s.id},${owner.shopper?.accountId ?? s.id},${owner.shopper ? 'ACCOUNT' : 'SESSION'},
-      ${preference.purposes.ANALYTICS.revision}::bigint,${preference.purposes.ANALYTICS.browserRevision}::bigint,${preference.policyVersion})`.execute(
+    values(${owner.organizationId},${input.eventId},${s.id},${subjectId},${scope},
+      ${consentRevision}::bigint,${preference.purposes.ANALYTICS.browserRevision}::bigint,${preference.policyVersion})`.execute(
     tx,
   );
   return receipt;

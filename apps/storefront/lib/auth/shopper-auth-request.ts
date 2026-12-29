@@ -1,6 +1,6 @@
 import { requestWithDeadline } from '@/lib/api/client/deadline';
 
-export function shopperAuthRequest(
+export function shopperAuthRequest<T = unknown>(
   path:
     | 'sign-up/email'
     | 'sign-in/email'
@@ -8,10 +8,11 @@ export function shopperAuthRequest(
     | 'request-password-reset'
     | 'send-verification-email'
     | 'reset-password'
-    | 'verify-email',
+    | 'verify-email'
+    | 'verify-email-code',
   body: Record<string, unknown>,
 ) {
-  return requestWithDeadline(`/api/shopper-auth/${path}`, {
+  return requestWithDeadline<T>(`/api/shopper-auth/${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),

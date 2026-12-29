@@ -9,6 +9,7 @@ import { PasswordInput } from '@/components/ui/password-input';
 import { cartStore } from '@/features/cart/browser-runtime';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
 import { shopperAuthRequest } from '@/lib/auth/shopper-auth-request';
+import { useShopperAuthority } from '@/lib/auth/use-shopper-authority';
 import { advanceFocusOnEnter } from '@/lib/forms/mobile-form-utils';
 import { AccountSupportButton } from './account-support-button';
 
@@ -22,10 +23,12 @@ export function ShopperEmailLink({
   invalid: boolean;
 }) {
   const reset = mode === 'reset';
+  const { scope } = useShopperAuthority();
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [busy, setBusy] = useState(false);
   const [complete, setComplete] = useState(false);
+  const [alreadyVerified, setAlreadyVerified] = useState(false);
   const [invalidLink, setInvalidLink] = useState(invalid || !request);
   const [error, setError] = useState('');
 
@@ -38,12 +41,19 @@ export function ShopperEmailLink({
       return;
     }
     setBusy(true);
-    if (reset) cartStore.ownerTransition('begin');
     try {
-      await shopperAuthRequest(reset ? 'reset-password' : 'verify-email', {
-        request,
-        ...(reset ? { newPassword: password } : {}),
-      });
+      const result = await shopperAuthRequest<{ success?: boolean; alreadyVerified?: boolean }>(
+        reset ? 'reset-password' : 'verify-email',
+        {
+          request,
+          ...(reset ? { newPassword: password } : {}),
+        },
+      );
+      if (reset) {
+        cartStore.ownerTransition('settled', true);
+      } else if (result?.alreadyVerified) {
+        setAlreadyVerified(true);
+      }
       setPassword('');
       setConfirmation('');
       setComplete(true);
@@ -55,10 +65,13 @@ export function ShopperEmailLink({
         setInvalidLink(true);
       else setError(caught instanceof Error ? caught.message : 'Try again in a moment.');
     } finally {
-      if (reset) cartStore.ownerTransition('settled');
       setBusy(false);
     }
   }
+
+  const signInHref = reset
+    ? '/account?notice=password-changed'
+    : '/account?notice=email-verified';
 
   return (
     <main className="mx-auto min-h-[65svh] max-w-md px-4 py-10 sm:px-6 sm:py-16">
@@ -66,26 +79,38 @@ export function ShopperEmailLink({
         <h1 className="font-serif text-headline-lg-mobile font-semibold text-on-surface sm:text-headline-lg">
           {reset ? 'Reset your password' : 'Verify your email'}
         </h1>
-        {complete ? (
-          <Notice className="mt-5" variant="success">
+        {!complete && !invalidLink && scope.status === 'account' && (
+          <Notice className="mt-4" variant="info">
             {reset
-              ? 'Password changed. Sign in with your new password.'
-              : 'Email verified. You can now sign in.'}
+              ? 'You are currently signed in in this browser. Resetting a password will sign out active sessions for the account tied to this link.'
+              : 'You are currently signed in in this browser. Confirming applies only to the account tied to this email link.'}
           </Notice>
+        )}
+        {complete ? (
+          <div className="mt-5 space-y-5">
+            <Notice variant="success">
+              {reset
+                ? 'Password changed. Sign in with your new password.'
+                : alreadyVerified
+                  ? 'This email address is already verified. You can sign in now.'
+                  : 'Email verified. You can now sign in to your Maevelle account.'}
+            </Notice>
+            <Link
+              className="inline-flex min-h-11 w-full items-center justify-center rounded-full bg-primary px-6 text-body-sm font-semibold text-on-primary transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              href={signInHref}
+            >
+              Continue to sign in
+            </Link>
+          </div>
         ) : invalidLink ? (
           <Notice className="mt-5" variant="warning">
-            This link is invalid or expired. Request a fresh link to continue.
+            This link is invalid, already used, or expired (links expire after 14 minutes). Request a fresh link to continue.
           </Notice>
         ) : (
           <form className="mt-6 space-y-4" onSubmit={(event) => void submit(event)}>
             {reset ? (
               <>
-                <Field
-                  description="Minimum 12 characters."
-                  id="new-shopper-password"
-                  label="New password"
-                  required
-                >
+                <Field id="new-shopper-password" label="New password" required>
                   <PasswordInput
                     autoComplete="new-password"
                     enterKeyHint="next"
@@ -131,22 +156,24 @@ export function ShopperEmailLink({
             {error}
           </Notice>
         )}
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-body-sm font-semibold">
-          {invalidLink && (
+        {!complete && (
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-body-sm font-semibold">
+            {invalidLink && (
+              <Link
+                className="inline-flex min-h-11 items-center text-primary underline underline-offset-4 press-link"
+                href={reset ? '/account?view=forgot' : '/account?view=verification'}
+              >
+                Request a new link
+              </Link>
+            )}
             <Link
               className="inline-flex min-h-11 items-center text-primary underline underline-offset-4 press-link"
-              href={reset ? '/account?view=forgot' : '/account?view=verification'}
+              href="/account"
             >
-              Request a new link
+              Go to sign in
             </Link>
-          )}
-          <Link
-            className="inline-flex min-h-11 items-center text-primary underline underline-offset-4 press-link"
-            href="/account"
-          >
-            Go to sign in
-          </Link>
-        </div>
+          </div>
+        )}
         <div className="mt-5 flex justify-center border-t border-border-subtle pt-5">
           <AccountSupportButton />
         </div>

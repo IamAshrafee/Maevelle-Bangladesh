@@ -39,9 +39,12 @@ export async function resolvePrivacyOwner(
   return {
     organizationId: context.organizationId,
     shopper,
+    // Context HMAC stays bound to the exact live session to block cross-account replay.
     binding: privacyProof(
       config.betterAuthSecret,
       `${context.organizationId}:${shopper ? `account:${shopper.accountId}:${shopper.sessionKeyHash}` : 'anonymous'}`,
     ),
+    // Browser cookie stays stable across anonymous, login, re-login, and logout.
+    browserBinding: privacyProof(config.betterAuthSecret, `${context.organizationId}:browser`),
   };
 }

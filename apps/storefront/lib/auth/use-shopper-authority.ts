@@ -47,14 +47,26 @@ export function useShopperAuthority() {
         .then((partition): ShopperAuthority =>
           partition ? { status: 'account', partition } : { status: 'guest' },
         )
-        .catch((error: unknown): ShopperAuthority => ({
-          status:
-            error instanceof StorefrontClientApiError && error.code === 'SESSION_EXPIRED'
-              ? 'expired'
-              : 'unavailable',
-        }))
+        .catch((error: unknown): ShopperAuthority | null => {
+          // A shared lookup aborted by an auth transition must never surface as a network error.
+          if (
+            controller.signal.aborted ||
+            (error instanceof Error && error.name === 'AbortError')
+          ) {
+            return null;
+          }
+          return {
+            status:
+              error instanceof StorefrontClientApiError && error.code === 'SESSION_EXPIRED'
+                ? 'expired'
+                : 'unavailable',
+          };
+        })
         .then((next) => {
-          if (controller.signal.aborted) return scopeRef.current;
+          if (controller.signal.aborted || next === null) {
+            if (pending.current?.controller === controller) pending.current = null;
+            return scopeRef.current;
+          }
           pending.current = null;
           setRevalidating(false);
           accountReadCache().authorize(next.status === 'account' ? next.partition : null);

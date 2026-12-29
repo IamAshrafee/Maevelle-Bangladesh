@@ -200,6 +200,7 @@ export const migrations = {
   '3266_security_center': securityCenter,
   '3267_security_probe_policy': securityProbePolicy,
   '3268_seven_character_display_references': sevenCharacterDisplayReferences,
+  '3269_shopper_auth_otp_security_and_funnel': shopperAuthOtpSecurityAndFunnel,
 } satisfies Record<string, Migration>;
 
 export const migrationProvider: MigrationProvider = {
@@ -249,3 +250,4 @@ import * as securityCenter from './3266_security_center.js';
 import * as securityProbePolicy from './3267_security_probe_policy.js';
 
 import * as sevenCharacterDisplayReferences from './3268_seven_character_display_references.js';
+import * as shopperAuthOtpSecurityAndFunnel from './3269_shopper_auth_otp_security_and_funnel.js';

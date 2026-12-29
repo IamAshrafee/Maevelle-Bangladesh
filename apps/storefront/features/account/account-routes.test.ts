@@ -28,6 +28,16 @@ describe('shopper account navigation', () => {
     expect(safeAccountReturn('/account/profile/email?request=invalid')).toBeUndefined();
   });
 
+  it('preserves safe storefront browse paths through sign-in while blocking unsafe paths', () => {
+    expect(safeAccountReturn('/products/silk-jamdani-scarf')).toBe('/products/silk-jamdani-scarf');
+    expect(safeAccountReturn('/categories/fine-jewelry/pearls')).toBe('/categories/fine-jewelry/pearls');
+    expect(safeAccountReturn('/cart')).toBe('/cart');
+    expect(safeAccountReturn('/wishlist')).toBe('/wishlist');
+    expect(safeAccountReturn('/shop')).toBe('/shop');
+    expect(safeAccountReturn('/products/../admin')).toBeUndefined();
+    expect(safeAccountReturn('/products/foo#bar')).toBeUndefined();
+  });
+
   it('drops unknown query fields and malformed or nested external return links', () => {
     for (const destination of [
       'https://storefront.invalid/account/orders',

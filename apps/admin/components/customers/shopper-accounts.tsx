@@ -31,6 +31,7 @@ import { StatusBadge } from '@/components/status-badge';
 import { useAdminCapability } from '@/components/admin-capabilities';
 import { fetchApiData } from '@/lib/api';
 import { shopperDate } from './shopper-account-display';
+import { ShopperAuthFunnel } from './shopper-auth-funnel';
 
 const names: Record<ShopperQueue, string> = {
   UNVERIFIED: 'Pending verification',
@@ -42,6 +43,7 @@ const names: Record<ShopperQueue, string> = {
 
 export function ShopperAccounts() {
   const canSecurity = useAdminCapability('customers.shopper.security.view');
+  const canAnalytics = useAdminCapability('analytics.view');
   const canSupport = useAdminCapability('customers.relationship.manage');
   const sensitive = useAdminCapability('customers.sensitive.view');
   const [draft, setDraft] = useState('');
@@ -95,6 +97,7 @@ export function ShopperAccounts() {
         <PageTitle>Shopper accounts</PageTitle>
         <PageDescription>Review shopper access and follow up on account issues.</PageDescription>
       </PageHeader>
+      {(canSecurity || canAnalytics) && <ShopperAuthFunnel />}
       <PagePanel className="space-y-4 p-4">
         <div className="flex flex-wrap gap-2" aria-label="Shopper account queues">
           <Button
@@ -167,7 +170,20 @@ export function ShopperAccounts() {
                         <div className="text-muted-foreground">{row.email}</div>
                       </TableCell>
                       <TableCell>
-                        <StatusBadge status={row.status} />
+                        <div className="flex flex-col items-start gap-1">
+                          <StatusBadge status={row.status} />
+                          {row.latestEmailIssue && (
+                            <span
+                              title={
+                                row.latestEmailIssue.failureCode
+                                  ? row.latestEmailIssue.failureCode.toLowerCase().replaceAll('_', ' ')
+                                  : undefined
+                              }
+                            >
+                              <StatusBadge status={row.latestEmailIssue.status} />
+                            </span>
+                          )}
+                        </div>
                       </TableCell>
                       <TableCell className="whitespace-nowrap font-mono tabular-nums">
                         {shopperDate(row.createdAt)}

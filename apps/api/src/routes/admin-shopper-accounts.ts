@@ -24,6 +24,7 @@ import {
   type ShopperAuthEmailSender,
 } from '../auth/shopper-auth.js';
 import { createShopperAuthEmailSender, shopperEmailReady } from '../auth/shopper-email.js';
+import { getShopperAuthFunnelSummary } from '@maevelle/database/shopper';
 import { customerRouteContext } from './customers.js';
 
 const state = Type.Union([
@@ -97,7 +98,7 @@ export function registerAdminShopperAccounts(
           from notifications.notifications mail where mail.organization_id=shopper.shopper_organization_id
             and mail.source_domain='shopper_auth' and mail.source_id=shopper.id and mail.created_at>now()-interval '30 days'
           order by mail.notification_type,mail.created_at desc,mail.id desc
-        ) latest where latest.status in ('FAILED','BOUNCED','EXPIRED','SUPPRESSED','UNDELIVERABLE','REJECTED','UNKNOWN_PROVIDER_OUTCOME'))`
+        ) latest where latest.status in ('FAILED','BOUNCED','COMPLAINED','EXPIRED','SUPPRESSED','UNDELIVERABLE','REJECTED','UNKNOWN_PROVIDER_OUTCOME'))`
           : sql`false`,
         OPEN_CASE: cases
           ? sql`exists(select 1 from customers.shopper_support_cases entry where entry.organization_id=shopper.shopper_organization_id
@@ -118,7 +119,12 @@ export function registerAdminShopperAccounts(
             when shopper.email_verified then 'VERIFIED' else 'PENDING_VERIFICATION' end as status,
           shopper.version::text,shopper.created_at::text as "createdAt",
           shopper.shopper_verified_at::text as "verifiedAt",account.customer_id::text as "customerId",
-          shopper.shopper_last_sign_in_at::text as "lastSignInAt",work_case.assignee as "caseAssignee",work_case.due_at::text as "caseDueAt"
+          shopper.shopper_last_sign_in_at::text as "lastSignInAt",work_case.assignee as "caseAssignee",work_case.due_at::text as "caseDueAt",
+          case when mail_issue.status is not null then jsonb_build_object(
+            'status', mail_issue.status,
+            'failureCode', mail_issue.failure_code,
+            'occurredAt', mail_issue.occurred_at::text
+          ) else null end as "latestEmailIssue"
         from iam.users shopper
         left join customers.customer_accounts account on account.organization_id=shopper.shopper_organization_id
           and account.user_id=shopper.id and account.status='ACTIVE'
@@ -128,6 +134,15 @@ export function registerAdminShopperAccounts(
           where ${cases} and entry.organization_id=shopper.shopper_organization_id and entry.shopper_user_id=shopper.id and entry.closed_at is null
           order by entry.due_at nulls last,entry.created_at,entry.id limit 1
         ) work_case on true
+        left join lateral (
+          select mail.status, mail.failure_code, mail.updated_at as occurred_at
+          from notifications.notifications mail
+          where ${security} and mail.organization_id=shopper.shopper_organization_id
+            and mail.source_domain='shopper_auth' and mail.source_id=shopper.id
+            and mail.created_at>now()-interval '30 days'
+            and mail.status in ('FAILED','BOUNCED','COMPLAINED','EXPIRED','SUPPRESSED','UNDELIVERABLE','REJECTED','UNKNOWN_PROVIDER_OUTCOME')
+          order by mail.updated_at desc, mail.id desc limit 1
+        ) mail_issue on true
         where ${filters}
         order by shopper.created_at desc,shopper.id desc limit 25 offset ${(page - 1) * 25}
       `.execute(database.db),
@@ -151,6 +166,33 @@ export function registerAdminShopperAccounts(
           totalItems: Number(count.rows[0]?.total ?? 0),
         },
       };
+    },
+  );
+
+  app.get(
+    '/admin/shopper-accounts/funnel',
+    {
+      schema: {
+        querystring: Type.Object({
+          days: Type.Optional(Type.Union([Type.Literal(7), Type.Literal(30), Type.Literal(90)])),
+        }),
+      },
+    },
+    async (request, reply) => {
+      const securityActor = await customerRouteContext(
+        database,
+        auth,
+        request.headers,
+        shopperSecurityView,
+      );
+      const actor =
+        securityActor ??
+        (await customerRouteContext(database, auth, request.headers, 'analytics.view'));
+      if (!actor) return reply.code(403).send(forbidden);
+      const { days = 30 } = request.query as { days?: 7 | 30 | 90 };
+      const summary = await getShopperAuthFunnelSummary(database.db, actor.organizationId, days);
+      reply.header('cache-control', 'private, no-store');
+      return { data: summary };
     },
   );
 

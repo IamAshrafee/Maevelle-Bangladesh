@@ -30,6 +30,7 @@ import {
   revokeShopperSecuritySession,
 } from '../auth/shopper-security-sessions.js';
 import { rateLimitClientIp } from '../rate-limit-client.js';
+import { dispatchShopperSecurityNotice } from '../auth/shopper-email.js';
 import type { CartShopperResolver } from './cart-context.js';
 import { checkoutDomainStatus, CheckoutRequestError } from './checkout-errors.js';
 import { requireShopperAccount } from './shopper-account-context.js';
@@ -213,6 +214,13 @@ export function registerShopperProfileRoutes(
         await protectSecret(owner);
         const input = request.body as { currentPassword: string; newPassword: string };
         const changed = await changeShopperProfilePassword(database, owner, input);
+        void dispatchShopperSecurityNotice(config, database, {
+          organizationId: owner.organizationId,
+          userId: owner.userId,
+          type: 'SHOPPER_PASSWORD_CHANGED_NOTICE',
+          methodLabel: 'Changed from Profile & Security',
+          dedupeKey: `pwd-change:${randomUUID()}`,
+        }).catch(() => undefined);
         let signedIn = false;
         try {
           const headers = new Headers({ origin, 'content-type': 'application/json' });

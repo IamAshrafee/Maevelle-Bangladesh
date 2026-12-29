@@ -374,12 +374,12 @@ export async function deleteAuthStorageValue(
   await sql`delete from iam.auth_kv_store where key_hash = ${keyHash}`.execute(db);
 }
 
-export async function incrementAuthStorageValue(
+export async function incrementAuthStorageValueWithTtl(
   db: Kysely<DatabaseSchema>,
   keyHash: string,
   ttlSeconds: number,
-): Promise<number> {
-  const result = await sql<{ counter_value: string }>`
+): Promise<{ count: number; retryAfterSeconds: number }> {
+  const result = await sql<{ counter_value: string; retry_after_seconds: string }>`
     insert into iam.auth_kv_store (key_hash, encrypted_value, counter_value, expires_at, key_version)
     values (${keyHash}, null, 1, now() + (${ttlSeconds} * interval '1 second'), 1)
     on conflict (key_hash) do update set
@@ -393,9 +393,23 @@ export async function incrementAuthStorageValue(
         else iam.auth_kv_store.expires_at
       end,
       updated_at = now()
-    returning counter_value::text
+    returning
+      counter_value::text,
+      greatest(1, ceil(extract(epoch from (expires_at - now()))))::integer::text as retry_after_seconds
   `.execute(db);
-  return Number(result.rows[0]?.counter_value ?? 1);
+  return {
+    count: Number(result.rows[0]?.counter_value ?? 1),
+    retryAfterSeconds: Math.max(1, Number(result.rows[0]?.retry_after_seconds ?? ttlSeconds)),
+  };
+}
+
+export async function incrementAuthStorageValue(
+  db: Kysely<DatabaseSchema>,
+  keyHash: string,
+  ttlSeconds: number,
+): Promise<number> {
+  const { count } = await incrementAuthStorageValueWithTtl(db, keyHash, ttlSeconds);
+  return count;
 }
 
 export interface AdminContextRecord {

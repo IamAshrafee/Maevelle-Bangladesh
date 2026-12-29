@@ -126,6 +126,9 @@ export async function resolveShopperPartition(
       }
       return result.partition;
     } catch (error) {
+      if (requestEpoch !== epoch && controller.signal.aborted) {
+        throw abortError();
+      }
       if (
         error instanceof StorefrontClientApiError &&
         error.status === 401 &&

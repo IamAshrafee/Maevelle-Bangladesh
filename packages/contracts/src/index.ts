@@ -4889,6 +4889,11 @@ export interface ShopperAccountAdminPage {
     readonly lastSignInAt?: string | null;
     readonly caseAssignee?: string | null;
     readonly caseDueAt?: string | null;
+    readonly latestEmailIssue?: {
+      readonly status: string;
+      readonly failureCode: string | null;
+      readonly occurredAt: string;
+    } | null;
   }[];
   readonly page: number;
   readonly pageSize: number;

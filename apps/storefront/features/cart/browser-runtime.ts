@@ -319,11 +319,6 @@ function createRuntime() {
       clearAllCheckoutDeliveryDrafts();
     }
     controller.ownerTransition(true);
-    if (!broadcast) {
-      // Ensure same-tab QueryClient, accountReadCache, wishlist, and checkout all react
-      // even when the peer signal arrived exclusively via BroadcastChannel.
-      announceShopperTransition(phase, signedOut);
-    }
     if (broadcast) {
       post({ kind: 'identity', phase, signedOut });
       storefrontCrossTabSync.recordLocalRevision('session');
@@ -336,6 +331,8 @@ function createRuntime() {
         /* Broadcast/focus remain available. */
       }
     }
+    // Announce once AFTER cache invalidation so subscribers never abort each other's fresh check.
+    announceShopperTransition(phase, signedOut);
     if (!authHold && document.visibilityState === 'visible')
       void checkOwner(true).catch(() => undefined);
   }
@@ -619,7 +616,6 @@ export const cartStore = {
     }
   },
   ownerTransition: (phase: 'begin' | 'settled', signedOut = false) => {
-    announceShopperTransition(phase, signedOut);
     instance().identity(phase, true, signedOut);
   },
 };

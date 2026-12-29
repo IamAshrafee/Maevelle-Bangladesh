@@ -24,6 +24,7 @@ import {
 import { InlineTokenSkeleton } from '@/components/ui/inline-token-skeleton';
 import { Notice } from '@/components/ui/notice';
 import { StorefrontImage } from '@/components/ui/storefront-image';
+import { cartStore } from '@/features/cart/browser-runtime';
 import { useCartCount } from '@/features/cart/use-cart-count';
 import { orderStatusLabel, paymentStatusLabel } from '@/features/checkout/placement-labels';
 import { openStorefrontChat } from '@/features/chat/page-context';
@@ -126,6 +127,13 @@ export function AccountOverview({
 
   const overview = summary.kind === 'ready' ? summary.overview : null;
   const cartCount = useCartCount();
+  const cartState = useSyncExternalStore(
+    cartStore.subscribe,
+    cartStore.getSnapshot,
+    cartStore.getServerSnapshot,
+  );
+  const cartNeedsReview =
+    cartState.contexts.length > 1 || cartState.issue?.recovery === 'review';
   const firstName = overview?.shopper.displayName?.trim().split(/\s+/u)[0];
   const monogram = shopperMonogram(overview?.shopper.displayName);
   const wishlistCount =
@@ -191,6 +199,23 @@ export function AccountOverview({
       {error && (
         <Notice className="mb-4" variant="danger">
           {error}
+        </Notice>
+      )}
+
+      {cartNeedsReview && (
+        <Notice
+          className="mb-4"
+          variant="brand"
+          action={
+            <IntentPrefetchLink
+              className="inline-flex min-h-9 items-center rounded-full border border-border-subtle bg-surface-container-lowest px-3.5 text-caption font-semibold text-on-surface press-link hover:border-border"
+              href="/cart"
+            >
+              Review bag
+            </IntentPrefetchLink>
+          }
+        >
+          You have saved items in your shopping bag ready to review.
         </Notice>
       )}
 

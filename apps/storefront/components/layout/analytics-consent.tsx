@@ -23,11 +23,23 @@ import {
 import { openPrivacyChoicesEvent, privacyDialogId } from './privacy-choices';
 
 const deferralKey = 'maevelle_privacy_notice_deferred_v1';
+const deferralTtlMs = 30 * 24 * 60 * 60 * 1000;
 const privacyPolicyPath = '/policies/privacy';
 
-function previousDeferral() {
+function previousDeferral(): string | null {
   try {
-    return window.sessionStorage.getItem(deferralKey);
+    const raw = window.localStorage.getItem(deferralKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { policy?: unknown; expiresAt?: unknown };
+    if (
+      typeof parsed?.policy === 'string' &&
+      typeof parsed?.expiresAt === 'number' &&
+      parsed.expiresAt > Date.now()
+    ) {
+      return parsed.policy;
+    }
+    window.localStorage.removeItem(deferralKey);
+    return null;
   } catch {
     return null;
   }
@@ -90,7 +102,10 @@ export function AnalyticsConsent() {
     setDeferred(policy);
     setQuickPolicy(null);
     try {
-      window.sessionStorage.setItem(deferralKey, policy);
+      window.localStorage.setItem(
+        deferralKey,
+        JSON.stringify({ policy, expiresAt: Date.now() + deferralTtlMs }),
+      );
     } catch {
       // The current page still remembers the deferral.
     }

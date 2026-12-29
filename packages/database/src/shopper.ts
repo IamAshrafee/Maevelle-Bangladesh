@@ -3,6 +3,8 @@ export * from './shopper-security.js';
 export * from './shopper-email-change.js';
 export * from './shopper-support.js';
 export * from './shopper-association-review.js';
+export * from './shopper-verification-code.js';
+export * from './shopper-auth-funnel.js';
 import type { DatabaseSchema } from './index.js';
 import { appendAuditEvent } from './platform.js';
 

@@ -18,6 +18,7 @@ import {
   TruckIcon,
 } from '@/components/ui/icons';
 import { SearchInput } from '@/components/ui/search-input';
+import { safeAccountReturn } from '@/features/account/account-routes';
 import { useCartCount } from '@/features/cart/use-cart-count';
 import { useWishlistSummary } from '@/features/wishlist/use-wishlist';
 import { usePendingFlightCount } from '@/components/commerce/fly-to-target';
@@ -200,10 +201,12 @@ type AccountLinkMode = 'resolving' | 'guest' | 'account' | 'expired';
 
 function DesktopAccountLink({
   compact = false,
+  href,
   isCurrent,
   mode,
 }: {
   compact?: boolean;
+  href: string;
   isCurrent: boolean;
   mode: AccountLinkMode;
 }) {
@@ -247,7 +250,7 @@ function DesktopAccountLink({
           compact ? 'gap-1.5 rounded-lg px-2.5 py-1.5' : 'gap-2 rounded-xl px-3 py-2',
           isCurrent && 'text-primary',
         )}
-        href="/account"
+        href={href}
       >
         <PersonIcon className="transition-transform group-hover:scale-105" size={compact ? 18 : 20} />
         <span className="font-label-md text-xs font-semibold">Sign in</span>
@@ -268,6 +271,13 @@ export function DesktopNavbar({
 }: DesktopNavbarProps) {
   const router = useRouter();
   const pathname = usePathname();
+  const returnTarget =
+    pathname && pathname !== '/account' && !pathname.startsWith('/account/')
+      ? safeAccountReturn(pathname)
+      : undefined;
+  const signInHref = returnTarget
+    ? `/account?returnTo=${encodeURIComponent(returnTarget)}`
+    : '/account';
   const liveCount = useCartCount(initialCartCount);
   const cartCount = initialCartCount !== undefined ? initialCartCount : liveCount;
   const pendingBagArrivals = usePendingFlightCount('bag');
@@ -623,6 +633,7 @@ export function DesktopNavbar({
             {/* Right Action Utilities (Account / Sign in, Wishlist & Bag) */}
             <div className="flex shrink-0 items-center gap-4 justify-self-end">
               <DesktopAccountLink
+                href={signInHref}
                 isCurrent={pathname === '/account' || pathname.startsWith('/account/')}
                 mode={wishlist.mode}
               />
@@ -805,6 +816,7 @@ export function DesktopNavbar({
               >
                 <DesktopAccountLink
                   compact
+                  href={signInHref}
                   isCurrent={pathname === '/account' || pathname.startsWith('/account/')}
                   mode={wishlist.mode}
                 />

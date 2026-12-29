@@ -842,6 +842,7 @@ export const wishlistStore = {
       nextPartition = await resolveShopperPartition(abort.signal, { force });
     } catch (error) {
       if (epoch !== generation) return;
+      if (error instanceof Error && error.name === 'AbortError') return;
       if (error instanceof StorefrontClientApiError && error.code === 'SESSION_EXPIRED')
         expire('Your session expired. Sign in to access your account wishlist.');
       else unavailable('Account session could not be checked. Retry before saving.');

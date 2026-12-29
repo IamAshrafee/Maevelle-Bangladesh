@@ -265,27 +265,33 @@ it('serializes tab writes and never regrants a withdrawal from a stale revision'
   const responses = await Promise.all([app.inject(request), app.inject(request)]);
   expect(responses.map((r) => r.statusCode).sort()).toEqual([200, 409]);
 });
-it('separates anonymous, account A, account B and logout authority without merging grants', async () => {
+it('persists browser choices across login and logout while keeping DENIED dominant and contexts fenced', async () => {
   const guest = await browser();
   await save(guest, true, true);
+  // Same browser logging in keeps the saved browser cookie and avoids re-prompting.
   const a = await browser('A', guest.cookie);
   expect(a.value.scope).toBe('ACCOUNT');
-  expect(a.value.observationToken).toBeNull();
-  expect(a.cookie).not.toBe(guest.cookie);
+  expect(a.cookie).toBe(guest.cookie);
+  expect(a.value.purposes.ANALYTICS.effectiveDecision).toBe('GRANTED');
+  // Explicit account denial overrides browser grant and follows across devices.
   await save(a, false, false);
   const otherDevice = await browser('A');
   expect(otherDevice.value.purposes.ANALYTICS.effectiveDecision).toBe('DENIED');
+  // Re-granting on one device persists for that account, and a stale context token cannot mutate B.
   await save(a, true, true);
   const freshDevice = await browser('A');
   expect(freshDevice.value.purposes.ANALYTICS.decision).toBe('GRANTED');
-  expect(freshDevice.value.purposes.ANALYTICS.effectiveDecision).toBe('UNKNOWN');
+  expect(freshDevice.value.purposes.ANALYTICS.effectiveDecision).toBe('GRANTED');
+  expect(freshDevice.value.observationToken).toBeNull();
   const b = await browser('B', a.cookie);
-  expect(b.value.purposes.ANALYTICS.effectiveDecision).toBe('UNKNOWN');
+  expect(b.value.purposes.ANALYTICS.effectiveDecision).toBe('GRANTED');
   const stale = { ...a, cookie: b.cookie, identity: 'B' };
   expect((await save(stale, true, true)).statusCode).toBe(409);
+  // Logging out preserves the persistent browser choice without issuing a new anonymous cookie.
   const logout = await browser(undefined, b.cookie);
   expect(logout.value.scope).toBe('SESSION');
-  expect(logout.value.observationToken).toBeNull();
+  expect(logout.cookie).toBe(b.cookie);
+  expect(logout.value.purposes.ANALYTICS.effectiveDecision).toBe('GRANTED');
 });
 it('rechecks session revocation inside the preference transaction', async () => {
   const b = await browser('revoked');
@@ -446,7 +452,8 @@ it('fences two account browsers by account revision and applies withdrawal to bo
   expect((await save(first, true)).statusCode).toBe(200);
   expect((await save(second, true)).statusCode).toBe(409);
   second = await browser('A', second.cookie);
-  expect(second.value.purposes.ANALYTICS.effectiveDecision).toBe('UNKNOWN');
+  expect(second.value.purposes.ANALYTICS.effectiveDecision).toBe('GRANTED');
+  expect(second.value.observationToken).toBeNull();
   expect((await save(second, true)).statusCode).toBe(200);
   const old = { ...second, value: structuredClone(second.value) };
   const pending = { ...observation(old, 'WISHLIST_PAGE_VIEWED'), data: { mode: 'ACCOUNT' } };

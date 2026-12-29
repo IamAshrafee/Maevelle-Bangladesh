@@ -2005,32 +2005,52 @@ export async function deliverPendingEmails(
     let rendered: { subject: string; html: string; text: string } | undefined;
     if (shopperType) {
       const changeNotice = shopperType === 'SHOPPER_EMAIL_CHANGED_NOTICE';
+      const securityNotice =
+        shopperType === 'SHOPPER_PASSWORD_CHANGED_NOTICE' ||
+        shopperType === 'SHOPPER_NEW_DEVICE_SIGN_IN_NOTICE';
       const changeMessage = changeNotice || shopperType === 'SHOPPER_EMAIL_CHANGE_VERIFICATION';
-      const payload = changeMessage
-        ? item.shopper_email_change_id
-          ? await readShopperEmailChangeDelivery(db, {
-              notificationId: item.id,
-              requestId: item.shopper_email_change_id,
-              userId: item.source_id,
-              organizationId: item.organization_id,
-              recipient: item.recipient,
-              notice: changeNotice,
-            })
-          : undefined
-        : (
-            await sql<{ encrypted_link: string }>`select p.encrypted_link
+      const payload = securityNotice
+        ? undefined
+        : changeMessage
+          ? item.shopper_email_change_id
+            ? await readShopperEmailChangeDelivery(db, {
+                notificationId: item.id,
+                requestId: item.shopper_email_change_id,
+                userId: item.source_id,
+                organizationId: item.organization_id,
+                recipient: item.recipient,
+                notice: changeNotice,
+              })
+            : undefined
+          : (
+              await sql<{ encrypted_link: string; encrypted_code: string | null }>`select p.encrypted_link, p.encrypted_code
         from notifications.shopper_auth_email_payloads p join iam.users shopper on shopper.id=${item.source_id}::uuid
         where p.notification_id=${item.id}::uuid and p.expires_at>now()
           and shopper.shopper_organization_id=${item.organization_id}::uuid and shopper.auth_realm='SHOPPER'
           and shopper.status='ACTIVE' and shopper.email_normalized=lower(${item.recipient})
           and shopper.email_verified=${shopperType === 'SHOPPER_PASSWORD_RESET'}`.execute(db)
-          ).rows[0];
-      if (payload && adapter.name === 'resend' && effectiveRecipient === item.recipient) {
+            ).rows[0];
+      if (securityNotice && item.rendered_html && item.rendered_body && item.rendered_subject) {
+        rendered = {
+          subject: item.rendered_subject,
+          html: item.rendered_html,
+          text: item.rendered_body,
+        };
+      } else if (payload && adapter.name === 'resend' && effectiveRecipient === item.recipient) {
         try {
           const version = await securityEmailVersion(db, item.organization_id, shopperEmailTemplateKey(shopperType), item.email_template_version_id);
+          const verificationCode =
+            !changeMessage &&
+            'encrypted_code' in payload &&
+            typeof payload.encrypted_code === 'string' &&
+            payload.encrypted_code.length > 0 &&
+            shopperEmailKey
+              ? decryptSecret(payload.encrypted_code, shopperEmailKey)
+              : null;
           const shopperContext = {
             ...(item.reply_to ? { supportEmail: item.reply_to } : {}),
             ...(runtime?.storefrontBaseUrl ? { storefrontUrl: runtime.storefrontBaseUrl } : {}),
+            ...(verificationCode ? { verificationCode } : {}),
           };
           if (changeNotice) rendered = renderShopperAuthEmail(shopperType, undefined, version.copy, shopperContext);
           else if (payload.encrypted_link && shopperEmailKey)

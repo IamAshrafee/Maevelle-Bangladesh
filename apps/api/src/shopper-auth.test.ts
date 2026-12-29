@@ -162,18 +162,19 @@ afterAll(async () => {
 });
 
 describe('shopper realm and private Wishlist', () => {
-  it('limits repeated verification-email requests with a durable counter', async () => {
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      const response = await post('/shopper-auth/send-verification-email', {
-        email: 'unknown-shopper@example.test',
-      });
-      expect(response.statusCode).not.toBe(429);
-    }
-    const blocked = await post('/shopper-auth/send-verification-email', {
+  it('enforces a resend cooldown and real remaining TTL on repeated verification-email requests', async () => {
+    const first = await post('/shopper-auth/send-verification-email', {
       email: 'unknown-shopper@example.test',
     });
-    expect(blocked.statusCode).toBe(429);
-    expect(blocked.headers['retry-after']).toBe('3600');
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toEqual({ data: { accepted: true, cooldownSeconds: 60 } });
+    const immediateRepeat = await post('/shopper-auth/send-verification-email', {
+      email: 'unknown-shopper@example.test',
+    });
+    expect(immediateRepeat.statusCode).toBe(429);
+    const retryAfter = Number(immediateRepeat.headers['retry-after']);
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(60);
   });
 
   it('requires verification, isolates Admin cookies, ignores CRM matches and protects writes', async () => {
@@ -528,7 +529,7 @@ describe('shopper realm and private Wishlist', () => {
     expect(afterLogout.statusCode).toBe(401);
   }, 15_000);
 
-  it('documents provider-idempotent concurrent verification without issuing or transferring sessions', async () => {
+  it('returns alreadyVerified on repeated verification without issuing or transferring sessions', async () => {
     const link = new URL(mailbox[0]!.text.match(/https?:\/\/\S+/)![0]);
     const results = await Promise.all(
       [1, 2].map(() =>
@@ -537,6 +538,7 @@ describe('shopper realm and private Wishlist', () => {
     );
     for (const result of results) {
       expect(result.statusCode).toBe(200);
+      expect(result.json()).toEqual({ data: { success: true, alreadyVerified: true } });
       expect(JSON.stringify(result.headers['set-cookie'] ?? '')).not.toContain('session_token');
     }
     const token = link.searchParams.get('token')!;
@@ -548,10 +550,9 @@ describe('shopper realm and private Wishlist', () => {
     expect((await app.inject({ method: 'GET', url: '/storefront/v1/wishlist' })).statusCode).toBe(
       401,
     );
-    // This is evidence of the mismatch, not a test claiming strict replay rejection.
   });
 
-  it('rejects read and mutation after the configured 12-hour session TTL without shortening settings', async () => {
+  it('rejects read and mutation after the configured 30-day session TTL without shortening settings', async () => {
     const login = await post('/shopper-auth/sign-in/email', { email, password });
     const activeCookie = cookie(login, 'maevelle-shopper.session_token');
     const product = (
@@ -562,7 +563,7 @@ describe('shopper realm and private Wishlist', () => {
       )
     ).rows[0]!;
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(Date.now() + 12 * 60 * 60 * 1000 + 1000);
+    vi.setSystemTime(Date.now() + 30 * 24 * 60 * 60 * 1000 + 1000);
     try {
       expect(
         (
@@ -599,6 +600,9 @@ describe('shopper realm and private Wishlist', () => {
     expect(request.statusCode).toBe(200);
     const link = new URL(mailbox.at(-1)!.text.match(/https?:\/\/\S+/)![0]);
     const token = link.pathname.split('/').at(-1)!;
+    // Respect the 60s per-email resend cooldown before requesting a replacement link.
+    await sql`update iam.auth_kv_store set expires_at = now() - interval '1 second'
+      where encrypted_value is null and counter_value = 1`.execute(database.db);
     expect((await post('/shopper-auth/request-password-reset', { email })).statusCode).toBe(200);
     const unusedToken = new URL(mailbox.at(-1)!.url).pathname.split('/').at(-1)!;
     expect(unusedToken).not.toBe(token);
@@ -647,6 +651,8 @@ describe('shopper realm and private Wishlist', () => {
 
   it('rejects expired verification and password-reset capabilities without changing the password', async () => {
     const verificationUrl = new URL(mailbox[0]!.text.match(/https?:\/\/\S+/)![0]);
+    await sql`update iam.auth_kv_store set expires_at = now() - interval '1 second'
+      where encrypted_value is null and counter_value = 1`.execute(database.db);
     const requested = await post('/shopper-auth/request-password-reset', {
       email,
       redirectTo: `${origin}/account?view=reset`,

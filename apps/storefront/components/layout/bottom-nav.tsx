@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
+import { safeAccountReturn } from '@/features/account/account-routes';
 import { BottomNavGlass } from '@/components/layout/bottom-nav-glass';
 import { BottomNavSelection } from '@/components/layout/bottom-nav-selection';
 import { CountBadge } from '@/components/ui/badge';
@@ -95,6 +96,13 @@ export function BottomNav({
     availableCount === undefined
       ? 'Wishlist, count unavailable'
       : `Wishlist, ${availableCount} saved ${availableCount === 1 ? 'product' : 'products'}`;
+  const returnTarget =
+    pathname && pathname !== '/account' && !pathname.startsWith('/account/')
+      ? safeAccountReturn(pathname)
+      : undefined;
+  const accountHref = returnTarget
+    ? `/account?returnTo=${encodeURIComponent(returnTarget)}`
+    : '/account';
 
   return (
     <>
@@ -153,6 +161,8 @@ export function BottomNav({
                 );
               }
 
+              const tabHref = tab.id === 'account' ? accountHref : tab.href;
+
               return (
                 <Link
                   key={tab.id}
@@ -165,7 +175,7 @@ export function BottomNav({
                   }
                   className={tabClass}
                   aria-label={tab.label}
-                  href={tab.href}
+                  href={tabHref}
                   onClick={() => onTabClick?.(tab.id)}
                 >
                   <tab.Icon aria-hidden="true" size={21} />

@@ -23,13 +23,17 @@ export default async function AccountPage({
     <ShopperAccount
       returnTo={safeAccountReturn(returnTo)}
       notice={
-        notice === 'email-changed'
-          ? 'Email changed. Sign in with your new email address.'
-          : notice === 'password-changed'
-            ? 'Password changed. Sign in with your new password.'
-            : undefined
+        notice === 'email-verified'
+          ? 'Email verified. Sign in to continue.'
+          : notice === 'email-changed'
+            ? 'Email changed. Sign in with your new email address.'
+            : notice === 'password-changed'
+              ? 'Password changed. Sign in with your new password.'
+              : undefined
       }
-      initialMode={view === 'forgot' || view === 'verification' ? view : 'sign-in'}
+      initialMode={
+        view === 'register' || view === 'forgot' || view === 'verification' ? view : 'sign-in'
+      }
     />
   );
 }

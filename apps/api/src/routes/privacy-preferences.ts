@@ -48,7 +48,7 @@ export function registerPrivacyPreferencesRoutes(
   config: RuntimeConfig,
   resolveShopper: CartShopperResolver,
 ) {
-  const secure = config.nodeEnv === 'production';
+  const secure = new URL(config.storefrontBaseUrl).protocol === 'https:';
   const protect = async (request: FastifyRequest, reply: FastifyReply) => {
     reply.header('cache-control', 'private, no-store').header('referrer-policy', 'no-referrer');
     if (
@@ -122,15 +122,21 @@ export function registerPrivacyPreferencesRoutes(
             const key = createHmac('sha256', config.betterAuthSecret)
               .update(`privacy-bootstrap:v1:${ip}`)
               .digest('hex');
-            if ((await incrementAuthStorageValue(tx, key, 60)) > 12)
-              throw new PrivacyAuthorityError('PRIVACY_CONTEXT_CHANGED');
+            if ((await incrementAuthStorageValue(tx, key, 60)) > 12) {
+              return { rateLimited: true as const };
+            }
           }
           const browser = await privacyBrowserSession(tx, owner, token, true);
           return {
+            rateLimited: false as const,
             ...browser,
             data: await readPrivacyPreferences(tx, owner, browser.session, config.betterAuthSecret),
           };
         });
+        if (result.rateLimited) {
+          reply.header('retry-after', '60');
+          return fail(reply, 429, 'RATE_LIMITED', 'Too many privacy requests. Try again shortly.');
+        }
         if (result.token)
           reply.header(
             'set-cookie',

@@ -24,12 +24,14 @@ export const privacyContext = (secret: string, owner: PrivacyOwner, s: PrivacyBr
     `${owner.organizationId}:${s.token_hash}:${owner.binding}:${privacyPolicyVersion}`,
   );
 
-export function effectivePrivacyDecision(a: PrivacyDecision, b: PrivacyDecision): PrivacyDecision {
-  return a === 'DENIED' || b === 'DENIED'
-    ? 'DENIED'
-    : a === 'GRANTED' && b === 'GRANTED'
-      ? 'GRANTED'
-      : 'UNKNOWN';
+export function effectivePrivacyDecision(
+  accountDecision: PrivacyDecision,
+  browserDecision: PrivacyDecision,
+): PrivacyDecision {
+  // Refusal always wins across device and account; otherwise carry the saved device choice.
+  if (accountDecision === 'DENIED' || browserDecision === 'DENIED') return 'DENIED';
+  if (accountDecision === 'GRANTED' || browserDecision === 'GRANTED') return 'GRANTED';
+  return 'UNKNOWN';
 }
 export async function readPrivacyPreferences(
   tx: Kysely<DatabaseSchema>,
@@ -72,30 +74,32 @@ export async function readPrivacyPreferences(
       : browser;
     const decision = (row: typeof primary): PrivacyDecision =>
       row?.live && row.policy_version === privacyPolicyVersion ? row.decision : 'UNKNOWN';
-    const effective = effectivePrivacyDecision(decision(primary), decision(browser));
+    const primaryDecision = decision(primary);
+    const browserDecision = decision(browser);
+    const effective = effectivePrivacyDecision(primaryDecision, browserDecision);
     const changed = Math.max(
       primary?.changed_at.valueOf() ?? 0,
       browser?.changed_at.valueOf() ?? 0,
     );
+    const expiryCandidates: number[] = [];
+    if (primary && primaryDecision !== 'UNKNOWN') expiryCandidates.push(primary.expires_at.valueOf());
+    if (browser && browserDecision !== 'UNKNOWN') {
+      expiryCandidates.push(browser.expires_at.valueOf(), s.expires_at.valueOf());
+    }
+    const expiresAt =
+      expiryCandidates.length > 0 ? new Date(Math.min(...expiryCandidates)).toISOString() : null;
     purposes[purpose] = {
-      decision: decision(primary),
+      decision: primaryDecision,
       effectiveDecision: effective,
       revision: primary?.revision ?? '0',
       browserRevision: browser?.revision ?? '0',
-      policyVersion: primary?.policy_version ?? null,
+      policyVersion: primary?.policy_version ?? browser?.policy_version ?? null,
       changedAt: changed ? new Date(changed).toISOString() : null,
-      expiresAt:
-        primary && browser
-          ? new Date(
-              Math.min(
-                primary.expires_at.valueOf(),
-                browser.expires_at.valueOf(),
-                s.expires_at.valueOf(),
-              ),
-            ).toISOString()
-          : null,
+      expiresAt,
     };
-    if (purpose === 'ANALYTICS' && effective === 'GRANTED') notBefore = purposes[purpose].changedAt;
+    if (purpose === 'ANALYTICS' && effective === 'GRANTED' && purposes[purpose].browserRevision !== '0') {
+      notBefore = purposes[purpose].changedAt;
+    }
   }
   const context = privacyContext(secret, owner, s);
   return {

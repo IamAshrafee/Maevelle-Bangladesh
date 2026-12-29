@@ -64,3 +64,30 @@ export interface ShopperSecurityEmail {
   readonly failureCode: string | null;
   readonly createdAt: string;
 }
+export interface ShopperEmailIssueSummary {
+  readonly status: string;
+  readonly failureCode: string | null;
+  readonly occurredAt: string;
+}
+export interface ShopperAuthFunnelDailyPoint {
+  readonly date: string;
+  readonly signups: number;
+  readonly verified: number;
+  readonly firstSignIns: number;
+  readonly rateLimited: number;
+}
+export interface ShopperAuthFunnelSummary {
+  readonly days: 7 | 30 | 90;
+  readonly signupsCreated: number;
+  readonly postCheckoutSignups: number;
+  readonly verificationSent: number;
+  readonly verificationResent: number;
+  readonly verifiedByOtp: number;
+  readonly verifiedByLink: number;
+  readonly verifiedTotal: number;
+  readonly firstSignIns: number;
+  readonly rateLimitedCount: number;
+  readonly verificationRatePercent: number;
+  readonly avgVerifySeconds: number | null;
+  readonly daily: readonly ShopperAuthFunnelDailyPoint[];
+}

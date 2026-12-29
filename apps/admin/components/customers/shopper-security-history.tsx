@@ -59,11 +59,40 @@ export function ShopperSecurityHistory({
         .catch(failure);
     return () => abort.abort();
   }, [activity, page, revision, shopperId]);
+  const deliveryIssue = mail?.find((item) =>
+    [
+      'FAILED',
+      'BOUNCED',
+      'COMPLAINED',
+      'EXPIRED',
+      'SUPPRESSED',
+      'UNDELIVERABLE',
+      'REJECTED',
+      'UNKNOWN_PROVIDER_OUTCOME',
+    ].includes(item.status),
+  );
   return (
     <PagePanel className="space-y-3 p-4 sm:p-5">
       <h2 className="text-base font-semibold">
         {activity ? 'Account activity' : 'Security email'}
       </h2>
+      {!activity && deliveryIssue && (
+        <div
+          className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-foreground"
+          role="alert"
+        >
+          <p className="font-semibold">
+            Recent email issue ({deliveryIssue.status.toLowerCase().replaceAll('_', ' ')})
+          </p>
+          <p className="mt-0.5 text-muted-foreground">
+            {deliveryIssue.status === 'BOUNCED' || deliveryIssue.status === 'UNDELIVERABLE'
+              ? 'This inbox rejected delivery. Ask the shopper to check their email spelling before resending.'
+              : deliveryIssue.status === 'COMPLAINED'
+                ? 'This email was marked as spam by the recipient. Confirm before sending another message.'
+                : 'Delivery did not succeed. Review Email Operations for provider details.'}
+          </p>
+        </div>
+      )}
       {showEvents && (
         <Button
           size="sm"

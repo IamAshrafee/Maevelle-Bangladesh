@@ -30,11 +30,15 @@ export function orderHistoryHref(reference: unknown, status: unknown) {
   return query.size ? `${ordersPath}?${query}` : ordersPath;
 }
 
+const storefrontBrowsePaths = /^\/(?:shop|cart|wishlist|new-arrivals|sale|search)(?:\/)?$/i;
+const storefrontPrefixPaths = /^\/(?:products|categories|collections)\/[^/?#\\]+/i;
+
 function parseLocalAccountUrl(value: unknown) {
   if (
     typeof value !== 'string' ||
     value.length > 2048 ||
-    (!value.startsWith('/account') && value !== '/checkout') ||
+    !value.startsWith('/') ||
+    value.startsWith('//') ||
     /[\\\p{Cc}]/u.test(value)
   )
     return;
@@ -79,5 +83,11 @@ export function safeAccountReturn(value: unknown) {
       ...(history ? { history } : {}),
       payment: url.searchParams.get('view') === 'payment',
     });
+  }
+  if (
+    (storefrontBrowsePaths.test(url.pathname) || storefrontPrefixPaths.test(url.pathname)) &&
+    !url.pathname.includes('..')
+  ) {
+    return url.pathname;
   }
 }

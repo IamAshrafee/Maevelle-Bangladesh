@@ -23,7 +23,10 @@ export interface PrivacyBrowserSession {
 }
 export interface PrivacyOwner {
   organizationId: string;
+  /** Session-scoped binding used in HMAC context tokens for CSRF and observation fencing. */
   binding: string;
+  /** Stable per-browser binding so saved choices persist across login, re-login, and logout. */
+  browserBinding?: string;
   shopper: ShopperPrincipal | null;
 }
 
@@ -52,19 +55,20 @@ export async function privacyBrowserSession(
   token: string | undefined,
   create: boolean,
 ) {
+  const browserBinding = owner.browserBinding ?? owner.binding;
   let row: PrivacyBrowserSession | undefined;
   if (token)
     row = (
       await sql<PrivacyBrowserSession>`select id,expires_at,token_hash,owner_binding
     from analytics.privacy_browser_sessions where organization_id=${owner.organizationId} and token_hash=${hashToken(token)}
-      and owner_binding=${owner.binding} and expires_at>clock_timestamp() for update`.execute(tx)
+      and owner_binding=${browserBinding} and expires_at>clock_timestamp() for update`.execute(tx)
     ).rows[0];
   if (row) return { session: row, token: undefined };
   if (!create) throw new PrivacyAuthorityError('PRIVACY_CONTEXT_CHANGED');
   const next = generateOpaqueToken();
   row = (
     await sql<PrivacyBrowserSession>`insert into analytics.privacy_browser_sessions(organization_id,token_hash,owner_binding)
-    values(${owner.organizationId},${hashToken(next)},${owner.binding}) returning id,expires_at,token_hash,owner_binding`.execute(
+    values(${owner.organizationId},${hashToken(next)},${browserBinding}) returning id,expires_at,token_hash,owner_binding`.execute(
       tx,
     )
   ).rows[0]!;

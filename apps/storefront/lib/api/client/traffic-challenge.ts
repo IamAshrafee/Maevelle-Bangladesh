@@ -8,7 +8,7 @@ let loading: Promise<Turnstile> | undefined;
 export function isTrafficChallengeSubmission(path: string, method?: string) {
   return (
     method === 'POST' &&
-    /^\/api\/(?:shopper-auth\/(?:sign-up\/email|request-password-reset|send-verification-email)|storefront\/v1\/checkouts\/[0-9a-f-]{36}\/placement)$/iu.test(
+    /^\/api\/(?:shopper-auth\/(?:sign-in\/email|sign-up\/email|request-password-reset|send-verification-email)|storefront\/v1\/checkouts\/[0-9a-f-]{36}\/placement)$/iu.test(
       path,
     )
   );
