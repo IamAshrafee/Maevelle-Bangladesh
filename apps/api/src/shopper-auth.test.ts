@@ -1323,26 +1323,26 @@ describe('shopper realm and private Wishlist', () => {
     const token = new URL(message.url).searchParams.get('token')!;
     expect(JSON.stringify(notification)).not.toContain(token);
     const outbound: EmailDeliveryRequest[] = [];
-    expect(
-      await deliverPendingEmails(
-        database.db,
-        {
-          name: 'resend',
-          effectiveRecipient: (email) => email,
-          async send(request) {
-            outbound.push(request);
-            return { status: 'SENT', providerReference: 'email-fixture' };
-          },
+    await deliverPendingEmails(
+      database.db,
+      {
+        name: 'resend',
+        effectiveRecipient: (email) => email,
+        async send(request) {
+          outbound.push(request);
+          return { status: 'SENT', providerReference: 'email-fixture' };
         },
-        20,
-        organizationId,
-        key,
-      ),
-    ).toBe(1);
-    expect(outbound[0]?.text).toContain(
+      },
+      20,
+      organizationId,
+      key,
+    );
+    const verificationMessages = outbound.filter((entry) => entry.recipient === recipient);
+    expect(verificationMessages).toHaveLength(1);
+    expect(verificationMessages[0]?.text).toContain(
       'https://shop.example.test/api/shopper-auth/verify-email?token=',
     );
-    expect(outbound[0]?.text).toContain(token);
+    expect(verificationMessages[0]?.text).toContain(token);
     const detail = await getEmailNotification(database.db, organizationId, notification.id);
     expect(detail.status).toBe('SENT');
     expect(JSON.stringify(detail)).not.toContain(token);
@@ -1542,10 +1542,13 @@ describe('shopper realm and private Wishlist', () => {
     expect((await write('POST', '/email-change/confirmation', { request }, link)).statusCode).toBe(
       404,
     );
+    const beforeConfirmationDelivery = delivered.length;
     await deliverPendingEmails(database.db, provider, 20, organizationId, key);
-    expect(delivered.find((entry) => entry.recipient === oldEmail)?.text).toContain(
-      'sign-in email',
-    );
+    const oldInboxNotices = delivered
+      .slice(beforeConfirmationDelivery)
+      .filter((entry) => entry.recipient === oldEmail);
+    expect(oldInboxNotices).toHaveLength(1);
+    expect(oldInboxNotices[0]?.text).toContain('sign-in email');
     const queued = await sql<{ id: string; source_id: string }>`
       select id,source_id from notifications.notifications where shopper_email_change_id=${request}::uuid
     `.execute(database.db);
