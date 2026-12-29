@@ -24,6 +24,7 @@ import { useCartCount } from '@/features/cart/use-cart-count';
 import { useWishlistSummary } from '@/features/wishlist/use-wishlist';
 import { usePendingFlightCount } from '@/components/commerce/fly-to-target';
 import { SEARCH_PLACEHOLDER } from './search-constants';
+import { DesktopAccountMenu } from './desktop-account-menu';
 import { SearchDropdownPanel } from './search-dropdown-panel';
 import { categoryHref } from '@/features/catalog/search-params';
 import { useIntentPrefetch } from '@/lib/navigation/intent-prefetch';
@@ -217,23 +218,23 @@ function DesktopAccountLink({
     ? 'flex h-8 w-[88px] shrink-0 items-center justify-end'
     : 'flex h-9 w-[96px] shrink-0 items-center justify-end';
 
-  if (mode === 'account' || mode === 'resolving') {
-    const isSignedIn = mode === 'account';
+  if (mode === 'account') {
+    return <DesktopAccountMenu compact={compact} isCurrent={isCurrent} />;
+  }
+
+  if (mode === 'resolving') {
     return (
       <div className={slotClass}>
         <Link
           aria-current={isCurrent ? 'page' : undefined}
-          aria-label={isSignedIn ? 'Your account' : 'Account'}
+          aria-label="Account"
           className={cx(
             'group flex shrink-0 items-center justify-center rounded-full ring-1 transition-[background-color,color,box-shadow,opacity] duration-150 select-none cursor-pointer animate-in fade-in',
             compact ? 'h-8 w-8' : 'h-9 w-9',
-            isSignedIn
-              ? 'bg-primary/10 text-primary ring-primary/25 hover:bg-primary/15 hover:ring-primary/40'
-              : 'bg-surface-container-low text-on-surface-variant ring-border/50 hover:bg-surface-container hover:text-primary',
+            'bg-surface-container-low text-on-surface-variant ring-border/50 hover:bg-surface-container hover:text-primary',
             isCurrent && 'ring-primary/50',
           )}
           href="/account"
-          title={isSignedIn ? 'Account' : undefined}
         >
           <PersonIcon className="transition-transform group-hover:scale-105" size={compact ? 16 : 18} />
         </Link>

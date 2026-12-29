@@ -6,6 +6,8 @@ import {
   contactLimits,
   type PublicContactPageDto,
   type PublicContactSubmissionResultDto,
+  type ShopperOrderPage,
+  type ShopperOrderSummary,
 } from '@maevelle/contracts';
 import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
@@ -22,7 +24,15 @@ import { Input } from '@/components/ui/input';
 import { Notice } from '@/components/ui/notice';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { accountReadCache } from '@/features/account/account-read-cache';
+import {
+  formatOrderDate,
+  ordersApi,
+  readShopperOrders,
+} from '@/features/account/orders/order-api';
+import { fetchAccountOverview } from '@/features/account/use-account-summary';
 import { openStorefrontChat } from '@/features/chat/page-context';
+import { useShopperAuthority } from '@/lib/auth/use-shopper-authority';
 
 declare global {
   interface Window {
@@ -43,11 +53,21 @@ interface FieldErrors {
 const emailCheck = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 
 export function ContactForm({ page }: { readonly page: PublicContactPageDto }) {
+  const { scope } = useShopperAuthority();
+  const partition = scope.status === 'account' ? scope.partition : null;
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [topic, setTopic] = useState(page.topics[0] ?? '');
   const [orderRef, setOrderRef] = useState('');
   const [message, setMessage] = useState('');
+  const [prefilledFromAccount, setPrefilledFromAccount] = useState(false);
+  const [recentOrdersEntry, setRecentOrdersEntry] = useState<{
+    partition: string;
+    orders: readonly ShopperOrderSummary[];
+  } | null>(null);
+  const prefilledForRef = useRef<string | null>(null);
+  const recentOrders =
+    partition && recentOrdersEntry?.partition === partition ? recentOrdersEntry.orders : [];
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -68,6 +88,66 @@ export function ContactForm({ page }: { readonly page: PublicContactPageDto }) {
       setTurnstileReady(true);
     }
   }, [challengeState.required]);
+
+  // Prefill blank contact fields and load recent orders for signed-in shoppers.
+  useEffect(() => {
+    if (!partition) {
+      prefilledForRef.current = null;
+      setPrefilledFromAccount(false);
+      setRecentOrdersEntry(null);
+      return;
+    }
+    accountReadCache().authorize(partition);
+    const abort = new AbortController();
+
+    if (prefilledForRef.current !== partition) {
+      prefilledForRef.current = partition;
+      void fetchAccountOverview(partition, abort.signal)
+        .then((overview) => {
+          if (abort.signal.aborted) return;
+          let applied = false;
+          setFullName((current) => {
+            if (current.trim()) return current;
+            if (overview.shopper.displayName) {
+              applied = true;
+              return overview.shopper.displayName;
+            }
+            return current;
+          });
+          setEmail((current) => {
+            if (current.trim()) return current;
+            if (overview.shopper.email) {
+              applied = true;
+              return overview.shopper.email;
+            }
+            return current;
+          });
+          if (applied) setPrefilledFromAccount(true);
+        })
+        .catch(() => {
+          // Keep form cleanly usable without account prefill.
+        });
+    }
+
+    if (page.showOrderRefField) {
+      const cached = accountReadCache().read<ShopperOrderPage>(partition, 'orders:');
+      if (cached) {
+        setRecentOrdersEntry({ partition, orders: cached.orders.slice(0, 5) });
+      }
+      const ticket = accountReadCache().ticket();
+      void readShopperOrders<ShopperOrderPage>(`${ordersApi}?`, partition, abort.signal)
+        .then((orderPage) => {
+          if (abort.signal.aborted) return;
+          accountReadCache().write(partition, 'orders:', orderPage, ticket);
+          setRecentOrdersEntry({ partition, orders: orderPage.orders.slice(0, 5) });
+        })
+        .catch(() => {
+          // Optional helper; free-text order reference remains available.
+        });
+    }
+
+    return () => abort.abort();
+  }, [partition, page.showOrderRefField]);
 
   async function refreshFormSession() {
     try {
@@ -325,6 +405,11 @@ export function ContactForm({ page }: { readonly page: PublicContactPageDto }) {
           Send us a message
         </h2>
         <p className="text-body-sm text-on-surface-variant">{page.responseTimeLabel}</p>
+        {prefilledFromAccount && partition && (
+          <p className="text-caption text-on-surface-variant">
+            Signed in — details prefilled from your account (you can edit before sending).
+          </p>
+        )}
       </div>
 
       {submitError && (
@@ -387,22 +472,52 @@ export function ContactForm({ page }: { readonly page: PublicContactPageDto }) {
           )}
 
           {page.showOrderRefField && (
-            <Field
-              id="contact-order-ref"
-              label="Order reference"
-              optional
-              hint="Example: ORD-XXXXXXX"
-            >
-              <Input
-                autoComplete="off"
-                disabled={submitting}
+            <div className="space-y-3">
+              {recentOrders.length > 0 && (
+                <Field id="contact-recent-order" label="Select a recent order" optional>
+                  <Select
+                    disabled={submitting}
+                    id="contact-recent-order"
+                    onChange={(e) => {
+                      if (e.target.value) setOrderRef(e.target.value);
+                    }}
+                    value={
+                      recentOrders.some(
+                        (order) => (order.displayReference ?? order.number) === orderRef,
+                      )
+                        ? orderRef
+                        : ''
+                    }
+                  >
+                    <option value="">Choose an order…</option>
+                    {recentOrders.map((order) => {
+                      const ref = order.displayReference ?? order.number;
+                      return (
+                        <option key={order.id} value={ref}>
+                          {ref} · {formatOrderDate(order.placedAt)}
+                        </option>
+                      );
+                    })}
+                  </Select>
+                </Field>
+              )}
+              <Field
                 id="contact-order-ref"
-                maxLength={contactLimits.orderRefMax}
-                onChange={(e) => setOrderRef(e.target.value)}
-                placeholder="ORD-XXXXXXX"
-                value={orderRef}
-              />
-            </Field>
+                label="Order reference"
+                optional
+                hint="Example: ORD-XXXXXXX"
+              >
+                <Input
+                  autoComplete="off"
+                  disabled={submitting}
+                  id="contact-order-ref"
+                  maxLength={contactLimits.orderRefMax}
+                  onChange={(e) => setOrderRef(e.target.value)}
+                  placeholder="ORD-XXXXXXX"
+                  value={orderRef}
+                />
+              </Field>
+            </div>
           )}
         </div>
       )}

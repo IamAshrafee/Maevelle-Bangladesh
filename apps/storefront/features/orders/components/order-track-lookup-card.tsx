@@ -16,6 +16,7 @@ export interface OrderTrackLookupCardProps {
   readonly onPhoneChange: (val: string) => void;
   readonly onSubmit: (e: React.FormEvent) => void;
   readonly isLoading: boolean;
+  readonly isSignedIn?: boolean;
   readonly errorMessage?: string;
   readonly compact?: boolean;
   readonly onClear?: () => void;
@@ -28,6 +29,7 @@ export function OrderTrackLookupCard({
   onPhoneChange,
   onSubmit,
   isLoading,
+  isSignedIn = false,
   errorMessage,
   compact = false,
   onClear,
@@ -40,10 +42,12 @@ export function OrderTrackLookupCard({
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="font-serif text-lg font-semibold text-on-surface sm:text-xl">
-            {compact ? 'Track another order' : 'Find your order'}
+            {compact || isSignedIn ? 'Track another order' : 'Find your order'}
           </h2>
           <p className="mt-1 text-caption leading-relaxed text-on-surface-variant sm:text-body-sm">
-            Enter your order number and the phone number associated with your order.
+            {isSignedIn
+              ? 'Or look up any order by order number and phone number.'
+              : 'Enter your order number and the phone number associated with your order.'}
           </p>
         </div>
         {compact && onClear ? (
@@ -116,15 +120,17 @@ export function OrderTrackLookupCard({
         </Button>
       </form>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3 text-caption text-on-surface-variant">
-        <span>Have a Maevelle account?</span>
-        <Link
-          className="inline-flex min-h-9 items-center font-semibold text-primary underline underline-offset-4 transition-colors hover:text-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-          href="/account/orders"
-        >
-          View My Orders
-        </Link>
-      </div>
+      {!isSignedIn && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3 text-caption text-on-surface-variant">
+          <span>Have a Maevelle account?</span>
+          <Link
+            className="inline-flex min-h-9 items-center font-semibold text-primary underline underline-offset-4 transition-colors hover:text-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            href="/account/orders"
+          >
+            View My Orders
+          </Link>
+        </div>
+      )}
     </section>
   );
 }

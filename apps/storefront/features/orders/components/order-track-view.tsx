@@ -14,6 +14,8 @@ import {
   scrollToFirstInvalidField,
 } from '@/lib/forms/mobile-form-utils';
 import { type ConsignmentData, transformPublicTrackingToConsignment } from '../types';
+import { useShopperAuthority } from '@/lib/auth/use-shopper-authority';
+import { AccountRecentOrdersCard } from './account-recent-orders-card';
 import { OrderTrackActiveConsignment } from './order-track-active-consignment';
 import { OrderTrackLookupCard } from './order-track-lookup-card';
 import { OrderTrackParcelContents } from './order-track-parcel-contents';
@@ -29,6 +31,8 @@ function cleanPhoneNumber(value: string): string {
 
 export function OrderTrackView() {
   const searchParams = useSearchParams();
+  const { scope } = useShopperAuthority();
+  const isSignedIn = scope.status === 'account';
   const initialOrder =
     searchParams.get('orderNumber') ||
     searchParams.get('order') ||
@@ -218,9 +222,11 @@ export function OrderTrackView() {
         {!consignment ? (
           /* Centered, focused lookup flow before an order is loaded */
           <div className="mx-auto flex max-w-xl flex-col gap-4">
+            <AccountRecentOrdersCard />
             <OrderTrackLookupCard
               errorMessage={errorMessage}
               isLoading={isLoading}
+              isSignedIn={isSignedIn}
               onOrderIdChange={setOrderId}
               onPhoneChange={setPhone}
               onSubmit={handleSubmit}
