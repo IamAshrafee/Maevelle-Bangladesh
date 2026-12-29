@@ -1,5 +1,6 @@
 export * from './csv.js';
 export * from './contact.js';
+export * from './phone.js';
 export * from './display-reference.js';
 export * from './checkout-delivery.js';
 export * from './email-qa.js';
@@ -3298,6 +3299,8 @@ export interface OrderLineDto {
   readonly options: readonly { readonly name: string; readonly value: string }[];
   readonly fulfilledQuantity?: string;
   readonly remainingFulfillableQuantity?: string;
+  readonly priceSource?: 'CATALOG' | 'MANUAL_OVERRIDE';
+  readonly priceOverrideReason?: string | null;
 }
 
 export interface OrderNoteDto {
@@ -3660,6 +3663,114 @@ export interface CustomerNoteDto {
   readonly authorActorId: string;
 }
 
+export interface ManualOrderDiscountInputDto {
+  readonly label: string;
+  readonly type: 'FIXED_AMOUNT' | 'PERCENTAGE';
+  readonly value: string;
+  readonly couponCode?: string | null | undefined;
+}
+
+export interface ManualOrderLocationOptionDto {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly locationType: string;
+  readonly availableUnits: number;
+  readonly onHandUnits: number;
+  readonly reservedUnits: number;
+  readonly inStockSkuCount: number;
+  readonly totalSkuCount: number;
+}
+
+export interface ManualOrderLocationStockBreakdownDto {
+  readonly locationId: string;
+  readonly locationName: string;
+  readonly code: string;
+  readonly availableQuantity: number;
+}
+
+export interface ManualOrderVariantOptionDto {
+  readonly id: string;
+  readonly productId: string;
+  readonly productTitle: string;
+  readonly variantTitle: string | null;
+  readonly sku: string;
+  readonly barcode: string | null;
+  readonly optionSummary: string;
+  readonly categoryName: string | null;
+  readonly primaryImageUrl: string | null;
+  readonly unitPrice: string | null;
+  readonly compareAtPrice: string | null;
+  readonly estimatedCostAmount?: string | null;
+  readonly currency: string;
+  readonly availableQuantity: number | null;
+  readonly onHandQuantity: number | null;
+  readonly reservedQuantity: number | null;
+  readonly totalAvailableAllLocations: number;
+  readonly otherLocations?: readonly ManualOrderLocationStockBreakdownDto[];
+}
+
+export interface ManualOrderVariantPageDto {
+  readonly items: readonly ManualOrderVariantOptionDto[];
+  readonly pagination: PaginationDto;
+}
+
+export interface ManualOrderCustomerCandidateDto {
+  readonly id: string;
+  readonly customerNumber: string;
+  readonly displayReference: string | null;
+  readonly displayName: string;
+  readonly status: string;
+  readonly primaryPhone: string | null;
+  readonly matchedPhone?: string | null;
+  readonly primaryEmail: string | null;
+  readonly orderCount: number;
+  readonly totalSpend: string;
+  readonly lastOrderAt: string | null;
+  readonly activeRestrictions: readonly string[];
+  readonly matchReason: 'EXACT_PHONE' | 'PHONE' | 'DISPLAY_ID' | 'NAME' | 'EMAIL' | 'RECENT';
+}
+
+export interface ManualOrderDeliveryRateSummaryDto {
+  readonly ruleId: string;
+  readonly ruleName: string;
+  readonly amount: string;
+  readonly currency: string;
+  readonly allowedPaymentMethods: readonly PaymentMethodCodeDto[];
+}
+
+export interface ManualOrderBootstrapDto {
+  readonly locations: readonly ManualOrderLocationOptionDto[];
+  readonly paymentMethods: readonly PaymentMethodDto[];
+  readonly deliveryRates: {
+    readonly dhaka: ManualOrderDeliveryRateSummaryDto | null;
+    readonly nationwide: ManualOrderDeliveryRateSummaryDto | null;
+  };
+  readonly permissions: {
+    readonly canViewSensitiveCustomers: boolean;
+    readonly canViewCustomerDetails: boolean;
+    readonly canViewCosts: boolean;
+    readonly hasLocationScope: boolean;
+  };
+}
+
+export interface ManualOrderCouponValidationDto {
+  readonly valid: boolean;
+  readonly code: string;
+  readonly promotionId?: string | null;
+  readonly promotionName?: string | null;
+  readonly benefitType?: 'FIXED_AMOUNT' | 'PERCENTAGE' | null;
+  readonly benefitValue?: string | null;
+  readonly discountAmount?: string | null;
+  readonly reason?: string | null;
+}
+
+export interface ManualOrderAdvancePaymentInputDto {
+  readonly customerReference: string;
+  readonly payerReference?: string | undefined;
+  readonly claimedAmount?: string | undefined;
+}
+
 export interface CreateManualOrderInputDto {
   readonly customerId?: string;
   readonly customer?: {
@@ -3686,11 +3797,18 @@ export interface CreateManualOrderInputDto {
     readonly postalCode?: string;
     readonly countryCode: string;
     readonly saveToCustomer?: boolean;
+    readonly instructions?: string;
   };
   readonly deliveryAmount?: string;
   readonly deliveryOverrideReason?: string;
   readonly discountAmount?: string;
   readonly discountOverrideReason?: string;
+  readonly discounts?: readonly ManualOrderDiscountInputDto[];
+  readonly initialNote?: string;
+  readonly isGift?: boolean;
+  readonly giftMessage?: string;
+  readonly hidePricesOnParcel?: boolean;
+  readonly advancePayment?: ManualOrderAdvancePaymentInputDto;
   readonly paymentMethod: PaymentMethodCodeDto;
   readonly salesChannel: Exclude<OrderSalesChannelDto, 'STOREFRONT'>;
   readonly currency?: string;

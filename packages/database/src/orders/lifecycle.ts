@@ -251,6 +251,34 @@ export async function cancelOrderLine(
         authority: { type: 'ORDER_AMENDMENT', orderId: input.orderId },
       });
 
+    const removedAllocations = await sql<{
+      discount_application_id: string;
+      discount_amount: string;
+    }>`
+      delete from orders.order_discount_allocations
+      where organization_id = ${input.organizationId}
+        and order_line_id = ${input.orderLineId}
+      returning discount_application_id::text, discount_amount::text
+    `.execute(transaction);
+    const removedByApplication = new Map<string, string[]>();
+    for (const allocation of removedAllocations.rows) {
+      const existing = removedByApplication.get(allocation.discount_application_id);
+      if (existing) existing.push(allocation.discount_amount);
+      else removedByApplication.set(allocation.discount_application_id, [allocation.discount_amount]);
+    }
+    for (const [discountApplicationId, amounts] of removedByApplication) {
+      const totalRemoved = await sql<{ amount: string }>`
+        select sum(val)::numeric(20,4)::text as amount
+        from unnest(${amounts}::numeric[]) as val
+      `.execute(transaction);
+      await sql`
+        update orders.order_discount_applications
+        set discount_amount = greatest(discount_amount - ${totalRemoved.rows[0]!.amount}::numeric, 0)
+        where organization_id = ${input.organizationId}
+          and id = ${discountApplicationId}::uuid
+      `.execute(transaction);
+    }
+
     await sql`
       update orders.order_lines
       set line_status = 'CANCELLED', cancelled_at = now(),
@@ -292,6 +320,7 @@ export async function cancelOrderLine(
         reasonCode,
         amountRemoved: line.net_amount,
         reservationId: line.reservation_id,
+        removedDiscountAllocations: removedAllocations.rows,
       },
     });
     await sql`
@@ -678,6 +707,7 @@ export async function cancelOrder(
       {
         organizationId: input.organizationId,
         actorId: input.actorId,
+        ...(input.actorType ? { actorType: input.actorType } : {}),
         orderId: input.orderId,
         cancellationId: cancellation.rows[0]!.id,
         ...(input.reasonText ? { reasonText: input.reasonText } : {}),
@@ -1115,6 +1145,14 @@ export async function updateOrderCustomerContact(
           email = ${email}
       where order_id = ${input.orderId} and organization_id = ${input.organizationId}
     `.execute(transaction);
+
+    // Changing phone invalidates cached delivery-risk history and duplicate matching.
+    if (before.normalized_phone !== normalizedPhone) {
+      await sql`
+        delete from orders.order_delivery_risk_evaluations
+        where organization_id = ${input.organizationId} and order_id = ${input.orderId}
+      `.execute(transaction);
+    }
 
     const updated = await sql<{ version: string }>`
       update orders.orders set version = version + 1, updated_at = now()

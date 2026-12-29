@@ -103,7 +103,19 @@ export function OrderItemsCard({ order, onUpdated }: OrderItemsCardProps) {
                 </TableCell>
 
                 <TableCell className="text-right font-medium">
-                  {formatMoney(line.unitPrice, order.currency)}
+                  <div className="inline-flex flex-col items-end gap-0.5">
+                    <span className="font-mono tabular-nums">
+                      {formatMoney(line.unitPrice, order.currency)}
+                    </span>
+                    {line.priceSource === 'MANUAL_OVERRIDE' ? (
+                      <span
+                        title={line.priceOverrideReason ?? 'Manual price adjustment'}
+                        className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                      >
+                        Adjusted
+                      </span>
+                    ) : null}
+                  </div>
                 </TableCell>
 
                 <TableCell className="text-center font-medium">
@@ -157,16 +169,52 @@ export function OrderItemsCard({ order, onUpdated }: OrderItemsCardProps) {
           </div>
 
           {Number(order.discountTotal) > 0 ? (
-            <div className="flex justify-between text-emerald-700 dark:text-emerald-400">
-              <span className="flex items-center gap-1">
-                <Tag className="size-3.5" />
-                Discounts
-                {order.discountApplications?.[0]?.promotionName
-                  ? ` (${order.discountApplications[0].promotionName})`
-                  : ''}
-              </span>
-              <span>−{formatMoney(order.discountTotal, order.currency)}</span>
-            </div>
+            order.discountApplications && order.discountApplications.length > 0 ? (
+              <div className="space-y-1.5">
+                {order.discountApplications.map((discount, idx) => (
+                  <div
+                    key={`${discount.promotionName}-${discount.couponCode ?? idx}`}
+                    className="flex justify-between gap-2 text-emerald-700 dark:text-emerald-400"
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <Tag className="size-3.5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{discount.promotionName}</span>
+                      {discount.benefitType === 'PERCENTAGE' ? (
+                        <span className="shrink-0 font-mono text-xs tabular-nums">
+                          ({Number(discount.benefitValue)}%)
+                        </span>
+                      ) : null}
+                      {discount.couponCode ? (
+                        <span className="shrink-0 rounded bg-emerald-100 px-1 py-0.5 font-mono text-[10px] dark:bg-emerald-950">
+                          {discount.couponCode}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="shrink-0 font-mono tabular-nums">
+                      −{formatMoney(discount.discountAmount, order.currency)}
+                    </span>
+                  </div>
+                ))}
+                {order.discountApplications.length > 1 ? (
+                  <div className="flex justify-between border-t border-dashed border-emerald-300/60 pt-1 text-xs font-medium text-emerald-700 dark:border-emerald-800/60 dark:text-emerald-400">
+                    <span>Total Discounts</span>
+                    <span className="font-mono tabular-nums">
+                      −{formatMoney(order.discountTotal, order.currency)}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <div className="flex justify-between text-emerald-700 dark:text-emerald-400">
+                <span className="flex items-center gap-1">
+                  <Tag className="size-3.5" aria-hidden="true" />
+                  Discounts
+                </span>
+                <span className="font-mono tabular-nums">
+                  −{formatMoney(order.discountTotal, order.currency)}
+                </span>
+              </div>
+            )
           ) : null}
 
           <div className="flex justify-between">

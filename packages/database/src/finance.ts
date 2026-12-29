@@ -436,7 +436,7 @@ export async function getFinanceOverview(
           ) collected on true
           where delivery.organization_id = ${organizationId} and delivery.outcome_status = 'DELIVERED'
             and delivery.cod_required and delivery.delivered_at is not null
-            and greatest(intent.expected_amount - coalesce(collected.amount, 0), 0) > 0
+            and greatest(intent.expected_amount - coalesce(collected.amount, 0) - payments.cash_waiver_total(intent.organization_id, intent.order_id), 0) > 0
             and not exists (select 1 from payments.payments payment where payment.organization_id = delivery.organization_id and payment.source_delivery_id = delivery.id))::text as pending_cod_collections,
         (select count(*) from payments.payments payment where payment.organization_id = ${organizationId} and payment.status = 'CONFIRMED'
           and not exists (select 1 from finance.finance_transactions transaction where transaction.organization_id = payment.organization_id and transaction.transaction_type = 'PAYMENT_SOURCE_POSTING' and transaction.source_domain = 'payments.payment' and transaction.source_id = payment.id))::text as unposted_payments,

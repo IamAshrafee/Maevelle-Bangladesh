@@ -640,11 +640,11 @@ export async function getOrderPaymentSummary(
       when ${row.refunded}::numeric > 0 then 'PARTIALLY_REFUNDED'
       when ${row.collected}::numeric >= ${expected}::numeric and ${expected}::numeric > 0 then 'PAID'
       when ${row.collected}::numeric > 0 then 'PARTIALLY_PAID'
+      when ${row.intent_status}::text = 'CANCELLED' then 'CANCELLED'
       when exists (select 1 from payments.payment_attempts attempt join payments.payment_intents intent on intent.id = attempt.payment_intent_id
         where intent.organization_id = ${input.organizationId} and intent.order_id = ${input.orderId} and attempt.status = 'PENDING_VERIFICATION'
           ${input.intentId ? sql`and intent.id = ${input.intentId}` : sql``}) then 'PAYMENT_PENDING'
       when ${row.intent_status}::text = 'EXPIRED' then 'EXPIRED'
-      when ${row.intent_status}::text = 'CANCELLED' then 'CANCELLED'
       else 'UNPAID'
     end as status
   `.execute(db);
@@ -822,9 +822,9 @@ export async function getOrderPaymentSummaries(
         when refunded > 0 then 'PARTIALLY_REFUNDED'
         when collected >= expected and expected > 0 then 'PAID'
         when collected > 0 then 'PARTIALLY_PAID'
+        when intent_status = 'CANCELLED' then 'CANCELLED'
         when has_pending then 'PAYMENT_PENDING'
         when intent_status = 'EXPIRED' then 'EXPIRED'
-        when intent_status = 'CANCELLED' then 'CANCELLED'
         else 'UNPAID'
       end as status
     from computed
@@ -1797,6 +1797,7 @@ export async function createCancellationRefundObligationsInTransaction(
   input: {
     organizationId: string;
     actorId: string;
+    actorType?: 'USER' | 'SYSTEM';
     orderId: string;
     cancellationId: string;
     reasonText?: string;
@@ -1835,6 +1836,7 @@ export async function createCancellationRefundObligationsInTransaction(
     `.execute(transaction);
     if (Number(remaining.rows[0]?.amount ?? 0) <= 0) continue;
 
+    const actorType = input.actorType ?? 'USER';
     const created = await sql<{ id: string }>`
       insert into payments.refunds (
         organization_id, refund_number, order_id, payment_id, payment_method_id,
@@ -1843,7 +1845,7 @@ export async function createCancellationRefundObligationsInTransaction(
         ${input.organizationId}, 'RFD-' || upper(replace(uuidv7()::text, '-', '')),
         ${input.orderId}, ${payment.id}, ${payment.payment_method_id}, ${payment.currency_code},
         ${remaining.rows[0]!.amount}::numeric, 'ORDER_CANCELLED', ${input.reasonText?.trim() ?? null},
-        ${input.actorId}
+        ${actorType === 'SYSTEM' ? null : input.actorId}
       ) returning id
     `.execute(transaction);
     const refundId = created.rows[0]?.id;
@@ -1858,8 +1860,8 @@ export async function createCancellationRefundObligationsInTransaction(
     `.execute(transaction);
     await appendAuditEvent(transaction, {
       organizationId: input.organizationId,
-      actorType: 'USER',
-      actorId: input.actorId,
+      actorType,
+      ...(actorType === 'SYSTEM' ? {} : { actorId: input.actorId }),
       action: 'payments.refund.created_for_order_cancellation',
       targetType: 'payments.refund',
       targetId: refundId,

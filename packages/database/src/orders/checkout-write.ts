@@ -167,6 +167,12 @@ export async function writeCheckoutOrder(
         tx,
       );
   }
+  await sql`
+    update customers.customers
+    set last_activity_at = greatest(coalesce(last_activity_at, '-infinity'::timestamptz), now()),
+        updated_at = now()
+    where organization_id = ${org} and id = ${customerId}
+  `.execute(tx);
   await fault?.('promotion');
   return { orderId, orderNumber, displayReference: orderRecord.display_reference };
 }

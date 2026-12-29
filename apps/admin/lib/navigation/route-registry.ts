@@ -248,7 +248,7 @@ export const ROUTE_REGISTRY: readonly RouteEntry[] = [
     label: 'Create Manual Order',
     description: 'Place a new order on behalf of a buyer.',
     pillar: 'sales-delivery',
-    pageVariant: 'narrow',
+    pageVariant: 'wide',
     moduleId: 'orders',
     capability: 'orders.create',
     breadcrumbParent: '/orders',

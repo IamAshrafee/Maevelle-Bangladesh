@@ -705,9 +705,23 @@ export async function recalculateCustomerLifecycleInTransaction(
     actorId?: string;
   },
 ): Promise<CustomerLifecycleStageDto> {
-  await sql`select id from customers.customers where organization_id=${input.organizationId} and id=${input.customerId} for update`.execute(
-    db,
-  );
+  // Resolve merged alias IDs to their canonical customer so older orders update the surviving profile.
+  const alias = await sql<{ canonical_customer_id: string }>`
+    select canonical_customer_id from customers.customer_aliases
+    where organization_id=${input.organizationId} and alias_customer_id=${input.customerId}
+  `.execute(db);
+  const targetCustomerId = alias.rows[0]?.canonical_customer_id ?? input.customerId;
+
+  const locked = await sql<{ status: string; lifecycle_stage: CustomerLifecycleStageDto }>`
+    select status, lifecycle_stage from customers.customers
+    where organization_id=${input.organizationId} and id=${targetCustomerId} for update
+  `.execute(db);
+  const customer = locked.rows[0];
+  if (!customer) throw new CustomerDomainError('NOT_FOUND', 'Customer was not found.');
+  if (customer.status === 'MERGED' || customer.status === 'ANONYMIZED') {
+    return customer.lifecycle_stage;
+  }
+
   const result = await sql<{
     lifecycle_stage: CustomerLifecycleStageDto;
     completed_orders: number;
@@ -725,13 +739,16 @@ export async function recalculateCustomerLifecycleInTransaction(
     left join customers.customer_lifecycle_rules r on r.organization_id=c.organization_id
     left join orders.orders o on o.organization_id=c.organization_id and (o.customer_id=c.id or o.customer_id in(
       select a.alias_customer_id from customers.customer_aliases a where a.organization_id=c.organization_id and a.canonical_customer_id=c.id))
-    where c.organization_id=${input.organizationId} and c.id=${input.customerId}
+    where c.organization_id=${input.organizationId} and c.id=${targetCustomerId}
     group by c.id,r.loyal_completed_order_threshold,r.inactive_after_days`.execute(db);
   const row = result.rows[0];
   if (!row) throw new CustomerDomainError('NOT_FOUND', 'Customer was not found.');
   let next: CustomerLifecycleStageDto;
   if (row.completed_orders === 0)
-    next = row.lifecycle_stage === 'NEW_CONTACT' ? 'NEW_CONTACT' : 'PROSPECT';
+    next =
+      row.lifecycle_stage === 'NEW_CONTACT' || row.lifecycle_stage === 'ENGAGED_PROSPECT'
+        ? row.lifecycle_stage
+        : 'PROSPECT';
   else if (
     row.last_purchase_at &&
     Date.now() - row.last_purchase_at.valueOf() > row.inactive_days * 86_400_000
@@ -744,10 +761,10 @@ export async function recalculateCustomerLifecycleInTransaction(
   await sql`update customers.customers set lifecycle_stage=${next},first_purchase_at=${row.first_purchase_at},last_purchase_at=${row.last_purchase_at},
     last_activity_at=greatest(coalesce(last_activity_at,'-infinity'::timestamptz),coalesce(${row.last_purchase_at},now())),updated_at=now(),
     version=case when lifecycle_stage<>${next} then version+1 else version end
-    where organization_id=${input.organizationId} and id=${input.customerId}`.execute(db);
+    where organization_id=${input.organizationId} and id=${targetCustomerId}`.execute(db);
   if (next !== row.lifecycle_stage) {
     await sql`insert into customers.customer_lifecycle_history(organization_id,customer_id,previous_stage,new_stage,transition_source,reason,actor_id)
-      values(${input.organizationId},${input.customerId},${row.lifecycle_stage},${next},'AUTOMATIC','Recalculated from authoritative completed-order history.',${input.actorId ?? null}::uuid)`.execute(
+      values(${input.organizationId},${targetCustomerId},${row.lifecycle_stage},${next},'AUTOMATIC','Recalculated from authoritative completed-order history.',${input.actorId ?? null}::uuid)`.execute(
       db,
     );
     await appendAuditEvent(db, {
@@ -756,7 +773,7 @@ export async function recalculateCustomerLifecycleInTransaction(
       ...(input.actorId ? { actorId: input.actorId } : {}),
       action: 'customers.lifecycle.recalculated',
       targetType: 'customers.customer',
-      targetId: input.customerId,
+      targetId: targetCustomerId,
       beforeDiff: { stage: row.lifecycle_stage },
       afterDiff: { stage: next, completedOrders: row.completed_orders },
     });

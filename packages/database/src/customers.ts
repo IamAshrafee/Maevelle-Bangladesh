@@ -1377,8 +1377,19 @@ export async function getCustomerDetail(
         select count(*)::text as order_count,
           count(*) filter (where order_status <> 'CANCELLED')::text as active_order_count,
           count(*) filter (where order_status = 'CANCELLED')::text as cancelled_order_count,
-          count(*) filter (where order_status = 'DELIVERED')::text as delivered_order_count,
-          count(*) filter (where order_status = 'RETURNED')::text as returned_order_count,
+          count(*) filter (where exists (
+            select 1 from delivery.deliveries d
+            where d.organization_id = ${organizationId}
+              and d.order_id = customer_orders.id
+              and d.outcome_status = 'DELIVERED'
+          ))::text as delivered_order_count,
+          count(*) filter (where exists (
+            select 1 from returns.return_cases rc
+            where rc.organization_id = ${organizationId}
+              and rc.order_id = customer_orders.id
+              and rc.case_status <> 'CANCELLED'
+              and rc.authorization_status <> 'REJECTED'
+          ))::text as returned_order_count,
           coalesce(sum(total_amount) filter (where order_status <> 'CANCELLED'), 0)::text as total_spend,
           max(created_at) as last_order_at
         from customer_orders
@@ -1391,8 +1402,12 @@ export async function getCustomerDetail(
           and payment.status = 'CONFIRMED'
           and allocation.order_id in (select id from customer_orders)
       ), refund_metrics as (
-        select coalesce(sum(refund.amount), 0)::text as refunded_amount
+        select coalesce(sum(refund_allocation.amount), 0)::text as refunded_amount
         from payments.refunds refund
+        join payments.refund_allocations refund_allocation
+          on refund_allocation.organization_id = refund.organization_id
+          and refund_allocation.refund_id = refund.id
+          and refund_allocation.component_type <> 'UNALLOCATED_RECEIPT'
         where refund.organization_id = ${organizationId}
           and refund.status = 'COMPLETED'
           and refund.order_id in (select id from customer_orders)

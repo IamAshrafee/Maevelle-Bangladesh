@@ -225,6 +225,43 @@ async function scanCommerceRelationships(db: Kysely<DatabaseSchema>, organizatio
       'Delivery and Fulfillment refer to different Orders.','CRITICAL'
     from delivery.deliveries delivery join fulfillment.fulfillments fulfillment on fulfillment.id=delivery.fulfillment_id
     where delivery.organization_id=${organizationId} and delivery.order_id<>fulfillment.order_id
+    union all
+    select 'ORDER_DISCOUNT_APPLICATIONS_MISMATCH',order_row.id::text,
+      'Order discount total differs from the sum of its discount applications.','ERROR'
+    from orders.orders order_row
+    left join lateral (
+      select coalesce(sum(application.discount_amount), 0) as total_applied
+      from orders.order_discount_applications application
+      where application.organization_id = order_row.organization_id
+        and application.order_id = order_row.id
+    ) apps on true
+    where order_row.organization_id=${organizationId}
+      and order_row.order_status<>'CANCELLED'
+      and order_row.discount_amount <> apps.total_applied
+    union all
+    select 'ORDER_SUBTOTAL_LINES_MISMATCH',order_row.id::text,
+      'Order subtotal differs from the sum of its active Order Lines.','ERROR'
+    from orders.orders order_row
+    left join lateral (
+      select coalesce(sum(line.gross_amount), 0) as active_gross
+      from orders.order_lines line
+      where line.organization_id = order_row.organization_id
+        and line.order_id = order_row.id
+        and line.line_status = 'ACTIVE'
+    ) lines on true
+    where order_row.organization_id=${organizationId}
+      and order_row.order_status<>'CANCELLED'
+      and order_row.subtotal_amount <> lines.active_gross
+    union all
+    select 'CANCELLED_ORDER_READY_PAYMENT_INTENT',intent.id::text,
+      'A cancelled Order still has an active READY payment intent.','ERROR'
+    from payments.payment_intents intent
+    join orders.orders order_row
+      on order_row.organization_id = intent.organization_id
+      and order_row.id = intent.order_id
+    where intent.organization_id=${organizationId}
+      and order_row.order_status='CANCELLED'
+      and intent.status='READY'
   `.execute(db);
   return {
     recordsInspected: rows.rows.length,

@@ -400,6 +400,12 @@ export async function placeOrder(
     await sql`update orders.checkout_sessions set customer_id = ${customerId}, resulting_order_id = ${orderId}, status = 'ORDER_PLACED', version = version + 1, updated_at = now() where id = ${checkout.id}`.execute(
       transaction,
     );
+    await sql`
+      update customers.customers
+      set last_activity_at = greatest(coalesce(last_activity_at, '-infinity'::timestamptz), now()),
+          updated_at = now()
+      where organization_id = ${checkout.organization_id} and id = ${customerId}
+    `.execute(transaction);
     await sql`update platform.idempotency_records set status = 'SUCCEEDED', result_entity_type = 'orders.order', result_entity_id = ${orderId}::uuid, safe_response = ${JSON.stringify({ orderId, orderNumber: number })}::jsonb, completed_at = now() where id = ${recordId}`.execute(
       transaction,
     );

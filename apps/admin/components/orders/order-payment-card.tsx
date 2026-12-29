@@ -84,10 +84,24 @@ export function OrderPaymentCard({ order }: OrderPaymentCardProps) {
         </div>
       </div>
 
+      {Number(payment.authorizedWaiver ?? 0) > 0 && (
+        <div className="border-t bg-muted/20 px-6 py-2.5 text-xs text-muted-foreground flex justify-between">
+          <span>
+            Authorized Cash Waiver
+            {payment.settlementStatus === 'SETTLED_WITH_ADJUSTMENT'
+              ? ' (Settled with adjustment)'
+              : ''}
+          </span>
+          <span className="font-mono font-medium tabular-nums text-foreground">
+            {formatMoney(payment.authorizedWaiver, order.currency)}
+          </span>
+        </div>
+      )}
+
       {Number(payment.refunded) > 0 && (
         <div className="border-t bg-muted/20 px-6 py-2.5 text-xs text-muted-foreground flex justify-between">
           <span>Total Refunded to Customer</span>
-          <span className="font-medium text-rose-600 dark:text-rose-400">
+          <span className="font-mono font-medium tabular-nums text-destructive">
             {formatMoney(payment.refunded, order.currency)}
           </span>
         </div>

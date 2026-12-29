@@ -1,4 +1,5 @@
 import { parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js/max';
+import { normalizeBanglaDigits } from '@maevelle/contracts';
 
 export class CustomerIdentityValidationError extends Error {
   public constructor(message: string) {
@@ -13,7 +14,7 @@ export class CustomerIdentityValidationError extends Error {
  * international numbers continue to parse against their own country calling code.
  */
 export function normalizeCustomerPhone(value: string, defaultCountry: CountryCode = 'BD'): string {
-  const raw = value.trim();
+  const raw = normalizeBanglaDigits(value.trim());
   const compact = raw.replace(/[\s().-]+/g, '');
   const explicitInternational = /^880\d+$/.test(compact) ? `+${compact}` : compact;
   const parsed = parsePhoneNumberFromString(explicitInternational, defaultCountry);

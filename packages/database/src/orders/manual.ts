@@ -8,7 +8,6 @@ import {
   resolveOrCreateOrderCustomerInTransaction,
   type CustomerSource,
 } from '../customers.js';
-import { normalizeCustomerPhone } from '../customer-identities.js';
 import {
   createInventoryReservationInTransaction,
   InventoryDomainError,
@@ -21,6 +20,7 @@ import {
 import { createPaymentIntentForOrder } from '../payments.js';
 import { ensureAddress } from './checkout.js';
 import { resolveDeliveryQuote } from './delivery-pricing.js';
+import { normalizeBanglaDigits, normalizeManualOrderPhone } from './manual-queries.js';
 import { nextOrderNumber } from './placement.js';
 import { orderView } from './queries.js';
 import {
@@ -30,22 +30,128 @@ import {
   multiplyDecimal4,
   OrderDomainError,
   type CreateManualOrderInput,
+  type ManualOrderDiscountInput,
   type OrderView,
 } from './types.js';
 
 const positiveWholeQuantityPattern = /^[1-9]\d*(?:\.0{1,4})?$/;
+const DEFAULT_PRICE_OVERRIDE_REASON = 'Manual order price adjustment';
+const DEFAULT_DELIVERY_OVERRIDE_REASON = 'Manual delivery charge';
+
+interface ResolvedDiscount {
+  readonly label: string;
+  readonly couponCode: string | null;
+  readonly type: 'FIXED_AMOUNT' | 'PERCENTAGE';
+  readonly value: string;
+  readonly computedAmountMinor: bigint;
+  readonly computedAmount: string;
+}
+
+function computePercentageDiscountMinor(subtotalMinor: bigint, percentText: string): bigint {
+  const percentMinor = decimal4Minor(percentText); // e.g. 10% => 100_000n
+  if (percentMinor < 0n || percentMinor > 100n * 10_000n) {
+    throw new OrderDomainError(
+      'VALIDATION_FAILED',
+      'Percentage discount must be between 0 and 100.',
+    );
+  }
+  // subtotalMinor * (percentMinor / 1_000_000), rounded half-up to decimal4.
+  return (subtotalMinor * percentMinor + 500_000n) / 1_000_000n;
+}
+
+function resolveManualDiscounts(
+  subtotalMinor: bigint,
+  discountsInput: readonly ManualOrderDiscountInput[] | undefined,
+  legacyDiscountAmount: string | undefined,
+  legacyDiscountReason: string | undefined,
+): { resolved: readonly ResolvedDiscount[]; totalMinor: bigint } {
+  if (discountsInput && discountsInput.length > 0) {
+    const resolved: ResolvedDiscount[] = [];
+    for (const item of discountsInput) {
+      const value = item.value.trim();
+      if (!decimalPattern.test(value)) {
+        throw new OrderDomainError(
+          'VALIDATION_FAILED',
+          `Discount "${item.label || 'Manual discount'}" has an invalid amount.`,
+        );
+      }
+      const rawValueMinor = decimal4Minor(value);
+      if (rawValueMinor <= 0n) continue;
+      const computedAmountMinor =
+        item.type === 'PERCENTAGE'
+          ? computePercentageDiscountMinor(subtotalMinor, value)
+          : rawValueMinor;
+      if (computedAmountMinor <= 0n) continue;
+      const label = item.label.trim() || 'Manual discount';
+      const couponCode = item.couponCode?.trim() || null;
+      resolved.push({
+        label: label.slice(0, 160),
+        couponCode: couponCode ? couponCode.slice(0, 80) : null,
+        type: item.type,
+        value: decimal4Text(rawValueMinor),
+        computedAmountMinor,
+        computedAmount: decimal4Text(computedAmountMinor),
+      });
+    }
+    const totalMinor = resolved.reduce((sum, item) => sum + item.computedAmountMinor, 0n);
+    if (totalMinor > subtotalMinor) {
+      throw new OrderDomainError(
+        'VALIDATION_FAILED',
+        'Total discounts cannot exceed the order subtotal.',
+      );
+    }
+    return { resolved, totalMinor };
+  }
+
+  const raw = legacyDiscountAmount?.trim();
+  if (!raw) return { resolved: [], totalMinor: 0n };
+  if (!decimalPattern.test(raw)) {
+    throw new OrderDomainError(
+      'VALIDATION_FAILED',
+      'Discount amount must be a non-negative decimal.',
+    );
+  }
+  const minor = decimal4Minor(raw);
+  if (minor <= 0n) return { resolved: [], totalMinor: 0n };
+  if (minor > subtotalMinor) {
+    throw new OrderDomainError(
+      'VALIDATION_FAILED',
+      'Discount amount cannot exceed the order subtotal.',
+    );
+  }
+  const text = decimal4Text(minor);
+  return {
+    resolved: [
+      {
+        label: legacyDiscountReason?.trim().slice(0, 160) || 'Manual Order Discount',
+        couponCode: null,
+        type: 'FIXED_AMOUNT',
+        value: text,
+        computedAmountMinor: minor,
+        computedAmount: text,
+      },
+    ],
+    totalMinor: minor,
+  };
+}
 
 /**
  * Creates an order initiated by an admin operator, bypassing the storefront
  * checkout flow. Unlike placeOrder:
  *
- * - Catalog prices are authoritative unless an operator supplies a reasoned override.
- * - Customer must be ACTIVE (not INACTIVE, BLOCKED, MERGED, or ANONYMIZED), or resolved/created inline.
- * - Admin selects the warehouse location explicitly.
+ * - Catalog prices are authoritative and pre-filled; operators may adjust unit
+ *   prices directly without being blocked for a reason (a default audit label
+ *   is recorded automatically when none is supplied).
+ * - Customer must be ACTIVE (not INACTIVE, BLOCKED, MERGED, or ANONYMIZED),
+ *   or resolved/created inline.
+ * - Admin selects the active STOCK_HOLDING warehouse location explicitly.
  * - Delivery is calculated from the same configured rule as Storefront;
- *   deliberate exceptions require a recorded operator reason.
- * - Negotiated order-level discounts can be applied with a recorded operator reason.
- * - Line item images are snapshotted at creation time.
+ *   operators may explicitly supply a custom delivery amount with an optional
+ *   reason/label.
+ * - Multiple labeled order-level discounts (fixed BDT or percentage) are
+ *   persisted individually in `orders.order_discount_applications`.
+ * - Line item images, gift options, delivery instructions, and initial notes
+ *   are persisted atomically inside the order transaction.
  *
  * All inventory reservation logic uses the same primitive as placeOrder so
  * the two paths cannot diverge independently.
@@ -63,12 +169,25 @@ export async function createManualOrder(
     );
   }
 
-  if (input.customer) {
-    if (!input.customer.name.trim()) {
+  const normalizedInlineCustomer = input.customer
+    ? {
+        name: input.customer.name.trim(),
+        phone: normalizeBanglaDigits(input.customer.phone.trim()),
+        ...(input.customer.email?.trim() ? { email: input.customer.email.trim() } : {}),
+      }
+    : undefined;
+
+  if (normalizedInlineCustomer) {
+    if (!normalizedInlineCustomer.name) {
       throw new OrderDomainError('VALIDATION_FAILED', 'Customer name is required.');
     }
-    if (!input.customer.phone.trim()) {
+    if (!normalizedInlineCustomer.phone) {
       throw new OrderDomainError('VALIDATION_FAILED', 'Customer phone number is required.');
+    }
+    try {
+      normalizeManualOrderPhone(normalizedInlineCustomer.phone);
+    } catch {
+      throw new OrderDomainError('VALIDATION_FAILED', 'Customer phone number is not valid.');
     }
   }
 
@@ -77,22 +196,68 @@ export async function createManualOrder(
 
   const deliveryAmountRaw = input.deliveryAmount?.trim();
   const deliveryOverrideReason = input.deliveryOverrideReason?.trim();
-  if (deliveryOverrideReason && (!deliveryAmountRaw || !decimalPattern.test(deliveryAmountRaw)))
+  if (deliveryAmountRaw !== undefined && deliveryAmountRaw !== '' && !decimalPattern.test(deliveryAmountRaw))
+    throw new OrderDomainError(
+      'VALIDATION_FAILED',
+      'Delivery amount must be a non-negative decimal.',
+    );
+  const hasDeliveryOverride = deliveryAmountRaw !== undefined && deliveryAmountRaw !== '';
+  if (deliveryOverrideReason && !hasDeliveryOverride)
     throw new OrderDomainError(
       'VALIDATION_FAILED',
       'A delivery override requires a non-negative delivery amount.',
     );
 
-  const discountAmountRaw = input.discountAmount?.trim();
-  const discountOverrideReason = input.discountOverrideReason?.trim();
-  if (discountAmountRaw && !decimalPattern.test(discountAmountRaw)) {
+  const normalizedAddress = {
+    ...input.deliveryAddress,
+    recipientName: input.deliveryAddress.recipientName.trim(),
+    phone: normalizeBanglaDigits(input.deliveryAddress.phone.trim()),
+    addressLine1: input.deliveryAddress.addressLine1.trim(),
+    ...(input.deliveryAddress.addressLine2 !== undefined
+      ? { addressLine2: input.deliveryAddress.addressLine2.trim() }
+      : {}),
+    ...(input.deliveryAddress.area !== undefined
+      ? { area: input.deliveryAddress.area.trim() }
+      : {}),
+    ...(input.deliveryAddress.city !== undefined
+      ? { city: input.deliveryAddress.city.trim() }
+      : {}),
+    ...(input.deliveryAddress.district !== undefined
+      ? { district: input.deliveryAddress.district.trim() }
+      : {}),
+    ...(input.deliveryAddress.postalCode !== undefined
+      ? { postalCode: input.deliveryAddress.postalCode.trim() }
+      : {}),
+    ...(input.deliveryAddress.instructions !== undefined
+      ? { instructions: input.deliveryAddress.instructions.trim() }
+      : {}),
+  };
+
+  ensureAddress(normalizedAddress);
+
+  if (normalizedAddress.instructions && normalizedAddress.instructions.length > 500) {
     throw new OrderDomainError(
       'VALIDATION_FAILED',
-      'Discount amount must be a non-negative decimal.',
+      'Delivery instructions must be 500 characters or fewer.',
     );
   }
 
-  ensureAddress(input.deliveryAddress);
+  const isGift = Boolean(input.isGift);
+  const giftMessage = isGift ? input.giftMessage?.trim() || null : null;
+  if (giftMessage && giftMessage.length > 300) {
+    throw new OrderDomainError(
+      'VALIDATION_FAILED',
+      'Gift message must be 300 characters or fewer.',
+    );
+  }
+  const hidePricesOnParcel = Boolean(input.hidePricesOnParcel);
+  const initialNote = input.initialNote?.trim() || null;
+  if (initialNote && initialNote.length > 4000) {
+    throw new OrderDomainError(
+      'VALIDATION_FAILED',
+      'Order note must be 4000 characters or fewer.',
+    );
+  }
 
   for (const line of input.lines) {
     const qty = line.quantity.trim();
@@ -102,7 +267,7 @@ export async function createManualOrder(
         'VALIDATION_FAILED',
         'Line quantity must be a positive whole number of units.',
       );
-    if (price !== undefined && !decimalPattern.test(price))
+    if (price !== undefined && price !== '' && !decimalPattern.test(price))
       throw new OrderDomainError(
         'VALIDATION_FAILED',
         'Line unit price must be a non-negative decimal.',
@@ -125,14 +290,19 @@ export async function createManualOrder(
         requestFingerprint: hashToken(
           JSON.stringify({
             customerId: input.customerId ?? null,
-            customer: input.customer ?? null,
+            customer: normalizedInlineCustomer ?? null,
             locationId: input.locationId,
             lines: input.lines,
-            deliveryAddress: input.deliveryAddress,
-            deliveryAmount: deliveryAmountRaw ?? null,
+            deliveryAddress: normalizedAddress,
+            deliveryAmount: hasDeliveryOverride ? deliveryAmountRaw : null,
             deliveryOverrideReason: deliveryOverrideReason ?? null,
-            discountAmount: discountAmountRaw ?? null,
-            discountOverrideReason: discountOverrideReason ?? null,
+            discountAmount: input.discountAmount?.trim() ?? null,
+            discountOverrideReason: input.discountOverrideReason?.trim() ?? null,
+            discounts: input.discounts ?? null,
+            initialNote,
+            isGift,
+            giftMessage,
+            hidePricesOnParcel,
             paymentMethod: input.paymentMethod,
             salesChannel,
             currency,
@@ -231,23 +401,29 @@ export async function createManualOrder(
           organizationId: input.organizationId,
           actorId: input.actorId,
           actorType: 'USER',
-          displayName: input.customer!.name.trim(),
-          phone: input.customer!.phone.trim(),
-          ...(input.customer!.email?.trim() ? { email: input.customer!.email.trim() } : {}),
+          displayName: normalizedInlineCustomer!.name,
+          phone: normalizedInlineCustomer!.phone,
+          ...(normalizedInlineCustomer!.email ? { email: normalizedInlineCustomer!.email } : {}),
           source: customerSourceByChannel[salesChannel],
           address: {
-            recipientName: input.deliveryAddress.recipientName.trim(),
-            phone: input.deliveryAddress.phone.trim(),
-            addressLine1: input.deliveryAddress.addressLine1.trim(),
-            addressLine2: input.deliveryAddress.addressLine2?.trim(),
-            geographyNodeId: input.deliveryAddress.geographyNodeId,
-            area: input.deliveryAddress.area?.trim(),
-            city: input.deliveryAddress.city?.trim(),
-            district: input.deliveryAddress.district?.trim(),
-            postalCode: input.deliveryAddress.postalCode?.trim(),
-            countryCode: input.deliveryAddress.countryCode,
+            recipientName: normalizedAddress.recipientName,
+            phone: normalizedAddress.phone,
+            addressLine1: normalizedAddress.addressLine1,
+            addressLine2: normalizedAddress.addressLine2 || undefined,
+            geographyNodeId: normalizedAddress.geographyNodeId,
+            area: normalizedAddress.area || undefined,
+            city: normalizedAddress.city || undefined,
+            district: normalizedAddress.district || undefined,
+            postalCode: normalizedAddress.postalCode || undefined,
+            countryCode: normalizedAddress.countryCode,
           },
         });
+        if (resolved.activeRestrictions.includes('ORDERING_BLOCKED')) {
+          throw new OrderDomainError(
+            'VALIDATION_FAILED',
+            'This customer is blocked from placing new orders.',
+          );
+        }
         if (input.paymentMethod === 'COD' && resolved.activeRestrictions.includes('COD_RESTRICTED')) {
           throw new OrderDomainError(
             'VALIDATION_FAILED',
@@ -256,7 +432,7 @@ export async function createManualOrder(
         }
         customerId = resolved.customerId;
         customerAddressId = resolved.customerAddressId;
-        customerDisplayName = input.customer!.name.trim();
+        customerDisplayName = normalizedInlineCustomer!.name;
       } catch (error) {
         if (error instanceof CustomerDomainError) {
           throw new OrderDomainError('VALIDATION_FAILED', error.message);
@@ -266,6 +442,15 @@ export async function createManualOrder(
     }
 
     // ---- Location guard ----------------------------------------------------
+    if (
+      input.allowedLocationIds !== undefined &&
+      !input.allowedLocationIds.includes(input.locationId)
+    ) {
+      throw new OrderDomainError(
+        'VALIDATION_FAILED',
+        'You do not have permission to create orders from the selected location.',
+      );
+    }
     const locationRow = await sql<{ id: string }>`
       select loc.id
       from warehouse.locations loc
@@ -279,24 +464,123 @@ export async function createManualOrder(
     if (!locationRow.rows[0])
       throw new OrderDomainError(
         'VALIDATION_FAILED',
-        'Location was not found or is not a STOCK_HOLDING location.',
+        'Location was not found or is not an active STOCK_HOLDING location.',
       );
 
-    const configuredDeliveryQuote = await resolveDeliveryQuote(transaction, {
-      organizationId: input.organizationId,
-      currency,
-      countryCode: input.deliveryAddress.countryCode,
-      ...(input.deliveryAddress.geographyNodeId
-        ? { geographyNodeId: input.deliveryAddress.geographyNodeId }
-        : {}),
-    });
-    const effectiveDeliveryAmount =
-      deliveryAmountRaw ?? configuredDeliveryQuote.amount;
+    // Only require an active pricing rule if the operator did not supply a custom delivery amount.
+    let configuredDeliveryQuote: { ruleId: string | null; ruleName: string; amount: string } | null =
+      null;
+    if (!hasDeliveryOverride) {
+      configuredDeliveryQuote = await resolveDeliveryQuote(transaction, {
+        organizationId: input.organizationId,
+        currency,
+        countryCode: normalizedAddress.countryCode,
+        ...(normalizedAddress.geographyNodeId
+          ? { geographyNodeId: normalizedAddress.geographyNodeId }
+          : {}),
+      });
+    } else {
+      try {
+        configuredDeliveryQuote = await resolveDeliveryQuote(transaction, {
+          organizationId: input.organizationId,
+          currency,
+          countryCode: normalizedAddress.countryCode,
+          ...(normalizedAddress.geographyNodeId
+            ? { geographyNodeId: normalizedAddress.geographyNodeId }
+            : {}),
+        });
+      } catch {
+        configuredDeliveryQuote = null;
+      }
+    }
 
-    // ---- Variant resolution ------------------------------------------------
-    // Resolve each variant to its inventory item. Sort by variantId to ensure
-    // a consistent lock acquisition order and prevent deadlocks.
+    const effectiveDeliveryAmount = hasDeliveryOverride
+      ? deliveryAmountRaw!
+      : configuredDeliveryQuote!.amount;
+
+    const isDeliveryOverride =
+      hasDeliveryOverride &&
+      (configuredDeliveryQuote === null ||
+        decimal4Minor(effectiveDeliveryAmount) !== decimal4Minor(configuredDeliveryQuote.amount));
+
+    const effectiveDeliveryReason = isDeliveryOverride
+      ? deliveryOverrideReason || DEFAULT_DELIVERY_OVERRIDE_REASON
+      : null;
+
+    // ---- Variant resolution (batch fetch, duplicate guard, sorted lock order) ----
+    // Reject identical (variantId, unitPrice) duplicates while allowing intentional split-price lines.
+    const seenVariantPriceKeys = new Set<string>();
+    for (const line of input.lines) {
+      const priceKey = line.unitPrice?.trim() ? String(decimal4Minor(line.unitPrice.trim())) : 'CATALOG';
+      const dedupeKey = `${line.variantId}:${priceKey}`;
+      if (seenVariantPriceKeys.has(dedupeKey)) {
+        throw new OrderDomainError(
+          'VALIDATION_FAILED',
+          `Duplicate variant ${line.variantId} in order lines. Combine quantities into a single line item.`,
+        );
+      }
+      seenVariantPriceKeys.add(dedupeKey);
+    }
+
     const sortedLines = [...input.lines].sort((a, b) => a.variantId.localeCompare(b.variantId));
+    const variantIds = sortedLines.map((line) => line.variantId);
+
+    const variantRows = await sql<{
+      variant_id: string;
+      product_id: string;
+      inventory_item_id: string;
+      sku: string;
+      product_title: string;
+      variant_title: string | null;
+      image_url: string | null;
+      option_snapshot: readonly { name: string; value: string }[];
+      catalog_unit_price: string | null;
+    }>`
+      select
+        v.id::text as variant_id, p.id::text as product_id, item.id::text as inventory_item_id,
+        v.sku, p.title as product_title, v.title as variant_title,
+        (select case
+           when asset.visibility_class = 'PUBLIC' then '/api/media/public/' || asset.id::text || '?rendition=thumbnail'
+           else '/api/admin/media/' || asset.id::text || '/content?rendition=thumbnail'
+         end
+         from catalog.product_media media
+         join media.media_assets asset on asset.id = media.asset_id and asset.organization_id = media.organization_id
+         where media.organization_id = ${input.organizationId}
+           and media.product_id = p.id
+           and asset.status in ('READY', 'ARCHIVED')
+           and (media.variant_id = v.id or media.variant_id is null)
+         order by case when media.variant_id = v.id then 0 else 1 end, media.position asc
+         limit 1
+        ) as image_url,
+        current_price.amount::text as catalog_unit_price,
+        coalesce(
+          (select jsonb_agg(jsonb_build_object('name', opt.name, 'value', val.display_value) order by opt.position)
+           from catalog.variant_option_values assignment
+           join catalog.product_option_values val on val.id = assignment.option_value_id
+           join catalog.product_option_axes opt on opt.id = val.option_axis_id
+           where assignment.variant_id = v.id), '[]'::jsonb
+        ) as option_snapshot
+      from catalog.product_variants v
+      join catalog.products p on p.id = v.product_id
+      join inventory.inventory_items item on item.variant_id = v.id and item.organization_id = ${input.organizationId}
+      left join lateral (
+        select price.amount
+        from pricing.price_definitions price
+        where price.organization_id = ${input.organizationId}
+          and price.variant_id = v.id and price.currency_code = ${currency}
+          and price.status = 'ACTIVE' and price.effective_from <= now()
+          and (price.effective_to is null or price.effective_to > now())
+        order by price.effective_from desc, price.id desc
+        limit 1
+      ) current_price on true
+      where v.id = any(${variantIds}::uuid[])
+        and v.organization_id = ${input.organizationId}
+        and v.status = 'ACTIVE'
+        and p.status = 'ACTIVE'
+        and item.status = 'ACTIVE'
+    `.execute(transaction);
+
+    const variantById = new Map(variantRows.rows.map((row) => [row.variant_id, row]));
 
     const resolvedLines: {
       variantId: string;
@@ -310,67 +594,20 @@ export async function createManualOrder(
       quantity: string;
       unitPrice: string;
       gross: string;
+      grossMinor: bigint;
       priceSource: 'CATALOG' | 'MANUAL_OVERRIDE';
       priceOverrideReason: string | null;
     }[] = [];
 
     for (const line of sortedLines) {
-      const variantRow = await sql<{
-        variant_id: string;
-        product_id: string;
-        inventory_item_id: string;
-        sku: string;
-        product_title: string;
-        variant_title: string | null;
-        image_url: string | null;
-        option_snapshot: readonly { name: string; value: string }[];
-        catalog_unit_price: string | null;
-      }>`
-        select
-          v.id as variant_id, p.id as product_id, item.id as inventory_item_id,
-          v.sku, p.title as product_title, v.title as variant_title,
-          coalesce(
-            (select ('/api/media/' || media.asset_id)::text from catalog.product_media media
-             where media.organization_id = ${input.organizationId}
-               and media.product_id = p.id
-               and (media.variant_id = v.id or media.variant_id is null)
-             order by case when media.variant_id = v.id then 0 else 1 end, media.position asc
-             limit 1),
-            null
-          ) as image_url,
-          current_price.amount::text as catalog_unit_price,
-          coalesce(
-            (select jsonb_agg(jsonb_build_object('name', opt.name, 'value', val.display_value) order by opt.position)
-             from catalog.variant_option_values assignment
-             join catalog.product_option_values val on val.id = assignment.option_value_id
-             join catalog.product_option_axes opt on opt.id = val.option_axis_id
-             where assignment.variant_id = v.id), '[]'::jsonb
-          ) as option_snapshot
-        from catalog.product_variants v
-        join catalog.products p on p.id = v.product_id
-        join inventory.inventory_items item on item.variant_id = v.id and item.organization_id = ${input.organizationId}
-        left join lateral (
-          select price.amount
-          from pricing.price_definitions price
-          where price.organization_id = ${input.organizationId}
-            and price.variant_id = v.id and price.currency_code = ${currency}
-            and price.status = 'ACTIVE' and price.effective_from <= now()
-            and (price.effective_to is null or price.effective_to > now())
-          order by price.effective_from desc, price.id desc
-          limit 1
-        ) current_price on true
-        where v.id = ${line.variantId}
-          and v.status = 'ACTIVE'
-          and p.status = 'ACTIVE'
-          and item.status = 'ACTIVE'
-      `.execute(transaction);
-      const variant = variantRow.rows[0];
+      const variant = variantById.get(line.variantId);
       if (!variant)
         throw new OrderDomainError(
           'VALIDATION_FAILED',
           `Variant ${line.variantId} was not found or is not active.`,
         );
-      const unitPrice = line.unitPrice?.trim() ?? variant.catalog_unit_price;
+      const requestedPrice = line.unitPrice?.trim();
+      const unitPrice = requestedPrice || variant.catalog_unit_price;
       if (!unitPrice)
         throw new OrderDomainError(
           'VALIDATION_FAILED',
@@ -379,12 +616,10 @@ export async function createManualOrder(
       const isOverride =
         variant.catalog_unit_price === null ||
         decimal4Minor(unitPrice) !== decimal4Minor(variant.catalog_unit_price);
-      const overrideReason = line.priceOverrideReason?.trim() || null;
-      if (isOverride && !overrideReason)
-        throw new OrderDomainError(
-          'VALIDATION_FAILED',
-          `A price override reason is required for variant ${variant.sku}.`,
-        );
+      // Preserve DB check constraint without forcing operators to enter a reason.
+      const overrideReason = isOverride
+        ? line.priceOverrideReason?.trim() || DEFAULT_PRICE_OVERRIDE_REASON
+        : null;
       const gross = multiplyDecimal4(line.quantity.trim(), unitPrice);
       resolvedLines.push({
         variantId: variant.variant_id,
@@ -398,24 +633,22 @@ export async function createManualOrder(
         quantity: line.quantity.trim(),
         unitPrice,
         gross,
+        grossMinor: decimal4Minor(gross),
         priceSource: isOverride ? 'MANUAL_OVERRIDE' : 'CATALOG',
-        priceOverrideReason: isOverride ? overrideReason : null,
+        priceOverrideReason: overrideReason,
       });
     }
 
     // ---- Compute totals ---------------------------------------------------
-    const subtotalAmount = decimal4Text(
-      resolvedLines.reduce((sum, line) => sum + decimal4Minor(line.gross), 0n),
+    const subtotalMinor = resolvedLines.reduce((sum, line) => sum + decimal4Minor(line.gross), 0n);
+    const subtotalAmount = decimal4Text(subtotalMinor);
+    const { resolved: appliedDiscounts, totalMinor: discountMinor } = resolveManualDiscounts(
+      subtotalMinor,
+      input.discounts,
+      input.discountAmount,
+      input.discountOverrideReason,
     );
-    const effectiveDiscountAmount = discountAmountRaw ?? '0.0000';
-    const subtotalMinor = decimal4Minor(subtotalAmount);
-    const discountMinor = decimal4Minor(effectiveDiscountAmount);
-    if (discountMinor > subtotalMinor) {
-      throw new OrderDomainError(
-        'VALIDATION_FAILED',
-        'Discount amount cannot exceed the order subtotal.',
-      );
-    }
+    const effectiveDiscountAmount = decimal4Text(discountMinor);
     const merchandiseNetMinor = subtotalMinor - discountMinor;
     const totalAmount = decimal4Text(
       merchandiseNetMinor + decimal4Minor(effectiveDeliveryAmount),
@@ -427,53 +660,100 @@ export async function createManualOrder(
       insert into orders.orders (
         organization_id, order_number, customer_id, source, sales_channel, currency_code,
         order_status, payment_method,
-        subtotal_amount, discount_amount, delivery_amount, tax_amount, total_amount
+        subtotal_amount, discount_amount, delivery_amount, tax_amount, total_amount,
+        is_gift, gift_message, hide_prices_on_parcel
       ) values (
         ${input.organizationId}, ${orderNumber}, ${customerId}, 'MANUAL', ${salesChannel},
         ${currency}, 'PENDING', ${input.paymentMethod},
         ${subtotalAmount}::numeric, ${effectiveDiscountAmount}::numeric,
         ${effectiveDeliveryAmount}::numeric, 0::numeric,
-        ${totalAmount}::numeric
+        ${totalAmount}::numeric,
+        ${isGift}, ${giftMessage}, ${hidePricesOnParcel}
       ) returning id
     `.execute(transaction);
     const orderId = orderCreated.rows[0]?.id;
     if (!orderId) throw new Error('Manual order creation did not return an id.');
 
-    if (discountMinor > 0n) {
-      await sql`
+    // Allocate discounts proportionally across lines so partial cancellations/refunds prorate accurately.
+    const remainingLineCapacity = resolvedLines.map((line) => line.grossMinor);
+    const allocatedByLine = resolvedLines.map(() => 0n);
+    const discountApplicationAllocations: {
+      discount: ResolvedDiscount;
+      shares: bigint[];
+    }[] = [];
+
+    for (const discount of appliedDiscounts) {
+      const shares = resolvedLines.map(() => 0n);
+      let remainingToAllocate = discount.computedAmountMinor;
+      const totalCapacity = remainingLineCapacity.reduce((sum, cap) => sum + cap, 0n);
+
+      if (totalCapacity > 0n && remainingToAllocate > 0n) {
+        for (let i = 0; i < resolvedLines.length; i++) {
+          const cap = remainingLineCapacity[i]!;
+          if (cap <= 0n) continue;
+          const proportional = (discount.computedAmountMinor * cap) / totalCapacity;
+          const share = proportional > cap ? cap : proportional;
+          shares[i] = share;
+          remainingToAllocate -= share;
+        }
+        // Distribute rounding remainder strictly within remaining line capacities.
+        for (let i = 0; i < resolvedLines.length && remainingToAllocate > 0n; i++) {
+          const spare = remainingLineCapacity[i]! - shares[i]!;
+          if (spare <= 0n) continue;
+          const add = remainingToAllocate > spare ? spare : remainingToAllocate;
+          shares[i] = shares[i]! + add;
+          remainingToAllocate -= add;
+        }
+        for (let i = 0; i < resolvedLines.length; i++) {
+          remainingLineCapacity[i] = remainingLineCapacity[i]! - shares[i]!;
+          allocatedByLine[i] = allocatedByLine[i]! + shares[i]!;
+        }
+      }
+      discountApplicationAllocations.push({ discount, shares });
+    }
+
+    const discountApplicationIds: string[] = [];
+    for (const discount of appliedDiscounts) {
+      const appRow = await sql<{ id: string }>`
         insert into orders.order_discount_applications (
           organization_id, order_id, promotion_id, promotion_revision_id, coupon_code_id,
           promotion_name_snapshot, coupon_code_snapshot, benefit_type_snapshot, benefit_value_snapshot,
           discount_amount
         ) values (
           ${input.organizationId}, ${orderId}, null, null, null,
-          ${discountOverrideReason || 'Manual Order Discount'}, null, 'FIXED_AMOUNT',
-          ${effectiveDiscountAmount}::numeric, ${effectiveDiscountAmount}::numeric
-        )
+          ${discount.label}, ${discount.couponCode}, ${discount.type},
+          ${discount.value}::numeric, ${discount.computedAmount}::numeric
+        ) returning id::text
       `.execute(transaction);
+      discountApplicationIds.push(appRow.rows[0]!.id);
     }
 
     await sql`
       update customers.customers
-      set latest_source = ${customerSourceByChannel[salesChannel]}, updated_at = now(), version = version + 1
+      set latest_source = ${customerSourceByChannel[salesChannel]},
+          last_activity_at = greatest(coalesce(last_activity_at, '-infinity'::timestamptz), now()),
+          updated_at = now(),
+          version = version + 1
       where organization_id = ${input.organizationId} and id = ${customerId}
     `.execute(transaction);
 
     // ---- Customer and address snapshots -----------------------------------
-    // Fetch primary contact details from the customer's profile.
     const primaryContact = await sql<{ phone: string | null; email: string | null }>`
       select
         (select raw_value from customers.customer_phones where customer_id = ${customerId} and is_primary order by created_at limit 1) as phone,
         (select raw_value from customers.customer_emails where customer_id = ${customerId} and is_primary order by created_at limit 1) as email
     `.execute(transaction);
-    const phone = primaryContact.rows[0]?.phone ?? input.customer?.phone ?? input.deliveryAddress.phone;
-    const email = primaryContact.rows[0]?.email ?? input.customer?.email ?? null;
+    const phone =
+      primaryContact.rows[0]?.phone ??
+      normalizedInlineCustomer?.phone ??
+      normalizedAddress.phone;
+    const email = primaryContact.rows[0]?.email ?? normalizedInlineCustomer?.email ?? null;
 
     await sql`
       insert into orders.order_customer_snapshots
         (order_id, organization_id, customer_id, display_name, phone, normalized_phone, email)
       values (${orderId}, ${input.organizationId}, ${customerId},
-        ${customerDisplayName}, ${phone}, ${normalizeCustomerPhone(phone)}, ${email})
+        ${customerDisplayName}, ${phone}, ${normalizeManualOrderPhone(phone)}, ${email})
     `.execute(transaction);
     await sql`
       insert into orders.order_addresses (
@@ -482,16 +762,16 @@ export async function createManualOrder(
         address_line_1, address_line_2, area, city, district, postal_code, country_code
       ) values (
         ${input.organizationId}, ${orderId}, 'DELIVERY', ${customerAddressId ?? null},
-        ${input.deliveryAddress.geographyNodeId ?? null},
-        ${input.deliveryAddress.recipientName.trim()},
-        ${input.deliveryAddress.phone.trim()},
-        ${input.deliveryAddress.addressLine1.trim()},
-        ${input.deliveryAddress.addressLine2?.trim() ?? null},
-        ${input.deliveryAddress.area?.trim() ?? null},
-        ${input.deliveryAddress.city?.trim() ?? null},
-        ${input.deliveryAddress.district?.trim() ?? null},
-        ${input.deliveryAddress.postalCode?.trim() ?? null},
-        ${input.deliveryAddress.countryCode}
+        ${normalizedAddress.geographyNodeId ?? null},
+        ${normalizedAddress.recipientName},
+        ${normalizedAddress.phone},
+        ${normalizedAddress.addressLine1},
+        ${normalizedAddress.addressLine2 || null},
+        ${normalizedAddress.area || null},
+        ${normalizedAddress.city || null},
+        ${normalizedAddress.district || null},
+        ${normalizedAddress.postalCode || null},
+        ${normalizedAddress.countryCode}
       )
     `.execute(transaction);
     await sql`
@@ -500,41 +780,65 @@ export async function createManualOrder(
         country_code_snapshot, geography_node_id, amount, currency_code, pricing_source, override_reason
       ) values (
         ${orderId}, ${input.organizationId},
-        ${deliveryOverrideReason ? null : configuredDeliveryQuote.ruleId},
-        ${deliveryOverrideReason ? 'Manual delivery override' : configuredDeliveryQuote.ruleName},
-        ${input.deliveryAddress.countryCode}, ${input.deliveryAddress.geographyNodeId ?? null},
+        ${isDeliveryOverride ? null : (configuredDeliveryQuote?.ruleId ?? null)},
+        ${isDeliveryOverride ? 'Manual delivery charge' : (configuredDeliveryQuote?.ruleName ?? 'Manual delivery charge')},
+        ${normalizedAddress.countryCode}, ${normalizedAddress.geographyNodeId ?? null},
         ${effectiveDeliveryAmount}::numeric, ${currency},
-        ${deliveryOverrideReason ? 'MANUAL_OVERRIDE' : 'RULE'}, ${deliveryOverrideReason ?? null}
+        ${isDeliveryOverride ? 'MANUAL_OVERRIDE' : 'RULE'}, ${effectiveDeliveryReason}
       )
     `.execute(transaction);
 
-    // Optionally save address to customer profile.
-    if (input.deliveryAddress.saveToCustomer) {
+    // Avoid duplicating the address already created by resolveOrCreateOrderCustomerInTransaction.
+    if (normalizedAddress.saveToCustomer && !customerAddressId) {
+      const existingAddressCount = await sql<{ cnt: string }>`
+        select count(*)::text as cnt
+        from customers.customer_addresses
+        where organization_id = ${input.organizationId} and customer_id = ${customerId}
+      `.execute(transaction);
+      const makeDefault = Number(existingAddressCount.rows[0]?.cnt ?? 0) === 0;
       await sql`
         insert into customers.customer_addresses (
           organization_id, customer_id, recipient_name, phone,
           address_line_1, address_line_2, geography_node_id,
-          area, city, district, postal_code, country_code, is_default
+          area, city, district, postal_code, country_code, delivery_instructions, is_default
         ) values (
           ${input.organizationId}, ${customerId},
-          ${input.deliveryAddress.recipientName.trim()},
-          ${input.deliveryAddress.phone.trim()},
-          ${input.deliveryAddress.addressLine1.trim()},
-          ${input.deliveryAddress.addressLine2?.trim() ?? null},
-          ${input.deliveryAddress.geographyNodeId ?? null},
-          ${input.deliveryAddress.area?.trim() ?? null},
-          ${input.deliveryAddress.city?.trim() ?? null},
-          ${input.deliveryAddress.district?.trim() ?? null},
-          ${input.deliveryAddress.postalCode?.trim() ?? null},
-          ${input.deliveryAddress.countryCode},
-          false
+          ${normalizedAddress.recipientName},
+          ${normalizedAddress.phone},
+          ${normalizedAddress.addressLine1},
+          ${normalizedAddress.addressLine2 || null},
+          ${normalizedAddress.geographyNodeId ?? null},
+          ${normalizedAddress.area || null},
+          ${normalizedAddress.city || null},
+          ${normalizedAddress.district || null},
+          ${normalizedAddress.postalCode || null},
+          ${normalizedAddress.countryCode},
+          ${normalizedAddress.instructions || null},
+          ${makeDefault}
         )
       `.execute(transaction);
     }
 
+    // ---- Optional notes (delivery instructions + operator note) ------------
+    if (normalizedAddress.instructions) {
+      await sql`
+        insert into orders.order_notes (organization_id, order_id, author_actor_id, note_type, body)
+        values (${input.organizationId}, ${orderId}, ${input.actorId}, 'CUSTOMER_VISIBLE', ${`Delivery note: ${normalizedAddress.instructions}`})
+      `.execute(transaction);
+    }
+    if (initialNote) {
+      await sql`
+        insert into orders.order_notes (organization_id, order_id, author_actor_id, note_type, body)
+        values (${input.organizationId}, ${orderId}, ${input.actorId}, 'INTERNAL', ${initialNote})
+      `.execute(transaction);
+    }
+
     // ---- Order lines + inventory reservations ----------------------------
-    // Lines are processed in variantId sort order (consistent with lock ordering above).
-    for (const line of resolvedLines) {
+    const createdLineIds: string[] = [];
+    for (let i = 0; i < resolvedLines.length; i++) {
+      const line = resolvedLines[i]!;
+      const lineDiscountMinor = allocatedByLine[i] ?? 0n;
+      const lineNetMinor = line.grossMinor - lineDiscountMinor;
       const created = await sql<{ id: string }>`
         insert into orders.order_lines (
           organization_id, order_id, product_id, variant_id, inventory_item_id,
@@ -548,13 +852,13 @@ export async function createManualOrder(
           ${line.variantTitle}, ${JSON.stringify(line.optionSnapshot)}::jsonb,
           ${line.imageUrl ?? null},
           ${line.unitPrice}::numeric, ${line.priceSource}, ${line.priceOverrideReason}, ${line.gross}::numeric,
-          0::numeric, ${line.gross}::numeric
+          ${decimal4Text(lineDiscountMinor)}::numeric, ${decimal4Text(lineNetMinor)}::numeric
         ) returning id
       `.execute(transaction);
       const lineId = created.rows[0]?.id;
       if (!lineId) throw new Error('Order line creation did not return an id.');
+      createdLineIds.push(lineId);
 
-      // Shared reservation primitive — same function used by placeOrder.
       try {
         const reservation = await createInventoryReservationInTransaction(transaction, {
           organizationId: input.organizationId,
@@ -581,9 +885,26 @@ export async function createManualOrder(
         if (error instanceof InventoryDomainError && error.code === 'INSUFFICIENT_STOCK')
           throw new OrderDomainError(
             'OUT_OF_STOCK',
-            `Insufficient stock for variant ${line.variantId} at the selected location.`,
+            `Insufficient stock for variant ${line.productTitle} (${line.sku}) at the selected location.`,
           );
         throw error;
+      }
+    }
+
+    // Record per-line discount allocations for accurate partial cancellations and refunds.
+    for (let d = 0; d < discountApplicationAllocations.length; d++) {
+      const appId = discountApplicationIds[d]!;
+      const shares = discountApplicationAllocations[d]!.shares;
+      for (let i = 0; i < createdLineIds.length; i++) {
+        const share = shares[i] ?? 0n;
+        if (share <= 0n) continue;
+        await sql`
+          insert into orders.order_discount_allocations (
+            organization_id, discount_application_id, order_line_id, discount_amount
+          ) values (
+            ${input.organizationId}, ${appId}::uuid, ${createdLineIds[i]!}::uuid, ${decimal4Text(share)}::numeric
+          )
+        `.execute(transaction);
       }
     }
 
@@ -620,10 +941,13 @@ export async function createManualOrder(
         salesChannel,
         paymentMethod: input.paymentMethod,
         deliveryAmount: effectiveDeliveryAmount,
-        deliveryPricingSource: deliveryOverrideReason ? 'MANUAL_OVERRIDE' : 'RULE',
-        ...(deliveryOverrideReason ? { deliveryOverrideReason } : {}),
+        deliveryPricingSource: isDeliveryOverride ? 'MANUAL_OVERRIDE' : 'RULE',
+        ...(effectiveDeliveryReason ? { deliveryOverrideReason: effectiveDeliveryReason } : {}),
+        discountCount: appliedDiscounts.length,
+        discountTotal: effectiveDiscountAmount,
         priceOverrides: resolvedLines.filter((line) => line.priceSource === 'MANUAL_OVERRIDE')
           .length,
+        isGift,
       },
     });
     await sql`

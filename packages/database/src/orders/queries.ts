@@ -104,6 +104,8 @@ export async function orderView(db: Kysely<DatabaseSchema>, orderId: string): Pr
     image_url_snapshot: string | null;
     quantity: string;
     unit_price: string;
+    price_source: 'CATALOG' | 'MANUAL_OVERRIDE';
+    price_override_reason: string | null;
     gross_amount: string;
     discount_amount: string;
     net_amount: string;
@@ -115,7 +117,7 @@ export async function orderView(db: Kysely<DatabaseSchema>, orderId: string): Pr
     option_snapshot: readonly { name: string; value: string }[];
   }>`
     select ol.id, ol.variant_id, ol.sku_snapshot, ol.product_title_snapshot, ol.variant_title_snapshot, ol.image_url_snapshot,
-      ol.quantity::text, ol.unit_price::text, ol.gross_amount::text, ol.discount_amount::text, ol.net_amount::text,
+      ol.quantity::text, ol.unit_price::text, ol.price_source, ol.price_override_reason, ol.gross_amount::text, ol.discount_amount::text, ol.net_amount::text,
       ol.line_status, ol.cancellation_reason_code, ol.cancellation_reason_text, ol.cancelled_at, ol.option_snapshot,
       coalesce(
         (select sum(fl.quantity)::text
@@ -213,6 +215,8 @@ export async function orderView(db: Kysely<DatabaseSchema>, orderId: string): Pr
         cancelledAt: line.cancelled_at?.toISOString() ?? null,
         fulfilledQuantity: fulfilled,
         remainingFulfillableQuantity: remaining,
+        priceSource: line.price_source,
+        priceOverrideReason: line.price_override_reason,
         options: line.option_snapshot,
       };
     }),

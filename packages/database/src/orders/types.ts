@@ -116,6 +116,8 @@ export interface OrderView {
     cancelledAt: string | null;
     fulfilledQuantity?: string;
     remainingFulfillableQuantity?: string;
+    priceSource?: 'CATALOG' | 'MANUAL_OVERRIDE';
+    priceOverrideReason?: string | null;
     options: readonly { name: string; value: string }[];
   }[];
 }
@@ -324,6 +326,13 @@ export interface ManualOrderLine {
   readonly priceOverrideReason?: string;
 }
 
+export interface ManualOrderDiscountInput {
+  readonly label: string;
+  readonly type: 'FIXED_AMOUNT' | 'PERCENTAGE';
+  readonly value: string;
+  readonly couponCode?: string | null | undefined;
+}
+
 export interface ManualOrderDeliveryAddress {
   readonly recipientName: string;
   readonly phone: string;
@@ -336,6 +345,7 @@ export interface ManualOrderDeliveryAddress {
   readonly postalCode?: string;
   readonly countryCode: string;
   readonly saveToCustomer?: boolean;
+  readonly instructions?: string;
 }
 
 export interface ManualOrderInlineCustomer {
@@ -356,6 +366,12 @@ export interface CreateManualOrderInput {
   readonly deliveryOverrideReason?: string;
   readonly discountAmount?: string;
   readonly discountOverrideReason?: string;
+  readonly discounts?: readonly ManualOrderDiscountInput[];
+  readonly initialNote?: string;
+  readonly isGift?: boolean;
+  readonly giftMessage?: string;
+  readonly hidePricesOnParcel?: boolean;
+  readonly allowedLocationIds?: readonly string[];
   readonly paymentMethod: PaymentMethodCode;
   readonly salesChannel?: Exclude<OrderView['salesChannel'], 'STOREFRONT'>;
   readonly currency?: string;

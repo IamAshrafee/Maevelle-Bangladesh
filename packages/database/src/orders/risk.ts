@@ -95,6 +95,18 @@ export async function detectOrderDuplicates(
     customer_id: string | null;
     address_line_1: string;
   }>`
+    with recursive customer_family as (
+      select c.id
+      from customers.customers c
+      where c.organization_id = ${input.organizationId}
+        and c.id = ${row.customer_id ?? null}::uuid
+      union
+      select case when alias.canonical_customer_id = family.id
+        then alias.alias_customer_id else alias.canonical_customer_id end
+      from customers.customer_aliases alias
+      join customer_family family on family.id in (alias.canonical_customer_id, alias.alias_customer_id)
+      where alias.organization_id = ${input.organizationId}
+    )
     select o.id, o.order_number, o.order_status, o.total_amount::text, o.created_at,
            snap.normalized_phone, o.customer_id, coalesce(addr.address_line_1, '') as address_line_1
     from orders.orders o
@@ -107,7 +119,7 @@ export async function detectOrderDuplicates(
       and o.created_at <= (${row.created_at}::timestamptz + interval '48 hours')
       and (
         snap.normalized_phone = ${row.normalized_phone}
-        or (o.customer_id is not null and o.customer_id = ${row.customer_id ?? null}::uuid)
+        or (o.customer_id is not null and o.customer_id in (select id from customer_family))
       )
     order by o.created_at desc limit 5
   `.execute(db);

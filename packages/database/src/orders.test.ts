@@ -620,6 +620,314 @@ describe('atomic guest checkout and COD Orders', () => {
       expect(order.lines).toHaveLength(1);
     });
 
+    it('creates a manual order with edited price (no reason), stacked labeled discounts, gift flags, and notes', async () => {
+      const input = await fixture('10');
+      const customer = await sql<{
+        id: string;
+      }>`insert into customers.customers (organization_id, customer_number, display_name, status) values (${input.organizationId}, 'C-0010', 'Stack Discount Buyer', 'ACTIVE') returning id`.execute(
+        database.db,
+      );
+      const locationId = (
+        await sql<{
+          id: string;
+        }>`select id from warehouse.locations where organization_id = ${input.organizationId} limit 1`.execute(
+          database.db,
+        )
+      ).rows[0]!.id;
+
+      const {
+        createManualOrder,
+        getOrderForAdmin,
+        listManualOrderLocations,
+        searchManualOrderVariants,
+        searchManualOrderCustomers,
+      } = await import('./orders.js');
+
+      const locations = await listManualOrderLocations(database.db, input.organizationId);
+      expect(locations.some((loc) => loc.id === locationId && loc.availableUnits === 10)).toBe(true);
+
+      const variantPage = await searchManualOrderVariants(database.db, {
+        organizationId: input.organizationId,
+        locationId,
+        query: 'Order Hat',
+      });
+      const matchedVariant = variantPage.items.find((item) => item.id === input.variantId);
+      expect(matchedVariant?.availableQuantity).toBe(10);
+      expect(matchedVariant?.unitPrice).not.toBeNull();
+
+      await sql`
+        insert into customers.customer_phones (organization_id, customer_id, raw_value, normalized_value, is_primary)
+        values (${input.organizationId}, ${customer.rows[0]!.id}, '01711223399', '+8801711223399', true)
+      `.execute(database.db);
+
+      // Bangla numerals exact phone match
+      const phoneDup = await searchManualOrderCustomers(database.db, {
+        organizationId: input.organizationId,
+        query: '০১৭১১২২৩৩৯৯',
+        mode: 'duplicate-phone',
+        searchSensitive: true,
+      });
+      expect(phoneDup).toHaveLength(1);
+      expect(phoneDup[0]?.id).toBe(customer.rows[0]!.id);
+      expect(phoneDup[0]?.matchReason).toBe('EXACT_PHONE');
+
+      // Name fuzzy match
+      const nameDup = await searchManualOrderCustomers(database.db, {
+        organizationId: input.organizationId,
+        query: 'Stack Discount',
+        mode: 'duplicate-name',
+        searchSensitive: true,
+      });
+      expect(nameDup.some((c) => c.id === customer.rows[0]!.id)).toBe(true);
+
+      const order = await createManualOrder(database.db, {
+        organizationId: input.organizationId,
+        actorId: input.actorId,
+        customerId: customer.rows[0]!.id,
+        locationId,
+        lines: [
+          {
+            variantId: input.variantId,
+            quantity: '2',
+            unitPrice: '500.00', // edited without priceOverrideReason
+          },
+        ],
+        discounts: [
+          { label: 'Eid Offer', type: 'PERCENTAGE', value: '10', couponCode: 'EID10' }, // 100
+          { label: 'VIP Repeat', type: 'FIXED_AMOUNT', value: '50' }, // 50
+        ],
+        deliveryAddress: {
+          recipientName: 'Stack Buyer',
+          phone: '০১৭১১২২৩৩৯৯',
+          addressLine1: 'House 10, Road 5, Dhanmondi',
+          instructions: 'Call before arriving',
+          countryCode: 'BD',
+        },
+        deliveryAmount: '60.00', // edited without deliveryOverrideReason
+        initialNote: 'Advance confirmed over phone',
+        isGift: true,
+        giftMessage: 'Happy Birthday!',
+        hidePricesOnParcel: true,
+        paymentMethod: 'COD',
+        salesChannel: 'FACEBOOK',
+        idempotencyKey: crypto.randomUUID(),
+      });
+
+      // Subtotal = 1000, Discounts = 100 + 50 = 150, Delivery = 60 => Total = 910
+      expect(order.merchandiseGross).toBe('1000.0000');
+      expect(order.discountTotal).toBe('150.0000');
+      expect(order.deliveryAmount).toBe('60.0000');
+      expect(order.payment.expected).toBe('910.0000');
+      expect(order.isGift).toBe(true);
+      expect(order.giftMessage).toBe('Happy Birthday!');
+      expect(order.hidePricesOnParcel).toBe(true);
+
+      const detail = await getOrderForAdmin(database.db, {
+        organizationId: input.organizationId,
+        orderId: order.id,
+      });
+      expect(detail.discountApplications).toHaveLength(2);
+      expect(detail.discountApplications.map((d) => d.promotionName)).toEqual([
+        'Eid Offer',
+        'VIP Repeat',
+      ]);
+      expect(detail.notes.some((n) => n.body === 'Advance confirmed over phone')).toBe(true);
+      expect(detail.notes.some((n) => n.body === 'Delivery note: Call before arriving')).toBe(true);
+      expect(detail.lines[0]?.priceSource).toBe('MANUAL_OVERRIDE');
+      expect(detail.lines[0]?.discount).toBe('150.0000');
+      expect(detail.lines[0]?.net).toBe('850.0000');
+
+      const allocations = await sql<{ discount_amount: string }>`
+        select da.discount_amount::text
+        from orders.order_discount_allocations da
+        join orders.order_discount_applications app on app.id = da.discount_application_id
+        where app.order_id = ${order.id}
+        order by da.discount_amount desc
+      `.execute(database.db);
+      expect(allocations.rows.map((r) => r.discount_amount)).toEqual(['100.0000', '50.0000']);
+    });
+
+    it('rejects duplicate variantIds, enforces allowedLocationIds, catches BLOCKED duplicates, returns matchedPhone, and defaults first saved address', async () => {
+      const input = await fixture('10');
+      const activeCustomer = await sql<{ id: string }>`
+        insert into customers.customers (organization_id, customer_number, display_name, status)
+        values (${input.organizationId}, 'C-DUP-1', 'Secondary Phone Buyer', 'ACTIVE')
+        returning id
+      `.execute(database.db);
+      const blockedCustomer = await sql<{ id: string }>`
+        insert into customers.customers (organization_id, customer_number, display_name, status)
+        values (${input.organizationId}, 'C-BLK-1', 'Blocked Buyer', 'BLOCKED')
+        returning id
+      `.execute(database.db);
+      await sql`
+        insert into customers.customer_phones (organization_id, customer_id, raw_value, normalized_value, is_primary)
+        values
+          (${input.organizationId}, ${activeCustomer.rows[0]!.id}, '01710000001', '+8801710000001', true),
+          (${input.organizationId}, ${activeCustomer.rows[0]!.id}, '01820000002', '+8801820000002', false),
+          (${input.organizationId}, ${blockedCustomer.rows[0]!.id}, '01930000003', '+8801930000003', true)
+      `.execute(database.db);
+
+      const locationId = (
+        await sql<{ id: string }>`
+          select id from warehouse.locations where organization_id = ${input.organizationId} limit 1
+        `.execute(database.db)
+      ).rows[0]!.id;
+
+      const {
+        createManualOrder,
+        searchManualOrderCustomers,
+        searchManualOrderVariants,
+        validateManualOrderCoupon,
+        getManualOrderDeliveryRates,
+      } = await import('./orders.js');
+
+      // Secondary phone match returns matchedPhone accurately
+      const secondaryMatch = await searchManualOrderCustomers(database.db, {
+        organizationId: input.organizationId,
+        query: '01820000002',
+        mode: 'duplicate-phone',
+        searchSensitive: true,
+      });
+      expect(secondaryMatch).toHaveLength(1);
+      expect(secondaryMatch[0]?.primaryPhone).toBe('01710000001');
+      expect(secondaryMatch[0]?.matchedPhone).toBe('01820000002');
+
+      // Duplicate check catches BLOCKED customers
+      const blockedMatch = await searchManualOrderCustomers(database.db, {
+        organizationId: input.organizationId,
+        query: '01930000003',
+        mode: 'duplicate-phone',
+        searchSensitive: true,
+      });
+      expect(blockedMatch).toHaveLength(1);
+      expect(blockedMatch[0]?.status).toBe('BLOCKED');
+
+      // Batch variantIds lookup works and gates estimatedCostAmount
+      const batchNoCost = await searchManualOrderVariants(database.db, {
+        organizationId: input.organizationId,
+        locationId,
+        variantIds: [input.variantId],
+        includeCost: false,
+      });
+      expect(batchNoCost.items).toHaveLength(1);
+      expect(batchNoCost.items[0]?.estimatedCostAmount).toBeUndefined();
+      expect(Array.isArray(batchNoCost.items[0]?.otherLocations)).toBe(true);
+
+      // Delivery rate summary exposes allowedPaymentMethods
+      const rates = await getManualOrderDeliveryRates(database.db, input.organizationId, 'BDT');
+      expect(rates.nationwide?.allowedPaymentMethods?.length).toBeGreaterThan(0);
+
+      // Missing coupon validation returns valid: false with clear reason
+      const badCoupon = await validateManualOrderCoupon(database.db, {
+        organizationId: input.organizationId,
+        code: 'NO_SUCH_COUPON',
+        subtotal: '1000',
+      });
+      expect(badCoupon.valid).toBe(false);
+      expect(badCoupon.reason).toContain('not found');
+
+      // Active percentage coupon validates cleanly against promotions schema
+      const promoId = (
+        await sql<{ id: string }>`
+          insert into promotions.promotions (organization_id, name, promotion_type, status)
+          values (${input.organizationId}, 'Flash 15', 'COUPON', 'ACTIVE')
+          returning id
+        `.execute(database.db)
+      ).rows[0]!.id;
+      await sql`
+        insert into promotions.promotion_revisions (organization_id, promotion_id, revision_number, status, benefit_type, benefit_value, minimum_merchandise_subtotal)
+        values (${input.organizationId}, ${promoId}, 1, 'ACTIVE', 'PERCENTAGE_DISCOUNT', 15, 500)
+      `.execute(database.db);
+      await sql`
+        insert into promotions.coupon_codes (organization_id, promotion_id, code, normalized_code, status)
+        values (${input.organizationId}, ${promoId}, 'FLASH15', 'FLASH15', 'ACTIVE')
+      `.execute(database.db);
+
+      const goodCoupon = await validateManualOrderCoupon(database.db, {
+        organizationId: input.organizationId,
+        code: 'flash15',
+        subtotal: '1000',
+      });
+      expect(goodCoupon.valid).toBe(true);
+      expect(goodCoupon.promotionName).toBe('Flash 15');
+      expect(goodCoupon.benefitType).toBe('PERCENTAGE');
+      expect(goodCoupon.discountAmount).toBe('150.0000');
+
+      const belowMinCoupon = await validateManualOrderCoupon(database.db, {
+        organizationId: input.organizationId,
+        code: 'FLASH15',
+        subtotal: '300',
+      });
+      expect(belowMinCoupon.valid).toBe(false);
+      expect(belowMinCoupon.reason).toContain('Minimum order subtotal');
+
+      // Duplicate variantId rejected cleanly
+      await expect(
+        createManualOrder(database.db, {
+          organizationId: input.organizationId,
+          actorId: input.actorId,
+          customerId: activeCustomer.rows[0]!.id,
+          locationId,
+          lines: [
+            { variantId: input.variantId, quantity: '1', unitPrice: '100' },
+            { variantId: input.variantId, quantity: '2', unitPrice: '100' },
+          ],
+          deliveryAddress: {
+            recipientName: 'Dup Test',
+            phone: '01710000001',
+            addressLine1: 'Road 1',
+            countryCode: 'BD',
+          },
+          paymentMethod: 'COD',
+          idempotencyKey: crypto.randomUUID(),
+        }),
+      ).rejects.toThrow(/Duplicate variant/);
+
+      // Unauthorized location rejected cleanly
+      await expect(
+        createManualOrder(database.db, {
+          organizationId: input.organizationId,
+          actorId: input.actorId,
+          customerId: activeCustomer.rows[0]!.id,
+          locationId,
+          allowedLocationIds: ['00000000-0000-4000-8000-000000000099'],
+          lines: [{ variantId: input.variantId, quantity: '1', unitPrice: '100' }],
+          deliveryAddress: {
+            recipientName: 'Scope Test',
+            phone: '01710000001',
+            addressLine1: 'Road 1',
+            countryCode: 'BD',
+          },
+          paymentMethod: 'COD',
+          idempotencyKey: crypto.randomUUID(),
+        }),
+      ).rejects.toThrow(/permission/);
+
+      // First saved address defaults to is_default = true
+      await createManualOrder(database.db, {
+        organizationId: input.organizationId,
+        actorId: input.actorId,
+        customerId: activeCustomer.rows[0]!.id,
+        locationId,
+        lines: [{ variantId: input.variantId, quantity: '1', unitPrice: '100' }],
+        deliveryAddress: {
+          recipientName: 'First Address',
+          phone: '01710000001',
+          addressLine1: 'House 1, Banani',
+          countryCode: 'BD',
+          saveToCustomer: true,
+        },
+        paymentMethod: 'COD',
+        idempotencyKey: crypto.randomUUID(),
+      });
+      const savedAddr = await sql<{ is_default: boolean }>`
+        select is_default from customers.customer_addresses
+        where organization_id = ${input.organizationId} and customer_id = ${activeCustomer.rows[0]!.id}
+      `.execute(database.db);
+      expect(savedAddr.rows).toHaveLength(1);
+      expect(savedAddr.rows[0]?.is_default).toBe(true);
+    });
+
     it('adds an order note', async () => {
       const input = await fixture('10');
       const customer = await sql<{

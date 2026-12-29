@@ -1,6 +1,6 @@
 import { Suspense } from 'react';
 import { ManualOrderForm } from '@/components/orders/manual-order-form';
-import { PageHeader, PagePanel, PageSkeleton } from '@/components/ui/page-shell';
+import { PageHeader, PageSkeleton } from '@/components/ui/page-shell';
 import { FormWorkspace } from '@/components/workspaces/form-workspace';
 
 export const metadata = {
@@ -10,7 +10,7 @@ export const metadata = {
 export default function CreateManualOrderPage() {
   return (
     <FormWorkspace
-      widthVariant="narrow"
+      widthVariant="wide"
       header={
         <PageHeader
           breadcrumbs={[
@@ -19,15 +19,13 @@ export default function CreateManualOrderPage() {
           ]}
           eyebrow="Orders Workspace"
           title="Create Manual Order"
-          description="Capture a phone or social order using the same inventory, payment, and order rules as checkout."
+          description="Capture phone or social orders with live customer matching, warehouse stock visibility, editable pricing, stacked discounts, and storefront-parity delivery areas."
         />
       }
     >
-      <PagePanel className="p-6">
-        <Suspense fallback={<PageSkeleton variant="form" widthVariant="narrow" />}>
-          <ManualOrderForm />
-        </Suspense>
-      </PagePanel>
+      <Suspense fallback={<PageSkeleton variant="form" widthVariant="wide" />}>
+        <ManualOrderForm />
+      </Suspense>
     </FormWorkspace>
   );
 }

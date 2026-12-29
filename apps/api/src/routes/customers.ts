@@ -119,6 +119,7 @@ export function registerCustomerRoutes(
       const allowed =
         (await customerRouteContext(database, auth, request.headers, 'customers.view')) ??
         (await customerRouteContext(database, auth, request.headers, 'orders.view')) ??
+        (await customerRouteContext(database, auth, request.headers, 'orders.create')) ??
         (await customerRouteContext(database, auth, request.headers, 'orders.manage'));
       if (!allowed)
         return reply.code(403).send({ error: 'FORBIDDEN' });

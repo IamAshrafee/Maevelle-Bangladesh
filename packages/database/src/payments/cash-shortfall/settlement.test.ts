@@ -19,6 +19,7 @@ import {
   createFinancialAccount,
   postPaymentToFinancialAccount,
   createCodSettlement,
+  getFinanceOverview,
   listOutstandingCodSettlementPayments,
 } from '../../finance.js';
 import { processCommerceAnalyticsOutbox } from '../../analytics.js';
@@ -65,6 +66,9 @@ it('settles 81/80/1 without changing original payable, cash, courier custody or 
     outstanding: '0.0000',
   });
   expect(await listPendingCodCollections(db(), f.organizationId)).toEqual([]);
+  expect((await getFinanceOverview(db(), f.organizationId)).attention.pendingCodCollections).toBe(
+    0,
+  );
   const totals = (
     await sql`select (select count(*)::int from payments.payments where organization_id=${f.organizationId}) receipts,
     (select coalesce(sum(amount_delta),0)::text from finance.financial_account_entries where organization_id=${f.organizationId}) cash,
