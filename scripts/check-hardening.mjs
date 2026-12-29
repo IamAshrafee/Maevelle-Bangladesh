@@ -37,12 +37,21 @@ function withoutReviewedAdminThemeSink(file, source) {
 
 for (const file of files) {
   const source = readFileSync(file, 'utf8');
+  const withoutThemeSink = withoutReviewedAdminThemeSink(file, source);
+  // Contact serializes its metadata as inert JSON and escapes every opening tag.
+  const htmlSinkSource =
+    file === 'apps/storefront/app/(storefront)/contact/page.tsx'
+      ? withoutThemeSink.replace(
+          /<script\s+dangerouslySetInnerHTML=\{\{\s*__html:\s*JSON\.stringify\(jsonLd\)\.replace\(\/<\/g, '\\\\u003c'\),\s*\}\}\s+type="application\/ld\+json"\s*\/>/u,
+          '',
+        )
+      : withoutThemeSink;
   if (/\beval\s*\(|new\s+Function\s*\(/u.test(source))
     failures.push(`${file}: executable string evaluation`);
   if (/document\.write\s*\(|\.innerHTML\s*=/u.test(source))
     failures.push(`${file}: unsafe browser HTML sink`);
   if (
-    /dangerouslySetInnerHTML/u.test(withoutReviewedAdminThemeSink(file, source)) &&
+    /dangerouslySetInnerHTML/u.test(htmlSinkSource) &&
     !file.endsWith('products/[handle]/page.tsx') &&
     !file.endsWith('scripts/check-hardening.mjs')
   )
@@ -66,7 +75,8 @@ for (const requirement of [
 
 const routeFiles = files.filter(
   (file) =>
-    (file.startsWith('apps/api/src/routes/') || file === 'apps/api/src/security/traffic-routes.ts') &&
+    (file.startsWith('apps/api/src/routes/') ||
+      file === 'apps/api/src/security/traffic-routes.ts') &&
     file.endsWith('.ts') &&
     !file.endsWith('.test.ts') &&
     !file.endsWith('.spec.ts'),

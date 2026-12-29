@@ -52,6 +52,12 @@ function guardKind(file, name, cache, seen = new Set()) {
     /\.api\.getSession\s*\(/u.test(body) && /if\s*\(\s*!\s*\w+\?\.user\?\.id/u.test(body);
   if (checksSession && /findActiveAdminContext\s*\(/u.test(body)) {
     if (/requiredCapability\s*=\s*['"][^'"]+['"]/u.test(body)) return 'default-capability';
+    if (
+      entry.parameters?.length === 2 &&
+      entry.parameters[1].name.getText() === 'capability' &&
+      /\brequiredCapability\s*:\s*capability\b/u.test(body)
+    )
+      return 'request-capability';
     return /requiredCapability/u.test(body) ? 'capability' : 'membership';
   }
   if (name === 'requireUserSession' && checksSession) return 'session';
@@ -126,8 +132,23 @@ export function checkAdminRoutes(files) {
               `if\\s*\\(\\s*!\\s*\\(\\s*await\\s+${part.expression.text}\\s*\\(`,
               'u',
             ).test(handler);
-            if (rejected || inlineReject)
-              guardCalls.push({ kind, hasCapabilityArgument: part.arguments.length >= 4 });
+            if (rejected || inlineReject) {
+              const capabilityArgument = part.arguments[kind === 'request-capability' ? 1 : 3];
+              const argumentDefinition =
+                capabilityArgument && ts.isIdentifier(capabilityArgument)
+                  ? definitions(file, cache).names.get(capabilityArgument.text)
+                  : capabilityArgument;
+              const hasCapabilityArgument =
+                kind === 'request-capability'
+                  ? Boolean(
+                      argumentDefinition &&
+                      !('imported' in argumentDefinition) &&
+                      ts.isStringLiteral(argumentDefinition) &&
+                      argumentDefinition.text,
+                    )
+                  : Boolean(capabilityArgument);
+              guardCalls.push({ kind, hasCapabilityArgument });
+            }
           }
         }
       });
@@ -139,7 +160,9 @@ export function checkAdminRoutes(files) {
       const capability =
         guardCalls.some(
           (g) =>
-            g.kind === 'default-capability' || (g.kind === 'capability' && g.hasCapabilityArgument),
+            g.kind === 'default-capability' ||
+            ((g.kind === 'capability' || g.kind === 'request-capability') &&
+              g.hasCapabilityArgument),
         ) ||
         (guardCalls.some((g) => g.kind === 'capability') && /hasInboxAccess\s*\(/u.test(handler)) ||
         (guardCalls.some((g) => g.kind === 'capability') &&
