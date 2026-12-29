@@ -9,14 +9,19 @@ import { LockIcon, PhoneIcon, ShieldCheckIcon } from '@/components/ui/icons';
 import { Notice } from '@/components/ui/notice';
 import { showStorefrontToast } from '@/components/ui/storefront-toast';
 import { ProfileSessionsSkeleton } from '../account-loading';
+import { accountReadCache } from '../account-read-cache';
 import { profileDate, profileRequest } from './profile-api';
+
+const sessionsCacheKey = 'profile:sessions';
 
 function isMobileDeviceLabel(label: string): boolean {
   return /iphone|ipad|android|mobile/i.test(label);
 }
 
 export function ProfileSessions({ partition }: { partition: string }) {
-  const [sessions, setSessions] = useState<ShopperActiveSession[]>();
+  const [sessions, setSessions] = useState<ShopperActiveSession[] | undefined>(() =>
+    accountReadCache().read<ShopperActiveSession[]>(partition, sessionsCacheKey),
+  );
   const [target, setTarget] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -24,9 +29,13 @@ export function ProfileSessions({ partition }: { partition: string }) {
 
   useEffect(() => {
     const abort = new AbortController();
+    const ticket = accountReadCache().ticket();
     void profileRequest<ShopperActiveSession[]>(partition, '/sessions', { signal: abort.signal })
       .then((data) => {
-        if (!abort.signal.aborted) setSessions(data);
+        if (!abort.signal.aborted) {
+          accountReadCache().write(partition, sessionsCacheKey, data, ticket);
+          setSessions(data);
+        }
       })
       .catch((error: unknown) => {
         if (abort.signal.aborted) return;
@@ -45,9 +54,15 @@ export function ProfileSessions({ partition }: { partition: string }) {
       await profileRequest(partition, '/sessions/' + encodeURIComponent(target), {
         method: 'DELETE',
       });
-      setSessions((current) =>
-        current?.filter(({ id, current: own }) => (target === 'others' ? own : id !== target)),
-      );
+      accountReadCache().invalidateKey(sessionsCacheKey);
+      const ticket = accountReadCache().ticket();
+      setSessions((current) => {
+        const next = current?.filter(({ id, current: own }) =>
+          target === 'others' ? own : id !== target,
+        );
+        if (next) accountReadCache().write(partition, sessionsCacheKey, next, ticket);
+        return next;
+      });
       showStorefrontToast({
         message: target === 'others' ? 'Other sessions signed out.' : 'Session signed out.',
         icon: 'check',

@@ -29,13 +29,12 @@ import { useCartCount } from '@/features/cart/use-cart-count';
 import { orderStatusLabel, paymentStatusLabel } from '@/features/checkout/placement-labels';
 import { openStorefrontChat } from '@/features/chat/page-context';
 import { wishlistStore } from '@/features/wishlist/wishlist-store';
-import { requestWithDeadline } from '@/lib/api/client/deadline';
 import { AccountOverviewSkeleton } from './account-loading';
 import { accountReadCache } from './account-read-cache';
 import { addressesPath, orderDetailHref, ordersPath, profilePath } from './account-routes';
 import { formatOrderDate, isOrderSessionError } from './orders/order-api';
 import { deliveryLabels, orderStatusBadgeVariant } from './orders/order-labels';
-import { shopperMonogram } from './use-account-summary';
+import { fetchAccountOverview, shopperMonogram } from './use-account-summary';
 
 const card =
   'min-w-0 rounded-2xl border border-border-subtle bg-surface-container-lowest p-5 sm:p-6';
@@ -83,16 +82,10 @@ export function AccountOverview({
 
   useEffect(() => {
     const abort = new AbortController();
-    const ticket = accountReadCache().ticket();
     setRefreshing(true);
-    void requestWithDeadline<ShopperAccountOverview>('/api/storefront/v1/account/overview', {
-      cache: 'no-store',
-      headers: { 'x-shopper-partition': partition },
-      signal: abort.signal,
-    })
+    void fetchAccountOverview(partition, abort.signal)
       .then((overview) => {
         if (!abort.signal.aborted) {
-          accountReadCache().write(partition, 'overview', overview, ticket);
           setSummary({ kind: 'ready', overview });
         }
       })

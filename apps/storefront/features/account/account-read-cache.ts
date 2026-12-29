@@ -5,9 +5,12 @@ const lifetimeMs = 5 * 60_000;
 /** Memory only; entries may be read only after the current owner is confirmed. */
 export function createAccountReadCache(now: () => number = Date.now) {
   let owner: string | null = null;
-  let epoch = 0;
+  let clearEpoch = 0;
+  let mutationSeq = 0;
   let version = 0;
   const listeners = new Set<() => void>();
+  const keyMutations = new Map<string, number>();
+  const prefixMutations = new Map<string, number>();
   const entries = new Map<
     string,
     { value: unknown; expires: number; timer: ReturnType<typeof setTimeout> }
@@ -26,15 +29,44 @@ export function createAccountReadCache(now: () => number = Date.now) {
   };
   const clear = () => {
     owner = null;
-    epoch += 1;
+    mutationSeq += 1;
+    clearEpoch = mutationSeq;
+    keyMutations.clear();
+    prefixMutations.clear();
     removeAll();
     emit();
+  };
+  const isTicketStale = (key: string, ticket: number) => {
+    if (ticket < clearEpoch) return true;
+    const keySeq = keyMutations.get(key);
+    if (keySeq !== undefined && ticket < keySeq) return true;
+    for (const [prefix, prefixSeq] of prefixMutations) {
+      if (key.startsWith(prefix) && ticket < prefixSeq) return true;
+    }
+    return false;
   };
   return {
     clear,
     invalidate() {
-      epoch += 1;
+      mutationSeq += 1;
+      clearEpoch = mutationSeq;
+      keyMutations.clear();
+      prefixMutations.clear();
       removeAll();
+      emit();
+    },
+    invalidateKey(key: string) {
+      mutationSeq += 1;
+      keyMutations.set(key, mutationSeq);
+      remove(key);
+      emit();
+    },
+    invalidatePrefix(prefix: string) {
+      mutationSeq += 1;
+      prefixMutations.set(prefix, mutationSeq);
+      for (const key of Array.from(entries.keys())) {
+        if (key.startsWith(prefix)) remove(key);
+      }
       emit();
     },
     subscribe(listener: () => void) {
@@ -52,7 +84,7 @@ export function createAccountReadCache(now: () => number = Date.now) {
       }
       owner = partition;
     },
-    ticket: () => epoch,
+    ticket: () => mutationSeq,
     read<T>(partition: string, key: string): T | undefined {
       if (owner !== partition) return undefined;
       const entry = entries.get(key);
@@ -64,7 +96,7 @@ export function createAccountReadCache(now: () => number = Date.now) {
       return entry.value as T;
     },
     write<T>(partition: string, key: string, value: T, ticket: number) {
-      if (owner !== partition || ticket !== epoch) return;
+      if (owner !== partition || isTicketStale(key, ticket)) return;
       if (entries.size >= 20 && !entries.has(key)) remove(entries.keys().next().value!);
       remove(key);
       const timer = setTimeout(() => {

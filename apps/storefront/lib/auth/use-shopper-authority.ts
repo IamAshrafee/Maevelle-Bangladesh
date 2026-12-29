@@ -1,6 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  createElement,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
 import { subscribeReturnRevalidation } from '@/lib/browser/return-revalidation';
@@ -8,13 +18,22 @@ import { resolveShopperPartition } from './shopper-session';
 import { subscribeShopperTransitions } from './shopper-transitions';
 import { accountReadCache } from '@/features/account/account-read-cache';
 
-type ShopperAuthority =
+export type ShopperAuthority =
   | { readonly status: 'checking' | 'guest' | 'expired' | 'unavailable' }
   | { readonly status: 'account'; readonly partition: string };
 
+export type ShopperAuthorityValue = {
+  readonly scope: ShopperAuthority;
+  readonly check: (options?: { silent?: boolean; force?: boolean }) => Promise<ShopperAuthority>;
+  readonly revalidating: boolean;
+  readonly accountLayoutKnown: boolean;
+};
+
 const checking: ShopperAuthority = { status: 'checking' };
 
-export function useShopperAuthority() {
+const ShopperAuthorityContext = createContext<ShopperAuthorityValue | null>(null);
+
+function useShopperAuthorityState(enabled: boolean): ShopperAuthorityValue {
   const [scope, setScope] = useState<ShopperAuthority>(checking);
   const [revalidating, setRevalidating] = useState(false);
   const [accountLayoutKnown, setAccountLayoutKnown] = useState(false);
@@ -90,6 +109,7 @@ export function useShopperAuthority() {
   );
 
   useEffect(() => {
+    if (!enabled) return;
     const listeners = new AbortController();
     const options = { signal: listeners.signal };
     let transitioning = false;
@@ -119,7 +139,26 @@ export function useShopperAuthority() {
       pending.current?.controller.abort();
       pending.current = null;
     };
-  }, [check, suspend]);
+  }, [check, enabled, suspend]);
 
-  return { scope, check, revalidating, accountLayoutKnown };
+  return useMemo(
+    () => ({ scope, check, revalidating, accountLayoutKnown }),
+    [scope, check, revalidating, accountLayoutKnown],
+  );
+}
+
+/**
+ * Shared authority provider mounted once in the Account route layout so
+ * switching between portal tabs never resets `scope` to `checking`, flashes
+ * the sign-in card, or triggers sequential `/shopper/session` waterfalls.
+ */
+export function ShopperAuthorityProvider({ children }: { readonly children: ReactNode }) {
+  const value = useShopperAuthorityState(true);
+  return createElement(ShopperAuthorityContext.Provider, { value }, children);
+}
+
+export function useShopperAuthority(): ShopperAuthorityValue {
+  const shared = useContext(ShopperAuthorityContext);
+  const local = useShopperAuthorityState(shared === null);
+  return shared ?? local;
 }

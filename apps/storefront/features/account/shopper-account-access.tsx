@@ -3,8 +3,12 @@
 import { useCallback, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
-import { AccountLayout, type AccountSection } from './account-layout';
-import { AccountChecking } from './account-checking';
+import {
+  AccountLayout,
+  useHasPersistentAccountFrame,
+  type AccountSection,
+} from './account-layout';
+import { AccountChecking, AccountCheckingContent } from './account-checking';
 import { useShopperAuthority } from '@/lib/auth/use-shopper-authority';
 
 export function ShopperAccountAccess({
@@ -29,11 +33,15 @@ export function ShopperAccountAccess({
   children: (partition: string, recheck: () => void) => ReactNode;
 }) {
   const { scope, check } = useShopperAuthority();
+  const hasPersistentFrame = useHasPersistentAccountFrame();
   const recheck = useCallback(() => {
     void check();
   }, [check]);
-  if (scope.status === 'account')
-    return (
+  if (scope.status === 'account') {
+    const content = children(scope.partition, recheck);
+    return hasPersistentFrame ? (
+      <>{content}</>
+    ) : (
       <AccountLayout
         section={section}
         partition={scope.partition}
@@ -43,11 +51,17 @@ export function ShopperAccountAccess({
         mobileAction={mobileAction}
         key={scope.partition}
       >
-        {children(scope.partition, recheck)}
+        {content}
       </AccountLayout>
     );
-  if (scope.status === 'checking')
-    return <AccountChecking section={section} title={title} variant={checkingVariant} />;
+  }
+  if (scope.status === 'checking') {
+    return hasPersistentFrame ? (
+      <AccountCheckingContent section={section} title={title} variant={checkingVariant} />
+    ) : (
+      <AccountChecking section={section} title={title} variant={checkingVariant} />
+    );
+  }
   return (
     <main className="mx-auto min-h-[65svh] max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
       <>

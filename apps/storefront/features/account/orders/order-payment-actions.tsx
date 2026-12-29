@@ -12,6 +12,7 @@ import {
 import { WalletInstructionsCard } from '@/features/checkout/components/wallet-instructions-card';
 import { ManualClaimForm } from '@/features/checkout/components/manual-claim-form';
 import { ClaimReviewTracker } from '@/features/checkout/components/claim-review-tracker';
+import { accountReadCache } from '../account-read-cache';
 import { isOrderSessionError } from './order-api';
 
 export function OrderPaymentActions({
@@ -45,8 +46,12 @@ export function OrderPaymentActions({
           )
         : null;
       submitted = Boolean(claim);
-      if (submitted && !abort.signal.aborted)
+      if (submitted && !abort.signal.aborted) {
+        accountReadCache().invalidateKey('overview');
+        accountReadCache().invalidatePrefix('orders:');
+        accountReadCache().invalidatePrefix('order:');
         setProjection((state) => ({ ...state, pendingClaim: null, submittedClaim: claim }));
+      }
       const data = await orderPaymentApi.getPayment(checkoutId, owner, abort.signal);
       if (!abort.signal.aborted)
         setProjection((state) => ({ ...state, data, phase: 'ready', issue: null }));

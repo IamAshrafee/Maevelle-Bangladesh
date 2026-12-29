@@ -133,7 +133,9 @@ function ProfileContent({
             partition={partition}
             profile={profile}
             onUpdated={(value) => {
-              accountReadCache().invalidate();
+              accountReadCache().invalidateKey('profile');
+              accountReadCache().invalidateKey('overview');
+              accountReadCache().write(partition, 'profile', value, accountReadCache().ticket());
               setProfile(value);
             }}
           />
@@ -142,7 +144,9 @@ function ProfileContent({
             partition={partition}
             profile={profile}
             onUpdated={(value) => {
-              accountReadCache().invalidate();
+              accountReadCache().invalidateKey('profile');
+              accountReadCache().invalidateKey('overview');
+              accountReadCache().write(partition, 'profile', value, accountReadCache().ticket());
               setProfile(value);
             }}
           />

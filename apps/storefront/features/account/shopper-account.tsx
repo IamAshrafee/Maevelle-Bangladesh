@@ -17,8 +17,8 @@ import { StorefrontClientApiError } from '@/lib/api/client/http';
 import { shopperAuthRequest } from '@/lib/auth/shopper-auth-request';
 import { useShopperAuthority } from '@/lib/auth/use-shopper-authority';
 import { advanceFocusOnEnter, normalizeEmailInput } from '@/lib/forms/mobile-form-utils';
-import { AccountChecking } from './account-checking';
-import { AccountLayout } from './account-layout';
+import { AccountChecking, AccountCheckingContent } from './account-checking';
+import { AccountLayout, useHasPersistentAccountFrame } from './account-layout';
 import { AccountOverview } from './account-overview';
 import { AccountSupportButton } from './account-support-button';
 import { OtpCodeInput, normalizeOtpInput } from './otp-code-input';
@@ -88,6 +88,7 @@ export function ShopperAccount({
   const headingRef = useRef<HTMLHeadingElement>(null);
   const errorNoticeRef = useRef<HTMLDivElement>(null);
   const { scope, check, accountLayoutKnown } = useShopperAuthority();
+  const hasPersistentFrame = useHasPersistentAccountFrame();
   const [mode, setMode] = useState(initialMode);
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
@@ -327,23 +328,33 @@ export function ShopperAccount({
   }
 
   if (scope.status === 'account') {
-    return (
+    const content = (
+      <AccountOverview
+        partition={scope.partition}
+        recheck={check}
+        returnTo={returnTo}
+        busy={busy}
+        signOut={() => void signOut()}
+        message={message}
+        error={error}
+      />
+    );
+    return hasPersistentFrame ? (
+      content
+    ) : (
       <AccountLayout section="overview" partition={scope.partition} key={scope.partition}>
-        <AccountOverview
-          partition={scope.partition}
-          recheck={check}
-          returnTo={returnTo}
-          busy={busy}
-          signOut={() => void signOut()}
-          message={message}
-          error={error}
-        />
+        {content}
       </AccountLayout>
     );
   }
 
-  if (scope.status === 'checking' && accountLayoutKnown)
-    return <AccountChecking section="overview" title="Your account" />;
+  if (scope.status === 'checking' && accountLayoutKnown) {
+    return hasPersistentFrame ? (
+      <AccountCheckingContent section="overview" title="Your account" />
+    ) : (
+      <AccountChecking section="overview" title="Your account" />
+    );
+  }
 
   const showPrimaryTabs = mode === 'sign-in' || mode === 'register';
   const showVerificationSentState = mode === 'verification' && verificationSentTo !== null;

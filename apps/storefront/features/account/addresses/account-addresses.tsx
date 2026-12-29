@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import type { ShopperAddressDto } from '@maevelle/contracts';
 import { TopProgressActivity } from '@/components/navigation/navigation-progress-store';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
@@ -14,6 +13,7 @@ import {
   showStorefrontToast,
 } from '@/components/ui/storefront-toast';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
+import { replaceUrlInPlace } from '@/lib/navigation/url-state';
 import { AccountEmptyState } from '../account-empty-state';
 import { AddressListSkeleton } from '../account-loading';
 import { accountReadCache } from '../account-read-cache';
@@ -58,7 +58,6 @@ function AddressBook({
   openEditor: boolean;
   onSessionChange: () => void;
 }) {
-  const router = useRouter();
   const [initial] = useState(() =>
     accountReadCache().read<Awaited<ReturnType<typeof listAddresses>>>(partition, 'addresses'),
   );
@@ -130,7 +129,7 @@ function AddressBook({
   function closeEditor() {
     setEditing(undefined);
     setLatestEdit(null);
-    if (openEditor) router.replace(addressesPath, { scroll: false });
+    if (openEditor) replaceUrlInPlace(addressesPath);
     requestAnimationFrame(() => heading.current?.focus());
   }
 
@@ -139,7 +138,8 @@ function AddressBook({
     if (!signal || signal.aborted || writeLock.current)
       throw new Error('Wait for the current address request.');
     writeLock.current = true;
-    accountReadCache().invalidate();
+    accountReadCache().invalidateKey('addresses');
+    accountReadCache().invalidateKey('overview');
     setWriting(true);
     setError('');
     try {
@@ -212,7 +212,8 @@ function AddressBook({
           }))
         : current,
     );
-    accountReadCache().invalidate();
+    accountReadCache().invalidateKey('addresses');
+    accountReadCache().invalidateKey('overview');
     try {
       await writeAddress(partition, addressActionIntent(target, 'default'), signal);
       if (signal.aborted || seq !== defaultSeqRef.current) return;

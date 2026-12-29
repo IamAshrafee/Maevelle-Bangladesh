@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { useRouter } from 'next/navigation';
 import type { ShopperOrderPage } from '@maevelle/contracts';
 import { Money } from '@/components/commerce/price';
 import { IntentPrefetchLink } from '@/components/navigation/intent-prefetch-link';
@@ -25,14 +24,13 @@ import {
 import { AccountEmptyState } from '../account-empty-state';
 import { OrderListSkeleton } from '../account-loading';
 import { accountReadCache } from '../account-read-cache';
-import { orderDetailHref, orderHistoryHref } from '../account-routes';
+import { orderDetailHref, orderFilters, orderHistoryHref } from '../account-routes';
 import { AccountSupportButton } from '../account-support-button';
 import { ShopperAccountAccess } from '../shopper-account-access';
 import {
   formatOrderDate,
   isOrderSessionError,
   ordersApi,
-  ordersPath,
   readShopperOrders,
 } from './order-api';
 import {
@@ -52,23 +50,41 @@ const statusChips = [
 ] as const;
 
 export function OrderList({ reference, status }: { reference: string; status: string }) {
-  const params = new URLSearchParams();
-  if (reference) params.set('reference', reference);
-  if (status) params.set('status', status);
-  const query = params.toString();
-  const canonicalPath = orderHistoryHref(reference, status);
+  const [filters, setFilters] = useState(() => orderFilters(reference, status));
+
+  // Keep client filters aligned if initial server props change or browser traverses history.
   useEffect(() => {
-    if (typeof window === 'undefined' || !window.location.search) return;
+    setFilters(orderFilters(reference, status));
+  }, [reference, status]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const search = new URLSearchParams(window.location.search);
+      setFilters(orderFilters(search.get('reference'), search.get('status')));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const params = new URLSearchParams();
+  if (filters.reference) params.set('reference', filters.reference);
+  if (filters.status) params.set('status', filters.status);
+  const query = params.toString();
+  const canonicalPath = orderHistoryHref(filters.reference, filters.status);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
     const canonicalSearch = new URL(canonicalPath, window.location.origin).searchParams;
     const attribution = extractAttributionParams(window.location.search);
-    replaceUrlInPlace(
-      formatNormalizedHref(
-        window.location.pathname,
-        mergeSearchParams(canonicalSearch, attribution),
-        window.location.hash,
-      ),
+    const nextHref = formatNormalizedHref(
+      window.location.pathname,
+      mergeSearchParams(canonicalSearch, attribution),
+      window.location.hash,
     );
+    const currentHref = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextHref !== currentHref) replaceUrlInPlace(nextHref);
   }, [canonicalPath]);
+
   return (
     <ShopperAccountAccess
       title="My Orders"
@@ -77,7 +93,14 @@ export function OrderList({ reference, status }: { reference: string; status: st
       section="orders"
     >
       {(partition, recheck) => (
-        <Orders key={query} {...{ partition, recheck, reference, status, query }} />
+        <Orders
+          partition={partition}
+          recheck={recheck}
+          reference={filters.reference}
+          status={filters.status}
+          query={query}
+          onFilterChange={(nextRef, nextStatus) => setFilters(orderFilters(nextRef, nextStatus))}
+        />
       )}
     </ShopperAccountAccess>
   );
@@ -89,14 +112,15 @@ function Orders({
   reference,
   status,
   query,
+  onFilterChange,
 }: {
   partition: string;
   recheck: () => void;
   reference: string;
   status: string;
   query: string;
+  onFilterChange: (reference: string, status: string) => void;
 }) {
-  const router = useRouter();
   const cacheKey = `orders:${query}`;
   const [page, setPage] = useState<ShopperOrderPage | undefined>(() =>
     accountReadCache().read<ShopperOrderPage>(partition, cacheKey),
@@ -127,6 +151,11 @@ function Orders({
   }, [reference]);
 
   useEffect(() => {
+    const cached = accountReadCache().read<ShopperOrderPage>(partition, cacheKey);
+    // Keep already-rendered orders visible while fetching uncached filters to prevent flicker.
+    if (cached) setPage(cached);
+    setError('');
+    setBusy(true);
     const abort = new AbortController();
     const ticket = accountReadCache().ticket();
     controller.current = abort;
@@ -254,7 +283,7 @@ function Orders({
   }
 
   function applyFilters(nextReference: string, nextStatus: string) {
-    router.replace(orderHistoryHref(nextReference, nextStatus), { scroll: false });
+    onFilterChange(nextReference, nextStatus);
   }
 
   function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
@@ -423,7 +452,7 @@ function Orders({
             }
             actions={
               query ? (
-                <Button variant="outline" onClick={() => router.replace(ordersPath)}>
+                <Button variant="outline" onClick={() => applyFilters('', '')}>
                   Clear filters
                 </Button>
               ) : (

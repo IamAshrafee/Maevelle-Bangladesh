@@ -15,10 +15,76 @@ export type AccountShellSummary = {
   readonly addressesCount: number;
 };
 
-let inFlightSummary: {
+let inFlightOverview: {
   readonly partition: string;
-  readonly promise: Promise<ShopperAccountOverview | null>;
+  readonly ticket: number;
+  readonly promise: Promise<ShopperAccountOverview>;
 } | null = null;
+
+function abortError(): Error {
+  if (typeof DOMException !== 'undefined') {
+    return new DOMException('The operation was aborted.', 'AbortError');
+  }
+  const error = new Error('The operation was aborted.');
+  error.name = 'AbortError';
+  return error;
+}
+
+function raceWithCallerSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(abortError());
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(abortError());
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
+/**
+ * Shared single-flight loader for `/api/storefront/v1/account/overview`.
+ * Deduplicates simultaneous calls from `AccountLayout` and `AccountOverview` onto
+ * a single network request without letting one caller's abort cancel the other.
+ */
+export function fetchAccountOverview(
+  partition: string,
+  signal?: AbortSignal,
+): Promise<ShopperAccountOverview> {
+  const ticket = accountReadCache().ticket();
+  const shared =
+    inFlightOverview &&
+    inFlightOverview.partition === partition &&
+    inFlightOverview.ticket === ticket
+      ? inFlightOverview.promise
+      : (() => {
+          const promise = requestWithDeadline<ShopperAccountOverview>(
+            '/api/storefront/v1/account/overview',
+            {
+              cache: 'no-store',
+              headers: { 'x-shopper-partition': partition },
+            },
+          )
+            .then((overview) => {
+              accountReadCache().write(partition, 'overview', overview, ticket);
+              return overview;
+            })
+            .finally(() => {
+              if (inFlightOverview?.promise === promise) inFlightOverview = null;
+            });
+          inFlightOverview = { partition, ticket, promise };
+          return promise;
+        })();
+
+  return raceWithCallerSignal(shared, signal);
+}
 
 function projectSummary(
   overview: ShopperAccountOverview | undefined,
@@ -54,35 +120,16 @@ export function useAccountShellSummary(partition?: string): AccountShellSummary 
   useEffect(() => {
     if (!partition || cached) return;
     let active = true;
-    const ticket = accountReadCache().ticket();
-    const request =
-      inFlightSummary && inFlightSummary.partition === partition
-        ? inFlightSummary.promise
-        : (() => {
-            const promise = requestWithDeadline<ShopperAccountOverview>(
-              '/api/storefront/v1/account/overview',
-              {
-                cache: 'no-store',
-                headers: { 'x-shopper-partition': partition },
-              },
-            )
-              .then((overview) => {
-                accountReadCache().write(partition, 'overview', overview, ticket);
-                return overview;
-              })
-              .catch(() => null)
-              .finally(() => {
-                if (inFlightSummary?.promise === promise) inFlightSummary = null;
-              });
-            inFlightSummary = { partition, promise };
-            return promise;
-          })();
 
-    void request.then((overview) => {
-      if (!active || !overview) return;
-      const summary = projectSummary(overview);
-      if (summary) setFetched({ partition, summary });
-    });
+    void fetchAccountOverview(partition)
+      .then((overview) => {
+        if (!active) return;
+        const summary = projectSummary(overview);
+        if (summary) setFetched({ partition, summary });
+      })
+      .catch(() => {
+        // Overview screen surfaces network/session errors directly; keep rail quiet.
+      });
 
     return () => {
       active = false;

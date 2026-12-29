@@ -5,6 +5,7 @@ import Link from 'next/link';
 import type { ShopperOrderDetail, ShopperOrderLineDto } from '@maevelle/contracts';
 import { Money } from '@/components/commerce/price';
 import { IntentPrefetchLink } from '@/components/navigation/intent-prefetch-link';
+import { TopProgressActivity } from '@/components/navigation/navigation-progress-store';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cx } from '@/components/ui/classnames';
@@ -30,7 +31,9 @@ import {
 } from '@/features/checkout/placement-labels';
 import { StorefrontClientApiError } from '@/lib/api/client/http';
 import { copyTextToClipboard } from '@/lib/browser/clipboard';
+import { useAccountMobileHeader } from '../account-layout';
 import { OrderDetailSkeleton } from '../account-loading';
+import { accountReadCache } from '../account-read-cache';
 import { orderDetailHref } from '../account-routes';
 import { AccountSupportButton } from '../account-support-button';
 import { ShopperAccountAccess } from '../shopper-account-access';
@@ -92,18 +95,32 @@ function Details({
   partition: string;
   recheck: () => void;
 }) {
-  const [order, setOrder] = useState<ShopperOrderDetail>();
+  const cacheKey = `order:${id}`;
+  const [order, setOrder] = useState<ShopperOrderDetail | undefined>(() =>
+    accountReadCache().read<ShopperOrderDetail>(partition, cacheKey),
+  );
+  const [refreshing, setRefreshing] = useState(true);
   const [issue, setIssue] = useState<'missing' | 'retry'>();
   const [attempt, setAttempt] = useState(0);
   const recheckRef = useRef(recheck);
+  useAccountMobileHeader({
+    mobileTitle: 'Order details',
+    mobileBackHref: history,
+    mobileBackLabel: 'My Orders',
+  });
   useEffect(() => {
     recheckRef.current = recheck;
   }, [recheck]);
   useEffect(() => {
     const abort = new AbortController();
+    const ticket = accountReadCache().ticket();
+    setRefreshing(true);
     void readShopperOrders<ShopperOrderDetail>(`${ordersApi}/${id}`, partition, abort.signal)
       .then((data) => {
-        if (!abort.signal.aborted) setOrder(data);
+        if (!abort.signal.aborted) {
+          accountReadCache().write(partition, cacheKey, data, ticket);
+          setOrder(data);
+        }
       })
       .catch((error: unknown) => {
         if (abort.signal.aborted) return;
@@ -112,9 +129,12 @@ function Details({
           setIssue(
             error instanceof StorefrontClientApiError && error.status === 404 ? 'missing' : 'retry',
           );
+      })
+      .finally(() => {
+        if (!abort.signal.aborted) setRefreshing(false);
       });
     return () => abort.abort();
-  }, [id, partition, attempt]);
+  }, [id, partition, attempt, cacheKey]);
 
   useEffect(() => {
     if (order && showPayment) document.getElementById('order-payment')?.focus();
@@ -122,6 +142,10 @@ function Details({
 
   return (
     <>
+      <TopProgressActivity
+        active={refreshing && Boolean(order)}
+        activeLabel="Checking order updates…"
+      />
       <Link
         href={history}
         className="mb-3 hidden min-h-10 items-center gap-1.5 text-body-sm font-semibold text-primary press-link lg:inline-flex"
