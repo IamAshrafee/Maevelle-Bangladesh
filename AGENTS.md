@@ -156,9 +156,9 @@ in all frontend work across `apps/admin`:
 
 - **Authoritative Semantic Tokens:** Never scatter literal color values or
   arbitrary hex codes for standard UI elements. Use semantic theme tokens:
-  - Base canvas: `bg-background` (`#f8fafc` light, `#090d16` dark).
-  - Surfaces & cards: `bg-card` (`#ffffff` light, `#111827` dark).
-  - Borders: `border-border` (`#e2e8f0` light, `#1e293b` dark).
+  - Base canvas: `bg-background` (`#f8fafc` light, `#121214` dark).
+  - Surfaces & cards: `bg-card` (`#ffffff` light, `#1c1c1f` dark; popover `#222226` dark).
+  - Borders: `border-border` (`#e2e8f0` light, `#323238` dark).
   - Primary brand action: `bg-primary` (Maevelle Electric Teal `#0d9488` light,
     `#14b8a6` dark) with `hover:bg-primary-hover` and `bg-primary-subtle`.
   - Secondary/neutral: `bg-secondary text-secondary-foreground`, `bg-muted`.

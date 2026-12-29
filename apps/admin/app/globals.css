@@ -83,11 +83,12 @@
   --font-mono: var(--font-mono), 'JetBrains Mono', ui-monospace, monospace;
 
   /* Compound Restrained Elevation */
-  --shadow-2xs: 0 1px 2px 0 rgb(15 23 42 / 0.04);
-  --shadow-xs: 0 1px 2px 0 rgb(15 23 42 / 0.05);
-  --shadow-sm: 0 1px 3px 0 rgb(15 23 42 / 0.05), 0 1px 2px -1px rgb(15 23 42 / 0.04);
-  --shadow-md: 0 4px 6px -1px rgb(15 23 42 / 0.06), 0 2px 4px -2px rgb(15 23 42 / 0.03);
-  --shadow-lg: 0 10px 15px -3px rgb(15 23 42 / 0.08), 0 4px 6px -4px rgb(15 23 42 / 0.03);
+  --elevation-2xs: 0 1px 2px 0 rgb(15 23 42 / 0.04);
+  --elevation-xs: 0 1px 2px 0 rgb(15 23 42 / 0.05);
+  --elevation-sm: 0 1px 3px 0 rgb(15 23 42 / 0.05), 0 1px 2px -1px rgb(15 23 42 / 0.04);
+  --elevation-md: 0 4px 6px -1px rgb(15 23 42 / 0.06), 0 2px 4px -2px rgb(15 23 42 / 0.03);
+  --elevation-lg: 0 10px 15px -3px rgb(15 23 42 / 0.08), 0 4px 6px -4px rgb(15 23 42 / 0.03);
+  --elevation-xl: 0 20px 25px -5px rgb(15 23 42 / 0.1), 0 8px 10px -6px rgb(15 23 42 / 0.04);
 
   /* Layout Chrome Coordinates */
   --shell-topbar-h: 3.5rem;
@@ -96,13 +97,13 @@
 .dark {
   color-scheme: dark;
 
-  /* Deep Midnight Slate Canvas */
-  --background: #090d16;
-  --foreground: #f8fafc;
-  --card: #111827;
-  --card-foreground: #f8fafc;
-  --popover: #111827;
-  --popover-foreground: #f8fafc;
+  /* Graphite & Brushed Silver Canvas (Neutral, Zero Blue Tint) */
+  --background: #121214;
+  --foreground: #f4f4f5;
+  --card: #1c1c1f;
+  --card-foreground: #f4f4f5;
+  --popover: #222226;
+  --popover-foreground: #f4f4f5;
 
   /* Brand Primary: High-contrast Dark Teal */
   --primary: #14b8a6;
@@ -111,11 +112,11 @@
   --primary-active: #0d9488;
   --primary-subtle: rgba(20, 184, 166, 0.12);
 
-  /* Secondary & Neutral Tones */
-  --secondary: #1e293b;
-  --secondary-foreground: #f1f5f9;
-  --muted: #1e293b;
-  --muted-foreground: #94a3b8;
+  /* Secondary & Neutral Graphite Tones */
+  --secondary: #27272b;
+  --secondary-foreground: #e4e4e7;
+  --muted: #27272b;
+  --muted-foreground: #a1a1aa;
   --accent: rgba(20, 184, 166, 0.15);
   --accent-foreground: #2dd4bf;
 
@@ -133,21 +134,21 @@
   --info-foreground: #172554;
   --info-subtle: rgba(96, 165, 250, 0.15);
 
-  /* Dark Borders & Focus Rings */
-  --border: #1e293b;
-  --border-subtle: #172033;
-  --border-strong: #334155;
-  --input: #1e293b;
+  /* Brushed Silver Borders & Focus Rings */
+  --border: #323238;
+  --border-subtle: #26262b;
+  --border-strong: #44444c;
+  --input: #323238;
   --ring: #14b8a6;
 
-  /* Dark Sidebar */
-  --sidebar: #0e1526;
-  --sidebar-foreground: #94a3b8;
+  /* Dark Graphite Sidebar */
+  --sidebar: #161619;
+  --sidebar-foreground: #a1a1aa;
   --sidebar-primary: #14b8a6;
   --sidebar-primary-foreground: #042f2e;
-  --sidebar-accent: #1e293b;
-  --sidebar-accent-foreground: #f8fafc;
-  --sidebar-border: #1e293b;
+  --sidebar-accent: #27272b;
+  --sidebar-accent-foreground: #f4f4f5;
+  --sidebar-border: #2b2b30;
   --sidebar-ring: #14b8a6;
 
   /* Dark Charts */
@@ -156,6 +157,22 @@
   --chart-3: #818cf8;
   --chart-4: #fbbf24;
   --chart-5: #34d399;
+
+  /* Brushed Silver Elevation & Ambient Halo */
+  --elevation-2xs: 0 1px 0 0 rgb(255 255 255 / 0.04) inset, 0 1px 2px 0 rgb(0 0 0 / 0.32);
+  --elevation-xs: 0 1px 0 0 rgb(255 255 255 / 0.05) inset, 0 1px 3px 0 rgb(0 0 0 / 0.36);
+  --elevation-sm:
+    0 1px 0 0 rgb(255 255 255 / 0.06) inset, 0 2px 6px -1px rgb(0 0 0 / 0.42),
+    0 1px 12px -4px rgb(255 255 255 / 0.035);
+  --elevation-md:
+    0 1px 0 0 rgb(255 255 255 / 0.07) inset, 0 6px 16px -4px rgb(0 0 0 / 0.48),
+    0 0 18px -6px rgb(255 255 255 / 0.05);
+  --elevation-lg:
+    0 1px 0 0 rgb(255 255 255 / 0.09) inset, 0 14px 32px -8px rgb(0 0 0 / 0.56),
+    0 0 28px -8px rgb(255 255 255 / 0.065);
+  --elevation-xl:
+    0 1px 0 0 rgb(255 255 255 / 0.11) inset, 0 20px 44px -10px rgb(0 0 0 / 0.62),
+    0 0 36px -8px rgb(255 255 255 / 0.08);
 }
 
 @theme inline {
@@ -221,6 +238,13 @@
   --radius-md: var(--radius-md);
   --radius-lg: var(--radius-lg);
   --radius-xl: var(--radius-xl);
+
+  --shadow-2xs: var(--elevation-2xs);
+  --shadow-xs: var(--elevation-xs);
+  --shadow-sm: var(--elevation-sm);
+  --shadow-md: var(--elevation-md);
+  --shadow-lg: var(--elevation-lg);
+  --shadow-xl: var(--elevation-xl);
 }
 
 @layer base {
