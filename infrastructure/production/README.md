@@ -561,3 +561,22 @@ The API accepted the policy after restarting. The public availability
 response still listed zero methods because COD was disabled in Payment setup.
 Both manual wallets were disabled. The operator can enable COD in Admin and
 then verify that storefront availability lists only COD.
+
+### Shopper accounts, Contact Us, and gift checkout release
+
+On 29 December 2026 at 10:56 UTC, release
+`36ef25ba854dbf34ad18c3488092546b74758baf` went live across all four
+application services. It adds shopper verification and security notices,
+Contact Us, delivery-address prefills, gift checkout, and a separate billing
+address. The protected release record holds the image IDs and recovery point.
+
+The database and media restore rehearsal verified five referenced media files.
+Migrations 3269–3272 then applied in maintenance, leaving 121 applied and zero
+pending. The final database dump and media archive passed integrity checks.
+Production record identities and the shared VPS baseline matched. Checkout
+offers COD and manual bKash, as it did before the release.
+
+External smoke, Contact API authorization, and public browser checks passed.
+The API logged a database connection timeout followed by search errors just
+after reopening. A repeat smoke run passed and the logs showed no recurrence
+through 10:59 UTC. The live verification used read-only requests.
