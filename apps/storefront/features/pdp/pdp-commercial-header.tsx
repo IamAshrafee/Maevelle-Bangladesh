@@ -108,18 +108,21 @@ export function PdpCommercialHeader({
             >
               <RollingNumber
                 align="left"
+                numerals="proportional"
                 numericValue={Number(price.amount)}
                 value={presentMoney(price.amount, { currency: price.currency, mode: 'RETAIL' }).text}
               />
             </span>
             {hasSavings && price.compareAtAmount ? (
               <span
-                className="text-[16px] font-medium text-foreground-subtle line-through lg:text-[17px]"
+                className="text-[16px] font-medium text-foreground-subtle lg:text-[17px]"
                 translate="no"
               >
                 <RollingNumber
                   align="left"
+                  numerals="proportional"
                   numericValue={Number(price.compareAtAmount)}
+                  strikethrough
                   value={presentMoney(price.compareAtAmount, {
                     currency: price.currency,
                     mode: 'RETAIL',
@@ -129,7 +132,7 @@ export function PdpCommercialHeader({
             ) : null}
             {savings > 0 ? (
               <span className="rounded-full bg-secondary-fixed px-2.5 py-0.5 text-label-sm font-bold whitespace-nowrap tabular-nums text-on-secondary-fixed">
-                Save <RollingNumber numericValue={savings} value={savings} />%
+                Save <RollingNumber numerals="proportional" numericValue={savings} value={savings} />%
               </span>
             ) : null}
           </div>

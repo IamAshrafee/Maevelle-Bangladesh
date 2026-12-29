@@ -131,4 +131,18 @@ describe('RollingNumber & RollingCountValue SSR output', () => {
     expect(html).toContain('aria-hidden="true"');
     expect(html).toContain('translate3d(0, -90%, 0)');
   });
+
+  it('sizes digit reels to the active glyph instead of 1ch and supports proportional + strikethrough modes', () => {
+    const html = renderToStaticMarkup(
+      <StorefrontMotionProvider>
+        <RollingNumber align="left" numerals="proportional" strikethrough value="৳1,950" />
+      </StorefrontMotionProvider>,
+    );
+
+    expect(html).not.toContain('w-[1ch]');
+    expect(html).toContain('proportional-nums');
+    expect(html).toContain('overflow-y-clip');
+    expect(html).toContain('invisible inline-block');
+    expect(html).toContain('bg-current');
+  });
 });

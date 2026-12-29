@@ -118,6 +118,12 @@ export type RollingNumberProps = {
   readonly minWidthClassName?: string | undefined;
   /** Horizontal alignment inside the reserved readout box. */
   readonly align?: 'left' | 'center' | 'right' | undefined;
+  /** Numeral width mode: `'tabular'` prevents horizontal jitter in columns/steppers;
+   * `'proportional'` gives standalone display prices tighter, natural digit spacing. */
+  readonly numerals?: 'tabular' | 'proportional' | undefined;
+  /** Draws a continuous strikethrough across the visible reel (native CSS `line-through`
+   * on an ancestor does not propagate into `inline-flex` boxes). */
+  readonly strikethrough?: boolean | undefined;
   /** Optional accessible override (defaults to visible text). */
   readonly ariaLabel?: string | undefined;
 };
@@ -177,6 +183,8 @@ export function RollingNumber({
   className,
   minWidthClassName,
   align = 'center',
+  numerals = 'tabular',
+  strikethrough = false,
   ariaLabel,
 }: RollingNumberProps) {
   const displayText = String(value);
@@ -189,10 +197,14 @@ export function RollingNumber({
         ? 'justify-start text-left'
         : 'justify-center text-center';
 
+  const numeralClass =
+    numerals === 'proportional' ? 'proportional-nums lining-nums' : 'tabular-nums lining-nums';
+
   return (
     <span
       className={cx(
-        'relative inline-flex items-center align-baseline tabular-nums lining-nums leading-[1.15]',
+        'relative inline-flex items-center align-baseline leading-[1.15]',
+        numeralClass,
         alignClass,
         minWidthClassName,
         className,
@@ -201,7 +213,7 @@ export function RollingNumber({
       <span className="sr-only">{ariaLabel ?? displayText}</span>
       <span
         aria-hidden="true"
-        className="inline-flex h-[1.15em] select-none items-start overflow-hidden leading-[1.15em]"
+        className="relative inline-flex h-[1.15em] select-none items-start overflow-x-visible overflow-y-clip leading-[1.15em]"
       >
         {parts.map((part) => {
           if (part.kind === 'static') {
@@ -213,14 +225,22 @@ export function RollingNumber({
           }
 
           const strip = part.bangla ? BANGLA_DIGITS : LATIN_DIGITS;
+          const activeGlyph = strip[part.digit]!;
           return (
             <span
               key={part.key}
-              className="relative inline-block h-[1.15em] w-[1ch] overflow-hidden leading-[1.15em]"
+              className="relative inline-block h-[1.15em] overflow-x-visible overflow-y-clip leading-[1.15em]"
             >
+              {/* Invisible active-digit sizer locks column width to the glyph's exact
+                  rendered advance (respecting font-variant-numeric, letter-spacing, weight,
+                  and Latin/Bangla metrics) instead of `1ch` which ignores negative tracking
+                  and inflates narrow/Bangla digits. */}
+              <span className="invisible inline-block h-[1.15em] leading-[1.15em]">
+                {activeGlyph}
+              </span>
               <span
                 className={cx(
-                  'flex flex-col will-change-transform',
+                  'absolute inset-x-0 top-0 flex flex-col items-center will-change-transform',
                   fromSkeleton
                     ? 'transition-none'
                     : 'transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
@@ -236,6 +256,9 @@ export function RollingNumber({
             </span>
           );
         })}
+        {strikethrough ? (
+          <span className="pointer-events-none absolute inset-x-0 top-[53%] h-[max(1px,0.07em)] -translate-y-1/2 bg-current" />
+        ) : null}
       </span>
     </span>
   );

@@ -489,12 +489,11 @@ function LineAmount({ line, currency }: { line: CartView['lines'][number]; curre
           </p>
           <p className="text-caption text-on-surface-variant">
             <span className="sr-only">Before discount: </span>
-            <span className="line-through">
-              <RollingNumber
-                numericValue={Number(line.gross)}
-                value={formatMoney(line.gross, currency)}
-              />
-            </span>
+            <RollingNumber
+              numericValue={Number(line.gross)}
+              strikethrough
+              value={formatMoney(line.gross, currency)}
+            />
           </p>
         </>
       ) : (
