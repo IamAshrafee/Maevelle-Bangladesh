@@ -402,3 +402,26 @@ inventory, shipping, and variant settings omitted by the form. Save Draft and
 Publish to Store are separate actions, and the API checks publishing and sizing
 assignment permissions separately. Release the API before the Admin and apply
 the existing Sizing V2 migration before accepting workspace sizing writes.
+
+## Sizing V2 redesign (`fc30c2e3`)
+
+Replaced the legacy multi-layer Sizing V1 workflow with a single reusable
+**Size Guide** concept (`sizing.guides` + immutable `sizing.guide_versions`,
+migration `3274_sizing_v2_redesign`), documented in
+[`docs/domains/sizing/sizing-architecture.md`](../domains/sizing/sizing-architecture.md)
+and
+[`docs/domains/sizing/sizing-product-blueprint.md`](../domains/sizing/sizing-product-blueprint.md).
+
+Includes: Admin V2 pages (`Guides`, `Category Defaults`, `Needs Attention`,
+Media Library diagram picker, contextual `How it works` sheet and tooltips),
+Categories `expectsSizeGuide` end-to-end, Product Creator live size matching +
+quick-fill presets + atomic workspace save, Product Details axis override,
+Inventory `StockTable` `optionSummary`/mobile cards/`text-success` tokens/unit
+permission gating, and Storefront PDP live stock hydration, `guideAxisId`
+trigger matching, `SIZE_GUIDE_OPENED` analytics, accessible multi-section
+`SizeGuideDialog`, `308` handle redirects, and UI Lab sample.
+
+Remaining gates: live desktop/mobile browser QA across Admin and Storefront,
+production rollout of `3274` on `maevelle.bd` (API before Admin/Storefront),
+and follow-up migration `3275` to retire legacy `sizing.*` tables after
+production verification and row-count preflight.

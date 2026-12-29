@@ -23,8 +23,8 @@ too much structure for a modal. The operator can move between these sections:
 1. **Overview** — product identity, handle, description and publication state.
 2. **Organization** — product type, vendor, categories, collections, tags and
    occasions.
-3. **Variants** — option axes and values, generated sellable combinations,
-   SKU/barcode, price, physical data, status, colors and normalized sizes.
+3. **Variants** — option axes and values (including quick-fill fashion size presets), generated sellable
+   combinations, SKU/barcode, price, physical data, status, and colors.
 4. **Media** — multiple uploads or library reuse, gallery placement, role,
    visibility, ordering and a primary image for each gallery scope.
 5. **Content** — structured information groups, specifications, FAQs and SEO.
@@ -44,9 +44,11 @@ combination. Matrix generation is atomic and rejects duplicate combinations,
 duplicate SKUs, invalid option selections and stale updates.
 
 Colors are reusable catalog records. A variant may have one primary color plus
-additional associated colors for filtering and merchandising. Size option
-values may link to normalized sizing definitions rather than relying only on
-free-form labels.
+additional associated colors for filtering and merchandising. Size & Fit Guides
+are assigned independently under **Sizing V2** (inheriting from the primary
+category by default, or overridden/hidden per product with optional fit badge,
+model note, and matched option-axis override); see
+[`docs/domains/sizing/sizing-architecture.md`](../sizing/sizing-architecture.md).
 
 ## Gallery behavior
 
