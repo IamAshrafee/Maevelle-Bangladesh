@@ -372,7 +372,7 @@ export function ReturnDetailSheet({
                       <span className="text-muted-foreground text-[11px]">Original Order</span>
                       <div>
                         <Link
-                          href={`/orders?search=${returnCase.order_number}`}
+                          href={`/orders?q=${encodeURIComponent(returnCase.order_number)}`}
                           className="font-mono text-primary font-semibold hover:underline inline-flex items-center gap-1"
                         >
                           #{returnCase.order_display_reference ?? returnCase.order_number}

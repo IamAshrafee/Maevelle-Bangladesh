@@ -15,7 +15,12 @@ import {
   Warehouse,
   X,
 } from 'lucide-react';
-import type { OrderDetailDto, WarehouseLocationDto } from '@maevelle/contracts';
+import type {
+  OrderDetailDto,
+  OrderWorkspaceDto,
+  WarehouseLocationDto,
+} from '@maevelle/contracts';
+import { toLegacyOrderDetailDto } from '@/components/orders/workspace/order-adapter';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -104,7 +109,10 @@ export function FulfillmentCreateDialog({
     setDetailLoading(true);
     setError(null);
     try {
-      const data = await fetchApiData<OrderDetailDto>(`/admin/orders/${orderId}`);
+      const workspace = await fetchApiData<OrderWorkspaceDto>(
+        `/admin/orders/${encodeURIComponent(orderId)}/workspace`,
+      );
+      const data = toLegacyOrderDetailDto(workspace);
       setOrderDetail(data);
       // Auto-populate default fulfillable quantities
       const initial: Record<string, number> = {};

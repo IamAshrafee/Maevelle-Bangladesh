@@ -67,7 +67,7 @@ export function useOrdersList() {
   const router = useRouter();
   const searchParameters = useSearchParams();
 
-  const urlQuery = (searchParameters.get('q') ?? searchParameters.get('search') ?? '').trim();
+  const urlQuery = (searchParameters.get('q') ?? '').trim();
   const [query, setQuery] = useState(urlQuery);
   const deferredQuery = useDeferredValue(query.trim());
   const lastPushedQueryRef = useRef(urlQuery);
@@ -165,7 +165,6 @@ export function useOrdersList() {
   const replaceQuery = useCallback(
     (changes: Record<string, string | undefined>) => {
       const next = new URLSearchParams(searchParameters.toString());
-      next.delete('search');
       for (const [key, value] of Object.entries(changes)) {
         if (
           !value ||

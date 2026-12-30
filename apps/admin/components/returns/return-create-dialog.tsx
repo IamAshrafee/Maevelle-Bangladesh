@@ -23,7 +23,8 @@ import { useFormDialogLifecycle } from '@/hooks/use-form-dialog-lifecycle';
 
 import { fetchApiData } from '@/lib/api';
 import { formatMoney } from '@/lib/format/numbers';
-import type { OrderDetailDto } from '@maevelle/contracts';
+import { toLegacyOrderDetailDto } from '@/components/orders/workspace/order-adapter';
+import type { OrderDetailDto, OrderWorkspaceDto } from '@maevelle/contracts';
 
 interface OrderSummary {
   readonly displayReference?: string | null;
@@ -103,7 +104,10 @@ export function ReturnCreateDialog({
     setDetailLoading(true);
     setError('');
     try {
-      const data = await fetchApiData<OrderDetailDto>(`/admin/orders/${orderId}`);
+      const workspace = await fetchApiData<OrderWorkspaceDto>(
+        `/admin/orders/${encodeURIComponent(orderId)}/workspace`,
+      );
+      const data = toLegacyOrderDetailDto(workspace);
       setOrderDetail(data);
       const initial: Record<string, number> = {};
       data.lines.forEach((l) => {

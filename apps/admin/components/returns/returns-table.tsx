@@ -221,7 +221,7 @@ export function ReturnsTable({
                       <div className="space-y-0.5">
                         <div className="flex items-center gap-1">
                           <Link
-                            href={`/orders?search=${item.order_number}`}
+                            href={`/orders?q=${encodeURIComponent(item.order_number)}`}
                             onClick={(e) => e.stopPropagation()}
                             className="font-mono text-xs text-primary hover:underline font-semibold flex items-center gap-1"
                           >
@@ -389,7 +389,7 @@ export function ReturnsTable({
                   <div className="text-right shrink-0">
                     <span className="text-[11px] text-muted-foreground block">Order:</span>
                     <Link
-                      href={`/orders?search=${item.order_number}`}
+                      href={`/orders?q=${encodeURIComponent(item.order_number)}`}
                       onClick={(e) => e.stopPropagation()}
                       className="font-mono text-xs text-primary font-semibold hover:underline"
                     >
