@@ -75,6 +75,14 @@ function MessagingWorkspaceContent() {
     if (searchParams.has('facebook') || searchParams.has('instagram')) setViewState('settings');
   }, [searchParams]);
 
+  const requestedConversationId = searchParams.get('conversationId');
+  useEffect(() => {
+    if (requestedConversationId && messaging.selectedConversationId !== requestedConversationId) {
+      setViewState('inbox');
+      messaging.selectConversation(requestedConversationId);
+    }
+  }, [requestedConversationId]);
+
   const visibleTabs: WorkspaceTabItem<WorkspaceView>[] = [
     {
       value: 'inbox',

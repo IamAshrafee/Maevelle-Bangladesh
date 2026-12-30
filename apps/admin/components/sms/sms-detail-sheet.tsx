@@ -27,8 +27,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   Sheet,
+  SheetBody,
   SheetContent,
   SheetDescription,
+  SheetFooter,
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
@@ -83,8 +85,8 @@ export function SmsDetailSheet({
   return (
     <>
       <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetContent className="w-full overflow-y-auto overscroll-contain sm:max-w-2xl">
-          <SheetHeader className="border-b pr-12">
+        <SheetContent className="sm:max-w-2xl">
+          <SheetHeader className="border-b border-border">
             <div className="flex flex-wrap items-center gap-2">
               <SheetTitle>
                 {notification ? smsEventLabel(notification.notification_type) : 'SMS Detail'}
@@ -96,11 +98,12 @@ export function SmsDetailSheet({
               audit.
             </SheetDescription>
           </SheetHeader>
+          <SheetBody className="px-5 py-4">
           {notification ? (
-            <div className="space-y-6 px-4 pb-8">
+            <div className="space-y-6">
               {notification.status === 'UNKNOWN_PROVIDER_OUTCOME' ? (
-                <div className="flex gap-3 rounded-xl border border-purple-300 bg-purple-50 p-4 text-sm text-purple-950 dark:bg-purple-950 dark:text-purple-100">
-                  <AlertTriangle aria-hidden="true" className="size-5 shrink-0" />
+                <div className="flex gap-3 rounded-xl border border-warning/35 bg-warning/10 p-4 text-sm text-foreground">
+                  <AlertTriangle aria-hidden="true" className="size-5 shrink-0 text-warning" />
                   <div>
                     <p className="font-semibold">Delivery Status Uncertain</p>
                     <p className="mt-1 text-xs">
@@ -284,6 +287,12 @@ export function SmsDetailSheet({
               Select an SMS notification to inspect it.
             </div>
           )}
+          </SheetBody>
+          <SheetFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              Close
+            </Button>
+          </SheetFooter>
         </SheetContent>
       </Sheet>
       <Dialog

@@ -19,6 +19,7 @@ import type { CourierAccountDto, CourierQuoteDto } from '@maevelle/contracts';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
+  SheetBody,
   SheetContent,
   SheetDescription,
   SheetFooter,
@@ -206,9 +207,9 @@ export function CourierBookingDialog({
   return (
     <>
       <Sheet open={open} onOpenChange={handleOpenChange}>
-        <SheetContent side="right" className="gap-0 p-0 sm:max-w-lg flex flex-col h-full">
+        <SheetContent side="right" className="sm:max-w-lg">
           {/* Header */}
-          <SheetHeader className="shrink-0 border-b border-border px-5 py-4 pr-11 text-left">
+          <SheetHeader className="border-b border-border">
             <SheetTitle className="flex items-center gap-2 text-base font-semibold">
               <Truck className="size-5 text-primary" /> Book Courier Consignment
             </SheetTitle>
@@ -272,7 +273,7 @@ export function CourierBookingDialog({
           </div>
 
           {/* Scrollable Form Body */}
-          <div className="flex-1 overflow-y-auto px-5 py-3 space-y-4 min-h-0 text-xs">
+          <SheetBody className="space-y-4 px-5 py-3 text-xs">
             {error ? (
               <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive flex items-start gap-2">
                 <AlertCircle className="size-4 shrink-0 mt-0.5" />
@@ -302,16 +303,17 @@ export function CourierBookingDialog({
                   </div>
 
                   {!hasIntegratedAccounts ? (
-                    <div className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-xs text-warning space-y-2">
-                      <p className="font-semibold flex items-center gap-1.5">
+                    <div className="rounded-lg border border-warning/35 bg-warning/10 p-3 text-xs text-foreground space-y-2">
+                      <p className="font-semibold flex items-center gap-1.5 text-warning">
                         <Info className="size-4" /> No Active Courier Accounts Connected
                       </p>
-                      <p className="text-[11px] text-warning/90">
+                      <p className="text-[11px] text-muted-foreground">
                         To enable automated one-click booking with Pathao or Steadfast, configure
                         your API credentials under Delivery → Couriers.
                       </p>
-                      <div className="flex gap-2 pt-1">
+                      <div className="flex flex-wrap gap-2 pt-1">
                         <Button
+                          nativeButton={false}
                           render={<Link href="/delivery/couriers" />}
                           size="xs"
                           variant="outline"
@@ -517,10 +519,10 @@ export function CourierBookingDialog({
                 </div>
               </form>
             )}
-          </div>
+          </SheetBody>
 
           {/* Footer Actions */}
-          <SheetFooter className="shrink-0 border-t border-border p-4 bg-muted/20 flex flex-row items-center justify-between gap-2 sm:justify-between">
+          <SheetFooter className="bg-muted/20 flex-row items-center justify-between sm:justify-between">
             <Button
               type="button"
               variant="ghost"

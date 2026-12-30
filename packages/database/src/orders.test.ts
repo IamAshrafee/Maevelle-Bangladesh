@@ -1723,7 +1723,7 @@ describe('atomic guest checkout and COD Orders', () => {
         canEditCustomerContact: true,
         canAddNote: true,
         canRecordVerification: true,
-        canComplete: true,
+        canComplete: false,
         canCreateFulfillment: true,
         canConvertToPickup: true,
         canConvertToHomeDelivery: false,

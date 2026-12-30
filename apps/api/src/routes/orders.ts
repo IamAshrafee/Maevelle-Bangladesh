@@ -11,6 +11,8 @@ import {
   getCheckout,
   getAvailableCheckoutPaymentMethods,
   getOrderForAdmin,
+  getOrderWorkspace,
+  updateOrderGiftOptions,
   getOrderForCheckout,
   getOrderForCheckoutContext,
   getOrderPublicTracking,
@@ -828,6 +830,86 @@ export function registerOrderRoutes(
       };
     },
   );
+  app.get('/admin/orders/:orderId/workspace', async (request, reply) => {
+    const active = await admin(database, auth, request.headers, 'orders.view');
+    if (!active) return reply.code(403).send({ error: 'FORBIDDEN' });
+    const caps = new Set(active.capabilities);
+    const isOwner = active.membershipType === 'OWNER';
+    const permissions = {
+      canManageOrders: isOwner || caps.has('orders.manage'),
+      canViewSensitiveCustomers: isOwner || caps.has('customers.sensitive.view'),
+      canViewCustomers: isOwner || caps.has('customers.view'),
+      canViewUnitEconomics: isOwner || caps.has('costing.view'),
+      canViewPayments: isOwner || caps.has('payments.view') || caps.has('payments.manage'),
+      canVerifyPayments: isOwner || caps.has('payments.verify'),
+      canViewRefunds: isOwner || caps.has('refunds.view') || caps.has('refunds.manage'),
+      canManageRefunds: isOwner || caps.has('refunds.manage'),
+      canViewInventory: isOwner || caps.has('inventory.view'),
+      canManageFulfillment: isOwner || caps.has('fulfillment.manage'),
+      canDispatchFulfillment: isOwner || caps.has('fulfillment.dispatch'),
+      canDispatchDelivery: isOwner || caps.has('delivery.dispatch'),
+      canRecordCash: isOwner || caps.has('finance.cash.record_manual'),
+      canViewReturns: isOwner || caps.has('returns.view') || caps.has('returns.manage'),
+      canManageReturns: isOwner || caps.has('returns.manage'),
+      canViewNotifications: isOwner || caps.has('notifications.view'),
+      canSendNotifications: isOwner || caps.has('notifications.send'),
+    };
+    try {
+      return {
+        data: await getOrderWorkspace(database.db, {
+          organizationId: active.organizationId,
+          orderId: (request.params as { orderId: string }).orderId,
+          permissions,
+          maskPhone: (value) => maskCustomerPhone(value) ?? 'Hidden',
+          maskEmail: maskCustomerEmail,
+        }),
+      };
+    } catch (caught) {
+      return sendError(reply, caught);
+    }
+  });
+
+  app.patch(
+    '/admin/orders/:orderId/gift',
+    {
+      schema: {
+        body: Type.Object({
+          expectedVersion: Type.Integer({ minimum: 1 }),
+          isGift: Type.Boolean(),
+          giftMessage: Type.Optional(Type.Union([Type.String({ maxLength: 300 }), Type.Null()])),
+          hidePricesOnParcel: Type.Optional(Type.Boolean()),
+        }),
+      },
+    },
+    async (request, reply) => {
+      const active = await admin(database, auth, request.headers, 'orders.manage');
+      if (!active) return reply.code(403).send({ error: 'FORBIDDEN' });
+      const body = request.body as {
+        expectedVersion: number;
+        isGift: boolean;
+        giftMessage?: string | null;
+        hidePricesOnParcel?: boolean;
+      };
+      try {
+        return {
+          data: await updateOrderGiftOptions(database.db, {
+            organizationId: active.organizationId,
+            orderId: (request.params as { orderId: string }).orderId,
+            actorId: active.actorId,
+            expectedVersion: body.expectedVersion,
+            isGift: body.isGift,
+            ...(body.giftMessage !== undefined ? { giftMessage: body.giftMessage } : {}),
+            ...(body.hidePricesOnParcel !== undefined
+              ? { hidePricesOnParcel: body.hidePricesOnParcel }
+              : {}),
+          }),
+        };
+      } catch (caught) {
+        return sendError(reply, caught);
+      }
+    },
+  );
+
   app.get('/admin/orders/:orderId', async (request, reply) => {
     const active = await admin(database, auth, request.headers, 'orders.view');
     if (!active) return reply.code(403).send({ error: 'FORBIDDEN' });
@@ -859,21 +941,51 @@ export function registerOrderRoutes(
     }
   });
 
-  app.get('/admin/orders/:orderId/timeline', async (request, reply) => {
-    const active = await admin(database, auth, request.headers, 'orders.view');
-    if (!active) return reply.code(403).send({ error: 'FORBIDDEN' });
-    try {
-      const params = request.params as { orderId: string };
-      return {
-        data: await getOrderTimeline(database.db, {
-          organizationId: active.organizationId,
-          orderId: params.orderId,
+  app.get(
+    '/admin/orders/:orderId/timeline',
+    {
+      schema: {
+        querystring: Type.Object({
+          category: Type.Optional(Type.String({ maxLength: 32 })),
+          q: Type.Optional(Type.String({ maxLength: 120 })),
+          sort: Type.Optional(Type.Union([Type.Literal('asc'), Type.Literal('desc')])),
         }),
-      };
-    } catch (caught) {
-      return sendError(reply, caught);
-    }
-  });
+      },
+    },
+    async (request, reply) => {
+      const active = await admin(database, auth, request.headers, 'orders.view');
+      if (!active) return reply.code(403).send({ error: 'FORBIDDEN' });
+      try {
+        const params = request.params as { orderId: string };
+        const query = request.query as { category?: string; q?: string; sort?: 'asc' | 'desc' };
+        let events = [
+          ...(await getOrderTimeline(database.db, {
+            organizationId: active.organizationId,
+            orderId: params.orderId,
+          })),
+        ];
+        if (query.category && query.category !== 'ALL') {
+          events = events.filter((e) => e.category === query.category);
+        }
+        const search = query.q?.trim().toLowerCase();
+        if (search) {
+          events = events.filter(
+            (e) =>
+              e.title.toLowerCase().includes(search) ||
+              (e.description?.toLowerCase().includes(search) ?? false) ||
+              (e.actorName?.toLowerCase().includes(search) ?? false) ||
+              e.eventType.toLowerCase().includes(search),
+          );
+        }
+        if (query.sort === 'desc') {
+          events.sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt));
+        }
+        return { data: events };
+      } catch (caught) {
+        return sendError(reply, caught);
+      }
+    },
+  );
 
   app.get('/admin/orders/:orderId/risk-assessment', async (request, reply) => {
     const active = await admin(database, auth, request.headers, 'orders.view');

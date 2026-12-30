@@ -75,6 +75,7 @@ export function ReturnsConsole({ initialTab = 'customer' }: ReturnsConsoleProps)
   const queueFromUrl = (searchParams.get('queue') as ReturnOperationalQueue) || 'ALL';
   const queryFromUrl = searchParams.get('q') || '';
   const statusFromUrl = searchParams.get('status') || 'ALL';
+  const createOrderIdFromUrl = searchParams.get('orderId') || undefined;
 
   // State
   const [cases, setCases] = useState<readonly ReturnCaseListItem[]>([]);
@@ -403,6 +404,8 @@ export function ReturnsConsole({ initialTab = 'customer' }: ReturnsConsoleProps)
 
             {activeTab === 'CUSTOMER_RETURN' ? (
               <ReturnCreateDialog
+                initialOrderId={createOrderIdFromUrl}
+                defaultOpen={Boolean(createOrderIdFromUrl)}
                 onSuccess={async (newId) => {
                   setSuccessMessage('Customer Return request created successfully.');
                   await loadCases();

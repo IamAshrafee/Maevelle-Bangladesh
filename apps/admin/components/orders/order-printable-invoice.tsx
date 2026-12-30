@@ -1,12 +1,32 @@
 'use client';
 
-import type { OrderDetailDto } from '@maevelle/contracts';
-import { formatQuantity, formatWholeTaka } from '@/lib/format/numbers';
+import { presentMoney, type OrderDetailDto } from '@maevelle/contracts';
+import { formatQuantity } from '@/lib/format/numbers';
+
+function formatInvoiceMoney(amount: string | null | undefined, currency = 'BDT'): string {
+  if (amount == null) return '—';
+  return presentMoney(amount, { currency }).text;
+}
 
 export function OrderPrintableInvoice({ order }: { readonly order: OrderDetailDto }) {
   const activeLines = order.lines.filter((line) => line.status === 'ACTIVE');
   const activeDelivery = order.deliveries?.[0];
   const tracking = activeDelivery?.trackingNumber || null;
+  const isPickup = order.deliveryMethod === 'CUSTOMER_PICKUP';
+  const currency = order.currency || 'BDT';
+  const paymentMethodText =
+    order.paymentMethod === 'COD'
+      ? isPickup
+        ? 'Pay at Pickup'
+        : 'Cash on Delivery'
+      : order.paymentMethod === 'BKASH_MANUAL'
+        ? 'bKash'
+        : order.paymentMethod === 'NAGAD_MANUAL'
+          ? 'Nagad'
+          : order.paymentMethod;
+  const showTax = Number(order.taxAmount ?? 0) > 0;
+  const showFees = Number(order.paymentFees ?? 0) > 0;
+  const showRounding = Number(order.roundingAdjustment ?? 0) !== 0;
 
   return (
     <section
@@ -33,9 +53,7 @@ export function OrderPrintableInvoice({ order }: { readonly order: OrderDetailDt
           <p className="text-xs uppercase text-neutral-600">Order Number</p>
           <p className="text-lg font-bold">{order.displayReference ?? order.orderNumber}</p>
           {order.displayReference && <p className="text-xs">Order number: {order.orderNumber}</p>}
-          <p className="mt-1 text-xs uppercase text-neutral-600">
-            {order.paymentMethod === 'COD' ? 'Cash on Delivery' : order.paymentMethod}
-          </p>
+          <p className="mt-1 text-xs uppercase text-neutral-600">{paymentMethodText}</p>
         </div>
       </header>
 
@@ -140,10 +158,10 @@ export function OrderPrintableInvoice({ order }: { readonly order: OrderDetailDt
                 {formatQuantity(line.quantity)}
               </td>
               <td className="py-2 px-3 text-right font-mono tabular-nums">
-                {formatWholeTaka(line.unitPrice)}
+                {formatInvoiceMoney(line.unitPrice, currency)}
               </td>
               <td className="py-2 pl-3 text-right font-mono font-semibold tabular-nums">
-                {formatWholeTaka(line.net)}
+                {formatInvoiceMoney(line.net, currency)}
               </td>
             </tr>
           ))}
@@ -153,30 +171,75 @@ export function OrderPrintableInvoice({ order }: { readonly order: OrderDetailDt
       <footer className="ml-auto w-72 space-y-1.5 border-t border-neutral-300 pt-3 text-xs">
         <div className="flex justify-between">
           <span className="text-neutral-600">Merchandise Subtotal</span>
-          <span className="font-mono tabular-nums">{formatWholeTaka(order.merchandiseGross)}</span>
+          <span className="font-mono tabular-nums">
+            {formatInvoiceMoney(order.merchandiseGross, currency)}
+          </span>
         </div>
         {Number(order.discountTotal) > 0 ? (
           <div className="flex justify-between">
             <span className="text-neutral-600">Discounts</span>
-            <span className="font-mono tabular-nums">-{formatWholeTaka(order.discountTotal)}</span>
+            <span className="font-mono tabular-nums">
+              −{formatInvoiceMoney(order.discountTotal, currency)}
+            </span>
           </div>
         ) : null}
-        <div className="flex justify-between">
-          <span className="text-neutral-600">Delivery Charge</span>
-          <span className="font-mono tabular-nums">{formatWholeTaka(order.deliveryAmount)}</span>
-        </div>
+        {!isPickup || Number(order.deliveryAmount) > 0 ? (
+          <div className="flex justify-between">
+            <span className="text-neutral-600">
+              {isPickup ? 'Pickup Fee' : 'Delivery Charge'}
+            </span>
+            <span className="font-mono tabular-nums">
+              {formatInvoiceMoney(order.deliveryAmount, currency)}
+            </span>
+          </div>
+        ) : null}
+        {showTax ? (
+          <div className="flex justify-between">
+            <span className="text-neutral-600">Tax / VAT</span>
+            <span className="font-mono tabular-nums">
+              {formatInvoiceMoney(order.taxAmount, currency)}
+            </span>
+          </div>
+        ) : null}
+        {showFees ? (
+          <div className="flex justify-between">
+            <span className="text-neutral-600">Payment Fees</span>
+            <span className="font-mono tabular-nums">
+              {formatInvoiceMoney(order.paymentFees, currency)}
+            </span>
+          </div>
+        ) : null}
+        {showRounding ? (
+          <div className="flex justify-between">
+            <span className="text-neutral-600">Rounding Adjustment</span>
+            <span className="font-mono tabular-nums">
+              {Number(order.roundingAdjustment) > 0 ? '+' : ''}
+              {formatInvoiceMoney(order.roundingAdjustment, currency)}
+            </span>
+          </div>
+        ) : null}
         <div className="flex justify-between border-t border-neutral-300 pt-2 text-sm font-bold">
-          <span>Payable Total (BDT)</span>
-          <span className="font-mono tabular-nums">{formatWholeTaka(order.total)}</span>
+          <span>Payable Total ({currency})</span>
+          <span className="font-mono tabular-nums">
+            {formatInvoiceMoney(order.total, currency)}
+          </span>
         </div>
         <div className="flex justify-between pt-1 text-[11px] text-neutral-700">
           <span>Paid</span>
-          <span className="font-mono tabular-nums">{formatWholeTaka(order.payment.collected)}</span>
+          <span className="font-mono tabular-nums">
+            {formatInvoiceMoney(order.payment.collected, currency)}
+          </span>
         </div>
         <div className="flex justify-between text-[11px] font-semibold">
-          <span>{order.paymentMethod === 'COD' ? 'COD Collectible' : 'Balance Due'}</span>
+          <span>
+            {order.paymentMethod === 'COD'
+              ? isPickup
+                ? 'Pay at Pickup Due'
+                : 'COD Collectible'
+              : 'Balance Due'}
+          </span>
           <span className="font-mono tabular-nums">
-            {formatWholeTaka(order.payment.outstanding)}
+            {formatInvoiceMoney(order.payment.outstanding, currency)}
           </span>
         </div>
       </footer>

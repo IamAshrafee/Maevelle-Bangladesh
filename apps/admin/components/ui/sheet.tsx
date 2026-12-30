@@ -138,7 +138,7 @@ function SheetContent({
               />
             }
             className={cn(
-              'fixed z-50 flex flex-col gap-4 bg-popover bg-clip-padding text-sm text-popover-foreground shadow-lg overflow-x-hidden overscroll-contain touch-pan-y data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:max-h-[90dvh] data-[side=bottom]:rounded-t-2xl data-[side=bottom]:border-t data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:border-r data-[side=left]:sm:max-w-sm data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:border-b',
+              'fixed z-50 flex flex-col bg-popover bg-clip-padding text-sm text-popover-foreground shadow-lg overflow-hidden overscroll-contain touch-pan-y data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:max-h-[90dvh] data-[side=bottom]:rounded-t-2xl data-[side=bottom]:border-t data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:border-r data-[side=left]:sm:max-w-sm data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:border-b',
               side === 'right' &&
                 !responsive &&
                 'inset-y-0 right-0 h-full w-3/4 border-l sm:max-w-sm',
@@ -147,12 +147,25 @@ function SheetContent({
             )}
             {...props}
           >
+            {(side === 'bottom' || (side === 'right' && responsive)) && (
+              <div
+                aria-hidden="true"
+                className={cn(
+                  'mx-auto mt-2.5 mb-0.5 h-1 w-10 shrink-0 rounded-full bg-border',
+                  side === 'right' ? 'sm:hidden' : undefined,
+                )}
+              />
+            )}
             {children}
             {showCloseButton && (
               <SheetPrimitive.Close
                 data-slot="sheet-close"
                 render={
-                  <Button variant="ghost" className="absolute top-3 right-3" size="icon-sm" />
+                  <Button
+                    variant="ghost"
+                    className="absolute top-3 right-3 z-10 bg-popover/85 backdrop-blur-xs"
+                    size="icon-sm"
+                  />
                 }
               >
                 <XIcon />
@@ -170,7 +183,7 @@ function SheetHeader({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="sheet-header"
-      className={cn('flex flex-col gap-0.5 p-4', className)}
+      className={cn('flex shrink-0 flex-col gap-0.5 px-5 py-4 pr-12 text-left', className)}
       {...props}
     />
   );
@@ -181,9 +194,9 @@ function SheetFooter({ className, ...props }: React.ComponentProps<'div'>) {
     <div
       data-slot="sheet-footer"
       className={cn(
-        'mt-auto flex flex-col gap-2 border-t border-border/60 bg-muted/40 p-4 sm:flex-row sm:justify-end sm:pb-4',
+        'mt-auto flex shrink-0 flex-col-reverse gap-2 border-t border-border bg-muted/30 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-end',
         className,
-        'pb-[max(1rem,env(safe-area-inset-bottom,0px))]',
+        'max-sm:pb-[max(1rem,env(safe-area-inset-bottom,0px))]',
       )}
       {...props}
     />

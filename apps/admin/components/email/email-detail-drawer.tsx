@@ -16,7 +16,14 @@ import {
   Mail,
   Info,
 } from 'lucide-react';
-import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import {
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -119,9 +126,9 @@ export function EmailDetailDrawer({
   return (
     <>
       <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetContent className="w-full sm:max-w-2xl overflow-y-auto p-0 flex flex-col">
+        <SheetContent className="sm:max-w-2xl">
           {/* Header */}
-          <div className="sticky top-0 z-10 border-b bg-card px-4 sm:px-6 py-4 shadow-2xs">
+          <SheetHeader className="border-b border-border bg-card">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <div className="flex flex-wrap items-center gap-2 mb-1.5">
@@ -155,7 +162,7 @@ export function EmailDetailDrawer({
                         }
                       >
                         {copiedField === 'id' ? (
-                          <Check className="size-3 text-emerald-600" />
+                          <Check className="size-3 text-success" />
                         ) : (
                           <Copy className="size-3" />
                         )}
@@ -168,10 +175,10 @@ export function EmailDetailDrawer({
                 </div>
               </div>
             </div>
-          </div>
+          </SheetHeader>
 
           {/* Drawer Body */}
-          <div className="flex-1 space-y-5 p-4 sm:p-6 text-xs">
+          <SheetBody className="space-y-5 p-4 sm:p-5 text-xs">
             {/* Action Error Alert */}
             {actionError ? (
               <div
@@ -184,9 +191,9 @@ export function EmailDetailDrawer({
 
             {/* Recipient Suppression Warning */}
             {notification.recipientSuppressed ? (
-              <div className="flex items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
+              <div className="flex items-start gap-3 rounded-xl border border-warning/35 bg-warning/10 p-3 text-xs text-foreground">
                 <ShieldAlert
-                  className="size-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5"
+                  className="size-4 shrink-0 text-warning mt-0.5"
                   aria-hidden="true"
                 />
                 <div>
@@ -201,9 +208,9 @@ export function EmailDetailDrawer({
 
             {/* Development Override Redirection Notice */}
             {isRedirected ? (
-              <div className="flex items-start gap-3 rounded-lg border border-blue-500/40 bg-blue-500/10 p-3 text-xs text-blue-900 dark:text-blue-200">
+              <div className="flex items-start gap-3 rounded-xl border border-info/35 bg-info/10 p-3 text-xs text-foreground">
                 <Info
-                  className="size-4 shrink-0 text-blue-600 dark:text-blue-400 mt-0.5"
+                  className="size-4 shrink-0 text-info mt-0.5"
                   aria-hidden="true"
                 />
                 <div>
@@ -381,7 +388,7 @@ export function EmailDetailDrawer({
                               }
                             >
                               {copiedField === 'provider_id' ? (
-                                <Check className="size-3 text-emerald-600" />
+                                <Check className="size-3 text-success" />
                               ) : (
                                 <Copy className="size-3" />
                               )}
@@ -485,7 +492,12 @@ export function EmailDetailDrawer({
                 ) : null}
               </div>
             </section>
-          </div>
+          </SheetBody>
+          <SheetFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              Close
+            </Button>
+          </SheetFooter>
         </SheetContent>
       </Sheet>
 
@@ -528,7 +540,7 @@ export function EmailDetailDrawer({
               />
             </div>
           </div>
-          <DialogFooter className="gap-2 sm:gap-0">
+          <DialogFooter>
             <Button
               variant="outline"
               onClick={() => setRetryDialogOpen(false)}
@@ -583,7 +595,7 @@ export function EmailDetailDrawer({
               />
             </div>
           </div>
-          <DialogFooter className="gap-2 sm:gap-0">
+          <DialogFooter>
             <Button
               variant="outline"
               onClick={() => setResendDialogOpen(false)}

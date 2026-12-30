@@ -17,6 +17,7 @@ import type { CheckoutPlacementMethod } from './checkout-placement.js';
 export * from './messaging/index.js';
 export * from './pricing.js';
 export * from './wishlist.js';
+export * from './order-workspace.js';
 export interface ApiEnvelope<T> {
   readonly data: T;
 }

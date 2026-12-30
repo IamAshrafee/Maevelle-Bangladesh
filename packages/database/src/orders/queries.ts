@@ -507,9 +507,7 @@ export async function getOrderForAdmin(
   const canEditCustomerContact = !['CANCELLED', 'COMPLETED'].includes(baseOrder.status);
   const canAddNote = true;
   const canRecordVerification = ['PENDING', 'CONFIRMED', 'ON_HOLD'].includes(baseOrder.status);
-  const canComplete =
-    ['PENDING', 'CONFIRMED'].includes(baseOrder.status) &&
-    (deliveryStatus === 'DELIVERED' || !['CANCELLED', 'COMPLETED'].includes(baseOrder.status));
+  const canComplete = baseOrder.status === 'CONFIRMED';
   const canCreateFulfillment =
     ['PENDING', 'CONFIRMED'].includes(baseOrder.status) &&
     !['FULFILLED', 'CANCELLED'].includes(fulfillmentStatus);

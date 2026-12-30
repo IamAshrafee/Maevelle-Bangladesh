@@ -19,7 +19,7 @@ import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { useFormDialogLifecycle } from '@/hooks/use-form-dialog-lifecycle';
-import { fetchApiData } from '@/lib/api';
+import { ApiRequestError, fetchApiData } from '@/lib/api';
 import { formatQuantity } from '@/lib/format/numbers';
 
 export function CancelOrderLineDialog({
@@ -27,11 +27,15 @@ export function CancelOrderLineDialog({
   orderVersion,
   line,
   onCompleted,
+  onStaleConflict,
+  compact = false,
 }: {
   readonly orderId: string;
   readonly orderVersion: number;
   readonly line: OrderLineDto;
   readonly onCompleted: () => void;
+  readonly onStaleConflict?: (() => void) | undefined;
+  readonly compact?: boolean | undefined;
 }) {
   const [open, setOpen] = useState(false);
   const [reasonCode, setReasonCode] = useState('CUSTOMER_REQUEST');
@@ -68,6 +72,9 @@ export function CancelOrderLineDialog({
       setOpen(false);
       onCompleted();
     } catch (error) {
+      if (error instanceof ApiRequestError && error.code === 'STALE_VERSION') {
+        onStaleConflict?.();
+      }
       setMessage(error instanceof Error ? error.message : 'Order item could not be cancelled.');
     } finally {
       setBusy(false);
@@ -77,9 +84,26 @@ export function CancelOrderLineDialog({
   return (
     <Dialog open={open} onOpenChange={lifecycle.handleOpenChange}>
       <DialogTrigger
-        render={<Button size="sm" variant="ghost" aria-label={`Cancel ${line.productTitle}`} />}
+        render={
+          compact ? (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={`Cancel ${line.productTitle}`}
+              className="text-muted-foreground hover:text-destructive"
+            />
+          ) : (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={`Cancel ${line.productTitle}`}
+              className="text-destructive hover:text-destructive"
+            />
+          )
+        }
       >
-        <X aria-hidden="true" /> Cancel item
+        <X className={compact ? 'size-4' : 'mr-1 size-3.5'} aria-hidden="true" />
+        {!compact ? 'Cancel item' : null}
       </DialogTrigger>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>

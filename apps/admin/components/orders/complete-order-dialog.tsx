@@ -22,13 +22,23 @@ export function CompleteOrderDialog({
   orderNumber,
   onCompleted,
   trigger,
+  open: controlledOpen,
+  onOpenChange: controlledOnOpenChange,
 }: {
   readonly orderId: string;
   readonly orderNumber: string;
   readonly onCompleted: () => void;
   readonly trigger?: React.ComponentProps<typeof DialogTrigger>['render'];
+  readonly open?: boolean | undefined;
+  readonly onOpenChange?: ((open: boolean) => void) | undefined;
 }) {
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const isControlled = controlledOpen !== undefined;
+  const open = isControlled ? controlledOpen : uncontrolledOpen;
+  const setOpen = (next: boolean) => {
+    if (isControlled) controlledOnOpenChange?.(next);
+    else setUncontrolledOpen(next);
+  };
   const [manualReason, setManualReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -56,13 +66,15 @@ export function CompleteOrderDialog({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={trigger}>
-        {!trigger && (
-          <Button size="sm" variant="default">
-            <CheckCircle2 className="mr-1.5 size-4" aria-hidden="true" /> Complete Order
-          </Button>
-        )}
-      </DialogTrigger>
+      {!isControlled ? (
+        <DialogTrigger render={trigger}>
+          {!trigger && (
+            <Button size="sm" variant="default">
+              <CheckCircle2 className="mr-1.5 size-4" aria-hidden="true" /> Complete Order
+            </Button>
+          )}
+        </DialogTrigger>
+      ) : null}
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Complete Order {orderNumber}</DialogTitle>

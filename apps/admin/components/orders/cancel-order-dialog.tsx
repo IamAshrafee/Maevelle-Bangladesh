@@ -18,14 +18,17 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { useFormDialogLifecycle } from '@/hooks/use-form-dialog-lifecycle';
-import { fetchApiData } from '@/lib/api';
+import { ApiRequestError, fetchApiData } from '@/lib/api';
 
 interface CancelOrderDialogProps {
   readonly orderId: string;
   readonly orderNumber?: string;
   readonly currentVersion: number;
   readonly onCompleted?: () => void;
+  readonly onStaleConflict?: (() => void) | undefined;
   readonly trigger?: React.ComponentProps<typeof DialogTrigger>['render'];
+  readonly open?: boolean | undefined;
+  readonly onOpenChange?: ((open: boolean) => void) | undefined;
 }
 
 const reasonCodes = [
@@ -49,10 +52,19 @@ export function CancelOrderDialog({
   orderNumber,
   currentVersion,
   onCompleted,
+  onStaleConflict,
   trigger,
+  open: controlledOpen,
+  onOpenChange: controlledOnOpenChange,
 }: CancelOrderDialogProps) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const isControlled = controlledOpen !== undefined;
+  const open = isControlled ? controlledOpen : uncontrolledOpen;
+  const setOpen = (next: boolean) => {
+    if (isControlled) controlledOnOpenChange?.(next);
+    else setUncontrolledOpen(next);
+  };
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
 
@@ -101,6 +113,9 @@ export function CancelOrderDialog({
         router.refresh();
       }
     } catch (error) {
+      if (error instanceof ApiRequestError && error.code === 'STALE_VERSION') {
+        onStaleConflict?.();
+      }
       setMessage(error instanceof Error ? error.message : 'Order could not be cancelled.');
     } finally {
       setBusy(false);
@@ -109,17 +124,19 @@ export function CancelOrderDialog({
 
   return (
     <Dialog open={open} onOpenChange={lifecycle.handleOpenChange}>
-      <DialogTrigger render={trigger}>
-        {!trigger && (
-          <Button variant="destructive" size="sm">
-            <XCircle className="mr-1.5 size-4" />
-            Cancel Order
-          </Button>
-        )}
-      </DialogTrigger>
+      {!isControlled ? (
+        <DialogTrigger render={trigger}>
+          {!trigger && (
+            <Button variant="destructive" size="sm">
+              <XCircle className="mr-1.5 size-4" />
+              Cancel Order
+            </Button>
+          )}
+        </DialogTrigger>
+      ) : null}
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <div className="mx-auto mb-2 flex size-12 items-center justify-center rounded-full bg-rose-100 text-rose-600 dark:bg-rose-950 dark:text-rose-400">
+          <div className="mx-auto mb-2 flex size-12 items-center justify-center rounded-full bg-destructive/15 text-destructive">
             <AlertTriangle className="size-6" />
           </div>
           <DialogTitle className="text-center">
@@ -131,9 +148,9 @@ export function CancelOrderDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+        <div className="rounded-lg border border-warning/35 bg-warning/10 p-3 text-xs text-foreground">
           <p className="font-medium">Operational consequences:</p>
-          <ul className="mt-1 list-disc pl-4 space-y-0.5">
+          <ul className="mt-1 list-disc space-y-0.5 pl-4 text-muted-foreground">
             <li>Inventory reservations are released back to available stock.</li>
             <li>
               If payments have already been collected, a linked Refund Obligation is created for
@@ -195,7 +212,7 @@ export function CancelOrderDialog({
             />
           </div>
 
-          <DialogFooter className="gap-2 sm:gap-0">
+          <DialogFooter>
             <Button
               type="button"
               variant="outline"

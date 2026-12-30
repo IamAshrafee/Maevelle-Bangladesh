@@ -43,7 +43,15 @@ import { Label } from '@/components/ui/label';
 
 type SmsOrderEvent = OrderSmsEligibilityDto['events'][number];
 
-export function OrderSmsStatus({ orderId }: { readonly orderId: string }) {
+export function OrderSmsStatus({
+  orderId,
+  embedded = false,
+  onMutated,
+}: {
+  readonly orderId: string;
+  readonly embedded?: boolean;
+  readonly onMutated?: (() => void) | undefined;
+}) {
   const [data, setData] = useState<OrderSmsEligibilityDto>();
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(true);
@@ -113,6 +121,7 @@ export function OrderSmsStatus({ orderId }: { readonly orderId: string }) {
       });
       setMessage('Order action remains successful. The SMS was queued separately for delivery.');
       setSendEvent(undefined);
+      onMutated?.();
       await load();
     } catch (cause) {
       setMessage(
@@ -135,32 +144,167 @@ export function OrderSmsStatus({ orderId }: { readonly orderId: string }) {
   const refreshDetail = useCallback(
     async (id: string) => {
       setDetail(await fetchSmsApi<SmsNotificationDetailDto>(`/admin/sms/operations/${id}`));
+      onMutated?.();
       await load();
     },
-    [load],
+    [load, onMutated],
+  );
+
+  const smsBody = (
+    <div className="space-y-4">
+      {!data?.providerConfigured ? (
+        <div className="flex items-start gap-3 rounded-xl border border-info/35 bg-info/10 p-3.5 text-sm text-foreground">
+          <CheckCircle2 aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-info" />
+          <div>
+            <p className="font-semibold">
+              Maevelle SMS Is Ready; Production Provider Not Connected
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Order processing continues normally. No real customer SMS is sent until a provider
+              is configured.
+            </p>
+          </div>
+        </div>
+      ) : null}
+      {data?.recipientOverride ? (
+        <div className="flex items-start gap-3 rounded-xl border border-warning/35 bg-warning/10 p-3 text-xs text-foreground">
+          <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+          <div>
+            <strong>TEST RECIPIENT OVERRIDE ACTIVE</strong>
+            <p className="mt-1 text-muted-foreground">
+              Intended: {formatBangladeshPhone(data.customerPhone)} · Actual:{' '}
+              {formatBangladeshPhone(data.recipientOverride)}
+            </p>
+          </div>
+        </div>
+      ) : null}
+      <div className="grid gap-3 rounded-xl border border-border bg-muted/25 p-3.5 sm:grid-cols-2">
+        <PhoneFact label="Order Phone" value={formatBangladeshPhone(data?.customerPhone)} />
+        <PhoneFact label="Normalized" value={data?.normalizedPhone ?? 'Unavailable'} mono />
+        <PhoneFact
+          label="Validation"
+          value={
+            data?.phoneValidation === 'VALID'
+              ? 'Valid Bangladesh mobile'
+              : data?.phoneValidation === 'MISSING'
+                ? 'Missing'
+                : 'Invalid'
+          }
+        />
+        <PhoneFact
+          label="Suppression"
+          value={
+            data?.isSuppressed
+              ? `Blocked · ${data.suppressionReason?.replaceAll('_', ' ')}`
+              : 'None'
+          }
+        />
+      </div>
+      {message ? (
+        <p aria-live="polite" className="rounded-xl border border-border bg-muted/30 p-3 text-sm">
+          {message}
+        </p>
+      ) : null}
+      <div className="divide-y divide-border rounded-xl border border-border">
+        {data?.events.map((event) => (
+          <div key={event.notificationType} className="p-3.5 sm:p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-medium text-foreground">{smsEventLabel(event.notificationType)}</p>
+                  {event.latestNotification ? (
+                    <SmsStatusBadge status={event.latestNotification.status} />
+                  ) : (
+                    <Badge variant="outline">{eligibilityLabel(event.eligibilityCode)}</Badge>
+                  )}
+                  {!event.policy.automaticEnabled ? (
+                    <Badge variant="secondary">Manual Only</Badge>
+                  ) : null}
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {eligibilityExplanation(event.eligibilityCode)}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {data.permissions.canPreview ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void renderPreview(event)}
+                  >
+                    <Eye aria-hidden="true" className="mr-1.5 size-3.5" />
+                    Preview
+                  </Button>
+                ) : null}
+                {event.canSendManually ? (
+                  <Button
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => void renderPreview(event, true)}
+                  >
+                    <Send aria-hidden="true" className="mr-1.5 size-3.5" />
+                    Send SMS
+                  </Button>
+                ) : null}
+                {event.latestNotification ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void inspect(event.latestNotification!.id)}
+                  >
+                    View Timeline
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+            <details className="mt-3 rounded-lg bg-muted/30 p-3 text-xs">
+              <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium focus-visible:ring-2 focus-visible:ring-ring">
+                Why was or wasn’t this SMS sent?
+                <ChevronDown aria-hidden="true" className="size-3.5" />
+              </summary>
+              <ol className="mt-3 grid gap-2 sm:grid-cols-2">
+                {event.decisionSteps.map((step) => (
+                  <li key={step.key} className="flex gap-2">
+                    {step.passed ? (
+                      <CheckCircle2
+                        aria-hidden="true"
+                        className="mt-0.5 size-4 shrink-0 text-success"
+                      />
+                    ) : (
+                      <XCircle
+                        aria-hidden="true"
+                        className="mt-0.5 size-4 shrink-0 text-warning"
+                      />
+                    )}
+                    <span>
+                      <span className="font-medium">{step.label}</span>
+                      <span className="mt-0.5 block text-muted-foreground">
+                        {step.explanation}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </details>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 
   return (
     <>
-      <Card>
-        <CardHeader>
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <CardTitle className="flex items-center gap-2 text-lg">
-                <MessageSquareText aria-hidden="true" className="size-5" />
-                Customer Communications / SMS
-              </CardTitle>
-              <CardDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span>Uses the immutable order phone snapshot. SMS delivery never changes the order’s business state.</span>
-                <Link
-                  href={`/notifications?tab=history&sourceId=${orderId}`}
-                  className="text-[11px] text-primary hover:underline inline-flex items-center gap-1 font-medium whitespace-nowrap"
-                >
-                  View in Notifications Center
-                  <ExternalLink className="size-3" />
-                </Link>
-              </CardDescription>
-            </div>
+      {embedded ? (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
+            <Link
+              href={`/notifications?tab=history&sourceId=${encodeURIComponent(orderId)}`}
+              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+            >
+              View in Notifications Center
+              <ExternalLink className="size-3" />
+            </Link>
             <Button
               size="icon-sm"
               variant="ghost"
@@ -174,155 +318,52 @@ export function OrderSmsStatus({ orderId }: { readonly orderId: string }) {
               />
             </Button>
           </div>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          {!data?.providerConfigured ? (
-            <div className="flex items-start gap-3 rounded-xl border border-blue-300 bg-blue-50 p-4 text-sm text-blue-950 dark:bg-blue-950 dark:text-blue-100">
-              <CheckCircle2 aria-hidden="true" className="size-5 shrink-0" />
+          {smsBody}
+        </div>
+      ) : (
+        <Card>
+          <CardHeader>
+            <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="font-semibold">
-                  Maevelle SMS Is Ready; Production Provider Not Connected
-                </p>
-                <p className="mt-1 text-xs">
-                  Order processing continues normally. No real customer SMS is sent until a provider
-                  is configured.
-                </p>
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <MessageSquareText aria-hidden="true" className="size-5" />
+                  Customer Communications / SMS
+                </CardTitle>
+                <CardDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span>Uses the immutable order phone snapshot. SMS delivery never changes the order’s business state.</span>
+                  <Link
+                    href={`/notifications?tab=history&sourceId=${encodeURIComponent(orderId)}`}
+                    className="text-[11px] text-primary hover:underline inline-flex items-center gap-1 font-medium whitespace-nowrap"
+                  >
+                    View in Notifications Center
+                    <ExternalLink className="size-3" />
+                  </Link>
+                </CardDescription>
               </div>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label="Refresh SMS status"
+                onClick={() => void load()}
+                disabled={loading}
+              >
+                <RefreshCw
+                  aria-hidden="true"
+                  className={`size-4 ${loading ? 'animate-spin motion-reduce:animate-none' : ''}`}
+                />
+              </Button>
             </div>
-          ) : null}
-          {data?.recipientOverride ? (
-            <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:bg-amber-950 dark:text-amber-100">
-              <AlertTriangle aria-hidden="true" className="size-4 shrink-0" />
-              <div>
-                <strong>TEST RECIPIENT OVERRIDE ACTIVE</strong>
-                <p className="mt-1">
-                  Intended: {formatBangladeshPhone(data.customerPhone)} · Actual:{' '}
-                  {formatBangladeshPhone(data.recipientOverride)}
-                </p>
-              </div>
-            </div>
-          ) : null}
-          <div className="grid gap-3 rounded-xl border bg-muted/20 p-4 sm:grid-cols-2 lg:grid-cols-4">
-            <PhoneFact label="Order Phone" value={formatBangladeshPhone(data?.customerPhone)} />
-            <PhoneFact label="Normalized" value={data?.normalizedPhone ?? 'Unavailable'} mono />
-            <PhoneFact
-              label="Validation"
-              value={
-                data?.phoneValidation === 'VALID'
-                  ? 'Valid Bangladesh mobile'
-                  : data?.phoneValidation === 'MISSING'
-                    ? 'Missing'
-                    : 'Invalid'
-              }
-            />
-            <PhoneFact
-              label="Suppression"
-              value={
-                data?.isSuppressed
-                  ? `Blocked · ${data.suppressionReason?.replaceAll('_', ' ')}`
-                  : 'None'
-              }
-            />
-          </div>
-          {message ? (
-            <p aria-live="polite" className="rounded-lg border bg-muted/30 p-3 text-sm">
-              {message}
-            </p>
-          ) : null}
-          <div className="divide-y rounded-xl border">
-            {data?.events.map((event) => (
-              <div key={event.notificationType} className="p-4">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-medium">{smsEventLabel(event.notificationType)}</p>
-                      {event.latestNotification ? (
-                        <SmsStatusBadge status={event.latestNotification.status} />
-                      ) : (
-                        <Badge variant="outline">{eligibilityLabel(event.eligibilityCode)}</Badge>
-                      )}
-                      {!event.policy.automaticEnabled ? (
-                        <Badge variant="secondary">Manual Only</Badge>
-                      ) : null}
-                    </div>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {eligibilityExplanation(event.eligibilityCode)}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {data.permissions.canPreview ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() => void renderPreview(event)}
-                      >
-                        <Eye aria-hidden="true" className="mr-1.5 size-3.5" />
-                        Preview
-                      </Button>
-                    ) : null}
-                    {event.canSendManually ? (
-                      <Button
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => void renderPreview(event, true)}
-                      >
-                        <Send aria-hidden="true" className="mr-1.5 size-3.5" />
-                        Send SMS
-                      </Button>
-                    ) : null}
-                    {event.latestNotification ? (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => void inspect(event.latestNotification!.id)}
-                      >
-                        View Timeline
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-                <details className="mt-3 rounded-lg bg-muted/30 p-3 text-xs">
-                  <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium focus-visible:ring-2 focus-visible:ring-ring">
-                    Why was or wasn’t this SMS sent?
-                    <ChevronDown aria-hidden="true" className="size-3.5" />
-                  </summary>
-                  <ol className="mt-3 grid gap-2 sm:grid-cols-2">
-                    {event.decisionSteps.map((step) => (
-                      <li key={step.key} className="flex gap-2">
-                        {step.passed ? (
-                          <CheckCircle2
-                            aria-hidden="true"
-                            className="mt-0.5 size-4 shrink-0 text-emerald-600"
-                          />
-                        ) : (
-                          <XCircle
-                            aria-hidden="true"
-                            className="mt-0.5 size-4 shrink-0 text-amber-600"
-                          />
-                        )}
-                        <span>
-                          <span className="font-medium">{step.label}</span>
-                          <span className="mt-0.5 block text-muted-foreground">
-                            {step.explanation}
-                          </span>
-                        </span>
-                      </li>
-                    ))}
-                  </ol>
-                </details>
-              </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+          </CardHeader>
+          <CardContent>{smsBody}</CardContent>
+        </Card>
+      )}
       <Dialog
         open={Boolean(previewEvent)}
         onOpenChange={(open) => {
           if (!open) setPreviewEvent(undefined);
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto overscroll-contain sm:max-w-2xl">
+        <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>
               {previewEvent ? smsEventLabel(previewEvent.notificationType) : 'SMS'} Preview
@@ -347,7 +388,7 @@ export function OrderSmsStatus({ orderId }: { readonly orderId: string }) {
           if (!open) setSendEvent(undefined);
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto overscroll-contain sm:max-w-2xl">
+        <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>
               Send {sendEvent ? smsEventLabel(sendEvent.notificationType) : 'Transactional'} SMS?

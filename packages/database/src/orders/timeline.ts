@@ -164,6 +164,35 @@ export async function getOrderTimeline(
     });
   }
 
+  // 3b. Customer Contact Corrections
+  const customerCorrections = await sql<{
+    id: string;
+    reason: string;
+    created_by_actor_id: string;
+    actor_name: string | null;
+    created_at: Date;
+  }>`
+    select cc.id, cc.reason, cc.created_by_actor_id,
+           coalesce(u.name, u.email) as actor_name, cc.created_at
+    from orders.order_customer_corrections cc
+    left join iam.users u on u.id = cc.created_by_actor_id
+    where cc.organization_id = ${input.organizationId} and cc.order_id = ${input.orderId}
+  `.execute(db);
+
+  for (const cc of customerCorrections.rows) {
+    events.push({
+      id: `customer-correction-${cc.id}`,
+      category: 'ORDER',
+      eventType: 'CUSTOMER_CONTACT_UPDATED',
+      title: 'Customer contact corrected',
+      description: cc.reason,
+      actorType: 'ADMIN',
+      actorName: cc.actor_name,
+      occurredAt: cc.created_at.toISOString(),
+      metadata: { reason: cc.reason },
+    });
+  }
+
   // 4. Line Cancellations
   const lineCancellations = await sql<{
     id: string;
@@ -255,6 +284,63 @@ export async function getOrderTimeline(
   }
 
   // 7. Payments & Inbound Attempts
+  const paymentAttempts = await sql<{
+    id: string;
+    customer_reference: string;
+    claimed_amount: string;
+    status: string;
+    rejection_reason_code: string | null;
+    reviewer_note: string | null;
+    method_name: string;
+    submitted_at: Date;
+    resolved_at: Date | null;
+  }>`
+    select a.id, a.customer_reference, a.claimed_amount::text, a.status,
+           a.rejection_reason_code, a.reviewer_note,
+           coalesce(pm.name, pm.code, 'Payment') as method_name,
+           a.submitted_at, a.resolved_at
+    from payments.payment_attempts a
+    join payments.payment_intents pi
+      on pi.organization_id = a.organization_id and pi.id = a.payment_intent_id
+    left join payments.payment_methods pm
+      on pm.organization_id = pi.organization_id and pm.id = pi.payment_method_id
+    where a.organization_id = ${input.organizationId} and pi.order_id = ${input.orderId}
+  `.execute(db);
+
+  for (const attempt of paymentAttempts.rows) {
+    events.push({
+      id: `payment-attempt-submitted-${attempt.id}`,
+      category: 'PAYMENT',
+      eventType: 'PAYMENT_ATTEMPT_SUBMITTED',
+      title: `${attempt.method_name} claim submitted: ৳${Number(attempt.claimed_amount).toLocaleString()}`,
+      description: `Reference: ${attempt.customer_reference}`,
+      actorType: 'CUSTOMER',
+      occurredAt: attempt.submitted_at.toISOString(),
+      metadata: {
+        attemptId: attempt.id,
+        reference: attempt.customer_reference,
+        claimedAmount: attempt.claimed_amount,
+        status: attempt.status,
+      },
+    });
+    if (attempt.status === 'REJECTED' && attempt.resolved_at) {
+      events.push({
+        id: `payment-attempt-rejected-${attempt.id}`,
+        category: 'PAYMENT',
+        eventType: 'PAYMENT_ATTEMPT_REJECTED',
+        title: `${attempt.method_name} claim rejected`,
+        description: [attempt.rejection_reason_code, attempt.reviewer_note].filter(Boolean).join(' — ') || null,
+        actorType: 'ADMIN',
+        occurredAt: attempt.resolved_at.toISOString(),
+        metadata: {
+          attemptId: attempt.id,
+          reference: attempt.customer_reference,
+          reasonCode: attempt.rejection_reason_code,
+        },
+      });
+    }
+  }
+
   const payments = await sql<{
     id: string;
     amount: string;
@@ -372,6 +458,7 @@ export async function getOrderTimeline(
     method_code: string | null;
     pickup_collected_by_name: string | null;
     tracking_reference: string | null;
+    pickup_ready_at: Date | null;
     handed_over_at: Date | null;
     delivered_at: Date | null;
     failed_at: Date | null;
@@ -379,7 +466,7 @@ export async function getOrderTimeline(
   }>`
     select d.id, d.delivery_number, d.operational_status, d.outcome_status,
            dm.code as method_code, d.pickup_collected_by_name, d.tracking_reference,
-           d.handed_over_at, d.delivered_at, d.failed_at, d.created_at
+           d.pickup_ready_at, d.handed_over_at, d.delivered_at, d.failed_at, d.created_at
     from delivery.deliveries d
     left join delivery.delivery_methods dm
       on dm.organization_id = d.organization_id and dm.id = d.delivery_method_id
@@ -418,7 +505,7 @@ export async function getOrderTimeline(
       });
     }
 
-    if (isPickup && d.operational_status === 'READY_FOR_PICKUP') {
+    if (isPickup && (d.pickup_ready_at || d.operational_status === 'READY_FOR_PICKUP')) {
       events.push({
         id: `pickup-ready-${d.id}`,
         category: 'DELIVERY',
@@ -426,7 +513,7 @@ export async function getOrderTimeline(
         title: `Order ready for customer pickup (#${d.delivery_number})`,
         description: 'Parcel prepared and waiting at pickup location.',
         actorType: 'ADMIN',
-        occurredAt: d.created_at.toISOString(),
+        occurredAt: (d.pickup_ready_at ?? d.created_at).toISOString(),
         metadata: { deliveryNumber: d.delivery_number, methodCode: 'CUSTOMER_PICKUP' },
       });
     }

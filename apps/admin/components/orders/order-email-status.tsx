@@ -44,9 +44,11 @@ import {
 interface OrderEmailStatusProps {
   readonly orderId: string;
   readonly hasEmail: boolean;
+  readonly embedded?: boolean;
+  readonly onMutated?: (() => void) | undefined;
 }
 
-export function OrderEmailStatus({ orderId }: OrderEmailStatusProps) {
+export function OrderEmailStatus({ orderId, embedded = false, onMutated }: OrderEmailStatusProps) {
   const [eligibility, setEligibility] = useState<OrderEmailEligibilityDto | null>(null);
   const [historyRows, setHistoryRows] = useState<readonly EmailNotificationRowDto[]>([]);
   const [loading, setLoading] = useState(true);
@@ -184,6 +186,7 @@ export function OrderEmailStatus({ orderId }: OrderEmailStatusProps) {
         `Email queued for ${eligibility?.customerEmail ?? 'customer'}. Worker is delivering now.`,
       );
       setSendTargetEvent(null);
+      onMutated?.();
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Manual email send failed.');
@@ -204,6 +207,7 @@ export function OrderEmailStatus({ orderId }: OrderEmailStatusProps) {
       });
       setMessage('Retry request scheduled for the email worker.');
       setRetryTargetRow(null);
+      onMutated?.();
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Retry request failed.');
@@ -224,6 +228,7 @@ export function OrderEmailStatus({ orderId }: OrderEmailStatusProps) {
       });
       setMessage(`New copy queued for ${resendTargetRow.intended_recipient ?? 'customer'}.`);
       setResendTargetRow(null);
+      onMutated?.();
       await loadData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Resend request failed.');
@@ -232,22 +237,44 @@ export function OrderEmailStatus({ orderId }: OrderEmailStatusProps) {
     }
   };
 
+  const isLiveSyncing = historyRows.some((r) => ['QUEUED', 'PROCESSING', 'SENT'].includes(r.status));
+  const wrapperClass = embedded ? 'space-y-4' : 'rounded-xl border bg-card shadow-sm';
+  const headerClass = embedded
+    ? 'flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border'
+    : 'flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b px-6 py-4';
+  const bodyClass = embedded ? 'space-y-4' : 'space-y-4 px-6 py-4';
+
   return (
-    <section className="rounded-xl border bg-card shadow-sm">
+    <section className={wrapperClass}>
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b px-6 py-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-lg font-medium text-foreground">Customer Communications / Email</h2>
-            {historyRows.some((r) => ['QUEUED', 'PROCESSING', 'SENT'].includes(r.status)) ? (
-              <Badge variant="outline" className="animate-pulse border-blue-500/30 bg-blue-500/10 text-blue-700 text-xs dark:text-blue-300">
-                <Clock className="mr-1 size-3 inline" /> Live Syncing
-              </Badge>
-            ) : null}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            End-to-end delivery lifecycle, server eligibility checks, and operator actions
-          </p>
+      <div className={headerClass}>
+        <div className="min-w-0">
+          {!embedded ? (
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg font-medium text-foreground">Customer Communications / Email</h2>
+              {isLiveSyncing ? (
+                <Badge variant="outline" className="animate-pulse border-info/35 bg-info/10 text-info text-xs">
+                  <Clock className="mr-1 size-3 inline" /> Live Syncing
+                </Badge>
+              ) : null}
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-foreground">
+                Recipient: <span className="font-mono">{eligibility?.customerEmail ?? 'None'}</span>
+              </span>
+              {isLiveSyncing ? (
+                <Badge variant="outline" className="animate-pulse border-info/35 bg-info/10 text-info text-[10px]">
+                  <Clock className="mr-1 size-3 inline" /> Live Syncing
+                </Badge>
+              ) : null}
+            </div>
+          )}
+          {!embedded ? (
+            <p className="text-xs text-muted-foreground">
+              End-to-end delivery lifecycle, server eligibility checks, and operator actions
+            </p>
+          ) : null}
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -264,20 +291,20 @@ export function OrderEmailStatus({ orderId }: OrderEmailStatusProps) {
             href="/email"
             className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
           >
-            Email Operations Console
+            Email Console
             <ExternalLink className="size-3" />
           </Link>
         </div>
       </div>
 
-      <div className="space-y-4 px-6 py-4">
+      <div className={bodyClass}>
         {/* Banner: Global disabled */}
         {eligibility && !eligibility.globalEmailEnabled ? (
-          <div className="flex items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
-            <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+          <div className="flex items-start gap-2.5 rounded-xl border border-warning/35 bg-warning/10 p-3 text-xs text-foreground">
+            <AlertTriangle className="size-4 shrink-0 mt-0.5 text-warning" />
             <div>
               <p className="font-semibold">Transactional Email Sending Is Disabled Globally</p>
-              <p className="mt-0.5">
+              <p className="mt-0.5 text-muted-foreground">
                 The global application configuration has paused automatic email dispatch. Emails will remain queued or skipped until enabled in environment settings.
               </p>
             </div>
@@ -321,8 +348,8 @@ export function OrderEmailStatus({ orderId }: OrderEmailStatusProps) {
 
         {/* Transient action feedback messages */}
         {message ? (
-          <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-800 dark:text-emerald-300">
-            <CheckCircle2 className="size-4 shrink-0" />
+          <div className="flex items-center gap-2 rounded-xl border border-success/35 bg-success/10 p-3 text-xs text-foreground">
+            <CheckCircle2 className="size-4 shrink-0 text-success" />
             <p className="font-medium">{message}</p>
           </div>
         ) : null}
@@ -381,7 +408,7 @@ export function OrderEmailStatus({ orderId }: OrderEmailStatusProps) {
                         {!event.policy.enabled ? (
                           <Badge variant="secondary" className="text-[10px]">Policy Disabled</Badge>
                         ) : !event.policy.automaticEnabled ? (
-                          <Badge variant="secondary" className="text-[10px] text-amber-700 bg-amber-500/10">Manual Only</Badge>
+                          <Badge variant="secondary" className="text-[10px] text-warning bg-warning/10">Manual Only</Badge>
                         ) : null}
                       </div>
 
@@ -506,7 +533,7 @@ export function OrderEmailStatus({ orderId }: OrderEmailStatusProps) {
                 <ExternalLink className="size-3" />
               </Link>
             </div>
-            <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+            <div className={embedded ? 'space-y-1.5' : 'space-y-1.5 max-h-48 overflow-y-auto pr-1'}>
               {historyRows.map((row) => (
                 <div
                   key={row.id}
@@ -539,7 +566,7 @@ export function OrderEmailStatus({ orderId }: OrderEmailStatusProps) {
 
       {/* Manual Send Confirmation Modal */}
       <Dialog open={Boolean(sendTargetEvent)} onOpenChange={(open) => !open && setSendTargetEvent(null)}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Send &ldquo;{sendTargetEvent?.label}&rdquo; Email?</DialogTitle>
             <DialogDescription>
@@ -601,7 +628,7 @@ export function OrderEmailStatus({ orderId }: OrderEmailStatusProps) {
 
       {/* Retry Confirmation Modal */}
       <Dialog open={Boolean(retryTargetRow)} onOpenChange={(open) => !open && setRetryTargetRow(null)}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Retry Technical Failure?</DialogTitle>
             <DialogDescription>
@@ -662,7 +689,7 @@ export function OrderEmailStatus({ orderId }: OrderEmailStatusProps) {
 
       {/* Resend Confirmation Modal */}
       <Dialog open={Boolean(resendTargetRow)} onOpenChange={(open) => !open && setResendTargetRow(null)}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Send Another Copy to Customer?</DialogTitle>
             <DialogDescription>
@@ -682,7 +709,7 @@ export function OrderEmailStatus({ orderId }: OrderEmailStatusProps) {
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Original Status</span>
-                <span className="font-medium text-emerald-700 dark:text-emerald-400">{resendTargetRow?.status}</span>
+                <span className="font-medium text-success">{resendTargetRow?.status}</span>
               </div>
             </div>
 
@@ -721,11 +748,11 @@ export function OrderEmailStatus({ orderId }: OrderEmailStatusProps) {
 
       {/* Order Template Preview Dialog */}
       <Dialog open={Boolean(previewEvent)} onOpenChange={(open) => !open && setPreviewEvent(null)}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-4xl">
           <DialogHeader>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <DialogTitle>Order Email Preview: {previewEvent?.label}</DialogTitle>
-              <Badge variant="outline" className="text-[11px] bg-amber-500/10 text-amber-800 border-amber-500/30">
+              <Badge variant="outline" className="text-[11px] bg-warning/10 text-warning border-warning/35">
                 PREVIEW ONLY · NO EMAIL SENT
               </Badge>
             </div>
@@ -771,6 +798,7 @@ export function OrderEmailStatus({ orderId }: OrderEmailStatusProps) {
         onOpenChange={setDetailDrawerOpen}
         onActionCompleted={() => {
           setDetailDrawerOpen(false);
+          onMutated?.();
           void loadData();
         }}
       />

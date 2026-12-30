@@ -12,7 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { fetchApiData } from '@/lib/api';
+import { ApiRequestError, fetchApiData } from '@/lib/api';
 import type { OrderSmsEligibilityDto } from '@maevelle/contracts';
 
 interface ConfirmOrderDialogProps {
@@ -22,7 +22,10 @@ interface ConfirmOrderDialogProps {
   readonly overallRiskLevel?: string | null | undefined;
   readonly recommendation?: string | null | undefined;
   readonly onConfirmed: (feedback?: { orderMessage: string; smsEffect: string; tone: 'success' | 'warning' | 'info' }) => void;
+  readonly onStaleConflict?: (() => void) | undefined;
   readonly onOpenVerification?: (() => void) | undefined;
+  readonly deliveryMethod?: 'HOME_DELIVERY' | 'CUSTOMER_PICKUP' | undefined;
+  readonly triggerClassName?: string | undefined;
 }
 
 export function ConfirmOrderDialog({
@@ -32,7 +35,10 @@ export function ConfirmOrderDialog({
   overallRiskLevel,
   recommendation,
   onConfirmed,
+  onStaleConflict,
   onOpenVerification,
+  deliveryMethod,
+  triggerClassName,
 }: ConfirmOrderDialogProps) {
   const [openWarning, setOpenWarning] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -40,6 +46,7 @@ export function ConfirmOrderDialog({
 
   const isRisky =
     overallRiskLevel === 'ELEVATED' ||
+    overallRiskLevel === 'HIGH' ||
     recommendation === 'VERIFY_CUSTOMER' ||
     recommendation === 'REQUIRE_PREPAYMENT' ||
     recommendation === 'REJECT_SUSPICIOUS';
@@ -99,6 +106,9 @@ export function ConfirmOrderDialog({
         tone,
       });
     } catch (err) {
+      if (err instanceof ApiRequestError && err.code === 'STALE_VERSION') {
+        onStaleConflict?.();
+      }
       setError(err instanceof Error ? err.message : 'Failed to confirm order');
     } finally {
       setBusy(false);
@@ -115,11 +125,11 @@ export function ConfirmOrderDialog({
 
   return (
     <>
-      <Button onClick={handleTriggerClick} disabled={busy}>
+      <Button size="sm" className={triggerClassName} onClick={handleTriggerClick} disabled={busy}>
         {busy ? (
-          <Loader2 className="mr-2 size-4 animate-spin" />
+          <Loader2 className="mr-1.5 size-3.5 animate-spin" />
         ) : (
-          <CheckCircle2 className="mr-2 size-4" />
+          <CheckCircle2 className="mr-1.5 size-3.5" />
         )}
         Confirm Order
       </Button>
@@ -128,17 +138,21 @@ export function ConfirmOrderDialog({
       <Dialog open={openWarning} onOpenChange={setOpenWarning}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <div className="mx-auto mb-2 flex size-12 items-center justify-center rounded-full bg-amber-100 text-amber-600 dark:bg-amber-950 dark:text-amber-400">
+            <div className="mx-auto mb-2 flex size-12 items-center justify-center rounded-full bg-warning/15 text-warning">
               <AlertTriangle className="size-6" />
             </div>
-            <DialogTitle className="text-center">Delivery Risk Advisory</DialogTitle>
+            <DialogTitle className="text-center">
+              {deliveryMethod === 'CUSTOMER_PICKUP'
+                ? 'Pickup Order Risk Advisory'
+                : 'Delivery Risk Advisory'}
+            </DialogTitle>
             <DialogDescription className="text-center">
-              Customer delivery history suggests manual verification for Order{' '}
+              Customer order history suggests manual verification for Order{' '}
               <strong className="text-foreground">{orderNumber}</strong>.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+          <div className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-xs text-foreground">
             <p className="font-semibold">
               Risk Level: {overallRiskLevel?.replaceAll('_', ' ') ?? 'Elevated'}
             </p>
@@ -149,7 +163,9 @@ export function ConfirmOrderDialog({
               </span>
             </p>
             <p className="mt-1.5 text-muted-foreground">
-              Reviewing the Steadfast courier return history or contacting the customer via phone/WhatsApp is strongly advised before dispatching.
+              {deliveryMethod === 'CUSTOMER_PICKUP'
+                ? 'Confirming customer identity via phone or WhatsApp before preparing this pickup order is advised.'
+                : 'Reviewing the courier return history or contacting the customer via phone/WhatsApp is strongly advised before dispatching.'}
             </p>
           </div>
 

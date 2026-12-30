@@ -39,11 +39,16 @@ interface OrderSummary {
 
 interface ReturnCreateDialogProps {
   initialOrderId?: string | undefined;
+  defaultOpen?: boolean | undefined;
   onSuccess: (newReturnId?: string) => Promise<void> | void;
 }
 
-export function ReturnCreateDialog({ initialOrderId, onSuccess }: ReturnCreateDialogProps) {
-  const [open, setOpen] = useState(false);
+export function ReturnCreateDialog({
+  initialOrderId,
+  defaultOpen = false,
+  onSuccess,
+}: ReturnCreateDialogProps) {
+  const [open, setOpen] = useState(defaultOpen);
   const [orders, setOrders] = useState<readonly OrderSummary[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [orderSearch, setOrderSearch] = useState('');
