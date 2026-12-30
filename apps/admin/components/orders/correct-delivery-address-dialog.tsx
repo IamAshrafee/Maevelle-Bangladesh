@@ -31,6 +31,9 @@ export function CorrectDeliveryAddressDialog({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
 
+  if (!order.address) return null;
+  const addr = order.address;
+
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -99,7 +102,7 @@ export function CorrectDeliveryAddressDialog({
                 <Input
                   id="correction-recipient"
                   name="recipientName"
-                  defaultValue={order.address.recipientName}
+                  defaultValue={addr.recipientName}
                   required
                 />
               </div>
@@ -108,7 +111,7 @@ export function CorrectDeliveryAddressDialog({
                 <Input
                   id="correction-phone"
                   name="phone"
-                  defaultValue={order.address.phone}
+                  defaultValue={addr.phone}
                   inputMode="tel"
                   required
                 />
@@ -118,7 +121,7 @@ export function CorrectDeliveryAddressDialog({
                 <Input
                   id="correction-line-1"
                   name="addressLine1"
-                  defaultValue={order.address.addressLine1}
+                  defaultValue={addr.addressLine1}
                   required
                 />
               </div>
@@ -127,23 +130,23 @@ export function CorrectDeliveryAddressDialog({
                 <Input
                   id="correction-line-2"
                   name="addressLine2"
-                  defaultValue={order.address.addressLine2 ?? ''}
+                  defaultValue={addr.addressLine2 ?? ''}
                 />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="correction-area">Area</Label>
-                <Input id="correction-area" name="area" defaultValue={order.address.area ?? ''} />
+                <Input id="correction-area" name="area" defaultValue={addr.area ?? ''} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="correction-city">City</Label>
-                <Input id="correction-city" name="city" defaultValue={order.address.city ?? ''} />
+                <Input id="correction-city" name="city" defaultValue={addr.city ?? ''} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="correction-district">District</Label>
                 <Input
                   id="correction-district"
                   name="district"
-                  defaultValue={order.address.district ?? ''}
+                  defaultValue={addr.district ?? ''}
                 />
               </div>
               <div className="space-y-2">
@@ -151,7 +154,7 @@ export function CorrectDeliveryAddressDialog({
                 <Input
                   id="correction-postal"
                   name="postalCode"
-                  defaultValue={order.address.postalCode ?? ''}
+                  defaultValue={addr.postalCode ?? ''}
                 />
               </div>
               <div className="space-y-2">
@@ -159,7 +162,7 @@ export function CorrectDeliveryAddressDialog({
                 <Input
                   id="correction-country"
                   name="countryCode"
-                  defaultValue={order.address.countryCode}
+                  defaultValue={addr.countryCode}
                   maxLength={2}
                   required
                 />

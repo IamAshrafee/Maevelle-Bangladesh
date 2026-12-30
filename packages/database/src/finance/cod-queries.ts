@@ -39,6 +39,7 @@ export async function listOutstandingCodSettlementPayments(
     join payments.payment_methods method on method.id=payment.payment_method_id and method.code='COD'
     join payments.payment_allocations allocation on allocation.organization_id=payment.organization_id and allocation.payment_id=payment.id
     join delivery.deliveries delivery on delivery.organization_id=payment.organization_id and delivery.id=payment.source_delivery_id
+    join delivery.delivery_methods delivery_method on delivery_method.organization_id=delivery.organization_id and delivery_method.id=delivery.delivery_method_id and delivery_method.code<>'CUSTOMER_PICKUP'
     left join lateral (
       select sum(cod_allocation.amount) as amount
       from finance.cod_settlement_allocations cod_allocation

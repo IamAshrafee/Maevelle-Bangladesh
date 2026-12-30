@@ -214,6 +214,10 @@ export async function getCustomerDeliveryHistory(
       exists(select 1 from returns.return_cases return_case where return_case.organization_id=delivery.organization_id
         and return_case.delivery_id=delivery.id and return_case.case_type='RTO') as has_rto
     from delivery.deliveries delivery
+    join delivery.delivery_methods delivery_method
+      on delivery_method.id=delivery.delivery_method_id
+      and delivery_method.organization_id=delivery.organization_id
+      and delivery_method.code<>'CUSTOMER_PICKUP'
     join orders.orders order_row on order_row.id=delivery.order_id and order_row.organization_id=delivery.organization_id
     left join lateral (
       select courier.provider_code from delivery.courier_bookings courier

@@ -33,6 +33,7 @@ interface OrderSummaryPanelProps {
   readonly totalDiscountMinor: bigint;
   readonly deliveryMinor: bigint;
   readonly deliverySourceLabel: string;
+  readonly isPickup?: boolean;
   readonly grandTotalMinor: bigint;
   readonly advanceAmountLabel?: string | null;
   readonly blockers: readonly string[];
@@ -54,6 +55,7 @@ export function OrderSummaryPanel({
   totalDiscountMinor,
   deliveryMinor,
   deliverySourceLabel,
+  isPickup = false,
   grandTotalMinor,
   advanceAmountLabel,
   blockers,
@@ -167,7 +169,13 @@ export function OrderSummaryPanel({
 
             <div className="flex items-center justify-between gap-2">
               <span className="text-muted-foreground">
-                Delivery <span className="text-[11px] opacity-80">({deliverySourceLabel})</span>
+                {isPickup ? (
+                  'Pickup'
+                ) : (
+                  <>
+                    Delivery <span className="text-[11px] opacity-80">({deliverySourceLabel})</span>
+                  </>
+                )}
               </span>
               <span className="min-w-[7ch] text-right font-mono font-medium text-foreground tabular-nums">
                 {deliveryMinor === 0n ? 'Free' : formatBdtFromMinor(deliveryMinor, currency)}

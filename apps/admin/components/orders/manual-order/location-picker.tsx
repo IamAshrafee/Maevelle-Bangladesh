@@ -229,6 +229,11 @@ export function LocationPicker({
                             <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
                               {location.code}
                             </span>
+                            {location.supportsPickup ? (
+                              <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                                Pickup
+                              </span>
+                            ) : null}
                           </div>
                           <p className="text-[11px] text-muted-foreground tabular-nums">
                             {location.inStockSkuCount} in-stock SKU

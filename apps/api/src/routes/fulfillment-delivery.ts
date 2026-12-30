@@ -330,6 +330,9 @@ export function registerFulfillmentDeliveryRoutes(
           pageSize: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
           search: Type.Optional(Type.String()),
           status: Type.Optional(Type.String()),
+          methodCode: Type.Optional(
+            Type.Union([Type.Literal('HOME_DELIVERY'), Type.Literal('CUSTOMER_PICKUP')]),
+          ),
         }),
       },
     },

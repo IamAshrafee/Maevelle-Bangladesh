@@ -56,6 +56,7 @@ export function DeliveryConsole() {
   const urlQuery = searchParams?.get('q') ?? searchParams?.get('search') ?? '';
   const urlStatus = searchParams?.get('status') ?? 'ALL';
   const urlCarrier = searchParams?.get('carrier') ?? 'ALL';
+  const urlMethodCode = searchParams?.get('methodCode') ?? 'ALL';
   const urlPage = Math.max(1, parseInt(searchParams?.get('page') ?? '1', 10) || 1);
 
   // Core Data State
@@ -113,6 +114,13 @@ export function DeliveryConsole() {
     [setParams],
   );
 
+  const setMethodFilter = useCallback(
+    (methodCode: string) => {
+      setParams({ methodCode: methodCode === 'ALL' ? null : methodCode, page: 1 });
+    },
+    [setParams],
+  );
+
   const setPage = useCallback(
     (newPage: number) => {
       setParams({ page: newPage > 1 ? newPage : null });
@@ -121,7 +129,7 @@ export function DeliveryConsole() {
   );
 
   const handleResetFilters = useCallback(() => {
-    setParams({ q: null, status: null, carrier: null, page: 1 });
+    setParams({ q: null, status: null, carrier: null, methodCode: null, page: 1 });
   }, [setParams]);
 
   // Fetch paginated deliveries, stats, and courier accounts from backend
@@ -133,6 +141,7 @@ export function DeliveryConsole() {
       });
       if (urlQuery.trim()) queryParams.set('search', urlQuery.trim());
       if (urlStatus && urlStatus !== 'ALL') queryParams.set('status', urlStatus);
+      if (urlMethodCode && urlMethodCode !== 'ALL') queryParams.set('methodCode', urlMethodCode);
 
       const [dResult, accountsResult] = await Promise.all([
         apiRequest<PaginatedDeliveriesResponse | readonly DeliveryDto[]>(
@@ -177,7 +186,7 @@ export function DeliveryConsole() {
     } finally {
       setLoading(false);
     }
-  }, [urlPage, urlQuery, urlStatus]);
+  }, [urlPage, urlQuery, urlStatus, urlMethodCode]);
 
   useEffect(() => {
     void reload();
@@ -313,7 +322,10 @@ export function DeliveryConsole() {
 
   const activeException = selectedDelivery?.exceptions.find((ex) => ex.id === resolveExceptionId);
   const hasActiveFilters = Boolean(
-    urlQuery.trim() || (urlStatus && urlStatus !== 'ALL') || (urlCarrier && urlCarrier !== 'ALL'),
+    urlQuery.trim() ||
+      (urlStatus && urlStatus !== 'ALL') ||
+      (urlCarrier && urlCarrier !== 'ALL') ||
+      (urlMethodCode && urlMethodCode !== 'ALL'),
   );
 
   return (
@@ -382,6 +394,8 @@ export function DeliveryConsole() {
             onStatusFilterChange={setStatusFilter}
             carrierFilter={urlCarrier}
             onCarrierFilterChange={setCarrierFilter}
+            methodFilter={urlMethodCode}
+            onMethodFilterChange={setMethodFilter}
             courierAccounts={courierAccounts}
             totalItemsCount={totalCount}
             selectedCount={checkedIds.size}

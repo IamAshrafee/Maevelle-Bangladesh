@@ -14,6 +14,7 @@ import { ingestProviderEvent } from './notifications.js';
 
 export type DeliveryOperationalStatus =
   | 'READY'
+  | 'READY_FOR_PICKUP'
   | 'BOOKING'
   | 'BOOKED'
   | 'HANDED_OVER'
@@ -103,6 +104,7 @@ export interface DeliveryView {
   readonly fulfillmentId: string;
   readonly fulfillmentNumber: string;
   readonly method: string;
+  readonly methodCode?: 'HOME_DELIVERY' | 'CUSTOMER_PICKUP';
   readonly operationalStatus: DeliveryOperationalStatus;
   readonly outcomeStatus: DeliveryOutcomeStatus;
   readonly recipient: { readonly name: string; readonly phone: string; readonly address: string };
@@ -285,6 +287,7 @@ export async function getDelivery(
     fulfillment_id: string;
     fulfillment_number: string;
     method: string;
+    method_code: 'HOME_DELIVERY' | 'CUSTOMER_PICKUP';
     operational_status: DeliveryOperationalStatus;
     outcome_status: DeliveryOutcomeStatus;
     recipient_name: string;
@@ -305,7 +308,7 @@ export async function getDelivery(
     tracking_reference: string | null;
   }>`
     select delivery.id, delivery.version::text, delivery.delivery_number, delivery.order_id, order_row.order_number,
-      delivery.fulfillment_id, fulfillment.fulfillment_number, method.name as method,
+      delivery.fulfillment_id, fulfillment.fulfillment_number, method.name as method, method.code as method_code,
       delivery.operational_status, delivery.outcome_status, delivery.recipient_name, delivery.recipient_phone,
       delivery.address_snapshot, delivery.cod_required, delivery.cod_expected_amount::text, delivery.currency_code,
       delivery.manual_carrier_name, delivery.tracking_reference
@@ -397,6 +400,7 @@ export async function getDelivery(
     fulfillmentId: row.fulfillment_id,
     fulfillmentNumber: row.fulfillment_number,
     method: row.method,
+    methodCode: row.method_code,
     operationalStatus: row.operational_status,
     outcomeStatus: row.outcome_status,
     recipient: { name: row.recipient_name, phone: row.recipient_phone, address },
@@ -473,6 +477,7 @@ export interface DeliveryStatsSummary {
   readonly inTransit: number;
   readonly delivered: number;
   readonly failedOrRto: number;
+  readonly pickupReady?: number;
 }
 
 export async function listDeliveryPage(
@@ -483,6 +488,7 @@ export async function listDeliveryPage(
     readonly pageSize?: number;
     readonly search?: string;
     readonly status?: DeliveryOperationalStatus | string;
+    readonly methodCode?: 'HOME_DELIVERY' | 'CUSTOMER_PICKUP';
   } = {},
 ): Promise<{
   readonly items: readonly DeliveryView[];
@@ -500,6 +506,8 @@ export async function listDeliveryPage(
   const offset = (page - 1) * pageSize;
   const search = filters.search?.trim() || null;
   const status = filters.status ?? null;
+  const methodCode = filters.methodCode ?? null;
+  const methodCondition = methodCode ? sql`and method.code = ${methodCode}` : sql``;
   const statusCondition =
     status === 'ACTIVE_TRANSIT'
       ? sql`and delivery.operational_status in ('BOOKED', 'HANDED_OVER', 'IN_TRANSIT', 'OUT_FOR_DELIVERY')`
@@ -514,8 +522,10 @@ export async function listDeliveryPage(
     sql<{ id: string }>`select delivery.id
       from delivery.deliveries delivery
       join orders.orders order_row on order_row.id=delivery.order_id and order_row.organization_id=delivery.organization_id
+      join delivery.delivery_methods method on method.id=delivery.delivery_method_id and method.organization_id=delivery.organization_id
       where delivery.organization_id=${organizationId}
         ${statusCondition}
+        ${methodCondition}
         and (${search}::text is null or delivery.delivery_number ilike '%'||${search}||'%'
           or order_row.order_number ilike '%'||${search}||'%'
           or coalesce(delivery.tracking_reference,'') ilike '%'||${search}||'%'
@@ -526,8 +536,10 @@ export async function listDeliveryPage(
     sql<{ total: string }>`select count(*)::text as total
       from delivery.deliveries delivery
       join orders.orders order_row on order_row.id=delivery.order_id and order_row.organization_id=delivery.organization_id
+      join delivery.delivery_methods method on method.id=delivery.delivery_method_id and method.organization_id=delivery.organization_id
       where delivery.organization_id=${organizationId}
         ${statusCondition}
+        ${methodCondition}
         and (${search}::text is null or delivery.delivery_number ilike '%'||${search}||'%'
           or order_row.order_number ilike '%'||${search}||'%'
           or coalesce(delivery.tracking_reference,'') ilike '%'||${search}||'%'
@@ -536,12 +548,14 @@ export async function listDeliveryPage(
     sql<{
       total_all: string;
       ready_count: string;
+      pickup_ready_count: string;
       in_transit_count: string;
       delivered_count: string;
       issues_count: string;
     }>`select
       count(*)::text as total_all,
-      count(*) filter (where operational_status = 'READY')::text as ready_count,
+      count(*) filter (where operational_status in ('READY', 'READY_FOR_PICKUP'))::text as ready_count,
+      count(*) filter (where operational_status = 'READY_FOR_PICKUP')::text as pickup_ready_count,
       count(*) filter (where operational_status in ('BOOKED', 'HANDED_OVER', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'))::text as in_transit_count,
       count(*) filter (where operational_status = 'DELIVERED')::text as delivered_count,
       count(*) filter (where operational_status in ('FAILED', 'RTO_INITIATED', 'RETURNING', 'RETURNED_TO_ORIGIN', 'LOST', 'DAMAGED'))::text as issues_count
@@ -565,6 +579,7 @@ export async function listDeliveryPage(
     stats: {
       total: Number(statRow?.total_all ?? totalItems),
       ready: Number(statRow?.ready_count ?? 0),
+      pickupReady: Number(statRow?.pickup_ready_count ?? 0),
       inTransit: Number(statRow?.in_transit_count ?? 0),
       delivered: Number(statRow?.delivered_count ?? 0),
       failedOrRto: Number(statRow?.issues_count ?? 0),
@@ -626,27 +641,41 @@ export async function createDelivery(
     const source = await sql<{
       order_id: string;
       order_number: string;
+      delivery_method_code: 'HOME_DELIVERY' | 'CUSTOMER_PICKUP';
+      pickup_recipient_name: string | null;
+      pickup_recipient_phone: string | null;
+      pickup_address_override: string | null;
+      pickup_location_name: string | null;
       payment_method: string;
       total_amount: string;
       currency_code: string;
       status: string;
-      recipient_name: string;
-      phone: string;
-      address_line_1: string;
+      customer_name: string;
+      customer_phone: string;
+      recipient_name: string | null;
+      phone: string | null;
+      address_line_1: string | null;
       address_line_2: string | null;
       area: string | null;
       city: string | null;
       district: string | null;
       postal_code: string | null;
-      country_code: string;
+      country_code: string | null;
     }>`
-      select fulfillment.order_id, order_row.order_number, order_row.payment_method, order_row.total_amount::text,
-        order_row.currency_code, fulfillment.status, address.recipient_name, address.phone,
+      select fulfillment.order_id, order_row.order_number, order_row.delivery_method_code,
+        order_row.pickup_recipient_name, order_row.pickup_recipient_phone, order_row.pickup_address_override,
+        pickup_loc.name as pickup_location_name,
+        order_row.payment_method, order_row.total_amount::text,
+        order_row.currency_code, fulfillment.status,
+        snap.display_name as customer_name, snap.phone as customer_phone,
+        address.recipient_name, address.phone,
         address.address_line_1, address.address_line_2, address.area, address.city, address.district,
         address.postal_code, address.country_code
       from fulfillment.fulfillments fulfillment
       join orders.orders order_row on order_row.id = fulfillment.order_id
-      join orders.order_addresses address on address.order_id = order_row.id and address.address_type = 'DELIVERY'
+      join orders.order_customer_snapshots snap on snap.order_id = order_row.id
+      left join orders.order_addresses address on address.order_id = order_row.id and address.address_type = 'DELIVERY'
+      left join warehouse.locations pickup_loc on pickup_loc.id = order_row.pickup_location_id and pickup_loc.organization_id = order_row.organization_id
       where fulfillment.organization_id = ${input.organizationId} and fulfillment.id = ${input.fulfillmentId}
       for update of fulfillment
     `.execute(transaction);
@@ -657,6 +686,7 @@ export async function createDelivery(
         'INVALID_TRANSITION',
         'A Delivery can be prepared only for a packed or dispatched fulfillment.',
       );
+    const isPickup = row.delivery_method_code === 'CUSTOMER_PICKUP';
     const paymentSummary =
       row.payment_method === 'COD'
         ? await getOrderPaymentSummary(transaction, {
@@ -668,24 +698,45 @@ export async function createDelivery(
         : undefined;
     const codExpectedAmount = paymentSummary?.outstanding ?? '0';
     const codRequired = Number(codExpectedAmount) > 0;
-    // Organizations created after the forward-only migration still need the
-    // documented V1 delivery method. This mirrors migration backfill only.
-    await sql`insert into delivery.delivery_methods (organization_id, code, name, method_type) values (${input.organizationId}, 'HOME_DELIVERY', 'Home delivery', 'HOME_DELIVERY') on conflict (organization_id, code) do nothing`.execute(
+    const methodCode = isPickup ? 'CUSTOMER_PICKUP' : 'HOME_DELIVERY';
+    await sql`insert into delivery.delivery_methods (organization_id, code, name, method_type, customer_visibility) values (${input.organizationId}, ${methodCode}, ${isPickup ? 'Customer pickup' : 'Home delivery'}, ${methodCode}, ${!isPickup}) on conflict (organization_id, code) do nothing`.execute(
       transaction,
     );
     const method = await sql<{
       id: string;
-    }>`select id from delivery.delivery_methods where organization_id = ${input.organizationId} and code = 'HOME_DELIVERY' and status = 'ACTIVE' for update`.execute(
+    }>`select id from delivery.delivery_methods where organization_id = ${input.organizationId} and code = ${methodCode} and status = 'ACTIVE' for update`.execute(
       transaction,
     );
     if (!method.rows[0])
       throw new DeliveryDomainError(
         'CONFLICT',
-        'Home delivery is not enabled for this organization.',
+        `${isPickup ? 'Customer pickup' : 'Home delivery'} is not enabled for this organization.`,
       );
+    const recipientName = isPickup
+      ? row.pickup_recipient_name || row.recipient_name || row.customer_name
+      : (row.recipient_name ?? row.customer_name);
+    const recipientPhone = isPickup
+      ? row.pickup_recipient_phone || row.phone || row.customer_phone
+      : (row.phone ?? row.customer_phone);
+    const addressSnapshot = isPickup
+      ? {
+          addressLine1:
+            row.pickup_address_override || row.pickup_location_name || 'Customer pickup',
+          countryCode: row.country_code ?? 'BD',
+        }
+      : {
+          addressLine1: row.address_line_1 ?? '',
+          addressLine2: row.address_line_2,
+          area: row.area,
+          city: row.city,
+          district: row.district,
+          postalCode: row.postal_code,
+          countryCode: row.country_code ?? 'BD',
+        };
+    const initialStatus = isPickup ? 'READY_FOR_PICKUP' : 'READY';
     const created = await sql<{ id: string }>`
-      insert into delivery.deliveries (organization_id, delivery_number, order_id, fulfillment_id, delivery_method_id, recipient_name, recipient_phone, address_snapshot, currency_code, cod_required, cod_expected_amount, created_by_actor_id)
-      values (${input.organizationId}, ${deliveryNumber()}, ${row.order_id}, ${input.fulfillmentId}, ${method.rows[0].id}, ${row.recipient_name}, ${row.phone}, ${JSON.stringify({ addressLine1: row.address_line_1, addressLine2: row.address_line_2, area: row.area, city: row.city, district: row.district, postalCode: row.postal_code, countryCode: row.country_code })}::jsonb, ${row.currency_code}, ${codRequired}, ${codExpectedAmount}::numeric, ${input.actorId})
+      insert into delivery.deliveries (organization_id, delivery_number, order_id, fulfillment_id, delivery_method_id, operational_status, pickup_ready_at, recipient_name, recipient_phone, address_snapshot, currency_code, cod_required, cod_expected_amount, created_by_actor_id)
+      values (${input.organizationId}, ${deliveryNumber()}, ${row.order_id}, ${input.fulfillmentId}, ${method.rows[0].id}, ${initialStatus}, ${isPickup ? sql`now()` : sql`null`}, ${recipientName}, ${recipientPhone}, ${JSON.stringify(addressSnapshot)}::jsonb, ${row.currency_code}, ${codRequired}, ${codExpectedAmount}::numeric, ${input.actorId})
       returning id
     `.execute(transaction);
     const deliveryId = created.rows[0]?.id;
@@ -2197,7 +2248,7 @@ export async function cancelDelivery(
         deliveryId: (started.replay as { deliveryId: string }).deliveryId,
       });
     const current = await lockDelivery(transaction, input);
-    if (current.status !== 'READY')
+    if (!['READY', 'READY_FOR_PICKUP'].includes(current.status))
       throw new DeliveryDomainError(
         'INVALID_TRANSITION',
         'Cancel or reconcile any courier booking before cancelling the Delivery.',
@@ -2801,3 +2852,11 @@ export async function findCourierBookingForWebhook(
     integrationAccountId: row.integration_account_id,
   };
 }
+
+export {
+  markPickupReady,
+  handOverCustomerPickup,
+  type MarkPickupReadyInput,
+  type HandOverCustomerPickupInput,
+  type PickupHandoverResult,
+} from './pickup.js';

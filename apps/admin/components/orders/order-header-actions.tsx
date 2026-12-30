@@ -29,6 +29,7 @@ import { CancelOrderDialog } from './cancel-order-dialog';
 import { CompleteOrderDialog } from './complete-order-dialog';
 import { CreateFulfillmentDialog } from './create-fulfillment-dialog';
 import { HoldOrderDialog } from './hold-order-dialog';
+import { PickupHandoverDialog } from './pickup-handover-dialog';
 import { RecordVerificationDialog } from './record-verification-dialog';
 
 interface OrderHeaderActionsProps {
@@ -118,13 +119,19 @@ export function OrderHeaderActions({
         </Button>
       )}
 
-      {!capabilities.canConfirm && capabilities.canCreateFulfillment && (
-        <CreateFulfillmentDialog
-          orderId={order.id}
-          currentVersion={order.version}
-          lines={activeLines}
-        />
+      {!capabilities.canConfirm && capabilities.canHandOverPickup && (
+        <PickupHandoverDialog order={order} onCompleted={onRefresh} />
       )}
+
+      {!capabilities.canConfirm &&
+        !capabilities.canHandOverPickup &&
+        capabilities.canCreateFulfillment && (
+          <CreateFulfillmentDialog
+            orderId={order.id}
+            currentVersion={order.version}
+            lines={activeLines}
+          />
+        )}
 
       {/* Verification Dialog controlled trigger */}
       {capabilities.canRecordVerification && (

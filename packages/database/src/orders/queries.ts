@@ -9,6 +9,7 @@ import { OrderDomainError } from './types.js';
 import type {
   AdminOrderDetailView,
   OrderCapabilities,
+  OrderDeliveryMethodCode,
   OrderDeliveryStatus,
   OrderFulfillmentStatus,
   OrderListFilters,
@@ -23,6 +24,7 @@ import type {
 import { listOrderVerifications } from './verifications.js';
 import { getOrderTimeline } from './timeline.js';
 import { evaluateOrderDeliveryRisk } from './risk.js';
+import { formatWarehouseLocationAddress } from './manual-queries.js';
 
 export async function orderView(db: Kysely<DatabaseSchema>, orderId: string): Promise<OrderView> {
   const order = await sql<{
@@ -33,6 +35,15 @@ export async function orderView(db: Kysely<DatabaseSchema>, orderId: string): Pr
     order_status: OrderView['status'];
     source: OrderView['source'];
     sales_channel: OrderView['salesChannel'];
+    delivery_method_code: OrderView['deliveryMethod'];
+    pickup_location_id: string | null;
+    pickup_location_code: string | null;
+    pickup_location_name: string | null;
+    pickup_location_address_json: unknown;
+    pickup_address_override: string | null;
+    pickup_instructions: string | null;
+    pickup_recipient_name: string | null;
+    pickup_recipient_phone: string | null;
     currency_code: string;
     payment_method: PaymentMethodCode;
     subtotal_amount: string;
@@ -49,22 +60,27 @@ export async function orderView(db: Kysely<DatabaseSchema>, orderId: string): Pr
     customer_id: string | null;
     phone: string;
     email: string | null;
-    recipient_name: string;
-    delivery_phone: string;
-    address_line_1: string;
+    recipient_name: string | null;
+    delivery_phone: string | null;
+    address_line_1: string | null;
     address_line_2: string | null;
     geography_node_id: string | null;
     area: string | null;
     city: string | null;
     district: string | null;
     postal_code: string | null;
-    country_code: string;
+    country_code: string | null;
     is_gift: boolean;
     gift_message: string | null;
     hide_prices_on_parcel: boolean;
   }>`
     select order_row.id, order_row.organization_id, order_row.order_number, order_row.display_reference, order_row.order_status,
-      order_row.source, order_row.sales_channel, order_row.currency_code, order_row.payment_method, order_row.version::text,
+      order_row.source, order_row.sales_channel, order_row.delivery_method_code,
+      order_row.pickup_location_id::text, pickup_loc.code as pickup_location_code, pickup_loc.name as pickup_location_name,
+      pickup_loc.address_json as pickup_location_address_json,
+      order_row.pickup_address_override, order_row.pickup_instructions,
+      order_row.pickup_recipient_name, order_row.pickup_recipient_phone,
+      order_row.currency_code, order_row.payment_method, order_row.version::text,
       order_row.subtotal_amount::text, order_row.discount_amount::text, order_row.delivery_amount::text,
       (order_row.subtotal_amount - order_row.discount_amount)::text as merchandise_net,
       order_row.tax_amount::text, order_row.rounding_adjustment::text, order_row.payment_fee_amount::text, order_row.total_amount::text, order_row.created_at,
@@ -73,7 +89,8 @@ export async function orderView(db: Kysely<DatabaseSchema>, orderId: string): Pr
       address.geography_node_id, address.area, address.city, address.district, address.postal_code, address.country_code
     from orders.orders order_row
     join orders.order_customer_snapshots customer on customer.order_id = order_row.id
-    join orders.order_addresses address on address.order_id = order_row.id and address.address_type = 'DELIVERY'
+    left join orders.order_addresses address on address.order_id = order_row.id and address.address_type = 'DELIVERY'
+    left join warehouse.locations pickup_loc on pickup_loc.id = order_row.pickup_location_id and pickup_loc.organization_id = order_row.organization_id
     where order_row.id = ${orderId}
   `.execute(db);
   const row = order.rows[0];
@@ -142,6 +159,26 @@ export async function orderView(db: Kysely<DatabaseSchema>, orderId: string): Pr
     status: row.order_status,
     source: row.source,
     salesChannel: row.sales_channel,
+    deliveryMethod: row.delivery_method_code,
+    pickup:
+      row.delivery_method_code === 'CUSTOMER_PICKUP' && row.pickup_location_id
+        ? (() => {
+            const warehouseAddress = formatWarehouseLocationAddress(
+              row.pickup_location_address_json,
+            );
+            return {
+              locationId: row.pickup_location_id,
+              locationCode: row.pickup_location_code ?? '',
+              locationName: row.pickup_location_name ?? 'Pickup Location',
+              warehouseAddress,
+              addressOverride: row.pickup_address_override,
+              effectiveAddress: row.pickup_address_override ?? warehouseAddress,
+              instructions: row.pickup_instructions,
+              recipientName: row.pickup_recipient_name,
+              recipientPhone: row.pickup_recipient_phone,
+            };
+          })()
+        : null,
     currency: row.currency_code,
     total: row.total_amount,
     createdAt: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString(),
@@ -160,18 +197,21 @@ export async function orderView(db: Kysely<DatabaseSchema>, orderId: string): Pr
     roundingAdjustment: row.rounding_adjustment,
     paymentFees: row.payment_fee_amount,
     customer: { displayName: row.display_name, phone: row.phone, email: row.email },
-    address: {
-      recipientName: row.recipient_name,
-      phone: row.delivery_phone,
-      addressLine1: row.address_line_1,
-      ...(row.address_line_2 ? { addressLine2: row.address_line_2 } : {}),
-      ...(row.geography_node_id ? { geographyNodeId: row.geography_node_id } : {}),
-      ...(row.area ? { area: row.area } : {}),
-      ...(row.city ? { city: row.city } : {}),
-      ...(row.district ? { district: row.district } : {}),
-      ...(row.postal_code ? { postalCode: row.postal_code } : {}),
-      countryCode: row.country_code,
-    },
+    address:
+      row.recipient_name && row.delivery_phone && row.address_line_1 && row.country_code
+        ? {
+            recipientName: row.recipient_name,
+            phone: row.delivery_phone,
+            addressLine1: row.address_line_1,
+            ...(row.address_line_2 ? { addressLine2: row.address_line_2 } : {}),
+            ...(row.geography_node_id ? { geographyNodeId: row.geography_node_id } : {}),
+            ...(row.area ? { area: row.area } : {}),
+            ...(row.city ? { city: row.city } : {}),
+            ...(row.district ? { district: row.district } : {}),
+            ...(row.postal_code ? { postalCode: row.postal_code } : {}),
+            countryCode: row.country_code,
+          }
+        : null,
     billingAddress: billingRow
       ? {
           recipientName: billingRow.recipient_name,
@@ -309,16 +349,25 @@ export async function getOrderForAdmin(
     sql<{
       id: string;
       delivery_number: string;
+      delivery_method_code: OrderView['deliveryMethod'];
       operational_status: string;
       outcome_status: string | null;
       tracking_reference: string | null;
       handed_over_at: Date | null;
       delivered_at: Date | null;
+      pickup_ready_at: Date | null;
+      pickup_collected_by_name: string | null;
+      pickup_collected_by_phone: string | null;
+      pickup_handover_note: string | null;
     }>`
-      select id, delivery_number, operational_status, outcome_status, tracking_reference, handed_over_at, delivered_at
-      from delivery.deliveries
-      where organization_id = ${input.organizationId} and order_id = ${input.orderId}
-      order by created_at desc
+      select d.id, d.delivery_number, method.code as delivery_method_code,
+        d.operational_status, d.outcome_status, d.tracking_reference,
+        d.handed_over_at, d.delivered_at,
+        d.pickup_ready_at, d.pickup_collected_by_name, d.pickup_collected_by_phone, d.pickup_handover_note
+      from delivery.deliveries d
+      join delivery.delivery_methods method on method.id = d.delivery_method_id
+      where d.organization_id = ${input.organizationId} and d.order_id = ${input.orderId}
+      order by d.created_at desc
     `.execute(db),
     sql<{
       id: string;
@@ -428,12 +477,19 @@ export async function getOrderForAdmin(
     deliveries.some((d) => ['BOOKED', 'HANDED_OVER', 'IN_TRANSIT'].includes(d.operational_status))
   )
     deliveryStatus = 'IN_TRANSIT';
+  else if (deliveries.some((d) => d.operational_status === 'READY_FOR_PICKUP'))
+    deliveryStatus = 'READY_FOR_PICKUP';
   else if (deliveries.every((d) => d.outcome_status === 'CANCELLED_BEFORE_HANDOVER'))
     deliveryStatus = 'CANCELLED';
   else deliveryStatus = 'PENDING';
 
   const hasDispatchedDeliveries = deliveries.some((d) =>
     ['HANDED_OVER', 'IN_TRANSIT', 'DELIVERED'].includes(d.operational_status),
+  );
+  const hasBookedOrDispatched = deliveries.some((d) =>
+    ['BOOKING', 'BOOKED', 'HANDED_OVER', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERED'].includes(
+      d.operational_status,
+    ),
   );
   const canConfirm = baseOrder.status === 'PENDING';
   const canHold = ['PENDING', 'CONFIRMED'].includes(baseOrder.status);
@@ -445,7 +501,9 @@ export async function getOrderForAdmin(
     baseOrder.paymentStatus === 'UNPAID' &&
     fulfillmentStatus === 'UNFULFILLED';
   const canEditAddress =
-    !['CANCELLED', 'COMPLETED'].includes(baseOrder.status) && !hasDispatchedDeliveries;
+    baseOrder.deliveryMethod === 'HOME_DELIVERY' &&
+    !['CANCELLED', 'COMPLETED'].includes(baseOrder.status) &&
+    !hasDispatchedDeliveries;
   const canEditCustomerContact = !['CANCELLED', 'COMPLETED'].includes(baseOrder.status);
   const canAddNote = true;
   const canRecordVerification = ['PENDING', 'CONFIRMED', 'ON_HOLD'].includes(baseOrder.status);
@@ -455,6 +513,18 @@ export async function getOrderForAdmin(
   const canCreateFulfillment =
     ['PENDING', 'CONFIRMED'].includes(baseOrder.status) &&
     !['FULFILLED', 'CANCELLED'].includes(fulfillmentStatus);
+  const canConvertToPickup =
+    baseOrder.deliveryMethod === 'HOME_DELIVERY' &&
+    ['PENDING', 'CONFIRMED', 'ON_HOLD'].includes(baseOrder.status) &&
+    !hasBookedOrDispatched;
+  const canConvertToHomeDelivery =
+    baseOrder.deliveryMethod === 'CUSTOMER_PICKUP' &&
+    ['PENDING', 'CONFIRMED', 'ON_HOLD'].includes(baseOrder.status) &&
+    !hasDispatchedDeliveries;
+  const canHandOverPickup =
+    baseOrder.deliveryMethod === 'CUSTOMER_PICKUP' &&
+    ['PENDING', 'CONFIRMED'].includes(baseOrder.status) &&
+    deliveryStatus !== 'DELIVERED';
 
   const capabilities: OrderCapabilities = {
     canConfirm,
@@ -468,6 +538,9 @@ export async function getOrderForAdmin(
     canRecordVerification,
     canComplete,
     canCreateFulfillment,
+    canConvertToPickup,
+    canConvertToHomeDelivery,
+    canHandOverPickup,
   };
 
   const riskRow = riskSummaryQuery.rows[0];
@@ -527,11 +600,16 @@ export async function getOrderForAdmin(
     deliveries: deliveries.map((d) => ({
       id: d.id,
       deliveryNumber: d.delivery_number,
+      deliveryMethodCode: d.delivery_method_code,
       status: d.operational_status,
       outcomeStatus: d.outcome_status,
       trackingNumber: d.tracking_reference,
       dispatchedAt: d.handed_over_at ? d.handed_over_at.toISOString() : null,
       deliveredAt: d.delivered_at ? d.delivered_at.toISOString() : null,
+      pickupReadyAt: d.pickup_ready_at ? d.pickup_ready_at.toISOString() : null,
+      pickupCollectedByName: d.pickup_collected_by_name,
+      pickupCollectedByPhone: d.pickup_collected_by_phone,
+      pickupHandoverNote: d.pickup_handover_note,
     })),
     returnCases: returnsQuery.rows.map((r) => ({
       id: r.id,
@@ -617,6 +695,8 @@ export async function listOrders(
     display_reference: string | null;
     source: string;
     sales_channel: OrderView['salesChannel'];
+    delivery_method_code: OrderView['deliveryMethod'];
+    pickup_location_name: string | null;
     order_status: string;
     payment_method: PaymentMethodCode;
     total_amount: string;
@@ -636,7 +716,9 @@ export async function listOrders(
   }>`
     with projected as (
       select
-        o.id, o.order_number, o.display_reference, o.source, o.sales_channel, o.order_status, o.payment_method,
+        o.id, o.order_number, o.display_reference, o.source, o.sales_channel, o.delivery_method_code,
+        pickup_loc.name as pickup_location_name,
+        o.order_status, o.payment_method,
         o.total_amount::text, o.delivery_amount::text, o.currency_code,
         snap.display_name, snap.customer_id, snap.phone, snap.normalized_phone, snap.email,
         o.created_at,
@@ -646,9 +728,9 @@ export async function listOrders(
           when pay.refunded > 0 then 'PARTIALLY_REFUNDED'
           when pay.collected >= o.total_amount and o.total_amount > 0 then 'PAID'
           when pay.collected > 0 then 'PARTIALLY_PAID'
+          when pay.intent_status = 'CANCELLED' then 'CANCELLED'
           when pay.pending_attempt_count > 0 then 'PAYMENT_PENDING'
           when pay.intent_status = 'EXPIRED' then 'EXPIRED'
-          when pay.intent_status = 'CANCELLED' then 'CANCELLED'
           else 'UNPAID'
         end as payment_status,
         case
@@ -665,12 +747,15 @@ export async function listOrders(
           when shipment.delivered_count = shipment.delivery_count then 'DELIVERED'
           when shipment.delivered_count > 0 then 'PARTIALLY_DELIVERED'
           when shipment.in_transit_count > 0 then 'IN_TRANSIT'
+          when shipment.pickup_ready_count > 0 then 'READY_FOR_PICKUP'
           when shipment.cancelled_count = shipment.delivery_count then 'CANCELLED'
           else 'PENDING'
         end as delivery_status
       from orders.orders o
       join orders.order_customer_snapshots snap
         on snap.organization_id = o.organization_id and snap.order_id = o.id
+      left join warehouse.locations pickup_loc
+        on pickup_loc.id = o.pickup_location_id and pickup_loc.organization_id = o.organization_id
       left join orders.order_delivery_risk_evaluations risk
         on risk.organization_id = o.organization_id and risk.order_id = o.id
       left join lateral (
@@ -716,6 +801,7 @@ export async function listOrders(
           count(*) filter (where delivery.outcome_status = 'DELIVERED') as delivered_count,
           count(*) filter (where delivery.outcome_status in ('FAILED', 'LOST', 'DAMAGED')) as failed_count,
           count(*) filter (where delivery.outcome_status = 'CANCELLED_BEFORE_HANDOVER') as cancelled_count,
+          count(*) filter (where delivery.operational_status = 'READY_FOR_PICKUP') as pickup_ready_count,
           count(*) filter (where delivery.operational_status in ('BOOKED', 'HANDED_OVER', 'IN_TRANSIT')) as in_transit_count
         from delivery.deliveries delivery
         where delivery.organization_id = o.organization_id and delivery.order_id = o.id
@@ -731,6 +817,7 @@ export async function listOrders(
       and (${filters?.deliveryStatus ?? null}::text is null or delivery_status = ${filters?.deliveryStatus ?? null})
       and (${filters?.paymentMethod ?? null}::text is null or payment_method = ${filters?.paymentMethod ?? null})
       and (${filters?.salesChannel ?? null}::text is null or sales_channel = ${filters?.salesChannel ?? null})
+      and (${filters?.deliveryMethod ?? null}::text is null or delivery_method_code = ${filters?.deliveryMethod ?? null})
       and (${filters?.source ?? null}::text is null or source = ${filters?.source ?? null})
       and (${filters?.riskLevel ?? null}::text is null or risk_level = ${filters?.riskLevel ?? null})
       and (${filters?.from ?? null}::text is null or created_at >= (${filters?.from ?? null})::timestamptz)
@@ -798,6 +885,8 @@ export async function listOrders(
     displayReference: row.display_reference,
     source: row.source,
     salesChannel: row.sales_channel,
+    deliveryMethod: row.delivery_method_code,
+    pickupLocationName: row.pickup_location_name,
     status: row.order_status,
     paymentMethod: row.payment_method,
     paymentStatus: row.payment_status,
@@ -870,6 +959,8 @@ function trackingPhoneCandidates(rawPhone: string): {
 const DELIVERY_EVENT_TITLES: Record<string, string> = {
   CREATED: 'Shipment created',
   READY: 'Parcel prepared for dispatch',
+  READY_FOR_PICKUP: 'Ready for customer pickup',
+  PICKED_UP: 'Picked up by customer',
   BOOKING: 'Courier booking started',
   BOOKED: 'Courier booked',
   HANDED_OVER: 'Handed over to courier',
@@ -1065,21 +1156,26 @@ export async function getOrderPublicTracking(
     confirmed_at: Date | null;
     completed_at: Date | null;
     cancelled_at: Date | null;
+    delivery_method_code: OrderDeliveryMethodCode;
+    pickup_location_name: string | null;
     area: string | null;
     city: string | null;
     district: string | null;
-    country_code: string;
+    country_code: string | null;
   }>`
     select o.id, o.organization_id, o.order_number, o.display_reference, o.order_status, o.payment_method,
       o.currency_code, o.subtotal_amount::text, o.discount_amount::text, o.delivery_amount::text,
       o.tax_amount::text, o.payment_fee_amount::text, o.rounding_adjustment::text,
       o.total_amount::text, o.created_at, o.confirmed_at, o.completed_at, o.cancelled_at,
+      o.delivery_method_code, loc.name as pickup_location_name,
       addr.area, addr.city, addr.district, addr.country_code
     from orders.orders o
     join orders.order_customer_snapshots snap
       on snap.organization_id = o.organization_id and snap.order_id = o.id
-    join orders.order_addresses addr
+    left join orders.order_addresses addr
       on addr.organization_id = o.organization_id and addr.order_id = o.id and addr.address_type = 'DELIVERY'
+    left join warehouse.locations loc
+      on loc.organization_id = o.organization_id and loc.id = o.pickup_location_id
     where (lower(o.order_number) = lower(${cleanOrderNumber})
       or (${referenceCandidate}::text is not null and o.display_reference = ${referenceCandidate}))
       ${orgFilter}
@@ -1306,6 +1402,8 @@ export async function getOrderPublicTracking(
     settlementStatus: payment.settlementStatus,
     fulfillmentStatus: fAndD?.fulfillment_status ?? 'UNFULFILLED',
     deliveryStatus: fAndD?.delivery_status ?? 'NOT_STARTED',
+    deliveryMethod: row.delivery_method_code,
+    pickupLocationName: row.pickup_location_name,
     delivery:
       primaryShipment &&
       (primaryShipment.trackingReference ||
@@ -1326,7 +1424,7 @@ export async function getOrderPublicTracking(
       city: row.city,
       area: row.area,
       district: row.district,
-      countryCode: row.country_code,
+      countryCode: row.country_code ?? 'BD',
     },
     lines: lines.rows.map((l) => ({
       productTitle: l.product_title_snapshot,

@@ -369,19 +369,25 @@ export async function getOrderTimeline(
     delivery_number: string;
     operational_status: string;
     outcome_status: string | null;
+    method_code: string | null;
+    pickup_collected_by_name: string | null;
     tracking_reference: string | null;
     handed_over_at: Date | null;
     delivered_at: Date | null;
     failed_at: Date | null;
     created_at: Date;
   }>`
-    select id, delivery_number, operational_status, outcome_status, tracking_reference,
-           handed_over_at, delivered_at, failed_at, created_at
-    from delivery.deliveries
-    where organization_id = ${input.organizationId} and order_id = ${input.orderId}
+    select d.id, d.delivery_number, d.operational_status, d.outcome_status,
+           dm.code as method_code, d.pickup_collected_by_name, d.tracking_reference,
+           d.handed_over_at, d.delivered_at, d.failed_at, d.created_at
+    from delivery.deliveries d
+    left join delivery.delivery_methods dm
+      on dm.organization_id = d.organization_id and dm.id = d.delivery_method_id
+    where d.organization_id = ${input.organizationId} and d.order_id = ${input.orderId}
   `.execute(db);
 
   for (const d of deliveries.rows) {
+    const isPickup = d.method_code === 'CUSTOMER_PICKUP';
     // Courier bookings for this delivery
     const bookings = await sql<{
       id: string;
@@ -412,18 +418,41 @@ export async function getOrderTimeline(
       });
     }
 
+    if (isPickup && d.operational_status === 'READY_FOR_PICKUP') {
+      events.push({
+        id: `pickup-ready-${d.id}`,
+        category: 'DELIVERY',
+        eventType: 'PICKUP_READY',
+        title: `Order ready for customer pickup (#${d.delivery_number})`,
+        description: 'Parcel prepared and waiting at pickup location.',
+        actorType: 'ADMIN',
+        occurredAt: d.created_at.toISOString(),
+        metadata: { deliveryNumber: d.delivery_number, methodCode: 'CUSTOMER_PICKUP' },
+      });
+    }
+
     if (d.delivered_at) {
       events.push({
         id: `delivery-completed-${d.id}`,
         category: 'DELIVERY',
-        eventType: 'PARCEL_DELIVERED',
-        title: `Delivery #${d.delivery_number} successfully delivered`,
-        description: d.tracking_reference ? `Tracking: ${d.tracking_reference}` : 'Handed to customer.',
-        actorType: 'COURIER',
+        eventType: isPickup ? 'PICKUP_HANDED_OVER' : 'PARCEL_DELIVERED',
+        title: isPickup
+          ? `Picked up by customer (#${d.delivery_number})`
+          : `Delivery #${d.delivery_number} successfully delivered`,
+        description: isPickup
+          ? d.pickup_collected_by_name
+            ? `Collected by ${d.pickup_collected_by_name}.`
+            : 'Handed over in person.'
+          : d.tracking_reference
+            ? `Tracking: ${d.tracking_reference}`
+            : 'Handed to customer.',
+        actorType: isPickup ? 'ADMIN' : 'COURIER',
         occurredAt: d.delivered_at.toISOString(),
         metadata: {
           deliveryNumber: d.delivery_number,
           trackingReference: d.tracking_reference,
+          collectedByName: d.pickup_collected_by_name,
+          methodCode: d.method_code,
         },
       });
     } else if (d.failed_at) {
@@ -441,6 +470,48 @@ export async function getOrderTimeline(
         },
       });
     }
+  }
+
+  // 9b. Delivery Method Conversions (Home Delivery ↔ Customer Pickup)
+  const methodChanges = await sql<{
+    id: string;
+    from_method: string;
+    to_method: string;
+    reason: string;
+    payment_handling: string | null;
+    previous_delivery_amount: string;
+    next_delivery_amount: string;
+    author_name: string | null;
+    created_at: Date;
+  }>`
+    select c.id, c.from_method, c.to_method, c.reason, c.payment_handling,
+           c.previous_delivery_amount::text, c.next_delivery_amount::text,
+           coalesce(u.name, u.email) as author_name, c.created_at
+    from orders.order_delivery_method_changes c
+    left join iam.users u on u.id = c.created_by_actor_id
+    where c.organization_id = ${input.organizationId} and c.order_id = ${input.orderId}
+  `.execute(db);
+
+  for (const ch of methodChanges.rows) {
+    const label = (code: string) =>
+      code === 'CUSTOMER_PICKUP' ? 'Customer Pickup' : 'Home Delivery';
+    events.push({
+      id: `delivery-method-change-${ch.id}`,
+      category: 'ORDER',
+      eventType: 'DELIVERY_METHOD_CONVERTED',
+      title: `Switched from ${label(ch.from_method)} to ${label(ch.to_method)}`,
+      description: ch.reason,
+      actorType: 'ADMIN',
+      actorName: ch.author_name,
+      occurredAt: ch.created_at.toISOString(),
+      metadata: {
+        fromMethod: ch.from_method,
+        toMethod: ch.to_method,
+        paymentHandling: ch.payment_handling,
+        previousDeliveryAmount: ch.previous_delivery_amount,
+        nextDeliveryAmount: ch.next_delivery_amount,
+      },
+    });
   }
 
   // 10. Return Cases (RTO & Customer Returns)

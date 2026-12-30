@@ -211,14 +211,18 @@ export function DeliveryTable({
                     const isSelected = item.id === selectedId;
                     const isChecked = checkedIds.has(item.id);
 
-                    const carrierName =
-                      item.manualCarrierName ||
-                      (item.activeBooking?.providerCode === 'PATHAO'
-                        ? 'Pathao'
-                        : item.activeBooking?.providerCode === 'STEADFAST'
-                          ? 'Steadfast'
-                          : item.activeBooking?.providerCode) ||
-                      'Unassigned';
+                    const isPickup =
+                      item.methodCode === 'CUSTOMER_PICKUP' ||
+                      item.operationalStatus === 'READY_FOR_PICKUP';
+                    const carrierName = isPickup
+                      ? 'Customer Pickup'
+                      : item.manualCarrierName ||
+                        (item.activeBooking?.providerCode === 'PATHAO'
+                          ? 'Pathao'
+                          : item.activeBooking?.providerCode === 'STEADFAST'
+                            ? 'Steadfast'
+                            : item.activeBooking?.providerCode) ||
+                        'Unassigned';
 
                     const tracking =
                       item.trackingReference ||
@@ -264,14 +268,21 @@ export function DeliveryTable({
 
                         {/* Order Link */}
                         <TableCell>
-                          <Link
-                            href={`/orders/${item.orderId}`}
-                            onClick={(e) => e.stopPropagation()}
-                            className="text-primary hover:underline font-mono text-xs inline-flex items-center gap-1 font-medium"
-                          >
-                            {item.orderNumber}
-                            <ExternalLink className="size-2.5 opacity-60" />
-                          </Link>
+                          <div className="flex flex-col items-start gap-1">
+                            <Link
+                              href={`/orders/${item.orderId}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="text-primary hover:underline font-mono text-xs inline-flex items-center gap-1 font-medium"
+                            >
+                              {item.orderNumber}
+                              <ExternalLink className="size-2.5 opacity-60" />
+                            </Link>
+                            {isPickup ? (
+                              <span className="inline-block rounded border border-primary/30 bg-primary-subtle px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                                Pickup
+                              </span>
+                            ) : null}
+                          </div>
                         </TableCell>
 
                         {/* Recipient */}
@@ -339,14 +350,26 @@ export function DeliveryTable({
 
                         {/* Action Details */}
                         <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
-                          <Button
-                            variant={isSelected ? 'default' : 'ghost'}
-                            size="xs"
-                            onClick={() => onSelectDelivery(item.id)}
-                            className="h-7 text-xs"
-                          >
-                            {isSelected ? 'Viewing' : 'Details'}
-                          </Button>
+                          <div className="flex items-center justify-end gap-1">
+                            {isPickup && item.operationalStatus === 'READY_FOR_PICKUP' ? (
+                              <Button
+                                render={<Link href={`/orders/${item.orderId}`} />}
+                                variant="default"
+                                size="xs"
+                                className="h-7 text-xs"
+                              >
+                                Hand Over
+                              </Button>
+                            ) : null}
+                            <Button
+                              variant={isSelected ? 'default' : 'ghost'}
+                              size="xs"
+                              onClick={() => onSelectDelivery(item.id)}
+                              className="h-7 text-xs"
+                            >
+                              {isSelected ? 'Viewing' : 'Details'}
+                            </Button>
+                          </div>
                         </TableCell>
                       </TableRow>
                     );

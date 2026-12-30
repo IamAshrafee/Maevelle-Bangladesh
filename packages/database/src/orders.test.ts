@@ -1725,6 +1725,9 @@ describe('atomic guest checkout and COD Orders', () => {
         canRecordVerification: true,
         canComplete: true,
         canCreateFulfillment: true,
+        canConvertToPickup: true,
+        canConvertToHomeDelivery: false,
+        canHandOverPickup: false,
       });
 
       expect(detail.verifications?.length).toBe(1);

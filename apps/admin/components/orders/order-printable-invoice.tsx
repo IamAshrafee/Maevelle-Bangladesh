@@ -54,17 +54,40 @@ export function OrderPrintableInvoice({ order }: { readonly order: OrderDetailDt
         </div>
         <div className="space-y-1">
           <p className="font-semibold uppercase tracking-wider text-neutral-600">
-            {order.isGift ? 'Recipient (Delivery)' : 'Delivery Address'}
+            {order.deliveryMethod === 'CUSTOMER_PICKUP'
+              ? 'Customer Pickup'
+              : order.isGift
+                ? 'Recipient (Delivery)'
+                : 'Delivery Address'}
           </p>
-          <p className="text-sm font-semibold">{order.address.recipientName}</p>
-          <p className="font-mono">{order.address.phone}</p>
-          <p>{order.address.addressLine1}</p>
-          {order.address.addressLine2 ? <p>{order.address.addressLine2}</p> : null}
-          <p className="text-neutral-700">
-            {[order.address.area, order.address.city, order.address.district]
-              .filter(Boolean)
-              .join(', ')}
-          </p>
+          {order.deliveryMethod === 'CUSTOMER_PICKUP' && order.pickup ? (
+            <>
+              <p className="text-sm font-semibold">{order.pickup.locationName}</p>
+              {order.pickup.effectiveAddress ? <p>{order.pickup.effectiveAddress}</p> : null}
+              {order.pickup.recipientName || order.pickup.recipientPhone ? (
+                <p className="font-mono">
+                  {[order.pickup.recipientName, order.pickup.recipientPhone]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              ) : null}
+              {order.pickup.instructions ? (
+                <p className="pt-0.5 text-neutral-700">Note: {order.pickup.instructions}</p>
+              ) : null}
+            </>
+          ) : order.address ? (
+            <>
+              <p className="text-sm font-semibold">{order.address.recipientName}</p>
+              <p className="font-mono">{order.address.phone}</p>
+              <p>{order.address.addressLine1}</p>
+              {order.address.addressLine2 ? <p>{order.address.addressLine2}</p> : null}
+              <p className="text-neutral-700">
+                {[order.address.area, order.address.city, order.address.district]
+                  .filter(Boolean)
+                  .join(', ')}
+              </p>
+            </>
+          ) : null}
           {tracking ? <p className="pt-1 font-mono text-[11px]">Tracking: {tracking}</p> : null}
         </div>
         {order.billingAddress ? (

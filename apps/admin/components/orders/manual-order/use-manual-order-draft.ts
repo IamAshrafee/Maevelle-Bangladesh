@@ -23,6 +23,11 @@ export interface ManualOrderDraftSnapshot {
   readonly inlinePhone: string;
   readonly inlineEmail: string;
   readonly salesChannel: ManualOrderSalesChannel;
+  readonly deliveryMethod?: 'HOME_DELIVERY' | 'CUSTOMER_PICKUP';
+  readonly pickupAddressOverride?: string;
+  readonly pickupInstructions?: string;
+  readonly pickupRecipientName?: string;
+  readonly pickupRecipientPhone?: string;
   readonly locationId: string;
   readonly paymentMethod: string;
   readonly lines: readonly EditableOrderLine[];

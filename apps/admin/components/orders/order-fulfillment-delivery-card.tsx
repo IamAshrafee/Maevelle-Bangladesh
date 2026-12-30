@@ -1,12 +1,13 @@
 'use client';
 
-import { AlertTriangle, Box, ExternalLink, Package, Truck } from 'lucide-react';
+import { AlertTriangle, Box, ExternalLink, Package, Store, Truck } from 'lucide-react';
 import Link from 'next/link';
 
 import type { OrderDetailDto } from '@maevelle/contracts';
 import { StatusBadge } from '@/components/status-badge';
 
 import { CreateFulfillmentDialog } from './create-fulfillment-dialog';
+import { PickupHandoverDialog } from './pickup-handover-dialog';
 
 interface OrderFulfillmentDeliveryCardProps {
   readonly order: OrderDetailDto;
@@ -23,8 +24,12 @@ function formatDate(value?: string | null): string {
   }).format(date);
 }
 
-export function OrderFulfillmentDeliveryCard({ order }: OrderFulfillmentDeliveryCardProps) {
+export function OrderFulfillmentDeliveryCard({
+  order,
+  onUpdated,
+}: OrderFulfillmentDeliveryCardProps) {
   const { fulfillments = [], deliveries = [], capabilities } = order;
+  const isPickup = order.deliveryMethod === 'CUSTOMER_PICKUP';
   const activeLines = order.lines.filter((line) => line.status === 'ACTIVE');
 
   const rtoDeliveries = deliveries.filter((d) =>
@@ -122,23 +127,49 @@ export function OrderFulfillmentDeliveryCard({ order }: OrderFulfillmentDelivery
         </div>
       </section>
 
-      {/* Deliveries Section */}
-      <section className="rounded-xl border bg-card shadow-sm" aria-label="Deliveries">
-        <div className="flex items-center justify-between border-b px-6 py-4">
+      {/* Deliveries / Customer Pickup Section */}
+      <section className="rounded-xl border bg-card shadow-sm" aria-label={isPickup ? 'Customer Pickup' : 'Deliveries'}>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b px-6 py-4">
           <div className="flex items-center gap-2">
-            <Truck className="size-5 text-muted-foreground" aria-hidden="true" />
-            <h2 className="text-base font-semibold text-foreground">Shipments & Deliveries</h2>
+            {isPickup ? (
+              <Store className="size-5 text-primary" aria-hidden="true" />
+            ) : (
+              <Truck className="size-5 text-muted-foreground" aria-hidden="true" />
+            )}
+            <h2 className="text-base font-semibold text-foreground">
+              {isPickup ? 'Customer Pickup & Handover' : 'Shipments & Deliveries'}
+            </h2>
           </div>
-          <span className="text-xs text-muted-foreground">
-            {deliveries.length} consignment{deliveries.length === 1 ? '' : 's'}
-          </span>
+          <div className="flex items-center gap-2">
+            {isPickup && capabilities.canHandOverPickup && (
+              <PickupHandoverDialog order={order} onCompleted={onUpdated} />
+            )}
+            <span className="text-xs text-muted-foreground">
+              {deliveries.length} {isPickup ? 'pickup' : 'consignment'}
+              {deliveries.length === 1 ? '' : 's'}
+            </span>
+          </div>
         </div>
 
         <div className="p-6">
           {deliveries.length === 0 ? (
             <div className="flex flex-col items-center py-6 text-center text-muted-foreground">
-              <Truck className="mb-2 size-8 opacity-20" />
-              <p className="text-sm">No shipments booked or dispatched yet.</p>
+              {isPickup ? (
+                <>
+                  <Store className="mb-2 size-8 opacity-20" />
+                  <p className="text-sm">No pickup parcel prepared yet.</p>
+                  {capabilities.canHandOverPickup && (
+                    <p className="mt-1 text-xs">
+                      You can mark it ready or complete walk-in handover immediately.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <Truck className="mb-2 size-8 opacity-20" />
+                  <p className="text-sm">No shipments booked or dispatched yet.</p>
+                </>
+              )}
             </div>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
@@ -165,12 +196,24 @@ export function OrderFulfillmentDeliveryCard({ order }: OrderFulfillmentDelivery
                     )}
 
                     <div className="mt-2 space-y-0.5 text-xs text-muted-foreground">
-                      {delivery.dispatchedAt && (
+                      {delivery.pickupReadyAt && !delivery.deliveredAt && (
+                        <p>Ready for pickup: {formatDate(delivery.pickupReadyAt)}</p>
+                      )}
+                      {delivery.pickupCollectedByName && (
+                        <p>
+                          Collected by: {delivery.pickupCollectedByName}
+                          {delivery.pickupCollectedByPhone
+                            ? ` (${delivery.pickupCollectedByPhone})`
+                            : ''}
+                        </p>
+                      )}
+                      {delivery.pickupHandoverNote && <p>Note: {delivery.pickupHandoverNote}</p>}
+                      {delivery.dispatchedAt && !isPickup && (
                         <p>Handed Over: {formatDate(delivery.dispatchedAt)}</p>
                       )}
                       {delivery.deliveredAt && (
-                        <p className="text-emerald-600 dark:text-emerald-400 font-medium">
-                          Delivered: {formatDate(delivery.deliveredAt)}
+                        <p className="text-success font-medium">
+                          {isPickup ? 'Picked up' : 'Delivered'}: {formatDate(delivery.deliveredAt)}
                         </p>
                       )}
                     </div>

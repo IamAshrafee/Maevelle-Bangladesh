@@ -208,38 +208,88 @@ export async function createManualOrder(
       'A delivery override requires a non-negative delivery amount.',
     );
 
-  const normalizedAddress = {
-    ...input.deliveryAddress,
-    recipientName: input.deliveryAddress.recipientName.trim(),
-    phone: normalizeBanglaDigits(input.deliveryAddress.phone.trim()),
-    addressLine1: input.deliveryAddress.addressLine1.trim(),
-    ...(input.deliveryAddress.addressLine2 !== undefined
-      ? { addressLine2: input.deliveryAddress.addressLine2.trim() }
-      : {}),
-    ...(input.deliveryAddress.area !== undefined
-      ? { area: input.deliveryAddress.area.trim() }
-      : {}),
-    ...(input.deliveryAddress.city !== undefined
-      ? { city: input.deliveryAddress.city.trim() }
-      : {}),
-    ...(input.deliveryAddress.district !== undefined
-      ? { district: input.deliveryAddress.district.trim() }
-      : {}),
-    ...(input.deliveryAddress.postalCode !== undefined
-      ? { postalCode: input.deliveryAddress.postalCode.trim() }
-      : {}),
-    ...(input.deliveryAddress.instructions !== undefined
-      ? { instructions: input.deliveryAddress.instructions.trim() }
-      : {}),
-  };
+  const deliveryMethod = input.deliveryMethod ?? 'HOME_DELIVERY';
+  const isPickup = deliveryMethod === 'CUSTOMER_PICKUP';
+  const pickupLocationId = isPickup
+    ? (input.pickupLocationId?.trim() || input.locationId)
+    : null;
+  const pickupAddressOverride = isPickup
+    ? input.pickupDetails?.addressOverride?.trim() || null
+    : null;
+  const pickupInstructions = isPickup
+    ? input.pickupDetails?.instructions?.trim() || null
+    : null;
+  const pickupRecipientName = isPickup
+    ? input.pickupDetails?.recipientName?.trim() || null
+    : null;
+  const pickupRecipientPhone = isPickup
+    ? input.pickupDetails?.recipientPhone?.trim()
+      ? normalizeBanglaDigits(input.pickupDetails.recipientPhone.trim())
+      : null
+    : null;
 
-  ensureAddress(normalizedAddress);
-
-  if (normalizedAddress.instructions && normalizedAddress.instructions.length > 500) {
+  if (pickupAddressOverride && pickupAddressOverride.length > 500) {
     throw new OrderDomainError(
       'VALIDATION_FAILED',
-      'Delivery instructions must be 500 characters or fewer.',
+      'Pickup address override must be 500 characters or fewer.',
     );
+  }
+  if (pickupInstructions && pickupInstructions.length > 500) {
+    throw new OrderDomainError(
+      'VALIDATION_FAILED',
+      'Pickup instructions must be 500 characters or fewer.',
+    );
+  }
+  if (pickupRecipientPhone) {
+    try {
+      normalizeManualOrderPhone(pickupRecipientPhone);
+    } catch {
+      throw new OrderDomainError('VALIDATION_FAILED', 'Pickup recipient phone number is not valid.');
+    }
+  }
+
+  const normalizedAddress = input.deliveryAddress
+    ? {
+        ...input.deliveryAddress,
+        recipientName: input.deliveryAddress.recipientName.trim(),
+        phone: normalizeBanglaDigits(input.deliveryAddress.phone.trim()),
+        addressLine1: input.deliveryAddress.addressLine1.trim(),
+        ...(input.deliveryAddress.addressLine2 !== undefined
+          ? { addressLine2: input.deliveryAddress.addressLine2.trim() }
+          : {}),
+        ...(input.deliveryAddress.area !== undefined
+          ? { area: input.deliveryAddress.area.trim() }
+          : {}),
+        ...(input.deliveryAddress.city !== undefined
+          ? { city: input.deliveryAddress.city.trim() }
+          : {}),
+        ...(input.deliveryAddress.district !== undefined
+          ? { district: input.deliveryAddress.district.trim() }
+          : {}),
+        ...(input.deliveryAddress.postalCode !== undefined
+          ? { postalCode: input.deliveryAddress.postalCode.trim() }
+          : {}),
+        ...(input.deliveryAddress.instructions !== undefined
+          ? { instructions: input.deliveryAddress.instructions.trim() }
+          : {}),
+      }
+    : undefined;
+
+  if (!isPickup && !normalizedAddress) {
+    throw new OrderDomainError(
+      'VALIDATION_FAILED',
+      'A delivery address is required for Home Delivery orders.',
+    );
+  }
+
+  if (normalizedAddress) {
+    ensureAddress(normalizedAddress);
+    if (normalizedAddress.instructions && normalizedAddress.instructions.length > 500) {
+      throw new OrderDomainError(
+        'VALIDATION_FAILED',
+        'Delivery instructions must be 500 characters or fewer.',
+      );
+    }
   }
 
   const isGift = Boolean(input.isGift);
@@ -405,18 +455,22 @@ export async function createManualOrder(
           phone: normalizedInlineCustomer!.phone,
           ...(normalizedInlineCustomer!.email ? { email: normalizedInlineCustomer!.email } : {}),
           source: customerSourceByChannel[salesChannel],
-          address: {
-            recipientName: normalizedAddress.recipientName,
-            phone: normalizedAddress.phone,
-            addressLine1: normalizedAddress.addressLine1,
-            addressLine2: normalizedAddress.addressLine2 || undefined,
-            geographyNodeId: normalizedAddress.geographyNodeId,
-            area: normalizedAddress.area || undefined,
-            city: normalizedAddress.city || undefined,
-            district: normalizedAddress.district || undefined,
-            postalCode: normalizedAddress.postalCode || undefined,
-            countryCode: normalizedAddress.countryCode,
-          },
+          ...(normalizedAddress
+            ? {
+                address: {
+                  recipientName: normalizedAddress.recipientName,
+                  phone: normalizedAddress.phone,
+                  addressLine1: normalizedAddress.addressLine1,
+                  addressLine2: normalizedAddress.addressLine2 || undefined,
+                  geographyNodeId: normalizedAddress.geographyNodeId,
+                  area: normalizedAddress.area || undefined,
+                  city: normalizedAddress.city || undefined,
+                  district: normalizedAddress.district || undefined,
+                  postalCode: normalizedAddress.postalCode || undefined,
+                  countryCode: normalizedAddress.countryCode,
+                },
+              }
+            : {}),
         });
         if (resolved.activeRestrictions.includes('ORDERING_BLOCKED')) {
           throw new OrderDomainError(
@@ -451,8 +505,14 @@ export async function createManualOrder(
         'You do not have permission to create orders from the selected location.',
       );
     }
-    const locationRow = await sql<{ id: string }>`
-      select loc.id
+    const locationRow = await sql<{ id: string; supports_pickup: boolean }>`
+      select loc.id,
+        exists (
+          select 1 from warehouse.location_capabilities pc
+          where pc.location_id = loc.id
+            and pc.organization_id = loc.organization_id
+            and pc.capability_code = 'CUSTOMER_PICKUP'
+        ) as supports_pickup
       from warehouse.locations loc
       join warehouse.location_capabilities cap
         on cap.location_id = loc.id and cap.organization_id = loc.organization_id
@@ -466,17 +526,52 @@ export async function createManualOrder(
         'VALIDATION_FAILED',
         'Location was not found or is not an active STOCK_HOLDING location.',
       );
+    if (isPickup && pickupLocationId === input.locationId && !locationRow.rows[0].supports_pickup) {
+      throw new OrderDomainError(
+        'VALIDATION_FAILED',
+        'The selected location does not have the CUSTOMER_PICKUP capability enabled.',
+      );
+    }
+    if (isPickup && pickupLocationId && pickupLocationId !== input.locationId) {
+      if (
+        input.allowedLocationIds !== undefined &&
+        !input.allowedLocationIds.includes(pickupLocationId)
+      ) {
+        throw new OrderDomainError(
+          'VALIDATION_FAILED',
+          'You do not have permission to use the selected pickup location.',
+        );
+      }
+      const pickupLocationRow = await sql<{ id: string }>`
+        select loc.id
+        from warehouse.locations loc
+        join warehouse.location_capabilities cap
+          on cap.location_id = loc.id and cap.organization_id = loc.organization_id
+          and cap.capability_code = 'CUSTOMER_PICKUP'
+        where loc.id = ${pickupLocationId}
+          and loc.organization_id = ${input.organizationId}
+          and loc.status = 'ACTIVE'
+      `.execute(transaction);
+      if (!pickupLocationRow.rows[0]) {
+        throw new OrderDomainError(
+          'VALIDATION_FAILED',
+          'Pickup location was not found or does not have CUSTOMER_PICKUP enabled.',
+        );
+      }
+    }
 
-    // Only require an active pricing rule if the operator did not supply a custom delivery amount.
+    // Only require an active pricing rule for Home Delivery when no custom delivery amount is set.
     let configuredDeliveryQuote: { ruleId: string | null; ruleName: string; amount: string } | null =
       null;
-    if (!hasDeliveryOverride) {
+    if (isPickup) {
+      configuredDeliveryQuote = { ruleId: null, ruleName: 'Customer pickup', amount: '0' };
+    } else if (!hasDeliveryOverride) {
       configuredDeliveryQuote = await resolveDeliveryQuote(transaction, {
         organizationId: input.organizationId,
         currency,
-        countryCode: normalizedAddress.countryCode,
-        ...(normalizedAddress.geographyNodeId
-          ? { geographyNodeId: normalizedAddress.geographyNodeId }
+        countryCode: normalizedAddress!.countryCode,
+        ...(normalizedAddress!.geographyNodeId
+          ? { geographyNodeId: normalizedAddress!.geographyNodeId }
           : {}),
       });
     } else {
@@ -484,9 +579,9 @@ export async function createManualOrder(
         configuredDeliveryQuote = await resolveDeliveryQuote(transaction, {
           organizationId: input.organizationId,
           currency,
-          countryCode: normalizedAddress.countryCode,
-          ...(normalizedAddress.geographyNodeId
-            ? { geographyNodeId: normalizedAddress.geographyNodeId }
+          countryCode: normalizedAddress!.countryCode,
+          ...(normalizedAddress!.geographyNodeId
+            ? { geographyNodeId: normalizedAddress!.geographyNodeId }
             : {}),
         });
       } catch {
@@ -499,6 +594,7 @@ export async function createManualOrder(
       : configuredDeliveryQuote!.amount;
 
     const isDeliveryOverride =
+      !isPickup &&
       hasDeliveryOverride &&
       (configuredDeliveryQuote === null ||
         decimal4Minor(effectiveDeliveryAmount) !== decimal4Minor(configuredDeliveryQuote.amount));
@@ -654,17 +750,31 @@ export async function createManualOrder(
       merchandiseNetMinor + decimal4Minor(effectiveDeliveryAmount),
     );
 
-    // ---- Insert order header -----------------------------------------------
+    // ---- Order header -----------------------------------------------
+    if (isPickup) {
+      await sql`
+        insert into delivery.delivery_methods (
+          organization_id, code, name, method_type, status, customer_visibility
+        ) values (
+          ${input.organizationId}, 'CUSTOMER_PICKUP', 'Customer pickup', 'CUSTOMER_PICKUP', 'ACTIVE', false
+        )
+        on conflict (organization_id, code) do nothing
+      `.execute(transaction);
+    }
     const orderNumber = await nextOrderNumber(transaction, input.organizationId);
     const orderCreated = await sql<{ id: string }>`
       insert into orders.orders (
         organization_id, order_number, customer_id, source, sales_channel, currency_code,
         order_status, payment_method,
+        delivery_method_code, pickup_location_id, pickup_address_override,
+        pickup_instructions, pickup_recipient_name, pickup_recipient_phone,
         subtotal_amount, discount_amount, delivery_amount, tax_amount, total_amount,
         is_gift, gift_message, hide_prices_on_parcel
       ) values (
         ${input.organizationId}, ${orderNumber}, ${customerId}, 'MANUAL', ${salesChannel},
         ${currency}, 'PENDING', ${input.paymentMethod},
+        ${deliveryMethod}, ${pickupLocationId}::uuid, ${pickupAddressOverride},
+        ${pickupInstructions}, ${pickupRecipientName}, ${pickupRecipientPhone},
         ${subtotalAmount}::numeric, ${effectiveDiscountAmount}::numeric,
         ${effectiveDeliveryAmount}::numeric, 0::numeric,
         ${totalAmount}::numeric,
@@ -746,7 +856,14 @@ export async function createManualOrder(
     const phone =
       primaryContact.rows[0]?.phone ??
       normalizedInlineCustomer?.phone ??
-      normalizedAddress.phone;
+      normalizedAddress?.phone ??
+      pickupRecipientPhone;
+    if (!phone) {
+      throw new OrderDomainError(
+        'VALIDATION_FAILED',
+        'A customer phone number is required.',
+      );
+    }
     const email = primaryContact.rows[0]?.email ?? normalizedInlineCustomer?.email ?? null;
 
     await sql`
@@ -755,41 +872,43 @@ export async function createManualOrder(
       values (${orderId}, ${input.organizationId}, ${customerId},
         ${customerDisplayName}, ${phone}, ${normalizeManualOrderPhone(phone)}, ${email})
     `.execute(transaction);
-    await sql`
-      insert into orders.order_addresses (
-        organization_id, order_id, address_type, source_customer_address_id,
-        geography_node_id, recipient_name, phone,
-        address_line_1, address_line_2, area, city, district, postal_code, country_code
-      ) values (
-        ${input.organizationId}, ${orderId}, 'DELIVERY', ${customerAddressId ?? null},
-        ${normalizedAddress.geographyNodeId ?? null},
-        ${normalizedAddress.recipientName},
-        ${normalizedAddress.phone},
-        ${normalizedAddress.addressLine1},
-        ${normalizedAddress.addressLine2 || null},
-        ${normalizedAddress.area || null},
-        ${normalizedAddress.city || null},
-        ${normalizedAddress.district || null},
-        ${normalizedAddress.postalCode || null},
-        ${normalizedAddress.countryCode}
-      )
-    `.execute(transaction);
+    if (normalizedAddress) {
+      await sql`
+        insert into orders.order_addresses (
+          organization_id, order_id, address_type, source_customer_address_id,
+          geography_node_id, recipient_name, phone,
+          address_line_1, address_line_2, area, city, district, postal_code, country_code
+        ) values (
+          ${input.organizationId}, ${orderId}, 'DELIVERY', ${customerAddressId ?? null},
+          ${normalizedAddress.geographyNodeId ?? null},
+          ${normalizedAddress.recipientName},
+          ${normalizedAddress.phone},
+          ${normalizedAddress.addressLine1},
+          ${normalizedAddress.addressLine2 || null},
+          ${normalizedAddress.area || null},
+          ${normalizedAddress.city || null},
+          ${normalizedAddress.district || null},
+          ${normalizedAddress.postalCode || null},
+          ${normalizedAddress.countryCode}
+        )
+      `.execute(transaction);
+    }
     await sql`
       insert into orders.order_delivery_pricing_snapshots (
         order_id, organization_id, delivery_pricing_rule_id, rule_name_snapshot,
         country_code_snapshot, geography_node_id, amount, currency_code, pricing_source, override_reason
       ) values (
         ${orderId}, ${input.organizationId},
-        ${isDeliveryOverride ? null : (configuredDeliveryQuote?.ruleId ?? null)},
-        ${isDeliveryOverride ? 'Manual delivery charge' : (configuredDeliveryQuote?.ruleName ?? 'Manual delivery charge')},
-        ${normalizedAddress.countryCode}, ${normalizedAddress.geographyNodeId ?? null},
+        ${isPickup || isDeliveryOverride ? null : (configuredDeliveryQuote?.ruleId ?? null)},
+        ${isPickup ? 'Customer pickup' : isDeliveryOverride ? 'Manual delivery charge' : (configuredDeliveryQuote?.ruleName ?? 'Manual delivery charge')},
+        ${normalizedAddress?.countryCode ?? 'BD'}, ${normalizedAddress?.geographyNodeId ?? null},
         ${effectiveDeliveryAmount}::numeric, ${currency},
-        ${isDeliveryOverride ? 'MANUAL_OVERRIDE' : 'RULE'}, ${effectiveDeliveryReason}
+        ${isPickup ? 'RULE' : isDeliveryOverride ? 'MANUAL_OVERRIDE' : 'RULE'}, ${effectiveDeliveryReason}
       )
     `.execute(transaction);
 
     // Avoid duplicating the address already created by resolveOrCreateOrderCustomerInTransaction.
-    if (normalizedAddress.saveToCustomer && !customerAddressId) {
+    if (normalizedAddress?.saveToCustomer && !customerAddressId) {
       const existingAddressCount = await sql<{ cnt: string }>`
         select count(*)::text as cnt
         from customers.customer_addresses
@@ -819,11 +938,17 @@ export async function createManualOrder(
       `.execute(transaction);
     }
 
-    // ---- Optional notes (delivery instructions + operator note) ------------
-    if (normalizedAddress.instructions) {
+    // ---- Optional notes (delivery/pickup instructions + operator note) ----
+    if (normalizedAddress?.instructions) {
       await sql`
         insert into orders.order_notes (organization_id, order_id, author_actor_id, note_type, body)
         values (${input.organizationId}, ${orderId}, ${input.actorId}, 'CUSTOMER_VISIBLE', ${`Delivery note: ${normalizedAddress.instructions}`})
+      `.execute(transaction);
+    }
+    if (pickupInstructions) {
+      await sql`
+        insert into orders.order_notes (organization_id, order_id, author_actor_id, note_type, body)
+        values (${input.organizationId}, ${orderId}, ${input.actorId}, 'CUSTOMER_VISIBLE', ${`Pickup note: ${pickupInstructions}`})
       `.execute(transaction);
     }
     if (initialNote) {

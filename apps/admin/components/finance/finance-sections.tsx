@@ -295,7 +295,7 @@ export function FinanceOverview({
                 href="/payments?tab=queue&subtab=cod"
               >
                 <strong className="block">
-                  {overview.attention.pendingCodCollections} COD collections to record
+                  {overview.attention.pendingCodCollections} COD & pickup collections to record
                 </strong>
                 <span className="text-sm text-muted-foreground">
                   Record cash collected from customers in Payments.

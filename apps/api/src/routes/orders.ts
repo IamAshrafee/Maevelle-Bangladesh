@@ -26,6 +26,9 @@ import {
   updateDeliveryPricingRule,
   updateOrderStatus,
   updateOrderDeliveryAddress,
+  convertOrderDeliveryMethod,
+  getOrderScopedLocationIds,
+  updateOrderPickupDetails,
   createManualOrder,
   getManualOrderDeliveryRates,
   listManualOrderLocations,
@@ -52,7 +55,12 @@ import {
   submitManualPayment,
   type PaymentMethodCode,
 } from '@maevelle/database/payments';
-import { getPublicOrderFulfillmentStatus } from '@maevelle/database/delivery';
+import {
+  DeliveryDomainError,
+  getPublicOrderFulfillmentStatus,
+  handOverCustomerPickup,
+  markPickupReady,
+} from '@maevelle/database/delivery';
 import { getOrderLinesReviewState } from '@maevelle/database/reviews';
 import {
   findActiveAdminContext,
@@ -67,7 +75,7 @@ import { rateLimitClientIp } from '../rate-limit-client.js';
 import { checkoutCartContext } from './checkout-cart-context.js';
 import { containLegacyCheckoutRoutes } from './checkout-legacy.js';
 import { maskCustomerEmail, maskCustomerPhone } from './customer-contact-visibility.js';
-import { locationScopeIds } from '../authorization/location-scope.js';
+import { canAccessLocation, locationScopeError, locationScopeIds } from '../authorization/location-scope.js';
 import type { CartShopperResolver } from './cart-context.js';
 const checkoutCookie = 'maevelle_checkout';
 // A nullable UUID must preserve null without coercing it through a string branch.
@@ -760,12 +768,16 @@ export function registerOrderRoutes(
             Type.Union([
               Type.Literal('NOT_STARTED'),
               Type.Literal('PENDING'),
+              Type.Literal('READY_FOR_PICKUP'),
               Type.Literal('IN_TRANSIT'),
               Type.Literal('PARTIALLY_DELIVERED'),
               Type.Literal('DELIVERED'),
               Type.Literal('FAILED'),
               Type.Literal('CANCELLED'),
             ]),
+          ),
+          deliveryMethod: Type.Optional(
+            Type.Union([Type.Literal('HOME_DELIVERY'), Type.Literal('CUSTOMER_PICKUP')]),
           ),
           paymentMethod: Type.Optional(
             Type.Union([
@@ -1534,6 +1546,18 @@ export function registerOrderRoutes(
             }),
           ),
           locationId: Type.String({ minLength: 1 }),
+          deliveryMethod: Type.Optional(
+            Type.Union([Type.Literal('HOME_DELIVERY'), Type.Literal('CUSTOMER_PICKUP')]),
+          ),
+          pickupLocationId: Type.Optional(Type.String({ minLength: 1 })),
+          pickupDetails: Type.Optional(
+            Type.Object({
+              addressOverride: Type.Optional(Type.Union([Type.String({ maxLength: 500 }), Type.Null()])),
+              instructions: Type.Optional(Type.Union([Type.String({ maxLength: 500 }), Type.Null()])),
+              recipientName: Type.Optional(Type.Union([Type.String({ maxLength: 160 }), Type.Null()])),
+              recipientPhone: Type.Optional(Type.Union([Type.String({ maxLength: 40 }), Type.Null()])),
+            }),
+          ),
           lines: Type.Array(
             Type.Object({
               variantId: Type.String({ minLength: 1 }),
@@ -1547,20 +1571,22 @@ export function registerOrderRoutes(
             }),
             { minItems: 1 },
           ),
-          deliveryAddress: Type.Object({
-            recipientName: Type.String({ minLength: 1 }),
-            phone: Type.String({ minLength: 1 }),
-            addressLine1: Type.String({ minLength: 1 }),
-            addressLine2: Type.Optional(Type.String()),
-            geographyNodeId: Type.Optional(Type.String()),
-            area: Type.Optional(Type.String()),
-            city: Type.Optional(Type.String()),
-            district: Type.Optional(Type.String()),
-            postalCode: Type.Optional(Type.String()),
-            countryCode: Type.String({ pattern: '^[A-Z]{2}$' }),
-            saveToCustomer: Type.Optional(Type.Boolean()),
-            instructions: Type.Optional(Type.String({ maxLength: 500 })),
-          }),
+          deliveryAddress: Type.Optional(
+            Type.Object({
+              recipientName: Type.String({ minLength: 1 }),
+              phone: Type.String({ minLength: 1 }),
+              addressLine1: Type.String({ minLength: 1 }),
+              addressLine2: Type.Optional(Type.String()),
+              geographyNodeId: Type.Optional(Type.String()),
+              area: Type.Optional(Type.String()),
+              city: Type.Optional(Type.String()),
+              district: Type.Optional(Type.String()),
+              postalCode: Type.Optional(Type.String()),
+              countryCode: Type.String({ pattern: '^[A-Z]{2}$' }),
+              saveToCustomer: Type.Optional(Type.Boolean()),
+              instructions: Type.Optional(Type.String({ maxLength: 500 })),
+            }),
+          ),
           deliveryAmount: Type.Optional(
             Type.String({ pattern: '^(?:0|[1-9]\\d*)(?:\\.\\d{1,4})?$' }),
           ),
@@ -1632,12 +1658,15 @@ export function registerOrderRoutes(
           };
         };
         if (allowedLocationIds !== undefined && !allowedLocationIds.includes(body.locationId)) {
-          return reply.code(403).send({
-            error: {
-              code: 'FORBIDDEN',
-              message: 'You do not have permission to create orders from the selected location.',
-            },
-          });
+          return reply.code(403).send(locationScopeError());
+        }
+        if (
+          body.deliveryMethod === 'CUSTOMER_PICKUP' &&
+          body.pickupLocationId &&
+          allowedLocationIds !== undefined &&
+          !allowedLocationIds.includes(body.pickupLocationId)
+        ) {
+          return reply.code(403).send(locationScopeError());
         }
         const { advancePayment, ...orderInput } = body;
         const order = await createManualOrder(database.db, {
@@ -1697,6 +1726,269 @@ export function registerOrderRoutes(
           data: advancePaymentWarning ? { ...order, advancePaymentWarning } : order,
         });
       } catch (caught) {
+        return sendError(reply, caught);
+      }
+    },
+  );
+
+  app.post(
+    '/admin/orders/:orderId/convert-delivery-method',
+    {
+      schema: {
+        body: Type.Object({
+          expectedVersion: Type.Integer({ minimum: 1 }),
+          targetMethod: Type.Union([
+            Type.Literal('HOME_DELIVERY'),
+            Type.Literal('CUSTOMER_PICKUP'),
+          ]),
+          reason: Type.String({ minLength: 1, maxLength: 1000 }),
+          pickupLocationId: Type.Optional(Type.String({ minLength: 1 })),
+          pickupDetails: Type.Optional(
+            Type.Object({
+              addressOverride: Type.Optional(
+                Type.Union([Type.String({ maxLength: 500 }), Type.Null()]),
+              ),
+              instructions: Type.Optional(
+                Type.Union([Type.String({ maxLength: 500 }), Type.Null()]),
+              ),
+              recipientName: Type.Optional(
+                Type.Union([Type.String({ maxLength: 160 }), Type.Null()]),
+              ),
+              recipientPhone: Type.Optional(
+                Type.Union([Type.String({ maxLength: 40 }), Type.Null()]),
+              ),
+            }),
+          ),
+          paidDeliveryHandling: Type.Optional(
+            Type.Union([Type.Literal('REFUND_DELIVERY_FEE'), Type.Literal('KEEP_CHARGED')]),
+          ),
+          deliveryAddress: Type.Optional(
+            Type.Object({
+              recipientName: Type.String({ minLength: 1 }),
+              phone: Type.String({ minLength: 1 }),
+              addressLine1: Type.String({ minLength: 1 }),
+              addressLine2: Type.Optional(Type.String()),
+              geographyNodeId: Type.Optional(Type.String()),
+              area: Type.Optional(Type.String()),
+              city: Type.Optional(Type.String()),
+              district: Type.Optional(Type.String()),
+              postalCode: Type.Optional(Type.String()),
+              countryCode: Type.String({ minLength: 2, maxLength: 2 }),
+            }),
+          ),
+          deliveryAmount: Type.Optional(
+            Type.String({ pattern: '^(?:0|[1-9]\\d*)(?:\\.\\d{1,4})?$' }),
+          ),
+        }),
+      },
+    },
+    async (request, reply) => {
+      const active = await admin(database, auth, request.headers, 'orders.manage');
+      const key = request.headers['idempotency-key'];
+      if (!active) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (typeof key !== 'string' || !key.trim())
+        return reply
+          .code(422)
+          .send({ error: { code: 'VALIDATION_FAILED', message: 'Idempotency-Key is required.' } });
+      try {
+        const orderId = (request.params as { orderId: string }).orderId;
+        const body = request.body as Omit<
+          Parameters<typeof convertOrderDeliveryMethod>[1],
+          'organizationId' | 'actorId' | 'orderId' | 'idempotencyKey'
+        >;
+        if (body.pickupLocationId && !canAccessLocation(active, 'orders.manage', body.pickupLocationId)) {
+          return reply.code(403).send(locationScopeError());
+        }
+        const scopedLocations = await getOrderScopedLocationIds(database.db, {
+          organizationId: active.organizationId,
+          orderId,
+        });
+        if (scopedLocations.some((locId) => !canAccessLocation(active, 'orders.manage', locId))) {
+          return reply.code(403).send(locationScopeError());
+        }
+        const result = await convertOrderDeliveryMethod(database.db, {
+          organizationId: active.organizationId,
+          actorId: active.actorId,
+          orderId,
+          idempotencyKey: key,
+          ...body,
+        });
+        return { data: result };
+      } catch (caught) {
+        return sendError(reply, caught);
+      }
+    },
+  );
+
+  app.patch(
+    '/admin/orders/:orderId/pickup-details',
+    {
+      schema: {
+        body: Type.Object({
+          expectedVersion: Type.Integer({ minimum: 1 }),
+          pickupLocationId: Type.Optional(Type.String({ minLength: 1 })),
+          addressOverride: Type.Optional(
+            Type.Union([Type.String({ maxLength: 500 }), Type.Null()]),
+          ),
+          instructions: Type.Optional(Type.Union([Type.String({ maxLength: 500 }), Type.Null()])),
+          recipientName: Type.Optional(Type.Union([Type.String({ maxLength: 160 }), Type.Null()])),
+          recipientPhone: Type.Optional(Type.Union([Type.String({ maxLength: 40 }), Type.Null()])),
+        }),
+      },
+    },
+    async (request, reply) => {
+      const active = await admin(database, auth, request.headers, 'orders.manage');
+      if (!active) return reply.code(403).send({ error: 'FORBIDDEN' });
+      try {
+        const orderId = (request.params as { orderId: string }).orderId;
+        const body = request.body as Omit<
+          Parameters<typeof updateOrderPickupDetails>[1],
+          'organizationId' | 'actorId' | 'orderId'
+        >;
+        if (body.pickupLocationId && !canAccessLocation(active, 'orders.manage', body.pickupLocationId)) {
+          return reply.code(403).send(locationScopeError());
+        }
+        const scopedLocations = await getOrderScopedLocationIds(database.db, {
+          organizationId: active.organizationId,
+          orderId,
+        });
+        if (scopedLocations.some((locId) => !canAccessLocation(active, 'orders.manage', locId))) {
+          return reply.code(403).send(locationScopeError());
+        }
+        return {
+          data: await updateOrderPickupDetails(database.db, {
+            organizationId: active.organizationId,
+            actorId: active.actorId,
+            orderId,
+            ...body,
+          }),
+        };
+      } catch (caught) {
+        return sendError(reply, caught);
+      }
+    },
+  );
+
+  app.post('/admin/orders/:orderId/pickup-ready', async (request, reply) => {
+    const active = await admin(database, auth, request.headers, 'fulfillment.manage');
+    const key = request.headers['idempotency-key'];
+    if (!active) return reply.code(403).send({ error: 'FORBIDDEN' });
+    if (typeof key !== 'string' || !key.trim())
+      return reply
+        .code(422)
+        .send({ error: { code: 'VALIDATION_FAILED', message: 'Idempotency-Key is required.' } });
+    try {
+      const orderId = (request.params as { orderId: string }).orderId;
+      const scopedLocations = await getOrderScopedLocationIds(database.db, {
+        organizationId: active.organizationId,
+        orderId,
+      });
+      if (scopedLocations.some((locId) => !canAccessLocation(active, 'fulfillment.manage', locId))) {
+        return reply.code(403).send(locationScopeError());
+      }
+      return {
+        data: await markPickupReady(database.db, {
+          organizationId: active.organizationId,
+          actorId: active.actorId,
+          orderId,
+          idempotencyKey: key,
+        }),
+      };
+    } catch (caught) {
+      if (caught instanceof DeliveryDomainError) {
+        const status =
+          caught.code === 'NOT_FOUND' ? 404 : caught.code === 'VALIDATION_FAILED' ? 422 : 409;
+        return reply.code(status).send({ error: { code: caught.code, message: caught.message } });
+      }
+      return sendError(reply, caught);
+    }
+  });
+
+  app.post(
+    '/admin/orders/:orderId/pickup-handover',
+    {
+      schema: {
+        body: Type.Object({
+          expectedOrderVersion: Type.Optional(Type.Integer({ minimum: 1 })),
+          collectedByName: Type.Optional(Type.String({ maxLength: 160 })),
+          collectedByPhone: Type.Optional(Type.String({ maxLength: 40 })),
+          note: Type.Optional(Type.String({ maxLength: 500 })),
+          collectPaymentNow: Type.Optional(Type.Boolean()),
+          collectedAmount: Type.Optional(
+            Type.String({ pattern: '^(?:0|[1-9]\\d*)(?:\\.\\d{1,4})?$' }),
+          ),
+          paymentReference: Type.Optional(Type.String({ maxLength: 120 })),
+          financialAccountId: Type.Optional(Type.String({ minLength: 1 })),
+        }),
+      },
+    },
+    async (request, reply) => {
+      const deliveryAuth = await admin(database, auth, request.headers, 'delivery.dispatch');
+      const authCapability = deliveryAuth ? 'delivery.dispatch' : 'fulfillment.dispatch';
+      const active =
+        deliveryAuth ?? (await admin(database, auth, request.headers, 'fulfillment.dispatch'));
+      const key = request.headers['idempotency-key'];
+      if (!active) return reply.code(403).send({ error: 'FORBIDDEN' });
+      if (typeof key !== 'string' || !key.trim())
+        return reply
+          .code(422)
+          .send({ error: { code: 'VALIDATION_FAILED', message: 'Idempotency-Key is required.' } });
+      try {
+        const orderId = (request.params as { orderId: string }).orderId;
+        const scopedLocations = await getOrderScopedLocationIds(database.db, {
+          organizationId: active.organizationId,
+          orderId,
+        });
+        if (scopedLocations.some((locId) => !canAccessLocation(active, authCapability, locId))) {
+          return reply.code(403).send(locationScopeError());
+        }
+        const body = request.body as Omit<
+          Parameters<typeof handOverCustomerPickup>[1],
+          'organizationId' | 'actorId' | 'orderId' | 'idempotencyKey'
+        >;
+        if (body.collectPaymentNow) {
+          const canCollect = await admin(database, auth, request.headers, 'payments.verify');
+          if (!canCollect) {
+            return reply.code(403).send({
+              error: {
+                code: 'FORBIDDEN',
+                message: 'payments.verify capability is required to collect payment during handover.',
+              },
+            });
+          }
+          if (body.financialAccountId) {
+            const canPost = await admin(
+              database,
+              auth,
+              request.headers,
+              'finance.cash.record_manual',
+            );
+            if (!canPost) {
+              return reply.code(403).send({
+                error: {
+                  code: 'FORBIDDEN',
+                  message:
+                    'finance.cash.record_manual capability is required to post pickup cash to a financial account.',
+                },
+              });
+            }
+          }
+        }
+        return {
+          data: await handOverCustomerPickup(database.db, {
+            organizationId: active.organizationId,
+            actorId: active.actorId,
+            orderId: (request.params as { orderId: string }).orderId,
+            idempotencyKey: key,
+            ...body,
+          }),
+        };
+      } catch (caught) {
+        if (caught instanceof DeliveryDomainError) {
+          const status =
+            caught.code === 'NOT_FOUND' ? 404 : caught.code === 'VALIDATION_FAILED' ? 422 : 409;
+          return reply.code(status).send({ error: { code: caught.code, message: caught.message } });
+        }
         return sendError(reply, caught);
       }
     },

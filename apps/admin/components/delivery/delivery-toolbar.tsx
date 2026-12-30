@@ -25,6 +25,8 @@ interface DeliveryToolbarProps {
   readonly onStatusFilterChange: (status: string) => void;
   readonly carrierFilter?: string;
   readonly onCarrierFilterChange?: (carrier: string) => void;
+  readonly methodFilter?: string;
+  readonly onMethodFilterChange?: (methodCode: string) => void;
   readonly courierAccounts?: readonly CourierAccountDto[];
   readonly totalItemsCount: number;
   readonly selectedCount: number;
@@ -40,6 +42,8 @@ export function DeliveryToolbar({
   onStatusFilterChange,
   carrierFilter = 'ALL',
   onCarrierFilterChange,
+  methodFilter = 'ALL',
+  onMethodFilterChange,
   totalItemsCount,
   selectedCount,
   onClearSelection,
@@ -87,7 +91,8 @@ export function DeliveryToolbar({
   const hasActiveFilters = Boolean(
     localQuery.trim() ||
     (statusFilter && statusFilter !== 'ALL') ||
-    (carrierFilter && carrierFilter !== 'ALL'),
+    (carrierFilter && carrierFilter !== 'ALL') ||
+    (methodFilter && methodFilter !== 'ALL'),
   );
 
   return (
@@ -117,8 +122,21 @@ export function DeliveryToolbar({
             })}
           </div>
 
-          {/* Right side: Detailed status select & Carrier select */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Right side: Method, Carrier & Detailed status selects */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onMethodFilterChange ? (
+              <NativeSelect
+                value={methodFilter}
+                onChange={(e) => onMethodFilterChange(e.target.value)}
+                className="h-9 text-xs bg-card w-auto max-w-44"
+                aria-label="Filter by delivery method"
+              >
+                <NativeSelectOption value="ALL">All Methods</NativeSelectOption>
+                <NativeSelectOption value="HOME_DELIVERY">Home Delivery</NativeSelectOption>
+                <NativeSelectOption value="CUSTOMER_PICKUP">Customer Pickup</NativeSelectOption>
+              </NativeSelect>
+            ) : null}
+
             {/* Carrier Filter (if accounts or manual exist) */}
             {onCarrierFilterChange ? (
               <NativeSelect
@@ -143,6 +161,7 @@ export function DeliveryToolbar({
             >
               <NativeSelectOption value="ALL">All Statuses ({totalItemsCount})</NativeSelectOption>
               <NativeSelectOption value="READY">Needs Booking</NativeSelectOption>
+              <NativeSelectOption value="READY_FOR_PICKUP">Ready for Pickup</NativeSelectOption>
               <NativeSelectOption value="BOOKING">Booking</NativeSelectOption>
               <NativeSelectOption value="BOOKED">Booked / Ready for Handover</NativeSelectOption>
               <NativeSelectOption value="HANDED_OVER">Handed Over to Courier</NativeSelectOption>

@@ -420,6 +420,8 @@ export async function getFinanceOverview(
         coalesce((select sum(greatest(payment.amount - coalesce(settled.amount, 0), 0))
           from payments.payments payment
           join payments.payment_methods method on method.id = payment.payment_method_id and method.code = 'COD'
+          join delivery.deliveries delivery on delivery.organization_id = payment.organization_id and delivery.id = payment.source_delivery_id
+          join delivery.delivery_methods delivery_method on delivery_method.organization_id = delivery.organization_id and delivery_method.id = delivery.delivery_method_id and delivery_method.code <> 'CUSTOMER_PICKUP'
           left join lateral (select sum(allocation.amount) as amount from finance.cod_settlement_allocations allocation where allocation.organization_id = payment.organization_id and allocation.payment_id = payment.id) settled on true
           where payment.organization_id = ${organizationId} and payment.status = 'CONFIRMED'
             and payment.currency_code = period.currency), 0)::text as outstanding_cod_held,
@@ -447,6 +449,8 @@ export async function getFinanceOverview(
         (select count(*) from expense_balances where outstanding > 0 and source_domain = 'procurement.purchase')::text as outstanding_supplier_payment_count,
         (select count(*) from payments.payments payment
           join payments.payment_methods method on method.id = payment.payment_method_id and method.code = 'COD'
+          join delivery.deliveries delivery on delivery.organization_id = payment.organization_id and delivery.id = payment.source_delivery_id
+          join delivery.delivery_methods delivery_method on delivery_method.organization_id = delivery.organization_id and delivery_method.id = delivery.delivery_method_id and delivery_method.code <> 'CUSTOMER_PICKUP'
           left join lateral (select sum(allocation.amount) as amount from finance.cod_settlement_allocations allocation where allocation.organization_id = payment.organization_id and allocation.payment_id = payment.id) settled on true
           where payment.organization_id = ${organizationId} and payment.status = 'CONFIRMED'
             and greatest(payment.amount - coalesce(settled.amount, 0), 0) > 0)::text as outstanding_cod_payment_count
@@ -2722,6 +2726,7 @@ export async function listCodSettlements(
         join payments.payments payment on payment.id=allocation.payment_id
         join payments.payment_allocations payment_allocation on payment_allocation.organization_id=allocation.organization_id and payment_allocation.payment_id=allocation.payment_id
         join delivery.deliveries delivery on delivery.organization_id=payment.organization_id and delivery.id=payment.source_delivery_id
+      join delivery.delivery_methods delivery_method on delivery_method.organization_id=delivery.organization_id and delivery_method.id=delivery.delivery_method_id and delivery_method.code<>'CUSTOMER_PICKUP'
         where allocation.organization_id=${organizationId} and allocation.settlement_id in (${sql.join(settlementIds.map((id) => sql`${id}::uuid`))})
         order by allocation.created_at,allocation.id`.execute(db)
     : { rows: [] as const };
@@ -2851,6 +2856,7 @@ export async function createCodSettlement(
       from payments.payments payment
       join payments.payment_methods method on method.id=payment.payment_method_id and method.code='COD'
       join delivery.deliveries delivery on delivery.organization_id=payment.organization_id and delivery.id=payment.source_delivery_id
+      join delivery.delivery_methods delivery_method on delivery_method.organization_id=delivery.organization_id and delivery_method.id=delivery.delivery_method_id and delivery_method.code<>'CUSTOMER_PICKUP'
       left join lateral (
         select entry.financial_account_id as account_id
         from finance.finance_transactions transaction
@@ -3129,6 +3135,48 @@ async function replaySourcePosting(
   if (!transactionId) return replayFinanceTransaction(tx, record.id);
   await completeFinanceTransaction(tx, record.id, transactionId);
   return { financeTransactionId: transactionId };
+}
+
+/**
+ * Transaction-composable source posting helper so workflows like walk-in pickup
+ * handover can record confirmed cash straight into an active Cash/Register account.
+ */
+export async function postPaymentToFinancialAccountInTransaction(
+  tx: Kysely<DatabaseSchema>,
+  input: {
+    organizationId: string;
+    actorId: string;
+    paymentId: string;
+    accountId: string;
+    description?: string;
+  },
+): Promise<{ financeTransactionId: string }> {
+  const p = await sql<{
+    amount: string;
+    currency_code: string;
+  }>`select amount::text,currency_code from payments.payments where organization_id=${input.organizationId} and id=${input.paymentId} and status='CONFIRMED'`.execute(
+    tx,
+  );
+  if (!p.rows[0]) throw new FinanceDomainError('NOT_FOUND', 'Confirmed Payment was not found.');
+  const a = await account(tx, input.organizationId, input.accountId, true);
+  if (a.status !== 'ACTIVE' || a.currency_code !== p.rows[0].currency_code)
+    throw new FinanceDomainError(
+      'VALIDATION_FAILED',
+      'Account must be active and match the Payment currency.',
+    );
+  const t = await movement(tx, {
+    organizationId: input.organizationId,
+    actorId: input.actorId,
+    accountId: input.accountId,
+    amount: p.rows[0].amount,
+    currency: a.currency_code,
+    type: 'PAYMENT_SOURCE_POSTING',
+    description: input.description ?? 'Payment source posting',
+    sourceDomain: 'payments.payment',
+    sourceId: input.paymentId,
+  });
+  await outbox(tx, input.organizationId, 'finance.payment.posted', t);
+  return { financeTransactionId: t };
 }
 
 export async function postPaymentToFinancialAccount(

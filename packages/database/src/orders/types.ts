@@ -59,6 +59,20 @@ export interface CheckoutView {
   readonly orderNumber?: string;
 }
 
+export type OrderDeliveryMethodCode = 'HOME_DELIVERY' | 'CUSTOMER_PICKUP';
+
+export interface OrderPickupDetails {
+  readonly locationId: string;
+  readonly locationCode: string;
+  readonly locationName: string;
+  readonly warehouseAddress: string | null;
+  readonly addressOverride: string | null;
+  readonly effectiveAddress: string | null;
+  readonly instructions: string | null;
+  readonly recipientName: string | null;
+  readonly recipientPhone: string | null;
+}
+
 export interface OrderView {
   readonly displayReference?: string | null;
   readonly id: string;
@@ -75,6 +89,8 @@ export interface OrderView {
     | 'PHONE'
     | 'EXTERNAL_API'
     | 'IMPORT';
+  readonly deliveryMethod: OrderDeliveryMethodCode;
+  readonly pickup: OrderPickupDetails | null;
   readonly currency: string;
   readonly total: string;
   readonly createdAt: string;
@@ -93,7 +109,7 @@ export interface OrderView {
   readonly roundingAdjustment?: string;
   readonly paymentFees?: string;
   readonly customer: { displayName: string; phone: string; email: string | null };
-  readonly address: CheckoutAddressInput;
+  readonly address: CheckoutAddressInput | null;
   readonly billingAddress?: CheckoutAddressInput | null;
   readonly isGift?: boolean;
   readonly giftMessage?: string | null;
@@ -152,6 +168,9 @@ export interface OrderCapabilities {
   readonly canRecordVerification: boolean;
   readonly canComplete: boolean;
   readonly canCreateFulfillment: boolean;
+  readonly canConvertToPickup: boolean;
+  readonly canConvertToHomeDelivery: boolean;
+  readonly canHandOverPickup: boolean;
 }
 
 export interface AdminOrderDetailView extends OrderView {
@@ -207,11 +226,16 @@ export interface AdminOrderDetailView extends OrderView {
   readonly deliveries: readonly {
     id: string;
     deliveryNumber: string;
+    deliveryMethodCode: OrderDeliveryMethodCode;
     status: string;
     outcomeStatus: string | null;
     trackingNumber: string | null;
     dispatchedAt: string | null;
     deliveredAt: string | null;
+    pickupReadyAt: string | null;
+    pickupCollectedByName: string | null;
+    pickupCollectedByPhone: string | null;
+    pickupHandoverNote: string | null;
   }[];
   readonly returnCases: readonly {
     id: string;
@@ -256,6 +280,7 @@ export interface OrderListFilters {
   readonly deliveryStatus?: OrderDeliveryStatus;
   readonly paymentMethod?: PaymentMethodCode;
   readonly salesChannel?: OrderView['salesChannel'];
+  readonly deliveryMethod?: OrderDeliveryMethodCode;
   readonly source?: OrderView['source'];
   readonly tagId?: string;
   readonly riskLevel?: string;
@@ -283,6 +308,7 @@ export type OrderFulfillmentStatus =
 export type OrderDeliveryStatus =
   | 'NOT_STARTED'
   | 'PENDING'
+  | 'READY_FOR_PICKUP'
   | 'IN_TRANSIT'
   | 'PARTIALLY_DELIVERED'
   | 'DELIVERED'
@@ -295,6 +321,8 @@ export interface OrderListItem {
   readonly orderNumber: string;
   readonly source: string;
   readonly salesChannel: OrderView['salesChannel'];
+  readonly deliveryMethod: OrderDeliveryMethodCode;
+  readonly pickupLocationName: string | null;
   readonly status: string;
   readonly paymentMethod: PaymentMethodCode;
   readonly paymentStatus: OrderPaymentStatus;
@@ -360,8 +388,16 @@ export interface CreateManualOrderInput {
   readonly customerId?: string;
   readonly customer?: ManualOrderInlineCustomer;
   readonly locationId: string;
+  readonly deliveryMethod?: OrderDeliveryMethodCode;
+  readonly pickupLocationId?: string;
+  readonly pickupDetails?: {
+    readonly addressOverride?: string | null;
+    readonly instructions?: string | null;
+    readonly recipientName?: string | null;
+    readonly recipientPhone?: string | null;
+  };
   readonly lines: readonly ManualOrderLine[];
-  readonly deliveryAddress: ManualOrderDeliveryAddress;
+  readonly deliveryAddress?: ManualOrderDeliveryAddress;
   readonly deliveryAmount?: string;
   readonly deliveryOverrideReason?: string;
   readonly discountAmount?: string;
@@ -449,6 +485,8 @@ export interface PublicOrderTrackingView {
   readonly settlementStatus: string;
   readonly fulfillmentStatus: OrderFulfillmentStatus;
   readonly deliveryStatus: OrderDeliveryStatus;
+  readonly deliveryMethod?: OrderDeliveryMethodCode;
+  readonly pickupLocationName?: string | null;
   readonly delivery?: {
     readonly carrierName: string | null;
     readonly trackingReference: string | null;

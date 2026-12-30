@@ -178,7 +178,15 @@ export function ManualOrderForm({
 
   // Order metadata
   const [salesChannel, setSalesChannel] = React.useState<ManualOrderSalesChannel>('FACEBOOK');
+  const [deliveryMethod, setDeliveryMethod] = React.useState<'HOME_DELIVERY' | 'CUSTOMER_PICKUP'>(
+    'HOME_DELIVERY',
+  );
+  const [pickupAddressOverride, setPickupAddressOverride] = React.useState('');
+  const [pickupInstructions, setPickupInstructions] = React.useState('');
+  const [pickupRecipientName, setPickupRecipientName] = React.useState('');
+  const [pickupRecipientPhone, setPickupRecipientPhone] = React.useState('');
   const [locationId, setLocationId] = React.useState('');
+  const isPickup = deliveryMethod === 'CUSTOMER_PICKUP';
   const [paymentMethod, setPaymentMethod] = React.useState<
     CreateManualOrderInputDto['paymentMethod'] | ''
   >('');
@@ -299,12 +307,13 @@ export function ManualOrderForm({
     return () => controller.abort();
   }, [selectedCustomerId, permissions.canViewCustomerDetails, permissions.canViewSensitiveCustomers]);
 
-  // Live delivery quote simulation whenever geographyNodeId changes
+  // Live delivery quote simulation whenever geographyNodeId changes (skipped for Customer Pickup)
   React.useEffect(() => {
     const areaId = deliveryAddress.geographyNodeId;
-    if (!areaId) {
+    if (isPickup || !areaId) {
       setQuotedDeliveryAmount(null);
       setQuotedDeliveryRuleName(null);
+      setQuotingDelivery(false);
       return;
     }
 
@@ -341,7 +350,7 @@ export function ManualOrderForm({
     }
     void quote();
     return () => controller.abort();
-  }, [deliveryAddress.geographyNodeId]);
+  }, [isPickup, deliveryAddress.geographyNodeId]);
 
   // Autosave draft to localStorage while operator works
   useManualOrderDraftAutosave(!busy && !pendingDraft && !isLoading, {
@@ -352,6 +361,11 @@ export function ManualOrderForm({
     inlinePhone,
     inlineEmail,
     salesChannel,
+    deliveryMethod,
+    pickupAddressOverride,
+    pickupInstructions,
+    pickupRecipientName,
+    pickupRecipientPhone,
     locationId,
     paymentMethod,
     lines,
@@ -373,6 +387,13 @@ export function ManualOrderForm({
     setInlinePhone(draft.inlinePhone);
     setInlineEmail(draft.inlineEmail);
     setSalesChannel(draft.salesChannel);
+    if (draft.deliveryMethod === 'CUSTOMER_PICKUP' || draft.deliveryMethod === 'HOME_DELIVERY') {
+      setDeliveryMethod(draft.deliveryMethod);
+    }
+    setPickupAddressOverride(draft.pickupAddressOverride ?? '');
+    setPickupInstructions(draft.pickupInstructions ?? '');
+    setPickupRecipientName(draft.pickupRecipientName ?? '');
+    setPickupRecipientPhone(draft.pickupRecipientPhone ?? '');
     if (draft.locationId && locations.some((l) => l.id === draft.locationId)) {
       setLocationId(draft.locationId);
     }
@@ -531,25 +552,29 @@ export function ManualOrderForm({
     [discounts, subtotalMinor],
   );
 
-  const hasCustomDelivery = customDeliveryAmount.trim() !== '';
+  const hasCustomDelivery = !isPickup && customDeliveryAmount.trim() !== '';
   const isCustomDeliveryValid =
-    !hasCustomDelivery || isValidNonNegativeDecimal(customDeliveryAmount);
-  const deliveryMinor = hasCustomDelivery
-    ? isCustomDeliveryValid
-      ? parseDecimal4(customDeliveryAmount)
-      : 0n
-    : quotedDeliveryAmount !== null
-      ? parseDecimal4(quotedDeliveryAmount)
-      : 0n;
-  const deliverySourceLabel = hasCustomDelivery
-    ? !isCustomDeliveryValid
-      ? 'Invalid'
-      : Number(customDeliveryAmount) === 0
-        ? 'Free'
-        : 'Custom'
-    : quotedDeliveryAmount !== null
-      ? 'Rule'
-      : 'Pending';
+    isPickup || !hasCustomDelivery || isValidNonNegativeDecimal(customDeliveryAmount);
+  const deliveryMinor = isPickup
+    ? 0n
+    : hasCustomDelivery
+      ? isCustomDeliveryValid
+        ? parseDecimal4(customDeliveryAmount)
+        : 0n
+      : quotedDeliveryAmount !== null
+        ? parseDecimal4(quotedDeliveryAmount)
+        : 0n;
+  const deliverySourceLabel = isPickup
+    ? 'Pickup (Free)'
+    : hasCustomDelivery
+      ? !isCustomDeliveryValid
+        ? 'Invalid'
+        : Number(customDeliveryAmount) === 0
+          ? 'Free'
+          : 'Custom'
+      : quotedDeliveryAmount !== null
+        ? 'Rule'
+        : 'Pending';
 
   const grandTotalMinor =
     subtotalMinor - (totalDiscountMinor > subtotalMinor ? subtotalMinor : totalDiscountMinor) +
@@ -569,6 +594,11 @@ export function ManualOrderForm({
 
   const isOrderingBlocked = activeCustomerRestrictions.includes('ORDERING_BLOCKED');
   const isCodRestricted = activeCustomerRestrictions.includes('COD_RESTRICTED');
+
+  const selectedLocation = React.useMemo(
+    () => locations.find((loc) => loc.id === locationId) ?? null,
+    [locations, locationId],
+  );
 
   // Blockers & warnings
   const { blockers, warnings } = React.useMemo(() => {
@@ -592,6 +622,10 @@ export function ManualOrderForm({
     }
     if (!locationId) {
       nextBlockers.push('Select a stock-holding warehouse location.');
+    } else if (isPickup && selectedLocation && selectedLocation.supportsPickup === false) {
+      nextBlockers.push(
+        'The selected location does not support Customer Pickup. Enable CUSTOMER_PICKUP on that warehouse or pick another location.',
+      );
     }
     if (lines.length === 0) {
       nextBlockers.push('Add at least one product item.');
@@ -624,23 +658,29 @@ export function ManualOrderForm({
     if (!paymentMethod) {
       nextBlockers.push('Select a payment method.');
     }
-    if (!deliveryAddress.recipientName.trim()) {
-      nextBlockers.push('Enter the delivery recipient name.');
-    }
-    if (!deliveryAddress.phone.trim() || !isLikelyValidBdPhone(deliveryAddress.phone)) {
-      nextBlockers.push('Enter a valid delivery mobile number.');
-    }
-    if (!deliveryAddress.addressLine1.trim()) {
-      nextBlockers.push('Enter the detailed delivery address.');
-    }
-    if (!isCustomDeliveryValid) {
-      nextBlockers.push('Enter a valid custom delivery amount.');
-    } else if (!hasCustomDelivery && !deliveryAddress.geographyNodeId) {
-      nextBlockers.push('Select a delivery area (Inside Dhaka / Outside Dhaka) or set a custom charge.');
-    } else if (!hasCustomDelivery && quotedDeliveryAmount === null && !quotingDelivery) {
-      nextWarnings.push(
-        'No delivery rate matched this area. Set a custom delivery charge if needed.',
-      );
+    if (!isPickup) {
+      if (!deliveryAddress.recipientName.trim()) {
+        nextBlockers.push('Enter the delivery recipient name.');
+      }
+      if (!deliveryAddress.phone.trim() || !isLikelyValidBdPhone(deliveryAddress.phone)) {
+        nextBlockers.push('Enter a valid delivery mobile number.');
+      }
+      if (!deliveryAddress.addressLine1.trim()) {
+        nextBlockers.push('Enter the detailed delivery address.');
+      }
+      if (!isCustomDeliveryValid) {
+        nextBlockers.push('Enter a valid custom delivery amount.');
+      } else if (!hasCustomDelivery && !deliveryAddress.geographyNodeId) {
+        nextBlockers.push(
+          'Select a delivery area (Inside Dhaka / Outside Dhaka) or set a custom charge.',
+        );
+      } else if (!hasCustomDelivery && quotedDeliveryAmount === null && !quotingDelivery) {
+        nextWarnings.push(
+          'No delivery rate matched this area. Set a custom delivery charge if needed.',
+        );
+      }
+    } else if (pickupRecipientPhone.trim() && !isLikelyValidBdPhone(pickupRecipientPhone)) {
+      nextBlockers.push('Enter a valid pickup recipient mobile number.');
     }
 
     if (advancePayment.enabled && advancePayment.customerReference.trim()) {
@@ -679,6 +719,9 @@ export function ManualOrderForm({
     isCodRestricted,
     paymentMethod,
     locationId,
+    selectedLocation,
+    isPickup,
+    pickupRecipientPhone,
     lines,
     discounts,
     subtotalMinor,
@@ -691,10 +734,6 @@ export function ManualOrderForm({
     advancePayment,
   ]);
 
-  const selectedLocation = React.useMemo(
-    () => locations.find((loc) => loc.id === locationId) ?? null,
-    [locations, locationId],
-  );
   const selectedChannelLabel =
     SALES_CHANNELS.find((ch) => ch.value === salesChannel)?.label ?? salesChannel;
   const savedAddresses: readonly CustomerAddressDto[] = selectedCustomerDetail?.addresses ?? [];
@@ -724,6 +763,20 @@ export function ManualOrderForm({
 
     const payload: CreateManualOrderInputDto = {
       locationId,
+      deliveryMethod,
+      ...(isPickup
+        ? {
+            pickupLocationId: locationId,
+            pickupDetails: {
+              addressOverride: pickupAddressOverride.trim() || null,
+              instructions: pickupInstructions.trim() || null,
+              recipientName: pickupRecipientName.trim() || null,
+              recipientPhone: pickupRecipientPhone.trim()
+                ? normalizeBanglaDigits(pickupRecipientPhone.trim())
+                : null,
+            },
+          }
+        : {}),
       paymentMethod: paymentMethod as CreateManualOrderInputDto['paymentMethod'],
       salesChannel,
       currency: DEFAULT_CURRENCY,
@@ -766,28 +819,34 @@ export function ManualOrderForm({
         quantity: String(Math.max(1, Number.parseInt(line.quantity, 10) || 1)),
         unitPrice: line.unitPrice.trim(),
       })),
-      deliveryAddress: {
-        recipientName: deliveryAddress.recipientName.trim(),
-        phone: normalizeBanglaDigits(deliveryAddress.phone.trim()),
-        addressLine1: deliveryAddress.addressLine1.trim(),
-        ...(deliveryAddress.addressLine2.trim()
-          ? { addressLine2: deliveryAddress.addressLine2.trim() }
-          : {}),
-        ...(deliveryAddress.geographyNodeId
-          ? { geographyNodeId: deliveryAddress.geographyNodeId }
-          : {}),
-        ...(deliveryAddress.instructions.trim()
-          ? { instructions: deliveryAddress.instructions.trim() }
-          : {}),
-        ...(deliveryAddress.area.trim() ? { area: deliveryAddress.area.trim() } : {}),
-        ...(deliveryAddress.city.trim() ? { city: deliveryAddress.city.trim() } : {}),
-        ...(deliveryAddress.district.trim() ? { district: deliveryAddress.district.trim() } : {}),
-        ...(deliveryAddress.postalCode.trim()
-          ? { postalCode: deliveryAddress.postalCode.trim() }
-          : {}),
-        countryCode: 'BD',
-        saveToCustomer: customerMode === 'existing' && deliveryAddress.saveToCustomer,
-      },
+      ...(isPickup
+        ? {}
+        : {
+            deliveryAddress: {
+              recipientName: deliveryAddress.recipientName.trim(),
+              phone: normalizeBanglaDigits(deliveryAddress.phone.trim()),
+              addressLine1: deliveryAddress.addressLine1.trim(),
+              ...(deliveryAddress.addressLine2.trim()
+                ? { addressLine2: deliveryAddress.addressLine2.trim() }
+                : {}),
+              ...(deliveryAddress.geographyNodeId
+                ? { geographyNodeId: deliveryAddress.geographyNodeId }
+                : {}),
+              ...(deliveryAddress.instructions.trim()
+                ? { instructions: deliveryAddress.instructions.trim() }
+                : {}),
+              ...(deliveryAddress.area.trim() ? { area: deliveryAddress.area.trim() } : {}),
+              ...(deliveryAddress.city.trim() ? { city: deliveryAddress.city.trim() } : {}),
+              ...(deliveryAddress.district.trim()
+                ? { district: deliveryAddress.district.trim() }
+                : {}),
+              ...(deliveryAddress.postalCode.trim()
+                ? { postalCode: deliveryAddress.postalCode.trim() }
+                : {}),
+              countryCode: 'BD',
+              saveToCustomer: customerMode === 'existing' && deliveryAddress.saveToCustomer,
+            },
+          }),
     };
 
     try {
@@ -1139,32 +1198,151 @@ export function ManualOrderForm({
             />
           </SectionCard>
 
-          {/* 4. Delivery Address */}
+          {/* 4. Fulfillment Method: Home Delivery OR Customer Pickup */}
           <SectionCard
             step={4}
-            title="Delivery Address"
-            description="Same delivery fields and zone rates as Storefront Checkout."
+            title={isPickup ? 'Customer Pickup Location' : 'Delivery Address'}
+            description={
+              isPickup
+                ? 'Customer will collect directly from your selected warehouse (৳0 delivery charge).'
+                : 'Same delivery fields and zone rates as Storefront Checkout.'
+            }
+            headerAction={
+              <div
+                role="radiogroup"
+                aria-label="Fulfillment method"
+                className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-xs"
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={!isPickup}
+                  disabled={busy}
+                  onClick={() => setDeliveryMethod('HOME_DELIVERY')}
+                  className={cn(
+                    'rounded-md px-2.5 py-1 font-medium transition-colors',
+                    !isPickup
+                      ? 'bg-card text-foreground shadow-2xs'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  Home Delivery
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={isPickup}
+                  disabled={busy}
+                  onClick={() => setDeliveryMethod('CUSTOMER_PICKUP')}
+                  className={cn(
+                    'rounded-md px-2.5 py-1 font-medium transition-colors',
+                    isPickup
+                      ? 'bg-primary text-primary-foreground shadow-2xs'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  Customer Pickup
+                </button>
+              </div>
+            }
           >
-            <DeliveryAddressSection
-              value={deliveryAddress}
-              onChange={(changes) => setDeliveryAddress((prev) => ({ ...prev, ...changes }))}
-              onManualFieldEdit={(field) => {
-                if (field === 'recipientName') deliveryLinkRef.current.name = false;
-                if (field === 'phone') deliveryLinkRef.current.phone = false;
-              }}
-              savedAddresses={savedAddresses}
-              selectedCustomerId={customerMode === 'existing' ? selectedCustomerId : ''}
-              deliveryRates={deliveryRates}
-              quotedDeliveryAmount={quotedDeliveryAmount}
-              quotedDeliveryRuleName={quotedDeliveryRuleName}
-              quotingDelivery={quotingDelivery}
-              customDeliveryAmount={customDeliveryAmount}
-              onCustomDeliveryAmountChange={setCustomDeliveryAmount}
-              paymentMethod={paymentMethod}
-              currency={DEFAULT_CURRENCY}
-              canViewSensitiveCustomers={permissions.canViewSensitiveCustomers}
-              disabled={busy}
-            />
+            {isPickup ? (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-border bg-muted/30 p-3.5 text-xs">
+                  <p className="font-semibold text-foreground">
+                    {selectedLocation?.name ?? 'Select a stock location in step 2'}
+                  </p>
+                  {selectedLocation?.addressSummary ? (
+                    <p className="mt-0.5 text-muted-foreground">
+                      Default pickup address: {selectedLocation.addressSummary}
+                    </p>
+                  ) : (
+                    <p className="mt-0.5 text-muted-foreground">
+                      No address saved on this warehouse yet — enter a custom pickup address below
+                      if needed.
+                    </p>
+                  )}
+                  {selectedLocation && selectedLocation.supportsPickup === false && (
+                    <p className="mt-1.5 font-medium text-destructive">
+                      This location does not have CUSTOMER_PICKUP enabled.
+                    </p>
+                  )}
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label htmlFor="manual-pickup-address-override">
+                      Custom Pickup Address (Optional)
+                    </Label>
+                    <Input
+                      id="manual-pickup-address-override"
+                      value={pickupAddressOverride}
+                      onChange={(e) => setPickupAddressOverride(e.target.value)}
+                      disabled={busy}
+                      placeholder="Leave blank to use the warehouse address"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="manual-pickup-recipient-name">
+                      Pickup Person Name (Optional)
+                    </Label>
+                    <Input
+                      id="manual-pickup-recipient-name"
+                      value={pickupRecipientName}
+                      onChange={(e) => setPickupRecipientName(e.target.value)}
+                      disabled={busy}
+                      placeholder="Defaults to buyer"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="manual-pickup-recipient-phone">
+                      Pickup Person Phone (Optional)
+                    </Label>
+                    <Input
+                      id="manual-pickup-recipient-phone"
+                      value={pickupRecipientPhone}
+                      onChange={(e) => setPickupRecipientPhone(e.target.value)}
+                      inputMode="tel"
+                      disabled={busy}
+                      placeholder="01XXXXXXXXX"
+                    />
+                  </div>
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label htmlFor="manual-pickup-instructions">
+                      Pickup Instructions (Optional)
+                    </Label>
+                    <Textarea
+                      id="manual-pickup-instructions"
+                      value={pickupInstructions}
+                      onChange={(e) => setPickupInstructions(e.target.value)}
+                      rows={2}
+                      disabled={busy}
+                      placeholder="e.g. Call 30 minutes before coming to Kazipara."
+                    />
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <DeliveryAddressSection
+                value={deliveryAddress}
+                onChange={(changes) => setDeliveryAddress((prev) => ({ ...prev, ...changes }))}
+                onManualFieldEdit={(field) => {
+                  if (field === 'recipientName') deliveryLinkRef.current.name = false;
+                  if (field === 'phone') deliveryLinkRef.current.phone = false;
+                }}
+                savedAddresses={savedAddresses}
+                selectedCustomerId={customerMode === 'existing' ? selectedCustomerId : ''}
+                deliveryRates={deliveryRates}
+                quotedDeliveryAmount={quotedDeliveryAmount}
+                quotedDeliveryRuleName={quotedDeliveryRuleName}
+                quotingDelivery={quotingDelivery}
+                customDeliveryAmount={customDeliveryAmount}
+                onCustomDeliveryAmountChange={setCustomDeliveryAmount}
+                paymentMethod={paymentMethod}
+                currency={DEFAULT_CURRENCY}
+                canViewSensitiveCustomers={permissions.canViewSensitiveCustomers}
+                disabled={busy}
+              />
+            )}
           </SectionCard>
 
           {/* 5. Discounts */}
@@ -1236,13 +1414,17 @@ export function ManualOrderForm({
                         <Icon className="size-4" aria-hidden="true" />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-foreground">{method.name}</p>
+                        <p className="text-sm font-semibold text-foreground">
+                          {method.code === 'COD' && isPickup ? 'Pay at Pickup (Cash)' : method.name}
+                        </p>
                         {blockedByCustomer ? (
                           <p className="text-[11px] font-medium text-destructive">
                             Restricted for buyer
                           </p>
                         ) : method.code === 'COD' ? (
-                          <p className="text-[11px] text-muted-foreground">Pay on delivery</p>
+                          <p className="text-[11px] text-muted-foreground">
+                            {isPickup ? 'Pay in person at pickup' : 'Pay on delivery'}
+                          </p>
                         ) : (
                           <p className="text-[11px] text-muted-foreground">Manual verification</p>
                         )}
@@ -1493,6 +1675,7 @@ export function ManualOrderForm({
           totalDiscountMinor={totalDiscountMinor}
           deliveryMinor={deliveryMinor}
           deliverySourceLabel={deliverySourceLabel}
+          isPickup={isPickup}
           grandTotalMinor={grandTotalMinor}
           advanceAmountLabel={advanceAmountLabel}
           blockers={blockers}

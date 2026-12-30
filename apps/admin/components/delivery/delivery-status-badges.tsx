@@ -124,6 +124,18 @@ export function DeliveryStatusBadge({
           <Clock className="size-3" /> Needs booking
         </Badge>
       );
+    case 'READY_FOR_PICKUP':
+      return (
+        <Badge
+          variant="secondary"
+          className={cn(
+            'gap-1 bg-primary-subtle text-primary border-primary/30 font-semibold',
+            className,
+          )}
+        >
+          <PackageCheck className="size-3" /> Ready for pickup
+        </Badge>
+      );
     case 'BOOKING':
       return (
         <Badge

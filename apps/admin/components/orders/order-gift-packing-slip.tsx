@@ -33,16 +33,30 @@ export function OrderGiftPackingSlip({ order }: { readonly order: OrderDetailDto
       </header>
 
       <div className="space-y-1 border-b border-neutral-200 pb-4 text-xs">
-        <p className="font-semibold uppercase tracking-wider text-neutral-600">Delivering To</p>
-        <p className="text-sm font-semibold">{order.address.recipientName}</p>
-        <p className="font-mono">{order.address.phone}</p>
-        <p>{order.address.addressLine1}</p>
-        {order.address.addressLine2 ? <p>{order.address.addressLine2}</p> : null}
-        <p className="text-neutral-700">
-          {[order.address.area, order.address.city, order.address.district]
-            .filter(Boolean)
-            .join(', ')}
+        <p className="font-semibold uppercase tracking-wider text-neutral-600">
+          {order.deliveryMethod === 'CUSTOMER_PICKUP' ? 'Customer Pickup' : 'Delivering To'}
         </p>
+        {order.deliveryMethod === 'CUSTOMER_PICKUP' && order.pickup ? (
+          <>
+            <p className="text-sm font-semibold">{order.pickup.locationName}</p>
+            {order.pickup.effectiveAddress ? <p>{order.pickup.effectiveAddress}</p> : null}
+            {order.pickup.instructions ? (
+              <p className="pt-0.5 text-neutral-700">Note: {order.pickup.instructions}</p>
+            ) : null}
+          </>
+        ) : order.address ? (
+          <>
+            <p className="text-sm font-semibold">{order.address.recipientName}</p>
+            <p className="font-mono">{order.address.phone}</p>
+            <p>{order.address.addressLine1}</p>
+            {order.address.addressLine2 ? <p>{order.address.addressLine2}</p> : null}
+            <p className="text-neutral-700">
+              {[order.address.area, order.address.city, order.address.district]
+                .filter(Boolean)
+                .join(', ')}
+            </p>
+          </>
+        ) : null}
       </div>
 
       {order.giftMessage ? (

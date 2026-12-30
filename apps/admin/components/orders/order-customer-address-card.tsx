@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Check, Copy, ExternalLink, Gift, Mail, MapPin, Phone, User } from 'lucide-react';
+import { Check, Copy, ExternalLink, Gift, Mail, MapPin, Phone, Store, User } from 'lucide-react';
 import Link from 'next/link';
 
 import type { OrderDetailDto } from '@maevelle/contracts';
@@ -9,6 +9,7 @@ import { StatusBadge } from '@/components/status-badge';
 
 import { CorrectCustomerContactDialog } from './correct-customer-contact-dialog';
 import { CorrectDeliveryAddressDialog } from './correct-delivery-address-dialog';
+import { ConvertDeliveryMethodDialog } from './convert-delivery-method-dialog';
 
 interface OrderCustomerAddressCardProps {
   readonly order: OrderDetailDto;
@@ -27,7 +28,18 @@ export function OrderCustomerAddressCard({
     setTimeout(() => setCopiedPhone(false), 2000);
   }
 
-  const { customer, address, billingAddress, capabilities, isGift, giftMessage, hidePricesOnParcel } = order;
+  const {
+    customer,
+    address,
+    billingAddress,
+    capabilities,
+    isGift,
+    giftMessage,
+    hidePricesOnParcel,
+    deliveryMethod,
+    pickup,
+  } = order;
+  const isPickup = deliveryMethod === 'CUSTOMER_PICKUP';
 
   return (
     <div className="space-y-6">
@@ -131,32 +143,89 @@ export function OrderCustomerAddressCard({
         </div>
       </section>
 
-      {/* Delivery Address Card */}
-      <section className="rounded-xl border bg-card shadow-sm" aria-label="Delivery Address">
-        <div className="flex items-center justify-between border-b px-6 py-4">
-          <div className="flex items-center gap-2">
-            <MapPin className="size-4 text-muted-foreground" aria-hidden="true" />
-            <h2 className="text-base font-semibold text-foreground">
-              {isGift ? 'Recipient (Delivery Address)' : 'Delivery Address'}
-            </h2>
+      {/* Pickup Location OR Delivery Address Card */}
+      {isPickup && pickup ? (
+        <section className="rounded-xl border bg-card shadow-sm" aria-label="Customer Pickup Details">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b px-6 py-4">
+            <div className="flex items-center gap-2">
+              <Store className="size-4 text-primary" aria-hidden="true" />
+              <h2 className="text-base font-semibold text-foreground">Customer Pickup</h2>
+            </div>
+            {capabilities.canConvertToHomeDelivery && (
+              <ConvertDeliveryMethodDialog
+                order={order}
+                targetMethod="HOME_DELIVERY"
+                onCompleted={onUpdated}
+              />
+            )}
           </div>
-          {capabilities.canEditAddress && (
-            <CorrectDeliveryAddressDialog order={order} onCompleted={onUpdated} />
-          )}
-        </div>
+          <div className="space-y-2 px-6 py-4 text-sm">
+            <div>
+              <p className="font-semibold text-foreground">{pickup.locationName}</p>
+              {pickup.effectiveAddress && (
+                <p className="mt-0.5 text-muted-foreground">{pickup.effectiveAddress}</p>
+              )}
+              {pickup.addressOverride && pickup.warehouseAddress && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Warehouse default: {pickup.warehouseAddress}
+                </p>
+              )}
+            </div>
+            {(pickup.recipientName || pickup.recipientPhone) && (
+              <div className="pt-1 text-xs text-muted-foreground">
+                Pickup person:{' '}
+                <span className="font-medium text-foreground">
+                  {[pickup.recipientName, pickup.recipientPhone].filter(Boolean).join(' · ')}
+                </span>
+              </div>
+            )}
+            {pickup.instructions && (
+              <div className="rounded-lg border border-border bg-muted/40 p-2.5 text-xs text-foreground">
+                {pickup.instructions}
+              </div>
+            )}
+          </div>
+        </section>
+      ) : (
+        <section className="rounded-xl border bg-card shadow-sm" aria-label="Delivery Address">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b px-6 py-4">
+            <div className="flex items-center gap-2">
+              <MapPin className="size-4 text-muted-foreground" aria-hidden="true" />
+              <h2 className="text-base font-semibold text-foreground">
+                {isGift ? 'Recipient (Delivery Address)' : 'Delivery Address'}
+              </h2>
+            </div>
+            <div className="flex items-center gap-2">
+              {capabilities.canConvertToPickup && (
+                <ConvertDeliveryMethodDialog
+                  order={order}
+                  targetMethod="CUSTOMER_PICKUP"
+                  onCompleted={onUpdated}
+                />
+              )}
+              {capabilities.canEditAddress && address && (
+                <CorrectDeliveryAddressDialog order={order} onCompleted={onUpdated} />
+              )}
+            </div>
+          </div>
 
-        <address className="space-y-1.5 px-6 py-4 text-sm not-italic">
-          <p className="font-semibold text-foreground">{address.recipientName}</p>
-          <p className="text-muted-foreground">{address.phone}</p>
-          <p className="text-foreground">{address.addressLine1}</p>
-          {address.addressLine2 && <p className="text-foreground">{address.addressLine2}</p>}
-          <p className="text-muted-foreground text-xs">
-            {[address.area, address.city, address.district, address.postalCode, address.countryCode]
-              .filter(Boolean)
-              .join(', ')}
-          </p>
-        </address>
-      </section>
+          {address ? (
+            <address className="space-y-1.5 px-6 py-4 text-sm not-italic">
+              <p className="font-semibold text-foreground">{address.recipientName}</p>
+              <p className="text-muted-foreground">{address.phone}</p>
+              <p className="text-foreground">{address.addressLine1}</p>
+              {address.addressLine2 && <p className="text-foreground">{address.addressLine2}</p>}
+              <p className="text-muted-foreground text-xs">
+                {[address.area, address.city, address.district, address.postalCode, address.countryCode]
+                  .filter(Boolean)
+                  .join(', ')}
+              </p>
+            </address>
+          ) : (
+            <p className="px-6 py-4 text-sm text-muted-foreground">No delivery address recorded.</p>
+          )}
+        </section>
+      )}
 
       {billingAddress && (
         <section className="rounded-xl border bg-card shadow-sm" aria-label="Billing Address">

@@ -69,6 +69,7 @@ const deliveryStatuses = [
   'ALL',
   'NOT_STARTED',
   'PENDING',
+  'READY_FOR_PICKUP',
   'IN_TRANSIT',
   'PARTIALLY_DELIVERED',
   'DELIVERED',
@@ -87,6 +88,7 @@ const salesChannels = [
   'IMPORT',
 ] as const;
 const paymentMethods = ['ALL', 'COD', 'BKASH_MANUAL', 'NAGAD_MANUAL'] as const;
+const deliveryMethods = ['ALL', 'HOME_DELIVERY', 'CUSTOMER_PICKUP'] as const;
 const riskLevels = ['ALL', 'ELEVATED', 'MODERATE', 'LOW', 'INSUFFICIENT_HISTORY'] as const;
 
 type OperationalQueue =
@@ -147,6 +149,7 @@ export function OrdersList() {
     searchParameters.get('fulfillmentStatus'),
   );
   const deliveryStatus = allowedValue(deliveryStatuses, searchParameters.get('deliveryStatus'));
+  const deliveryMethod = allowedValue(deliveryMethods, searchParameters.get('deliveryMethod'));
   const salesChannel = allowedValue(salesChannels, searchParameters.get('salesChannel'));
   const paymentMethod = allowedValue(paymentMethods, searchParameters.get('paymentMethod'));
   const riskLevel = allowedValue(riskLevels, searchParameters.get('riskLevel'));
@@ -171,6 +174,7 @@ export function OrdersList() {
     paymentStatus !== 'ALL' ||
     fulfillmentStatus !== 'ALL' ||
     deliveryStatus !== 'ALL' ||
+    deliveryMethod !== 'ALL' ||
     salesChannel !== 'ALL' ||
     paymentMethod !== 'ALL' ||
     riskLevel !== 'ALL' ||
@@ -269,6 +273,7 @@ export function OrdersList() {
     if (paymentStatus !== 'ALL') parameters.set('paymentStatus', paymentStatus);
     if (fulfillmentStatus !== 'ALL') parameters.set('fulfillmentStatus', fulfillmentStatus);
     if (deliveryStatus !== 'ALL') parameters.set('deliveryStatus', deliveryStatus);
+    if (deliveryMethod !== 'ALL') parameters.set('deliveryMethod', deliveryMethod);
     if (salesChannel !== 'ALL') parameters.set('salesChannel', salesChannel);
     if (paymentMethod !== 'ALL') parameters.set('paymentMethod', paymentMethod);
     if (riskLevel !== 'ALL') parameters.set('riskLevel', riskLevel);
@@ -303,6 +308,7 @@ export function OrdersList() {
     paymentStatus,
     fulfillmentStatus,
     deliveryStatus,
+    deliveryMethod,
     salesChannel,
     paymentMethod,
     riskLevel,
@@ -327,6 +333,7 @@ export function OrdersList() {
       if (paymentStatus !== 'ALL') parameters.set('paymentStatus', paymentStatus);
       if (fulfillmentStatus !== 'ALL') parameters.set('fulfillmentStatus', fulfillmentStatus);
       if (deliveryStatus !== 'ALL') parameters.set('deliveryStatus', deliveryStatus);
+      if (deliveryMethod !== 'ALL') parameters.set('deliveryMethod', deliveryMethod);
       if (salesChannel !== 'ALL') parameters.set('salesChannel', salesChannel);
       if (paymentMethod !== 'ALL') parameters.set('paymentMethod', paymentMethod);
       if (riskLevel !== 'ALL') parameters.set('riskLevel', riskLevel);
@@ -356,6 +363,7 @@ export function OrdersList() {
           'Payment Method',
           'Fulfillment Status',
           'Delivery Status',
+          'Delivery Method',
           'Risk Level',
           'Sales Channel',
           'Customer Name',
@@ -375,6 +383,7 @@ export function OrdersList() {
           item.paymentMethod,
           item.fulfillmentStatus,
           item.deliveryStatus,
+          item.deliveryMethod ?? 'HOME_DELIVERY',
           item.riskLevel ?? 'UNCHECKED',
           item.salesChannel,
           item.customerName ?? '',
@@ -590,6 +599,27 @@ export function OrdersList() {
           </div>
 
           <div className="space-y-1">
+            <Label htmlFor="orders-delivery-method" className="text-xs">
+              Method
+            </Label>
+            <NativeSelect
+              id="orders-delivery-method"
+              value={deliveryMethod}
+              onChange={(e) => replaceQuery({ deliveryMethod: e.target.value, page: '1' })}
+            >
+              {deliveryMethods.map((v) => (
+                <NativeSelectOption key={v} value={v}>
+                  {v === 'CUSTOMER_PICKUP'
+                    ? 'Customer Pickup'
+                    : v === 'HOME_DELIVERY'
+                      ? 'Home Delivery'
+                      : 'All'}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </div>
+
+          <div className="space-y-1">
             <Label htmlFor="orders-risk" className="text-xs">
               Risk Level
             </Label>
@@ -791,10 +821,15 @@ export function OrdersList() {
                           )}
                         </button>
                       </div>
-                      <div className="mt-1 flex items-center gap-1">
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
                         <span className="inline-block rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                           {order.salesChannel.replaceAll('_', ' ')}
                         </span>
+                        {order.deliveryMethod === 'CUSTOMER_PICKUP' ? (
+                          <span className="inline-block rounded border border-primary/30 bg-primary-subtle px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                            Pickup
+                          </span>
+                        ) : null}
                       </div>
                       {order.tags && order.tags.length > 0 && (
                         <div className="mt-1.5 flex flex-wrap gap-1">
@@ -952,6 +987,11 @@ export function OrdersList() {
                       <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                         {order.salesChannel.replaceAll('_', ' ')}
                       </span>
+                      {order.deliveryMethod === 'CUSTOMER_PICKUP' ? (
+                        <span className="rounded border border-primary/30 bg-primary-subtle px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                          Pickup
+                        </span>
+                      ) : null}
                     </div>
                     <p className="text-xs text-muted-foreground mt-0.5">
                       {formatDateTime(order.createdAt)}

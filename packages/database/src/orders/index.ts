@@ -6,6 +6,7 @@ export * from './placement.js';
 export * from './lifecycle.js';
 export * from './manual.js';
 export * from './manual-queries.js';
+export * from './conversion.js';
 export * from './outbox.js';
 export * from './risk.js';
 export * from './verifications.js';

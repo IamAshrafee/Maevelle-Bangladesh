@@ -23,6 +23,7 @@ export function OrderPaymentCard({ order }: OrderPaymentCardProps) {
   const canViewPayments = useAdminCapability('payments.view');
   const canViewRefunds = useAdminCapability('refunds.view');
   const isCod = order.paymentMethod === 'COD';
+  const isPickup = order.deliveryMethod === 'CUSTOMER_PICKUP';
 
   return (
     <section className="rounded-xl border bg-card shadow-sm" aria-label="Payment Summary">
@@ -55,7 +56,9 @@ export function OrderPaymentCard({ order }: OrderPaymentCardProps) {
           <p className="text-xs text-muted-foreground">Payment Method</p>
           <p className="mt-1 font-semibold text-foreground">
             {order.paymentMethod === 'COD'
-              ? 'Cash on Delivery (COD)'
+              ? isPickup
+                ? 'Pay at Pickup (Cash)'
+                : 'Cash on Delivery (COD)'
               : order.paymentMethod.replaceAll('_', ' ')}
           </p>
         </div>
@@ -76,7 +79,7 @@ export function OrderPaymentCard({ order }: OrderPaymentCardProps) {
 
         <div>
           <p className="text-xs text-muted-foreground">
-            {isCod ? 'COD Collectible' : 'Outstanding Balance'}
+            {isCod ? (isPickup ? 'Due at Pickup' : 'COD Collectible') : 'Outstanding Balance'}
           </p>
           <p className="mt-1 font-semibold text-rose-600 dark:text-rose-400">
             {formatMoney(payment.outstanding, order.currency)}

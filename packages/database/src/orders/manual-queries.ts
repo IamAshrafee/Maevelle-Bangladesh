@@ -20,11 +20,30 @@ export interface ManualOrderLocationOption {
   readonly code: string;
   readonly name: string;
   readonly locationType: string;
+  readonly supportsPickup: boolean;
+  readonly addressSummary: string | null;
   readonly availableUnits: number;
   readonly onHandUnits: number;
   readonly reservedUnits: number;
   readonly inStockSkuCount: number;
   readonly totalSkuCount: number;
+}
+
+export function formatWarehouseLocationAddress(addressJson: unknown): string | null {
+  if (!addressJson || typeof addressJson !== 'object' || Array.isArray(addressJson)) return null;
+  const record = addressJson as Record<string, unknown>;
+  const parts = [
+    record.addressLine1 ?? record.address_line_1 ?? record.street ?? record.line1,
+    record.addressLine2 ?? record.address_line_2 ?? record.line2,
+    record.area,
+    record.city,
+    record.district,
+    record.postalCode ?? record.postal_code,
+    record.countryCode ?? record.country_code,
+  ]
+    .map((value) => (typeof value === 'string' ? value.trim() : ''))
+    .filter(Boolean);
+  return parts.length > 0 ? parts.join(', ') : null;
 }
 
 /**
@@ -43,6 +62,8 @@ export async function listManualOrderLocations(
     code: string;
     name: string;
     location_type: string;
+    address_json: unknown;
+    supports_pickup: boolean;
     available_units: string;
     on_hand_units: string;
     reserved_units: string;
@@ -54,6 +75,13 @@ export async function listManualOrderLocations(
       loc.code,
       loc.name,
       loc.location_type,
+      loc.address_json,
+      exists (
+        select 1 from warehouse.location_capabilities pc
+        where pc.location_id = loc.id
+          and pc.organization_id = loc.organization_id
+          and pc.capability_code = 'CUSTOMER_PICKUP'
+      ) as supports_pickup,
       coalesce(sum(greatest(lvl.sellable_quantity - lvl.reserved_quantity, 0)), 0)::text as available_units,
       coalesce(sum(lvl.sellable_quantity + lvl.unavailable_quantity), 0)::text as on_hand_units,
       coalesce(sum(lvl.reserved_quantity), 0)::text as reserved_units,
@@ -74,7 +102,7 @@ export async function listManualOrderLocations(
           ? sql`and loc.id = any(${allowedLocationIds}::uuid[])`
           : sql``
       }
-    group by loc.id, loc.code, loc.name, loc.location_type
+    group by loc.id, loc.code, loc.name, loc.location_type, loc.address_json
     order by coalesce(sum(greatest(lvl.sellable_quantity - lvl.reserved_quantity, 0)), 0) desc, loc.name asc, loc.id asc
   `.execute(db);
 
@@ -83,6 +111,8 @@ export async function listManualOrderLocations(
     code: row.code,
     name: row.name,
     locationType: row.location_type,
+    supportsPickup: row.supports_pickup,
+    addressSummary: formatWarehouseLocationAddress(row.address_json),
     availableUnits: Number(row.available_units),
     onHandUnits: Number(row.on_hand_units),
     reservedUnits: Number(row.reserved_units),

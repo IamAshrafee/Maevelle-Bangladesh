@@ -108,6 +108,14 @@ export function OrderDetailConsole({ orderId }: { readonly orderId: string }) {
               badge={
                 <>
                   <StatusBadge status={order.status} />
+                  {order.deliveryMethod === 'CUSTOMER_PICKUP' ? (
+                    <Badge
+                      variant="outline"
+                      className="border-primary/40 bg-primary-subtle text-primary font-semibold"
+                    >
+                      Customer Pickup
+                    </Badge>
+                  ) : null}
                   <span className="inline-block rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
                     {order.salesChannel.replaceAll('_', ' ')}
                   </span>

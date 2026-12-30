@@ -1,6 +1,6 @@
 'use client';
 
-import { CircleDollarSign, Package, Share2, Truck } from 'lucide-react';
+import { CircleDollarSign, Package, Share2, Store, Truck } from 'lucide-react';
 
 import type { OrderDetailDto } from '@maevelle/contracts';
 import { StatusBadge } from '@/components/status-badge';
@@ -29,6 +29,8 @@ export function OrderSummaryStrip({ order }: OrderSummaryStripProps) {
     (sum, line) => sum + Number(line.fulfilledQuantity ?? 0),
     0,
   );
+
+  const isPickup = order.deliveryMethod === 'CUSTOMER_PICKUP';
 
   // Check delivery tracking info
   const activeDelivery = order.deliveries?.[0];
@@ -64,8 +66,8 @@ export function OrderSummaryStrip({ order }: OrderSummaryStripProps) {
         <div className="mt-2 text-xs">
           {order.paymentMethod === 'COD' ? (
             <p className="text-muted-foreground">
-              COD Due:{' '}
-              <span className="font-semibold text-rose-600 dark:text-rose-400">
+              {isPickup ? 'Pay at Pickup:' : 'COD Due:'}{' '}
+              <span className="font-mono font-semibold tabular-nums text-destructive">
                 {formatMoney(order.payment.outstanding, order.currency)}
               </span>
             </p>
@@ -100,11 +102,15 @@ export function OrderSummaryStrip({ order }: OrderSummaryStripProps) {
         </p>
       </div>
 
-      {/* 4. Delivery & Logistics */}
+      {/* 4. Delivery & Logistics / Pickup */}
       <div className="rounded-xl border bg-card p-4 shadow-sm">
         <div className="flex items-center justify-between text-muted-foreground">
-          <span className="text-xs font-medium">Delivery</span>
-          <Truck className="size-4 opacity-70" aria-hidden="true" />
+          <span className="text-xs font-medium">{isPickup ? 'Pickup' : 'Delivery'}</span>
+          {isPickup ? (
+            <Store className="size-4 text-primary" aria-hidden="true" />
+          ) : (
+            <Truck className="size-4 opacity-70" aria-hidden="true" />
+          )}
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {hasRto ? (
@@ -114,7 +120,11 @@ export function OrderSummaryStrip({ order }: OrderSummaryStripProps) {
           )}
         </div>
         <p className="mt-2 text-xs text-muted-foreground truncate">
-          {activeDelivery?.trackingNumber ? (
+          {isPickup ? (
+            <span className="font-medium text-foreground truncate block">
+              {order.pickup?.locationName ?? 'Customer Pickup'}
+            </span>
+          ) : activeDelivery?.trackingNumber ? (
             <span className="font-mono text-primary truncate block" title={activeDelivery.trackingNumber}>
               {activeDelivery.trackingNumber}
             </span>

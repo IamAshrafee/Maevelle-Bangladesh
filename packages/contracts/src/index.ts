@@ -3031,6 +3031,7 @@ export type OrderFulfillmentStatusDto =
 export type OrderDeliveryStatusDto =
   | 'NOT_STARTED'
   | 'PENDING'
+  | 'READY_FOR_PICKUP'
   | 'IN_TRANSIT'
   | 'PARTIALLY_DELIVERED'
   | 'DELIVERED'
@@ -3044,6 +3045,20 @@ export interface OrderTagDto {
   readonly color?: string | null;
 }
 
+export type OrderDeliveryMethodCodeDto = 'HOME_DELIVERY' | 'CUSTOMER_PICKUP';
+
+export interface OrderPickupDetailsDto {
+  readonly locationId: string;
+  readonly locationCode: string;
+  readonly locationName: string;
+  readonly warehouseAddress: string | null;
+  readonly addressOverride: string | null;
+  readonly effectiveAddress: string | null;
+  readonly instructions: string | null;
+  readonly recipientName: string | null;
+  readonly recipientPhone: string | null;
+}
+
 export interface OrderSummaryDto {
   readonly displayReference?: string | null;
   readonly id: string;
@@ -3051,6 +3066,8 @@ export interface OrderSummaryDto {
   readonly status: OrderStatusDto;
   readonly source: OrderSourceDto;
   readonly salesChannel: OrderSalesChannelDto;
+  readonly deliveryMethod?: OrderDeliveryMethodCodeDto;
+  readonly pickupLocationName?: string | null;
   readonly paymentMethod: PaymentMethodCodeDto;
   readonly paymentStatus: OrderPaymentStatusDto;
   readonly fulfillmentStatus: OrderFulfillmentStatusDto;
@@ -3088,6 +3105,9 @@ export interface OrderCapabilitiesDto {
   readonly canRecordVerification: boolean;
   readonly canComplete: boolean;
   readonly canCreateFulfillment: boolean;
+  readonly canConvertToPickup?: boolean;
+  readonly canConvertToHomeDelivery?: boolean;
+  readonly canHandOverPickup?: boolean;
 }
 
 export interface OrderVerificationDto {
@@ -3202,6 +3222,7 @@ export interface OrderDetailDto extends OrderSummaryDto {
     readonly phone: string;
     readonly email: string | null;
   };
+  readonly pickup?: OrderPickupDetailsDto | null;
   readonly address: {
     readonly recipientName: string;
     readonly phone: string;
@@ -3213,7 +3234,7 @@ export interface OrderDetailDto extends OrderSummaryDto {
     readonly district?: string;
     readonly postalCode?: string;
     readonly countryCode: string;
-  };
+  } | null;
   readonly billingAddress?: {
     readonly recipientName: string;
     readonly phone: string;
@@ -3239,11 +3260,16 @@ export interface OrderDetailDto extends OrderSummaryDto {
   readonly deliveries?: readonly {
     readonly id: string;
     readonly deliveryNumber: string;
+    readonly deliveryMethodCode?: OrderDeliveryMethodCodeDto;
     readonly status: string;
     readonly outcomeStatus: string | null;
     readonly trackingNumber: string | null;
     readonly dispatchedAt: string | null;
     readonly deliveredAt: string | null;
+    readonly pickupReadyAt?: string | null;
+    readonly pickupCollectedByName?: string | null;
+    readonly pickupCollectedByPhone?: string | null;
+    readonly pickupHandoverNote?: string | null;
   }[];
   readonly returnCases?: readonly {
     readonly id: string;
@@ -3675,6 +3701,8 @@ export interface ManualOrderLocationOptionDto {
   readonly code: string;
   readonly name: string;
   readonly locationType: string;
+  readonly supportsPickup?: boolean;
+  readonly addressSummary?: string | null;
   readonly availableUnits: number;
   readonly onHandUnits: number;
   readonly reservedUnits: number;
@@ -3785,7 +3813,15 @@ export interface CreateManualOrderInputDto {
     readonly unitPrice?: string;
     readonly priceOverrideReason?: string;
   }[];
-  readonly deliveryAddress: {
+  readonly deliveryMethod?: OrderDeliveryMethodCodeDto;
+  readonly pickupLocationId?: string;
+  readonly pickupDetails?: {
+    readonly addressOverride?: string | null;
+    readonly instructions?: string | null;
+    readonly recipientName?: string | null;
+    readonly recipientPhone?: string | null;
+  };
+  readonly deliveryAddress?: {
     readonly recipientName: string;
     readonly phone: string;
     readonly addressLine1: string;
@@ -3812,6 +3848,44 @@ export interface CreateManualOrderInputDto {
   readonly paymentMethod: PaymentMethodCodeDto;
   readonly salesChannel: Exclude<OrderSalesChannelDto, 'STOREFRONT'>;
   readonly currency?: string;
+}
+
+export interface ConvertOrderDeliveryMethodInputDto {
+  readonly expectedVersion: number;
+  readonly targetMethod: OrderDeliveryMethodCodeDto;
+  readonly reason: string;
+  readonly pickupLocationId?: string;
+  readonly pickupDetails?: {
+    readonly addressOverride?: string | null;
+    readonly instructions?: string | null;
+    readonly recipientName?: string | null;
+    readonly recipientPhone?: string | null;
+  };
+  readonly paidDeliveryHandling?: 'REFUND_DELIVERY_FEE' | 'KEEP_CHARGED';
+  readonly deliveryAddress?: {
+    readonly recipientName: string;
+    readonly phone: string;
+    readonly addressLine1: string;
+    readonly addressLine2?: string;
+    readonly geographyNodeId?: string;
+    readonly area?: string;
+    readonly city?: string;
+    readonly district?: string;
+    readonly postalCode?: string;
+    readonly countryCode: string;
+  };
+  readonly deliveryAmount?: string;
+}
+
+export interface PickupHandoverInputDto {
+  readonly expectedOrderVersion?: number;
+  readonly collectedByName?: string;
+  readonly collectedByPhone?: string;
+  readonly note?: string;
+  readonly collectPaymentNow?: boolean;
+  readonly collectedAmount?: string;
+  readonly paymentReference?: string;
+  readonly financialAccountId?: string;
 }
 
 export interface DeliveryPricingRuleDto {
@@ -4061,6 +4135,7 @@ export interface TransitionFulfillmentInputDto {
 
 export type DeliveryOperationalStatusDto =
   | 'READY'
+  | 'READY_FOR_PICKUP'
   | 'BOOKING'
   | 'BOOKED'
   | 'HANDED_OVER'
@@ -4166,6 +4241,7 @@ export interface DeliveryDto {
   readonly fulfillmentId: string;
   readonly fulfillmentNumber: string;
   readonly method: string;
+  readonly methodCode?: OrderDeliveryMethodCodeDto;
   readonly operationalStatus: DeliveryOperationalStatusDto;
   readonly outcomeStatus: DeliveryOutcomeStatusDto;
   readonly recipient: {

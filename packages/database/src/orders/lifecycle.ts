@@ -393,13 +393,22 @@ export async function updateOrderDeliveryAddress(
       throw error;
     }
 
-    const orderResult = await sql<{ order_status: OrderView['status']; version: string }>`
-      select order_status, version::text from orders.orders
+    const orderResult = await sql<{
+      order_status: OrderView['status'];
+      delivery_method_code: OrderView['deliveryMethod'];
+      version: string;
+    }>`
+      select order_status, delivery_method_code, version::text from orders.orders
       where organization_id = ${input.organizationId} and id = ${input.orderId}
       for update
     `.execute(transaction);
     const order = orderResult.rows[0];
     if (!order) throw new OrderDomainError('NOT_FOUND', 'Order was not found.');
+    if (order.delivery_method_code === 'CUSTOMER_PICKUP')
+      throw new OrderDomainError(
+        'VALIDATION_FAILED',
+        'Delivery address cannot be edited on a Customer Pickup order. Convert it to Home Delivery or update pickup details instead.',
+      );
     if (Number(order.version) !== input.expectedVersion)
       throw new OrderDomainError(
         'STALE_VERSION',

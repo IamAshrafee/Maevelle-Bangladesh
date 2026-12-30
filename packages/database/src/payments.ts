@@ -115,6 +115,7 @@ export interface PendingCodCollectionView {
   readonly currency: string;
   readonly carrierName: string | null;
   readonly trackingReference: string | null;
+  readonly deliveryMethodCode?: 'HOME_DELIVERY' | 'CUSTOMER_PICKUP';
   readonly deliveredAt: string;
 }
 
@@ -1197,6 +1198,7 @@ export async function listPendingCodCollections(
     currency_code: string;
     manual_carrier_name: string | null;
     tracking_reference: string | null;
+    delivery_method_code: 'HOME_DELIVERY' | 'CUSTOMER_PICKUP';
     delivered_at: Date;
   }>`
     select delivery.id as delivery_id, delivery.delivery_number, delivery.order_id,
@@ -1204,8 +1206,12 @@ export async function listPendingCodCollections(
       least(instruction.expected_amount, greatest(intent.expected_amount - coalesce(collected.amount, 0) - payments.cash_waiver_total(intent.organization_id,intent.order_id), 0))::numeric(20,4)::text as expected_amount,
       greatest(intent.expected_amount - coalesce(collected.amount, 0) - payments.cash_waiver_total(intent.organization_id,intent.order_id), 0)::numeric(20,4)::text as outstanding_amount,
       delivery.currency_code, delivery.manual_carrier_name, delivery.tracking_reference,
+      delivery_method.code as delivery_method_code,
       delivery.delivered_at
     from delivery.deliveries delivery
+    join delivery.delivery_methods delivery_method
+      on delivery_method.id = delivery.delivery_method_id
+      and delivery_method.organization_id = delivery.organization_id
     join orders.orders order_row on order_row.id = delivery.order_id
     join delivery.cod_collection_instructions instruction
       on instruction.delivery_id = delivery.id and instruction.status = 'ACTIVE'
@@ -1245,8 +1251,162 @@ export async function listPendingCodCollections(
     currency: row.currency_code,
     carrierName: row.manual_carrier_name,
     trackingReference: row.tracking_reference,
+    deliveryMethodCode: row.delivery_method_code,
     deliveredAt: row.delivered_at.toISOString(),
   }));
+}
+
+/**
+ * Transaction-composable COD / Pay-at-Pickup collection primitive so pickup
+ * handover can atomically collect cash with physical handover when requested.
+ */
+export async function recordCodCollectionInTransaction(
+  transaction: Kysely<DatabaseSchema>,
+  input: {
+    organizationId: string;
+    actorId: string;
+    deliveryId: string;
+    amount: string;
+    externalReference: string;
+    note?: string | undefined;
+  },
+): Promise<{ paymentId: string; amount: string; currency: string; orderId: string }> {
+  const amount = checkedAmount(input.amount, 'Collected amount');
+  const normalizedReference = normalizeExternalReference(input.externalReference);
+  const source = await sql<{
+    delivery_number: string;
+    order_id: string;
+    order_number: string;
+    outcome_status: string;
+    cod_required: boolean;
+    expected_amount: string;
+    currency_code: string;
+    intent_id: string;
+    intent_status: string;
+    intent_expected_amount: string;
+    payment_method_id: string;
+  }>`
+    select delivery.delivery_number, delivery.order_id, order_row.order_number,
+      delivery.outcome_status, delivery.cod_required, instruction.expected_amount::text,
+      delivery.currency_code, intent.id as intent_id, intent.status as intent_status,
+      intent.expected_amount::text as intent_expected_amount, intent.payment_method_id
+    from delivery.deliveries delivery
+    join orders.orders order_row on order_row.id = delivery.order_id
+    join delivery.cod_collection_instructions instruction
+      on instruction.delivery_id = delivery.id and instruction.status = 'ACTIVE'
+    join payments.payment_intents intent
+      on intent.organization_id = delivery.organization_id and intent.order_id = delivery.order_id
+    join payments.payment_methods method on method.id = intent.payment_method_id and method.code = 'COD'
+    where delivery.organization_id = ${input.organizationId} and delivery.id = ${input.deliveryId}
+    order by intent.created_at desc
+    limit 1
+    for update of delivery, intent
+  `.execute(transaction);
+  const row = source.rows[0];
+  if (!row) throw new PaymentDomainError('NOT_FOUND', 'COD delivery was not found.');
+  if (!row.cod_required || row.outcome_status !== 'DELIVERED' || row.intent_status !== 'READY')
+    throw new PaymentDomainError(
+      'COD_DELIVERY_NOT_ELIGIBLE',
+      'Only a delivered COD obligation with an open payment intent can be collected.',
+    );
+
+  const existing = await sql<{ id: string }>`
+    select id from payments.payments
+    where organization_id = ${input.organizationId} and source_delivery_id = ${input.deliveryId}
+    for update
+  `.execute(transaction);
+  if (existing.rows[0])
+    throw new PaymentDomainError(
+      'COD_DELIVERY_NOT_ELIGIBLE',
+      'A collection has already been recorded for this delivery.',
+    );
+
+  const totals = await sql<{ collected: string; maximum: string }>`
+    select coalesce(sum(allocation.amount), 0)::numeric(20,4)::text as collected,
+      least(${row.expected_amount}::numeric, greatest(${row.intent_expected_amount}::numeric - coalesce(sum(allocation.amount), 0) - payments.cash_waiver_total(${input.organizationId}::uuid,${row.order_id}::uuid), 0))::numeric(20,4)::text as maximum
+    from payments.payment_allocations allocation
+    join payments.payments payment on payment.id = allocation.payment_id and payment.status = 'CONFIRMED'
+    where allocation.organization_id = ${input.organizationId} and allocation.order_id = ${row.order_id}
+  `.execute(transaction);
+  const available = totals.rows[0]!;
+  const validity = await sql<{ allowed: boolean }>`
+    select ${amount}::numeric <= ${available.maximum}::numeric and ${available.maximum}::numeric > 0 as allowed
+  `.execute(transaction);
+  if (!validity.rows[0]!.allowed)
+    throw new PaymentDomainError(
+      'COD_COLLECTION_EXCEEDS_OUTSTANDING',
+      `Collected amount cannot exceed the delivery's outstanding COD amount of ${available.maximum} ${row.currency_code}.`,
+    );
+
+  const duplicate = await sql<{ id: string }>`
+    select id from payments.payments
+    where organization_id = ${input.organizationId}
+      and payment_method_id = ${row.payment_method_id}
+      and normalized_external_reference = ${normalizedReference}
+      and status = 'CONFIRMED'
+    for update
+  `.execute(transaction);
+  if (duplicate.rows[0])
+    throw new PaymentDomainError(
+      'DUPLICATE_EXTERNAL_TRANSACTION',
+      'This collection reference is already used by another COD payment.',
+    );
+
+  const created = await sql<{ id: string }>`
+    insert into payments.payments (
+      organization_id, payment_number, payment_method_id, currency_code, amount,
+      external_reference, normalized_external_reference, source_delivery_id, confirmed_by_actor_id
+    ) values (
+      ${input.organizationId}, 'PAY-' || upper(replace(uuidv7()::text, '-', '')),
+      ${row.payment_method_id}, ${row.currency_code}, ${amount}::numeric,
+      ${input.externalReference.trim()}, ${normalizedReference}, ${input.deliveryId}, ${input.actorId}
+    ) returning id
+  `.execute(transaction);
+  const paymentId = created.rows[0]?.id;
+  if (!paymentId) throw new Error('COD payment creation did not return an id.');
+  await sql`
+    insert into payments.payment_allocations (
+      organization_id, payment_id, order_id, order_number_snapshot, amount
+    ) values (
+      ${input.organizationId}, ${paymentId}, ${row.order_id}, ${row.order_number}, ${amount}::numeric
+    )
+  `.execute(transaction);
+  const remaining = await sql<{ amount: string }>`
+    select greatest(${row.intent_expected_amount}::numeric - (${available.collected}::numeric + ${amount}::numeric) - payments.cash_waiver_total(${input.organizationId}::uuid,${row.order_id}::uuid), 0)::numeric(20,4)::text as amount
+  `.execute(transaction);
+  await sql`
+    update payments.payment_intents
+    set status = case when ${remaining.rows[0]!.amount}::numeric = 0 then 'SATISFIED' else status end,
+      version = version + 1, updated_at = now()
+    where id = ${row.intent_id}
+  `.execute(transaction);
+  await appendAuditEvent(transaction, {
+    organizationId: input.organizationId,
+    actorType: 'USER',
+    actorId: input.actorId,
+    action: 'payments.cod_collection.recorded',
+    targetType: 'payments.payment',
+    targetId: paymentId,
+    metadata: {
+      deliveryId: input.deliveryId,
+      orderId: row.order_id,
+      amount,
+      externalReference: input.externalReference.trim(),
+      ...(input.note?.trim() ? { note: input.note.trim() } : {}),
+    },
+  });
+  await sql`
+    insert into platform.outbox_events (
+      organization_id, event_type, event_version, aggregate_type, aggregate_id,
+      aggregate_version, payload, occurred_at
+    ) values (
+      ${input.organizationId}, 'payments.cod_collection.recorded', 1,
+      'payments.payment', ${paymentId}, 1,
+      ${JSON.stringify({ paymentId, deliveryId: input.deliveryId, orderId: row.order_id, intentId: row.intent_id, obligationSatisfied: remaining.rows[0]!.amount === '0.0000', obligationAmount: row.intent_expected_amount, obligationCurrency: row.currency_code })}::jsonb,
+      now()
+    )
+  `.execute(transaction);
+  return { paymentId, amount, currency: row.currency_code, orderId: row.order_id };
 }
 
 export async function recordCodCollection(
@@ -1296,148 +1456,15 @@ export async function recordCodCollection(
         );
       throw error;
     }
-
-    const source = await sql<{
-      delivery_number: string;
-      order_id: string;
-      order_number: string;
-      outcome_status: string;
-      cod_required: boolean;
-      expected_amount: string;
-      currency_code: string;
-      intent_id: string;
-      intent_status: string;
-      intent_expected_amount: string;
-      payment_method_id: string;
-    }>`
-      select delivery.delivery_number, delivery.order_id, order_row.order_number,
-        delivery.outcome_status, delivery.cod_required, instruction.expected_amount::text,
-        delivery.currency_code, intent.id as intent_id, intent.status as intent_status,
-        intent.expected_amount::text as intent_expected_amount, intent.payment_method_id
-      from delivery.deliveries delivery
-      join orders.orders order_row on order_row.id = delivery.order_id
-      join delivery.cod_collection_instructions instruction
-        on instruction.delivery_id = delivery.id and instruction.status = 'ACTIVE'
-      join payments.payment_intents intent
-        on intent.organization_id = delivery.organization_id and intent.order_id = delivery.order_id
-      join payments.payment_methods method on method.id = intent.payment_method_id and method.code = 'COD'
-      where delivery.organization_id = ${input.organizationId} and delivery.id = ${input.deliveryId}
-      order by intent.created_at desc
-      limit 1
-      for update of delivery, intent
-    `.execute(transaction);
-    const row = source.rows[0];
-    if (!row) throw new PaymentDomainError('NOT_FOUND', 'COD delivery was not found.');
-    if (!row.cod_required || row.outcome_status !== 'DELIVERED' || row.intent_status !== 'READY')
-      throw new PaymentDomainError(
-        'COD_DELIVERY_NOT_ELIGIBLE',
-        'Only a delivered COD obligation with an open payment intent can be collected.',
-      );
-
-    const existing = await sql<{ id: string }>`
-      select id from payments.payments
-      where organization_id = ${input.organizationId} and source_delivery_id = ${input.deliveryId}
-      for update
-    `.execute(transaction);
-    if (existing.rows[0])
-      throw new PaymentDomainError(
-        'COD_DELIVERY_NOT_ELIGIBLE',
-        'A collection has already been recorded for this delivery.',
-      );
-
-    const totals = await sql<{ collected: string; maximum: string }>`
-      select coalesce(sum(allocation.amount), 0)::numeric(20,4)::text as collected,
-        least(${row.expected_amount}::numeric, greatest(${row.intent_expected_amount}::numeric - coalesce(sum(allocation.amount), 0) - payments.cash_waiver_total(${input.organizationId}::uuid,${row.order_id}::uuid), 0))::numeric(20,4)::text as maximum
-      from payments.payment_allocations allocation
-      join payments.payments payment on payment.id = allocation.payment_id and payment.status = 'CONFIRMED'
-      where allocation.organization_id = ${input.organizationId} and allocation.order_id = ${row.order_id}
-    `.execute(transaction);
-    const available = totals.rows[0]!;
-    const validity = await sql<{ allowed: boolean }>`
-      select ${amount}::numeric <= ${available.maximum}::numeric and ${available.maximum}::numeric > 0 as allowed
-    `.execute(transaction);
-    if (!validity.rows[0]!.allowed)
-      throw new PaymentDomainError(
-        'COD_COLLECTION_EXCEEDS_OUTSTANDING',
-        `Collected amount cannot exceed the delivery's outstanding COD amount of ${available.maximum} ${row.currency_code}.`,
-      );
-
-    const duplicate = await sql<{ id: string }>`
-      select id from payments.payments
-      where organization_id = ${input.organizationId}
-        and payment_method_id = ${row.payment_method_id}
-        and normalized_external_reference = ${normalizedReference}
-        and status = 'CONFIRMED'
-      for update
-    `.execute(transaction);
-    if (duplicate.rows[0])
-      throw new PaymentDomainError(
-        'DUPLICATE_EXTERNAL_TRANSACTION',
-        'This collection reference is already used by another COD payment.',
-      );
-
-    const created = await sql<{ id: string }>`
-      insert into payments.payments (
-        organization_id, payment_number, payment_method_id, currency_code, amount,
-        external_reference, normalized_external_reference, source_delivery_id, confirmed_by_actor_id
-      ) values (
-        ${input.organizationId}, 'PAY-' || upper(replace(uuidv7()::text, '-', '')),
-        ${row.payment_method_id}, ${row.currency_code}, ${amount}::numeric,
-        ${input.externalReference.trim()}, ${normalizedReference}, ${input.deliveryId}, ${input.actorId}
-      ) returning id
-    `.execute(transaction);
-    const paymentId = created.rows[0]?.id;
-    if (!paymentId) throw new Error('COD payment creation did not return an id.');
-    await sql`
-      insert into payments.payment_allocations (
-        organization_id, payment_id, order_id, order_number_snapshot, amount
-      ) values (
-        ${input.organizationId}, ${paymentId}, ${row.order_id}, ${row.order_number}, ${amount}::numeric
-      )
-    `.execute(transaction);
-    const remaining = await sql<{ amount: string }>`
-      select greatest(${row.intent_expected_amount}::numeric - (${available.collected}::numeric + ${amount}::numeric) - payments.cash_waiver_total(${input.organizationId}::uuid,${row.order_id}::uuid), 0)::numeric(20,4)::text as amount
-    `.execute(transaction);
-    await sql`
-      update payments.payment_intents
-      set status = case when ${remaining.rows[0]!.amount}::numeric = 0 then 'SATISFIED' else status end,
-        version = version + 1, updated_at = now()
-      where id = ${row.intent_id}
-    `.execute(transaction);
+    const collected = await recordCodCollectionInTransaction(transaction, input);
     await sql`
       update platform.idempotency_records
       set status = 'SUCCEEDED', result_entity_type = 'payments.payment',
-        result_entity_id = ${paymentId}::uuid,
-        safe_response = ${JSON.stringify({ paymentId })}::jsonb, completed_at = now()
+        result_entity_id = ${collected.paymentId}::uuid,
+        safe_response = ${JSON.stringify({ paymentId: collected.paymentId })}::jsonb, completed_at = now()
       where id = ${recordId}
     `.execute(transaction);
-    await appendAuditEvent(transaction, {
-      organizationId: input.organizationId,
-      actorType: 'USER',
-      actorId: input.actorId,
-      action: 'payments.cod_collection.recorded',
-      targetType: 'payments.payment',
-      targetId: paymentId,
-      metadata: {
-        deliveryId: input.deliveryId,
-        orderId: row.order_id,
-        amount,
-        externalReference: input.externalReference.trim(),
-        ...(input.note?.trim() ? { note: input.note.trim() } : {}),
-      },
-    });
-    await sql`
-      insert into platform.outbox_events (
-        organization_id, event_type, event_version, aggregate_type, aggregate_id,
-        aggregate_version, payload, occurred_at
-      ) values (
-        ${input.organizationId}, 'payments.cod_collection.recorded', 1,
-        'payments.payment', ${paymentId}, 1,
-        ${JSON.stringify({ paymentId, deliveryId: input.deliveryId, orderId: row.order_id, intentId: row.intent_id, obligationSatisfied: remaining.rows[0]!.amount === '0.0000', obligationAmount: row.intent_expected_amount, obligationCurrency: row.currency_code })}::jsonb,
-        now()
-      )
-    `.execute(transaction);
-    return getPayment(transaction, input.organizationId, paymentId);
+    return getPayment(transaction, input.organizationId, collected.paymentId);
   });
 }
 
