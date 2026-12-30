@@ -210,6 +210,7 @@ export const migrations = {
   '3276_customer_pickup': customerPickup,
   '3277_customer_pickup_indexes': customerPickupIndexes,
   '3278_order_workspace_indexes': orderWorkspaceIndexes,
+  '3279_order_list_indexes': orderListIndexes,
 } satisfies Record<string, Migration>;
 
 export const migrationProvider: MigrationProvider = {
@@ -269,3 +270,4 @@ import * as retireLegacySizing from './3275_retire_legacy_sizing.js';
 import * as customerPickup from './3276_customer_pickup.js';
 import * as customerPickupIndexes from './3277_customer_pickup_indexes.js';
 import * as orderWorkspaceIndexes from './3278_order_workspace_indexes.js';
+import * as orderListIndexes from './3279_order_list_indexes.js';

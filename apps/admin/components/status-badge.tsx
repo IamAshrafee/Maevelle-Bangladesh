@@ -78,6 +78,7 @@ const info = new Set([
   'IMPORT',
   'UNFULFILLED',
   'NOT_STARTED',
+  'READY_FOR_PICKUP',
   'NEW',
 ]);
 

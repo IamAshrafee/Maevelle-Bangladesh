@@ -3060,9 +3060,12 @@ export interface OrderPickupDetailsDto {
   readonly recipientPhone: string | null;
 }
 
+export type OrderListSortDto = 'newest' | 'oldest' | 'total_desc' | 'total_asc';
+
 export interface OrderSummaryDto {
   readonly displayReference?: string | null;
   readonly id: string;
+  readonly version?: number;
   readonly orderNumber: string;
   readonly status: OrderStatusDto;
   readonly source: OrderSourceDto;
@@ -3075,14 +3078,61 @@ export interface OrderSummaryDto {
   readonly deliveryStatus: OrderDeliveryStatusDto;
   readonly total: string;
   readonly deliveryAmount: string;
+  readonly collectedAmount?: string;
+  readonly netCollectedAmount?: string;
+  readonly balanceDue?: string;
+  readonly pendingAttemptCount?: number;
   readonly currency: string;
   readonly createdAt: string;
+  readonly updatedAt?: string;
   readonly customerId?: string | null;
   readonly customerName?: string;
   readonly customerPhone?: string;
   readonly customerEmail?: string | null;
+  readonly customerOrderCount?: number;
+  readonly piiMasked?: boolean;
+  readonly isGift?: boolean;
+  readonly itemCount?: number;
+  readonly firstItemTitle?: string | null;
+  readonly firstItemImageUrl?: string | null;
+  readonly deliveryArea?: string | null;
+  readonly deliveryCity?: string | null;
+  readonly deliveryDistrict?: string | null;
   readonly tags?: readonly OrderTagDto[];
   readonly riskLevel?: 'INSUFFICIENT_HISTORY' | 'LOW' | 'MODERATE' | 'ELEVATED' | null;
+}
+
+export interface OrderQueueSummaryDto {
+  readonly currency: string;
+  readonly currencyMismatch?: boolean;
+  readonly allCount: number;
+  readonly todayOrdersCount: number;
+  readonly todayRevenue: string;
+  readonly needsReviewCount: number;
+  readonly onHoldCount: number;
+  readonly toFulfillCount: number;
+  readonly readyForPickupCount: number;
+  readonly paymentReviewCount: number;
+  readonly inDeliveryCount: number;
+  readonly deliveryIssuesCount: number;
+  readonly completedCount: number;
+  readonly cancelledCount: number;
+  readonly pickupActiveCount: number;
+  readonly unpaidBalanceTotal: string;
+}
+
+export interface OrderBulkActionResultItemDto {
+  readonly orderId: string;
+  readonly orderReference?: string;
+  readonly ok: boolean;
+  readonly code?: string;
+  readonly message?: string;
+}
+
+export interface OrderBulkActionResultDto {
+  readonly succeeded: number;
+  readonly failed: number;
+  readonly results: readonly OrderBulkActionResultItemDto[];
 }
 
 export interface CustomerDeliveryHistoryDto {

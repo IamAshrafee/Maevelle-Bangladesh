@@ -12,3 +12,4 @@ export * from './risk.js';
 export * from './verifications.js';
 export * from './timeline.js';
 export * from './detail/index.js';
+export * from './bulk.js';

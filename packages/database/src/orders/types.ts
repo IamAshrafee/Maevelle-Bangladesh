@@ -271,6 +271,8 @@ export interface AdminOrderDetailView extends OrderView {
   } | null;
 }
 
+export type OrderListSort = 'newest' | 'oldest' | 'total_desc' | 'total_asc';
+
 export interface OrderListFilters {
   readonly page?: number;
   readonly pageSize?: number;
@@ -281,9 +283,15 @@ export interface OrderListFilters {
   readonly paymentMethod?: PaymentMethodCode;
   readonly salesChannel?: OrderView['salesChannel'];
   readonly deliveryMethod?: OrderDeliveryMethodCode;
+  readonly pickupLocationId?: string;
   readonly source?: OrderView['source'];
+  readonly isGift?: boolean;
+  readonly unpaidOnly?: boolean;
+  /** When false, disables exact and partial phone matching to prevent phone enumeration. */
+  readonly searchSensitive?: boolean;
   readonly tagId?: string;
   readonly riskLevel?: string;
+  readonly sort?: OrderListSort;
   /** Searched against historical order number, customer name, phone, and email snapshots. */
   readonly q?: string;
   readonly from?: string;
@@ -318,6 +326,7 @@ export type OrderDeliveryStatus =
 export interface OrderListItem {
   readonly displayReference: string | null;
   readonly id: string;
+  readonly version: number;
   readonly orderNumber: string;
   readonly source: string;
   readonly salesChannel: OrderView['salesChannel'];
@@ -330,14 +339,46 @@ export interface OrderListItem {
   readonly deliveryStatus: OrderDeliveryStatus;
   readonly total: string;
   readonly deliveryAmount: string;
+  readonly collectedAmount: string;
+  readonly netCollectedAmount: string;
+  readonly balanceDue: string;
+  readonly pendingAttemptCount: number;
   readonly currency: string;
   readonly customerName: string;
   readonly customerId: string | null;
   readonly customerPhone: string;
   readonly customerEmail: string | null;
+  readonly customerOrderCount: number;
+  readonly isGift: boolean;
+  readonly itemCount: number;
+  readonly firstItemTitle: string | null;
+  readonly firstItemImageUrl: string | null;
+  readonly deliveryArea: string | null;
+  readonly deliveryCity: string | null;
+  readonly deliveryDistrict: string | null;
   readonly tags?: readonly OrderTag[];
   readonly riskLevel?: string | null;
   readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface OrderQueueSummary {
+  readonly currency: string;
+  readonly currencyMismatch: boolean;
+  readonly allCount: number;
+  readonly todayOrdersCount: number;
+  readonly todayRevenue: string;
+  readonly needsReviewCount: number;
+  readonly onHoldCount: number;
+  readonly toFulfillCount: number;
+  readonly readyForPickupCount: number;
+  readonly paymentReviewCount: number;
+  readonly inDeliveryCount: number;
+  readonly deliveryIssuesCount: number;
+  readonly completedCount: number;
+  readonly cancelledCount: number;
+  readonly pickupActiveCount: number;
+  readonly unpaidBalanceTotal: string;
 }
 
 export interface PaginationMeta {
