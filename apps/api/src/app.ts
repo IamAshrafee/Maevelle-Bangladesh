@@ -89,7 +89,8 @@ const sensitiveRequestPath = (url: string) =>
   /^\/(?:auth|shopper-auth|invitations|storefront\/v1\/(?:account|analytics|checkout|checkouts|orders))(?:[/?]|$)/.test(
     url,
   ) || /^\/storefront\/v1\/(?:search|products)(?:\?|$)/.test(url) ||
-  /^\/(?:admin\/security-center|internal\/security|reviews|storefront\/v1\/contact\/submissions)(?:[/?]|$)/.test(url);
+  /^\/(?:admin\/security-center|internal\/security|reviews|storefront\/v1\/contact\/submissions)(?:[/?]|$)/.test(url) ||
+  /^\/integrations\/messaging\/(?:facebook|instagram)\/oauth\/callback(?:[/?]|$)/.test(url);
 
 export function buildApi(options: BuildApiOptions) {
   const compatibilityWindows = new FixedTrafficWindows();

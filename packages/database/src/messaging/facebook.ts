@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
 
 import type {
@@ -34,6 +34,7 @@ export const FACEBOOK_WEBHOOK_FIELDS = [
   'messaging_postbacks',
   'message_deliveries',
   'message_reads',
+  'messaging_policy_enforcement',
 ] as const;
 
 function digest(value: string): string {
@@ -64,6 +65,14 @@ export async function createFacebookOAuthAttempt(
   return { id: result.rows[0]!.id, state, expiresAt: result.rows[0]!.expires_at.toISOString() };
 }
 
+export interface FacebookTokenMetadataInput {
+  readonly tokenType: string | null;
+  readonly tokenExpiresAt: Date | null;
+  readonly dataAccessExpiresAt: Date | null;
+  readonly tokenIsValid: boolean | null;
+  readonly tokenLastDebuggedAt: Date | null;
+}
+
 export async function authorizeFacebookOAuthAttempt(
   db: Db,
   input: {
@@ -77,6 +86,8 @@ export async function authorizeFacebookOAuthAttempt(
       tasks: readonly string[];
       accessToken: string;
     }[];
+    authorizedMetaUserId?: string | null;
+    tokenMetadata?: FacebookTokenMetadataInput;
     encryptionKey: EncryptionKey;
   },
 ): Promise<string> {
@@ -114,7 +125,20 @@ export async function authorizeFacebookOAuthAttempt(
       };
     });
     const encrypted = encryptSecret(
-      JSON.stringify({ userToken: input.userToken, pages: input.pages }),
+      JSON.stringify({
+        userToken: input.userToken,
+        pages: input.pages,
+        authorizedMetaUserId: input.authorizedMetaUserId ?? null,
+        tokenMetadata: input.tokenMetadata
+          ? {
+              tokenType: input.tokenMetadata.tokenType,
+              tokenExpiresAt: input.tokenMetadata.tokenExpiresAt?.toISOString() ?? null,
+              dataAccessExpiresAt: input.tokenMetadata.dataAccessExpiresAt?.toISOString() ?? null,
+              tokenIsValid: input.tokenMetadata.tokenIsValid,
+              tokenLastDebuggedAt: input.tokenMetadata.tokenLastDebuggedAt?.toISOString() ?? null,
+            }
+          : null,
+      }),
       input.encryptionKey,
     );
     await sql`update messaging.facebook_oauth_attempts set status='AUTHORIZED',granted_scopes=${input.grantedScopes}::text[],authorization_ciphertext=${encrypted},authorization_key_id=${input.encryptionKey.id},eligible_pages=${JSON.stringify(safePages)}::jsonb,authorized_at=now(),updated_at=now() where id=${attempt.id}`.execute(
@@ -204,7 +228,17 @@ export async function connectFacebookPage(
         tasks: string[];
         accessToken: string;
       }>;
+      authorizedMetaUserId?: string | null;
+      tokenMetadata?: {
+        tokenType: string | null;
+        tokenExpiresAt: string | null;
+        dataAccessExpiresAt: string | null;
+        tokenIsValid: boolean | null;
+        tokenLastDebuggedAt: string | null;
+      } | null;
     };
+    const authorizedMetaUserId = authorization.authorizedMetaUserId ?? null;
+    const tokenMetadata = authorization.tokenMetadata ?? null;
     const page = authorization.pages.find((candidate) => candidate.id === input.pageId);
     if (!page || !page.tasks.includes('MESSAGING'))
       throw new MessagingDomainError(
@@ -241,7 +275,7 @@ export async function connectFacebookPage(
       await sql`update messaging.channel_connections set display_name=${page.name},status=${missingScopes.length ? 'DEGRADED' : 'ACTIVE'},last_error_code=null,updated_at=now(),version=version+1 where organization_id=${input.organizationId} and id=${prior.rows[0].channel_connection_id}`.execute(
         tx,
       );
-      await sql`update messaging.facebook_connection_state set status=${status},graph_api_version=${input.graphApiVersion},granted_scopes=${attempt.granted_scopes}::text[],required_scopes=${input.requiredScopes}::text[],page_tasks=${page.tasks}::text[],credential_healthy=true,webhook_subscription_healthy=false,subscribed_fields='{}',routing_status=case when ${prior.rows[0].status}='DISCONNECTED' then 'UNVERIFIED' else routing_status end,routing_confirmed_at=case when ${prior.rows[0].status}='DISCONNECTED' then null else routing_confirmed_at end,routing_confirmed_by_actor_id=case when ${prior.rows[0].status}='DISCONNECTED' then null else routing_confirmed_by_actor_id end,operational_status=case when ${prior.rows[0].status}='DISCONNECTED' then 'NOT_RUN' else operational_status end,operational_checked_at=case when ${prior.rows[0].status}='DISCONNECTED' then null else operational_checked_at end,operational_checked_by_actor_id=case when ${prior.rows[0].status}='DISCONNECTED' then null else operational_checked_by_actor_id end,disconnected_at=null,disconnected_by_actor_id=null,last_error_code=null,updated_at=now(),version=version+1 where organization_id=${input.organizationId} and channel_connection_id=${prior.rows[0].channel_connection_id}`.execute(
+      await sql`update messaging.facebook_connection_state set status=${status},graph_api_version=${input.graphApiVersion},granted_scopes=${attempt.granted_scopes}::text[],required_scopes=${input.requiredScopes}::text[],page_tasks=${page.tasks}::text[],credential_healthy=true,webhook_subscription_healthy=false,subscribed_fields='{}',authorized_meta_user_id=coalesce(${authorizedMetaUserId},authorized_meta_user_id),token_type=coalesce(${tokenMetadata?.tokenType ?? null},token_type),token_expires_at=${tokenMetadata?.tokenExpiresAt ?? null}::timestamptz,data_access_expires_at=${tokenMetadata?.dataAccessExpiresAt ?? null}::timestamptz,token_is_valid=coalesce(${tokenMetadata?.tokenIsValid ?? null}::boolean,true),token_last_debugged_at=${tokenMetadata?.tokenLastDebuggedAt ?? null}::timestamptz,routing_status=case when ${prior.rows[0].status}='DISCONNECTED' then 'UNVERIFIED' else routing_status end,routing_confirmed_at=case when ${prior.rows[0].status}='DISCONNECTED' then null else routing_confirmed_at end,routing_confirmed_by_actor_id=case when ${prior.rows[0].status}='DISCONNECTED' then null else routing_confirmed_by_actor_id end,operational_status=case when ${prior.rows[0].status}='DISCONNECTED' then 'NOT_RUN' else operational_status end,operational_checked_at=case when ${prior.rows[0].status}='DISCONNECTED' then null else operational_checked_at end,operational_checked_by_actor_id=case when ${prior.rows[0].status}='DISCONNECTED' then null else operational_checked_by_actor_id end,disconnected_at=null,disconnected_by_actor_id=null,last_error_code=null,updated_at=now(),version=version+1 where organization_id=${input.organizationId} and channel_connection_id=${prior.rows[0].channel_connection_id}`.execute(
         tx,
       );
       await sql`update messaging.facebook_oauth_attempts set status='CONSUMED',authorization_ciphertext=null,authorization_key_id=null,consumed_at=now(),updated_at=now() where id=${input.attemptId}::uuid`.execute(
@@ -277,7 +311,7 @@ export async function connectFacebookPage(
     }>`insert into messaging.channel_connections(organization_id,channel_kind,display_name,status,provider_account_id,integration_account_id,capability_snapshot,configuration) values(${input.organizationId},'FACEBOOK',${page.name},${missingScopes.length ? 'DEGRADED' : 'ACTIVE'},${page.id},${account.rows[0]!.id},${JSON.stringify({ text: true, attachments: true, replies: true, readReceipts: true, maximumTextLength: 2000 })}::jsonb,${JSON.stringify({ graphApiVersion: input.graphApiVersion })}::jsonb) returning id`.execute(
       tx,
     );
-    await sql`insert into messaging.facebook_connection_state(organization_id,channel_connection_id,integration_account_id,app_id,page_id,status,graph_api_version,granted_scopes,required_scopes,page_tasks,credential_healthy) values(${input.organizationId},${connection.rows[0]!.id},${account.rows[0]!.id},${input.appId},${page.id},${status},${input.graphApiVersion},${attempt.granted_scopes}::text[],${input.requiredScopes}::text[],${page.tasks}::text[],true)`.execute(
+    await sql`insert into messaging.facebook_connection_state(organization_id,channel_connection_id,integration_account_id,app_id,page_id,status,graph_api_version,granted_scopes,required_scopes,page_tasks,credential_healthy,authorized_meta_user_id,token_type,token_expires_at,data_access_expires_at,token_is_valid,token_last_debugged_at) values(${input.organizationId},${connection.rows[0]!.id},${account.rows[0]!.id},${input.appId},${page.id},${status},${input.graphApiVersion},${attempt.granted_scopes}::text[],${input.requiredScopes}::text[],${page.tasks}::text[],true,${authorizedMetaUserId},${tokenMetadata?.tokenType ?? null},${tokenMetadata?.tokenExpiresAt ?? null}::timestamptz,${tokenMetadata?.dataAccessExpiresAt ?? null}::timestamptz,${tokenMetadata?.tokenIsValid ?? true}::boolean,${tokenMetadata?.tokenLastDebuggedAt ?? null}::timestamptz)`.execute(
       tx,
     );
     await sql`update messaging.facebook_oauth_attempts set status='CONSUMED',authorization_ciphertext=null,authorization_key_id=null,consumed_at=now(),updated_at=now() where id=${input.attemptId}::uuid`.execute(
@@ -318,7 +352,17 @@ interface ConnectionRow {
   last_outbound_at: Date | null;
   last_verified_at: Date | null;
   last_error_code: string | null;
+  last_error_subcode: number | null;
   disconnected_at: Date | null;
+  token_expires_at: Date | null;
+  data_access_expires_at: Date | null;
+  token_last_debugged_at: Date | null;
+  token_is_valid: boolean | null;
+  policy_status: 'CLEAR' | 'WARNING' | 'BLOCKED';
+  policy_reason: string | null;
+  policy_updated_at: Date | null;
+  rate_limited_until: Date | null;
+  usage_percent: number | null;
   version: string;
 }
 function mapConnection(row: ConnectionRow): FacebookConnectionView {
@@ -371,7 +415,17 @@ function mapConnection(row: ConnectionRow): FacebookConnectionView {
     lastOutboundAt: iso(row.last_outbound_at),
     lastVerifiedAt: iso(row.last_verified_at),
     lastErrorCode: row.last_error_code,
+    lastErrorSubcode: row.last_error_subcode,
     disconnectedAt: iso(row.disconnected_at),
+    tokenExpiresAt: iso(row.token_expires_at),
+    dataAccessExpiresAt: iso(row.data_access_expires_at),
+    tokenLastDebuggedAt: iso(row.token_last_debugged_at),
+    tokenIsValid: row.token_is_valid,
+    policyStatus: row.policy_status,
+    policyReason: row.policy_reason,
+    policyUpdatedAt: iso(row.policy_updated_at),
+    rateLimitedUntil: iso(row.rate_limited_until),
+    usagePercent: row.usage_percent,
     readiness: {
       authorization,
       webhook,
@@ -387,7 +441,7 @@ function mapConnection(row: ConnectionRow): FacebookConnectionView {
   };
 }
 const connectionSelect = sql.raw(
-  `select cc.id,cc.provider_account_id,cc.display_name,state.status facebook_status,state.graph_api_version,state.granted_scopes,state.required_scopes,state.page_tasks,state.subscribed_fields,state.permission_review_status,state.routing_status,state.operational_status,state.webhook_subscription_healthy,state.credential_healthy,state.last_webhook_at,state.last_inbound_at,state.last_outbound_at,state.last_verified_at,state.last_error_code,state.disconnected_at,state.version::text,sync.status sync_status,sync.coverage_status from messaging.channel_connections cc join messaging.facebook_connection_state state on state.organization_id=cc.organization_id and state.channel_connection_id=cc.id left join lateral(select job.status,job.coverage_status from messaging.facebook_sync_jobs job where job.organization_id=cc.organization_id and job.channel_connection_id=cc.id order by job.created_at desc limit 1) sync on true`,
+  `select cc.id,cc.provider_account_id,cc.display_name,state.status facebook_status,state.graph_api_version,state.granted_scopes,state.required_scopes,state.page_tasks,state.subscribed_fields,state.permission_review_status,state.routing_status,state.operational_status,state.webhook_subscription_healthy,state.credential_healthy,state.last_webhook_at,state.last_inbound_at,state.last_outbound_at,state.last_verified_at,state.last_error_code,state.last_error_subcode,state.disconnected_at,state.token_expires_at,state.data_access_expires_at,state.token_last_debugged_at,state.token_is_valid,state.policy_status,state.policy_reason,state.policy_updated_at,state.rate_limited_until,state.usage_percent,state.version::text,sync.status sync_status,sync.coverage_status from messaging.channel_connections cc join messaging.facebook_connection_state state on state.organization_id=cc.organization_id and state.channel_connection_id=cc.id left join lateral(select job.status,job.coverage_status from messaging.facebook_sync_jobs job where job.organization_id=cc.organization_id and job.channel_connection_id=cc.id order by job.created_at desc limit 1) sync on true`,
 );
 
 export async function listFacebookConnections(
@@ -429,6 +483,8 @@ export async function loadFacebookCredential(
   webhookSubscriptionHealthy: boolean;
   routingStatus: FacebookConnectionView['readiness']['routing'];
   lastInboundAt: Date | null;
+  policyStatus?: 'CLEAR' | 'WARNING' | 'BLOCKED';
+  rateLimitedUntil?: Date | null;
 }> {
   const organizationScope = input.organizationId
     ? sql` and cc.organization_id=${input.organizationId}`
@@ -446,7 +502,9 @@ export async function loadFacebookCredential(
     secret_ciphertext: string;
     secret_key_id: string;
     last_inbound_at: Date | null;
-  }>`select cc.organization_id,cc.provider_account_id,cc.display_name,state.graph_api_version,state.status facebook_status,state.granted_scopes,state.page_tasks,state.webhook_subscription_healthy,state.routing_status,credential.secret_ciphertext,credential.secret_key_id,state.last_inbound_at from messaging.channel_connections cc join messaging.facebook_connection_state state on state.organization_id=cc.organization_id and state.channel_connection_id=cc.id join integrations.provider_credentials credential on credential.organization_id=state.organization_id and credential.integration_account_id=state.integration_account_id where cc.id=${input.connectionId}::uuid${organizationScope}`.execute(
+    policy_status: 'CLEAR' | 'WARNING' | 'BLOCKED';
+    rate_limited_until: Date | null;
+  }>`select cc.organization_id,cc.provider_account_id,cc.display_name,state.graph_api_version,state.status facebook_status,state.granted_scopes,state.page_tasks,state.webhook_subscription_healthy,state.routing_status,credential.secret_ciphertext,credential.secret_key_id,state.last_inbound_at,state.policy_status,state.rate_limited_until from messaging.channel_connections cc join messaging.facebook_connection_state state on state.organization_id=cc.organization_id and state.channel_connection_id=cc.id join integrations.provider_credentials credential on credential.organization_id=state.organization_id and credential.integration_account_id=state.integration_account_id where cc.id=${input.connectionId}::uuid${organizationScope}`.execute(
     db,
   );
   const row = result.rows[0];
@@ -470,6 +528,8 @@ export async function loadFacebookCredential(
     webhookSubscriptionHealthy: row.webhook_subscription_healthy,
     routingStatus: row.routing_status,
     lastInboundAt: row.last_inbound_at,
+    policyStatus: row.policy_status,
+    rateLimitedUntil: row.rate_limited_until,
   };
 }
 
@@ -517,16 +577,325 @@ export async function loadFacebookDeliveryContext(
 
 export async function recordFacebookProviderFailure(
   db: Db,
-  input: { organizationId: string; connectionId: string; category: string; code: string },
+  input: {
+    organizationId: string;
+    connectionId: string;
+    category: string;
+    code: string;
+    subcode?: number;
+    retryAfterMs?: number;
+    message?: string;
+  },
 ): Promise<void> {
+  // Only true token/permission revocations invalidate credentials; policy errors
+  // like 2018278 (outside 24h window) must never disconnect the entire Page.
   const reauthorize = ['AUTHENTICATION', 'PERMISSION'].includes(input.category);
-  await sql`update messaging.facebook_connection_state set status=case when ${reauthorize} then 'NEEDS_REAUTHORIZATION' else status end,credential_healthy=case when ${reauthorize} then false else credential_healthy end,last_error_at=now(),last_error_code=${input.code},updated_at=now(),version=version+1 where organization_id=${input.organizationId} and channel_connection_id=${input.connectionId}::uuid`.execute(
+  const policyBlocked = input.category === 'POLICY' && input.subcode === 1893063;
+  const rateLimitedUntil =
+    input.category === 'RATE_LIMIT'
+      ? new Date(Date.now() + Math.max(5_000, Math.min(input.retryAfterMs ?? 60_000, 3_600_000)))
+      : null;
+  await sql`update messaging.facebook_connection_state
+    set status=case when ${reauthorize} then 'NEEDS_REAUTHORIZATION' else status end,
+        credential_healthy=case when ${reauthorize} then false else credential_healthy end,
+        policy_status=case when ${policyBlocked} then 'BLOCKED' else policy_status end,
+        policy_reason=case when ${policyBlocked} then coalesce(${input.message ?? null},'Meta temporarily restricted messaging for this Page.') else policy_reason end,
+        policy_updated_at=case when ${policyBlocked} then now() else policy_updated_at end,
+        rate_limited_until=case when ${rateLimitedUntil}::timestamptz is not null then greatest(coalesce(rate_limited_until,'-infinity'::timestamptz),${rateLimitedUntil}::timestamptz) else rate_limited_until end,
+        last_error_at=now(),
+        last_error_code=${input.code},
+        last_error_subcode=${input.subcode ?? null},
+        updated_at=now(),
+        version=version+1
+    where organization_id=${input.organizationId} and channel_connection_id=${input.connectionId}::uuid`.execute(
     db,
   );
   if (reauthorize)
     await sql`update messaging.channel_connections set status='DEGRADED',last_error_at=now(),last_error_code=${input.code},updated_at=now(),version=version+1 where organization_id=${input.organizationId} and id=${input.connectionId}::uuid`.execute(
       db,
     );
+}
+
+export async function recordFacebookUsageSnapshot(
+  db: Db,
+  input: {
+    organizationId: string;
+    connectionId: string;
+    maxUsagePercent: number;
+    estimatedTimeToRegainAccessMinutes: number;
+    snapshot: Record<string, unknown>;
+  },
+): Promise<void> {
+  const usagePercent = Math.min(1000, Math.max(0, Math.round(input.maxUsagePercent)));
+  const cooldownMs =
+    input.estimatedTimeToRegainAccessMinutes > 0
+      ? Math.min(input.estimatedTimeToRegainAccessMinutes * 60_000, 3_600_000)
+      : usagePercent >= 95
+        ? 30_000
+        : 0;
+  const cooldownUntil = cooldownMs > 0 ? new Date(Date.now() + cooldownMs) : null;
+  await sql`update messaging.facebook_connection_state
+    set usage_percent=${usagePercent},
+        usage_snapshot=${JSON.stringify(input.snapshot)}::jsonb,
+        usage_updated_at=now(),
+        rate_limited_until=case when ${cooldownUntil}::timestamptz is not null then greatest(coalesce(rate_limited_until,'-infinity'::timestamptz),${cooldownUntil}::timestamptz) else rate_limited_until end,
+        updated_at=now()
+    where organization_id=${input.organizationId} and channel_connection_id=${input.connectionId}::uuid`.execute(
+    db,
+  );
+}
+
+export async function applyFacebookPolicyEnforcement(
+  db: Db,
+  input: {
+    organizationId: string;
+    connectionId: string;
+    action: 'warning' | 'block' | 'unblock';
+    reason?: string | null;
+    occurredAt: Date;
+  },
+): Promise<void> {
+  const nextStatus =
+    input.action === 'block' ? 'BLOCKED' : input.action === 'warning' ? 'WARNING' : 'CLEAR';
+  const reason = input.action === 'unblock' ? null : (input.reason?.trim().slice(0, 1000) || null);
+  await db.transaction().execute(async (tx) => {
+    await sql`update messaging.facebook_connection_state
+      set policy_status=${nextStatus},
+          policy_reason=${reason},
+          policy_updated_at=${input.occurredAt},
+          last_error_code=case when ${nextStatus}='BLOCKED' then 'META_POLICY_BLOCK' when ${nextStatus}='WARNING' then 'META_POLICY_WARNING' else last_error_code end,
+          updated_at=now(),
+          version=version+1
+      where organization_id=${input.organizationId} and channel_connection_id=${input.connectionId}::uuid`.execute(
+      tx,
+    );
+    await appendAuditEvent(tx, {
+      organizationId: input.organizationId,
+      actorType: 'SYSTEM',
+      action: `messaging.facebook.policy_${input.action}`,
+      targetType: 'messaging.channel_connection',
+      targetId: input.connectionId,
+      metadata: { policyStatus: nextStatus, reason },
+    });
+  });
+}
+
+export async function recordFacebookTokenMetadata(
+  db: Db,
+  input: {
+    organizationId: string;
+    connectionId: string;
+    tokenType: string | null;
+    tokenExpiresAt: Date | null;
+    dataAccessExpiresAt: Date | null;
+    isValid: boolean;
+    debuggedAt: Date;
+    authorizedMetaUserId?: string | null;
+  },
+): Promise<void> {
+  await db.transaction().execute(async (tx) => {
+    await sql`update messaging.facebook_connection_state
+      set token_type=${input.tokenType},
+          token_expires_at=${input.tokenExpiresAt},
+          data_access_expires_at=${input.dataAccessExpiresAt},
+          token_is_valid=${input.isValid},
+          token_last_debugged_at=${input.debuggedAt},
+          authorized_meta_user_id=coalesce(${input.authorizedMetaUserId ?? null},authorized_meta_user_id),
+          credential_healthy=case when not ${input.isValid} then false else credential_healthy end,
+          status=case when not ${input.isValid} and status<>'DISCONNECTED' then 'NEEDS_REAUTHORIZATION' else status end,
+          last_error_at=case when not ${input.isValid} then now() else last_error_at end,
+          last_error_code=case when not ${input.isValid} then 'TOKEN_INVALID' else last_error_code end,
+          updated_at=now(),
+          version=version+1
+      where organization_id=${input.organizationId} and channel_connection_id=${input.connectionId}::uuid`.execute(
+      tx,
+    );
+    if (!input.isValid) {
+      await sql`update messaging.channel_connections
+        set status='DEGRADED',last_error_at=now(),last_error_code='TOKEN_INVALID',updated_at=now(),version=version+1
+        where organization_id=${input.organizationId} and id=${input.connectionId}::uuid and status<>'DISCONNECTED'`.execute(
+        tx,
+      );
+    }
+  });
+}
+
+function generateConfirmationCode(): string {
+  return randomBytes(12).toString('hex').toUpperCase();
+}
+
+export async function handleMetaDeauthorizeRequest(
+  db: Db,
+  input: {
+    provider: 'META_MESSENGER' | 'META_INSTAGRAM';
+    appId: string;
+    metaUserId: string;
+    issuedAt: Date | null;
+  },
+): Promise<{ confirmationCode: string; affectedConnections: number }> {
+  const confirmationCode = generateConfirmationCode();
+  return db.transaction().execute(async (tx) => {
+    const matches = await sql<{
+      organization_id: string;
+      channel_connection_id: string;
+      integration_account_id: string;
+    }>`select organization_id,channel_connection_id,integration_account_id
+       from messaging.facebook_connection_state
+       where app_id=${input.appId} and authorized_meta_user_id=${input.metaUserId} and status<>'DISCONNECTED'
+       for update`.execute(tx);
+    for (const row of matches.rows) {
+      await sql`delete from integrations.provider_credentials
+        where organization_id=${row.organization_id} and integration_account_id=${row.integration_account_id}::uuid`.execute(
+        tx,
+      );
+      await sql`update messaging.facebook_connection_state
+        set status='NEEDS_REAUTHORIZATION',credential_healthy=false,webhook_subscription_healthy=false,
+            token_is_valid=false,last_error_at=now(),last_error_code='APP_DEAUTHORIZED',updated_at=now(),version=version+1
+        where organization_id=${row.organization_id} and channel_connection_id=${row.channel_connection_id}::uuid`.execute(
+        tx,
+      );
+      await sql`update messaging.channel_connections
+        set status='DEGRADED',last_error_at=now(),last_error_code='APP_DEAUTHORIZED',updated_at=now(),version=version+1
+        where organization_id=${row.organization_id} and id=${row.channel_connection_id}::uuid`.execute(
+        tx,
+      );
+      await sql`with failed as(
+          update messaging.delivery_intents
+          set status='FAILED_FINAL',last_error_code='CONNECTION_DEAUTHORIZED',completed_at=now(),updated_at=now()
+          where organization_id=${row.organization_id} and channel_connection_id=${row.channel_connection_id}::uuid
+            and status in('PENDING','RETRY_WAIT')
+          returning message_id
+        ) update messaging.messages message
+          set delivery_state='FAILED_PERMANENT',failed_at=now(),failure_code='CONNECTION_DEAUTHORIZED',updated_at=now()
+          from failed where message.organization_id=${row.organization_id} and message.id=failed.message_id`.execute(
+        tx,
+      );
+      await appendAuditEvent(tx, {
+        organizationId: row.organization_id,
+        actorType: 'SYSTEM',
+        action: 'messaging.facebook.deauthorized_by_meta',
+        targetType: 'messaging.channel_connection',
+        targetId: row.channel_connection_id,
+        metadata: { appId: input.appId, confirmationCode },
+      });
+    }
+    const primaryOrgId = matches.rows[0]?.organization_id ?? null;
+    const status = matches.rows.length ? 'COMPLETED' : 'NO_MATCH';
+    await sql`insert into messaging.meta_compliance_requests(
+        organization_id,provider,app_id,request_type,meta_user_id,confirmation_code,status,affected_connections,issued_at,completed_at
+      ) values(
+        ${primaryOrgId},${input.provider},${input.appId},'DEAUTHORIZE',${input.metaUserId},${confirmationCode},${status},${matches.rows.length},${input.issuedAt},now()
+      )`.execute(tx);
+    return { confirmationCode, affectedConnections: matches.rows.length };
+  });
+}
+
+export async function handleMetaDataDeletionRequest(
+  db: Db,
+  input: {
+    provider: 'META_MESSENGER' | 'META_INSTAGRAM';
+    appId: string;
+    metaUserId: string;
+    issuedAt: Date | null;
+  },
+): Promise<{ confirmationCode: string; status: 'COMPLETED' | 'NO_MATCH'; affectedConnections: number }> {
+  const confirmationCode = generateConfirmationCode();
+  return db.transaction().execute(async (tx) => {
+    const matches = await sql<{
+      organization_id: string;
+      channel_connection_id: string;
+      integration_account_id: string;
+    }>`select organization_id,channel_connection_id,integration_account_id
+       from messaging.facebook_connection_state
+       where app_id=${input.appId} and authorized_meta_user_id=${input.metaUserId} and status<>'DISCONNECTED'
+       for update`.execute(tx);
+    for (const row of matches.rows) {
+      await sql`delete from integrations.provider_credentials
+        where organization_id=${row.organization_id} and integration_account_id=${row.integration_account_id}::uuid`.execute(
+        tx,
+      );
+      await sql`update integrations.integration_accounts
+        set status='DISABLED',updated_at=now(),version=version+1
+        where organization_id=${row.organization_id} and id=${row.integration_account_id}::uuid`.execute(
+        tx,
+      );
+      await sql`update messaging.facebook_connection_state
+        set status='DISCONNECTED',credential_healthy=false,webhook_subscription_healthy=false,
+            token_is_valid=false,authorized_meta_user_id=null,disconnected_at=now(),
+            last_error_at=now(),last_error_code='DATA_DELETION_REQUESTED',updated_at=now(),version=version+1
+        where organization_id=${row.organization_id} and channel_connection_id=${row.channel_connection_id}::uuid`.execute(
+        tx,
+      );
+      await sql`update messaging.channel_connections
+        set status='DISCONNECTED',last_error_at=now(),last_error_code='DATA_DELETION_REQUESTED',updated_at=now(),version=version+1
+        where organization_id=${row.organization_id} and id=${row.channel_connection_id}::uuid`.execute(
+        tx,
+      );
+      await sql`delete from messaging.facebook_oauth_attempts
+        where organization_id=${row.organization_id} and status in('PENDING','AUTHORIZED')`.execute(tx);
+      await sql`with failed as(
+          update messaging.delivery_intents
+          set status='FAILED_FINAL',last_error_code='DATA_DELETION_REQUESTED',completed_at=now(),updated_at=now()
+          where organization_id=${row.organization_id} and channel_connection_id=${row.channel_connection_id}::uuid
+            and status in('PENDING','RETRY_WAIT')
+          returning message_id
+        ) update messaging.messages message
+          set delivery_state='FAILED_PERMANENT',failed_at=now(),failure_code='DATA_DELETION_REQUESTED',updated_at=now()
+          from failed where message.organization_id=${row.organization_id} and message.id=failed.message_id`.execute(
+        tx,
+      );
+      await appendAuditEvent(tx, {
+        organizationId: row.organization_id,
+        actorType: 'SYSTEM',
+        action: 'messaging.facebook.data_deletion_processed',
+        targetType: 'messaging.channel_connection',
+        targetId: row.channel_connection_id,
+        metadata: { appId: input.appId, confirmationCode },
+      });
+    }
+    // Redact the user identifier on prior connection records too, retaining only compliance audit.
+    await sql`update messaging.facebook_connection_state
+      set authorized_meta_user_id=null,updated_at=now()
+      where app_id=${input.appId} and authorized_meta_user_id=${input.metaUserId}`.execute(tx);
+
+    const primaryOrgId = matches.rows[0]?.organization_id ?? null;
+    const status: 'COMPLETED' | 'NO_MATCH' = matches.rows.length ? 'COMPLETED' : 'NO_MATCH';
+    await sql`insert into messaging.meta_compliance_requests(
+        organization_id,provider,app_id,request_type,meta_user_id,confirmation_code,status,affected_connections,issued_at,completed_at
+      ) values(
+        ${primaryOrgId},${input.provider},${input.appId},'DATA_DELETION',${input.metaUserId},${confirmationCode},${status},${matches.rows.length},${input.issuedAt},now()
+      )`.execute(tx);
+    return { confirmationCode, status, affectedConnections: matches.rows.length };
+  });
+}
+
+export async function getMetaDataDeletionStatus(
+  db: Db,
+  confirmationCode: string,
+): Promise<{
+  confirmationCode: string;
+  status: string;
+  requestedAt: string;
+  completedAt: string | null;
+} | null> {
+  if (!/^[A-Z0-9]{12,64}$/.test(confirmationCode)) return null;
+  const result = await sql<{
+    confirmation_code: string;
+    status: string;
+    created_at: Date;
+    completed_at: Date | null;
+  }>`select confirmation_code,status,created_at,completed_at
+     from messaging.meta_compliance_requests
+     where request_type='DATA_DELETION' and confirmation_code=${confirmationCode}
+     limit 1`.execute(db);
+  const row = result.rows[0];
+  if (!row) return null;
+  return {
+    confirmationCode: row.confirmation_code,
+    status: row.status,
+    requestedAt: row.created_at.toISOString(),
+    completedAt: iso(row.completed_at),
+  };
 }
 
 export async function recordFacebookSendSuccess(
@@ -550,10 +919,10 @@ export async function markFacebookSubscription(
   },
 ): Promise<void> {
   await db.transaction().execute(async (tx) => {
-    await sql`update messaging.facebook_connection_state set status=case when not ${input.healthy} then 'WEBHOOK_INCOMPLETE' when routing_status<>'OWNER_CONFIRMED' then 'ROUTING_UNVERIFIED' when required_scopes<@granted_scopes then 'CONNECTED' else 'LIMITED_PERMISSIONS' end,webhook_subscription_healthy=${input.healthy},subscribed_fields=${input.fields}::text[],last_verified_at=now(),last_error_at=case when ${input.errorCode ?? null} is null then last_error_at else now() end,last_error_code=${input.errorCode ?? null},updated_at=now(),version=version+1 where organization_id=${input.organizationId} and channel_connection_id=${input.connectionId}::uuid`.execute(
+    await sql`update messaging.facebook_connection_state set status=case when not ${input.healthy} then 'WEBHOOK_INCOMPLETE' when routing_status<>'OWNER_CONFIRMED' then 'ROUTING_UNVERIFIED' when required_scopes<@granted_scopes then 'CONNECTED' else 'LIMITED_PERMISSIONS' end,webhook_subscription_healthy=${input.healthy},subscribed_fields=${input.fields}::text[],last_verified_at=now(),last_error_at=case when ${input.errorCode ?? null}::text is null then last_error_at else now() end,last_error_code=${input.errorCode ?? null},updated_at=now(),version=version+1 where organization_id=${input.organizationId} and channel_connection_id=${input.connectionId}::uuid`.execute(
       tx,
     );
-    await sql`update messaging.channel_connections connection set status=case when state.status='CONNECTED' then 'ACTIVE' else 'DEGRADED' end,last_healthy_at=case when state.status='CONNECTED' then now() else connection.last_healthy_at end,last_error_at=case when ${input.healthy} then connection.last_error_at else now() end,last_error_code=${input.errorCode ?? null},updated_at=now(),version=version+1 from messaging.facebook_connection_state state where connection.organization_id=${input.organizationId} and connection.id=${input.connectionId}::uuid and state.organization_id=connection.organization_id and state.channel_connection_id=connection.id`.execute(
+    await sql`update messaging.channel_connections connection set status=case when state.status='CONNECTED' then 'ACTIVE' else 'DEGRADED' end,last_healthy_at=case when state.status='CONNECTED' then now() else connection.last_healthy_at end,last_error_at=case when ${input.healthy} then connection.last_error_at else now() end,last_error_code=${input.errorCode ?? null},updated_at=now(),version=connection.version+1 from messaging.facebook_connection_state state where connection.organization_id=${input.organizationId} and connection.id=${input.connectionId}::uuid and state.organization_id=connection.organization_id and state.channel_connection_id=connection.id`.execute(
       tx,
     );
     if (input.actorId)
@@ -600,7 +969,35 @@ export async function updateFacebookAssurance(
 ): Promise<void> {
   await db.transaction().execute(async (tx) => {
     const updated =
-      await sql`update messaging.facebook_connection_state set permission_review_status=coalesce(${input.permissionReviewStatus ?? null},permission_review_status),routing_status=coalesce(${input.routingStatus ?? null},routing_status),routing_confirmed_at=case when ${input.routingStatus ?? null}='OWNER_CONFIRMED' then now() when ${input.routingStatus ?? null} is null then routing_confirmed_at else null end,routing_confirmed_by_actor_id=case when ${input.routingStatus ?? null}='OWNER_CONFIRMED' then ${input.actorId} when ${input.routingStatus ?? null} is null then routing_confirmed_by_actor_id else null end,operational_status=coalesce(${input.operationalStatus ?? null},operational_status),operational_checked_at=case when ${input.operationalStatus ?? null} in('PASSED','FAILED') then now() when ${input.operationalStatus ?? null} is null then operational_checked_at else null end,operational_checked_by_actor_id=case when ${input.operationalStatus ?? null} in('PASSED','FAILED') then ${input.actorId} when ${input.operationalStatus ?? null} is null then operational_checked_by_actor_id else null end,updated_at=now(),version=version+1 where organization_id=${input.organizationId} and channel_connection_id=${input.connectionId}::uuid and version=${input.expectedVersion}::bigint and status<>'DISCONNECTED' returning channel_connection_id`.execute(
+      await sql`
+        update messaging.facebook_connection_state
+        set permission_review_status=coalesce(${input.permissionReviewStatus ?? null}, permission_review_status),
+            routing_status=coalesce(${input.routingStatus ?? null}, routing_status),
+            routing_confirmed_at=case
+              when ${input.routingStatus ?? null}='OWNER_CONFIRMED' then now()
+              when ${input.routingStatus ?? null}::text is null then routing_confirmed_at
+            end,
+            routing_confirmed_by_actor_id=case
+              when ${input.routingStatus ?? null}='OWNER_CONFIRMED' then ${input.actorId}::uuid
+              when ${input.routingStatus ?? null}::text is null then routing_confirmed_by_actor_id
+            end,
+            operational_status=coalesce(${input.operationalStatus ?? null}, operational_status),
+            operational_checked_at=case
+              when ${input.operationalStatus ?? null} in ('PASSED','FAILED') then now()
+              when ${input.operationalStatus ?? null}::text is null then operational_checked_at
+            end,
+            operational_checked_by_actor_id=case
+              when ${input.operationalStatus ?? null} in ('PASSED','FAILED') then ${input.actorId}::uuid
+              when ${input.operationalStatus ?? null}::text is null then operational_checked_by_actor_id
+            end,
+            updated_at=now(),
+            version=version+1
+        where organization_id=${input.organizationId}
+          and channel_connection_id=${input.connectionId}::uuid
+          and version=${input.expectedVersion}::bigint
+          and status<>'DISCONNECTED'
+        returning channel_connection_id
+      `.execute(
         tx,
       );
     if (!updated.rows[0])
@@ -611,7 +1008,7 @@ export async function updateFacebookAssurance(
     await sql`update messaging.facebook_connection_state set status=case when status in('SUSPENDED','NEEDS_REAUTHORIZATION','DISCONNECTED') then status when not webhook_subscription_healthy then 'WEBHOOK_INCOMPLETE' when routing_status<>'OWNER_CONFIRMED' then 'ROUTING_UNVERIFIED' when required_scopes<@granted_scopes then 'CONNECTED' else 'LIMITED_PERMISSIONS' end where organization_id=${input.organizationId} and channel_connection_id=${input.connectionId}::uuid`.execute(
       tx,
     );
-    await sql`update messaging.channel_connections connection set status=case when state.status='CONNECTED' then 'ACTIVE' when state.status='SUSPENDED' then 'DISABLED' else 'DEGRADED' end,updated_at=now(),version=version+1 from messaging.facebook_connection_state state where connection.organization_id=${input.organizationId} and connection.id=${input.connectionId}::uuid and state.organization_id=connection.organization_id and state.channel_connection_id=connection.id`.execute(
+    await sql`update messaging.channel_connections connection set status=case when state.status='CONNECTED' then 'ACTIVE' when state.status='SUSPENDED' then 'DISABLED' else 'DEGRADED' end,updated_at=now(),version=connection.version+1 from messaging.facebook_connection_state state where connection.organization_id=${input.organizationId} and connection.id=${input.connectionId}::uuid and state.organization_id=connection.organization_id and state.channel_connection_id=connection.id`.execute(
       tx,
     );
     await appendAuditEvent(tx, {
@@ -690,7 +1087,7 @@ export async function setFacebookConnectionSuspended(
         'STALE_VERSION',
         'Facebook connection changed before this request.',
       );
-    await sql`update messaging.channel_connections connection set status=case when state.status='SUSPENDED' then 'DISABLED' when state.status='CONNECTED' then 'ACTIVE' else 'DEGRADED' end,updated_at=now(),version=version+1 from messaging.facebook_connection_state state where connection.organization_id=${input.organizationId} and connection.id=${input.connectionId}::uuid and state.organization_id=connection.organization_id and state.channel_connection_id=connection.id`.execute(
+    await sql`update messaging.channel_connections connection set status=case when state.status='SUSPENDED' then 'DISABLED' when state.status='CONNECTED' then 'ACTIVE' else 'DEGRADED' end,updated_at=now(),version=connection.version+1 from messaging.facebook_connection_state state where connection.organization_id=${input.organizationId} and connection.id=${input.connectionId}::uuid and state.organization_id=connection.organization_id and state.channel_connection_id=connection.id`.execute(
       tx,
     );
     await appendAuditEvent(tx, {
@@ -716,7 +1113,7 @@ export function facebookEventKey(pageId: string, event: Record<string, unknown>)
       ? (event.postback as Record<string, unknown>)
       : undefined;
   if (typeof postback?.mid === 'string') return `postback:${postback.mid}`;
-  return `event:${digest(JSON.stringify({ pageId, sender: event.sender, recipient: event.recipient, timestamp: event.timestamp, delivery: event.delivery, read: event.read, postback: event.postback, reaction: event.reaction }))}`;
+  return `event:${digest(JSON.stringify({ pageId, sender: event.sender, recipient: event.recipient, timestamp: event.timestamp, delivery: event.delivery, read: event.read, postback: event.postback, reaction: event.reaction, policy_enforcement: event.policy_enforcement }))}`;
 }
 
 export async function acceptFacebookWebhookEvents(
@@ -751,7 +1148,9 @@ export async function acceptFacebookWebhookEvents(
             ? 'DELIVERY'
             : event.read
               ? 'READ'
-              : 'UNSUPPORTED';
+              : event.policy_enforcement
+                ? 'POLICY_ENFORCEMENT'
+                : 'UNSUPPORTED';
       const inserted =
         await sql`insert into messaging.provider_events(organization_id,channel_connection_id,provider,provider_account_id,event_key,event_type,payload,provider_occurred_at,status) values(${connection.rows[0].organization_id},${connection.rows[0].id},'META_MESSENGER',${pageId},${key},${eventType},${JSON.stringify(event)}::jsonb,${typeof event.timestamp === 'number' ? new Date(event.timestamp) : null},'PENDING') on conflict(provider,provider_account_id,event_key) do nothing returning id`.execute(
           db,

@@ -8,6 +8,11 @@ import type { DatabaseClient } from '@maevelle/database';
 import * as facebook from '@maevelle/database/messaging';
 
 import {
+  extractSignedRequestFromBody,
+  parseAndVerifyMetaSignedRequest,
+  verifyMetaVerifyToken,
+} from './meta-security.js';
+import {
   authenticateMessagingAdmin,
   hasMessagingInboxAccess,
   messagingAccess,
@@ -54,6 +59,17 @@ function graphErrorCode(error: unknown): string {
   return error instanceof MetaGraphError ? error.code : 'META_OPERATION_FAILED';
 }
 
+function adminMessagingDestination(config: RuntimeConfig): URL {
+  return new URL(
+    '/admin/messaging',
+    config.authTrustedOrigins[0] ?? new URL(config.authBaseUrl).origin,
+  );
+}
+
+function publicApiOrigin(config: RuntimeConfig): string {
+  return new URL(config.metaOAuthCallbackUrl ?? config.authBaseUrl).origin;
+}
+
 export function registerFacebookMessagingRoutes(
   app: FastifyInstance,
   database: DatabaseClient,
@@ -76,15 +92,92 @@ export function registerFacebookMessagingRoutes(
     async (request, reply) => {
       const query = request.query as Record<string, string | undefined>;
       if (
-        !config.metaWebhookVerifyToken ||
         query['hub.mode'] !== 'subscribe' ||
-        query['hub.verify_token'] !== config.metaWebhookVerifyToken ||
+        !verifyMetaVerifyToken(query['hub.verify_token'], config.metaWebhookVerifyToken) ||
         !query['hub.challenge']
       )
         return reply.code(403).send({
           error: { code: 'WEBHOOK_VERIFICATION_FAILED', message: 'Webhook verification failed.' },
         });
       return reply.type('text/plain').send(query['hub.challenge']);
+    },
+  );
+
+  app.post('/webhooks/meta/messenger/deauthorize', { bodyLimit: 65_536 }, async (request, reply) => {
+    if (!config.metaAppId || !config.metaAppSecret) {
+      return reply.code(503).send({
+        error: { code: 'META_NOT_CONFIGURED', message: 'Facebook integration is not configured.' },
+      });
+    }
+    const signedRequest = extractSignedRequestFromBody(request.body);
+    const verified = parseAndVerifyMetaSignedRequest(signedRequest, config.metaAppSecret);
+    if (!verified) {
+      return reply.code(401).send({
+        error: { code: 'INVALID_SIGNED_REQUEST', message: 'Signed request verification failed.' },
+      });
+    }
+    await facebook.handleMetaDeauthorizeRequest(database.db, {
+      provider: 'META_MESSENGER',
+      appId: config.metaAppId,
+      metaUserId: verified.userId,
+      issuedAt: verified.issuedAt ? new Date(verified.issuedAt * 1000) : null,
+    });
+    return reply.code(200).send({ ok: true });
+  });
+
+  app.post('/webhooks/meta/messenger/data-deletion', { bodyLimit: 65_536 }, async (request, reply) => {
+    if (!config.metaAppId || !config.metaAppSecret) {
+      return reply.code(503).send({
+        error: { code: 'META_NOT_CONFIGURED', message: 'Facebook integration is not configured.' },
+      });
+    }
+    const signedRequest = extractSignedRequestFromBody(request.body);
+    const verified = parseAndVerifyMetaSignedRequest(signedRequest, config.metaAppSecret);
+    if (!verified) {
+      return reply.code(401).send({
+        error: { code: 'INVALID_SIGNED_REQUEST', message: 'Signed request verification failed.' },
+      });
+    }
+    const result = await facebook.handleMetaDataDeletionRequest(database.db, {
+      provider: 'META_MESSENGER',
+      appId: config.metaAppId,
+      metaUserId: verified.userId,
+      issuedAt: verified.issuedAt ? new Date(verified.issuedAt * 1000) : null,
+    });
+    const statusUrl = new URL(
+      '/webhooks/meta/messenger/data-deletion/status',
+      publicApiOrigin(config),
+    );
+    statusUrl.searchParams.set('id', result.confirmationCode);
+    return reply.code(200).send({
+      url: statusUrl.toString(),
+      confirmation_code: result.confirmationCode,
+    });
+  });
+
+  app.get(
+    '/webhooks/meta/messenger/data-deletion/status',
+    {
+      schema: {
+        querystring: Type.Object({
+          id: Type.String({ pattern: '^[A-Z0-9]{12,64}$' }),
+        }),
+      },
+    },
+    async (request, reply) => {
+      const { id } = request.query as { id: string };
+      const status = await facebook.getMetaDataDeletionStatus(database.db, id);
+      if (!status) {
+        return reply.code(404).send({
+          error: { code: 'NOT_FOUND', message: 'Data deletion request was not found.' },
+        });
+      }
+      return reply.code(200).send({
+        confirmation_code: status.confirmationCode,
+        status: status.status,
+        requested_at: status.requestedAt,
+        completed_at: status.completedAt,
+      });
     },
   );
 
@@ -131,48 +224,60 @@ export function registerFacebookMessagingRoutes(
     async (request, reply) => {
       const query = request.query as { state: string; code?: string; error?: string };
       if (!client || !query.code) {
-        await facebook.failFacebookOAuthAttempt(
-          database.db,
-          query.state,
-          query.error ? 'META_AUTHORIZATION_DENIED' : 'META_NOT_CONFIGURED',
-        );
-        return reply.code(client ? 400 : 503).send({
-          error: {
-            code: query.error ? 'META_AUTHORIZATION_DENIED' : 'META_NOT_CONFIGURED',
-            message: query.error
-              ? 'Facebook authorization was not completed.'
-              : 'Facebook is not configured.',
-          },
-        });
+        const errorCode = query.error ? 'META_AUTHORIZATION_DENIED' : 'META_NOT_CONFIGURED';
+        await facebook.failFacebookOAuthAttempt(database.db, query.state, errorCode);
+        const destination = adminMessagingDestination(config);
+        destination.searchParams.set('facebook', 'error');
+        destination.searchParams.set('error', errorCode);
+        return reply.redirect(destination.toString(), 303);
       }
       try {
-        const userToken = await client.exchangeCode(query.code);
-        const [pages, permissions] = await Promise.all([
+        const shortLivedToken = await client.exchangeCode(query.code);
+        const longLived = await client.exchangeForLongLivedUserToken(shortLivedToken);
+        const userToken = longLived.accessToken;
+        const [pages, permissions, tokenDebug] = await Promise.all([
           client.listPages(userToken),
           client.inspectPermissions(userToken),
+          client.debugToken(userToken).catch(() => null),
         ]);
+        const debuggedAt = new Date();
         const attemptId = await facebook.authorizeFacebookOAuthAttempt(database.db, {
           state: query.state,
           userToken,
           grantedScopes: permissions,
           pages,
+          authorizedMetaUserId: tokenDebug?.userId ?? null,
+          tokenMetadata: tokenDebug
+            ? {
+                tokenType: tokenDebug.type,
+                // Long-lived user exchange produces non-expiring Page access tokens.
+                tokenExpiresAt: null,
+                dataAccessExpiresAt: tokenDebug.dataAccessExpiresAt
+                  ? new Date(tokenDebug.dataAccessExpiresAt)
+                  : null,
+                tokenIsValid: tokenDebug.isValid,
+                tokenLastDebuggedAt: debuggedAt,
+              }
+            : {
+                tokenType: null,
+                tokenExpiresAt: null,
+                dataAccessExpiresAt: null,
+                tokenIsValid: true,
+                tokenLastDebuggedAt: null,
+              },
           encryptionKey: encryptionKey(config),
         });
-        const destination = new URL(
-          '/admin/messaging',
-          config.authTrustedOrigins[0] ?? new URL(config.authBaseUrl).origin,
-        );
+        const destination = adminMessagingDestination(config);
         destination.searchParams.set('facebook', 'authorized');
         destination.searchParams.set('attemptId', attemptId);
         return reply.redirect(destination.toString(), 303);
       } catch (error) {
-        await facebook.failFacebookOAuthAttempt(database.db, query.state, graphErrorCode(error));
-        return reply.code(400).send({
-          error: {
-            code: graphErrorCode(error),
-            message: 'Facebook authorization could not be completed.',
-          },
-        });
+        const errorCode = graphErrorCode(error);
+        await facebook.failFacebookOAuthAttempt(database.db, query.state, errorCode);
+        const destination = adminMessagingDestination(config);
+        destination.searchParams.set('facebook', 'error');
+        destination.searchParams.set('error', errorCode);
+        return reply.redirect(destination.toString(), 303);
       }
     },
   );
@@ -188,12 +293,18 @@ export function registerFacebookMessagingRoutes(
       return reply
         .code(403)
         .send({ error: { code: 'FORBIDDEN', message: 'Connection access is required.' } });
+    const origin = publicApiOrigin(config);
     return {
       data: {
         configured: Boolean(client && config.metaWebhookVerifyToken),
         graphApiVersion: config.metaGraphApiVersion ?? null,
         requiredScopes: config.metaOAuthScopes,
         oauthCallbackUrl: config.metaOAuthCallbackUrl ?? null,
+        deauthorizeCallbackUrl: new URL('/webhooks/meta/messenger/deauthorize', origin).toString(),
+        dataDeletionCallbackUrl: new URL(
+          '/webhooks/meta/messenger/data-deletion',
+          origin,
+        ).toString(),
       },
     };
   });
@@ -308,6 +419,30 @@ export function registerFacebookMessagingRoutes(
           encryptionKey: encryptionKey(config),
         });
         try {
+          const tokenDebug = await client.debugToken(credential.pageAccessToken).catch(() => null);
+          if (tokenDebug) {
+            await facebook.recordFacebookTokenMetadata(database.db, {
+              organizationId: context.organizationId,
+              connectionId: id,
+              tokenType: tokenDebug.type,
+              tokenExpiresAt: tokenDebug.expiresAt ? new Date(tokenDebug.expiresAt) : null,
+              dataAccessExpiresAt: tokenDebug.dataAccessExpiresAt
+                ? new Date(tokenDebug.dataAccessExpiresAt)
+                : null,
+              isValid: tokenDebug.isValid,
+              debuggedAt: new Date(),
+              authorizedMetaUserId: tokenDebug.userId,
+            });
+            if (!tokenDebug.isValid) {
+              return reply.code(201).send({
+                data: await facebook.getFacebookConnection(
+                  database.db,
+                  context.organizationId,
+                  id,
+                ),
+              });
+            }
+          }
           await client.verifyPage(credential.pageId, credential.pageAccessToken);
           await facebook.markFacebookSubscription(database.db, {
             organizationId: context.organizationId,
@@ -454,15 +589,40 @@ export function registerFacebookMessagingRoutes(
           organizationId: context.organizationId,
           encryptionKey: encryptionKey(config),
         });
+        const tokenDebug = await client.debugToken(credential.pageAccessToken).catch(() => null);
+        if (tokenDebug) {
+          await facebook.recordFacebookTokenMetadata(database.db, {
+            organizationId: context.organizationId,
+            connectionId,
+            tokenType: tokenDebug.type,
+            tokenExpiresAt: tokenDebug.expiresAt ? new Date(tokenDebug.expiresAt) : null,
+            dataAccessExpiresAt: tokenDebug.dataAccessExpiresAt
+              ? new Date(tokenDebug.dataAccessExpiresAt)
+              : null,
+            isValid: tokenDebug.isValid,
+            debuggedAt: new Date(),
+            authorizedMetaUserId: tokenDebug.userId,
+          });
+          if (!tokenDebug.isValid) {
+            return {
+              data: await facebook.getFacebookConnection(
+                database.db,
+                context.organizationId,
+                connectionId,
+              ),
+            };
+          }
+        }
         await client.verifyPage(credential.pageId, credential.pageAccessToken);
         const subscription = await client.inspectPageSubscription(
           credential.pageId,
           credential.pageAccessToken,
         );
+        const optionalFields = new Set(['message_echoes', 'messaging_policy_enforcement']);
         const healthy =
           subscription.subscribed &&
           facebook.FACEBOOK_WEBHOOK_FIELDS.every(
-            (field) => field === 'message_echoes' || subscription.fields.includes(field),
+            (field) => optionalFields.has(field) || subscription.fields.includes(field),
           );
         await facebook.markFacebookSubscription(database.db, {
           organizationId: context.organizationId,

@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { MetaMessengerClient } from './meta-messenger.js';
+import {
+  computeAppSecretProof,
+  isRetryableMetaCategory,
+  MetaMessengerClient,
+  parseMetaUsageHeaders,
+  parseRetryAfterMs,
+} from './meta-messenger.js';
 
 const config = {
   appId: 'app-1',
@@ -43,6 +49,74 @@ describe('MetaMessengerClient', () => {
     expect(url.searchParams.get('state')).toBe('state-token');
     expect(url.searchParams.get('scope')).toBe('pages_messaging');
     expect(url.toString()).not.toContain(config.appSecret);
+  });
+
+  it('attaches appsecret_proof to bearer-authenticated Graph API calls', async () => {
+    const expectedProof = computeAppSecretProof('page-token', config.appSecret);
+    const fetcher = vi.fn(async (url: string | URL | Request) => {
+      const parsed = new URL(String(url));
+      expect(parsed.searchParams.get('appsecret_proof')).toBe(expectedProof);
+      return Response.json({ id: 'page-1', name: 'Maevelle' });
+    }) as typeof fetch;
+
+    await expect(
+      new MetaMessengerClient(config, fetcher).verifyPage('page-1', 'page-token'),
+    ).resolves.toEqual({ id: 'page-1', name: 'Maevelle' });
+  });
+
+  it('exchanges a short-lived user token for a long-lived user token', async () => {
+    const fetcher = vi.fn(async (url: string | URL | Request) => {
+      const parsed = new URL(String(url));
+      expect(parsed.pathname).toBe('/v26.0/oauth/access_token');
+      expect(parsed.searchParams.get('grant_type')).toBe('fb_exchange_token');
+      expect(parsed.searchParams.get('client_id')).toBe(config.appId);
+      expect(parsed.searchParams.get('client_secret')).toBe(config.appSecret);
+      expect(parsed.searchParams.get('fb_exchange_token')).toBe('short-token');
+      return Response.json({ access_token: 'long-token', expires_in: 5184000 });
+    }) as typeof fetch;
+
+    await expect(
+      new MetaMessengerClient(config, fetcher).exchangeForLongLivedUserToken('short-token'),
+    ).resolves.toEqual({ accessToken: 'long-token', expiresInSeconds: 5184000 });
+  });
+
+  it('inspects token metadata via debug_token and maps expires_at 0 to null', async () => {
+    const appAccessToken = `${config.appId}|${config.appSecret}`;
+    const expectedProof = computeAppSecretProof(appAccessToken, config.appSecret);
+    const fetcher = vi.fn(async (url: string | URL | Request) => {
+      const parsed = new URL(String(url));
+      expect(parsed.pathname).toBe('/v26.0/debug_token');
+      expect(parsed.searchParams.get('input_token')).toBe('page-token');
+      expect(parsed.searchParams.get('access_token')).toBe(appAccessToken);
+      expect(parsed.searchParams.get('appsecret_proof')).toBe(expectedProof);
+      return Response.json({
+        data: {
+          app_id: config.appId,
+          type: 'PAGE',
+          user_id: 'asid-123',
+          is_valid: true,
+          expires_at: 0,
+          data_access_expires_at: 1754846089,
+          issued_at: 1747070132,
+          scopes: ['pages_messaging'],
+          granular_scopes: [{ scope: 'pages_messaging', target_ids: ['page-1'] }],
+        },
+      });
+    }) as typeof fetch;
+
+    await expect(
+      new MetaMessengerClient(config, fetcher).debugToken('page-token'),
+    ).resolves.toEqual({
+      isValid: true,
+      appId: config.appId,
+      type: 'PAGE',
+      userId: 'asid-123',
+      expiresAt: null,
+      dataAccessExpiresAt: new Date(1754846089 * 1000).toISOString(),
+      issuedAt: new Date(1747070132 * 1000).toISOString(),
+      scopes: ['pages_messaging'],
+      granularScopes: [{ scope: 'pages_messaging', targetIds: ['page-1'] }],
+    });
   });
 
   it('sends a response message with bearer authorization and validates the provider response', async () => {
@@ -175,5 +249,111 @@ describe('MetaMessengerClient', () => {
         'page-token',
       ),
     ).resolves.toEqual({ recipientId: 'igsid-1', messageId: 'ig-mid-1' });
+  });
+
+  it.each([
+    { code: 10, subcode: 2018278, category: 'POLICY', retryable: false },
+    { code: 10, subcode: 1893063, category: 'POLICY', retryable: false },
+    { code: 100, subcode: 2018001, category: 'RECIPIENT', retryable: false },
+    { code: 551, subcode: 1545041, category: 'RECIPIENT', retryable: false },
+    { code: 100, subcode: 2018109, category: 'VALIDATION', retryable: false },
+    { code: 80004, subcode: undefined, category: 'RATE_LIMIT', retryable: true },
+    { code: 1, subcode: undefined, category: 'TEMPORARY', retryable: true },
+    { code: 2, subcode: undefined, category: 'TEMPORARY', retryable: true },
+    { code: 10, subcode: undefined, category: 'PERMISSION', retryable: false },
+    { code: 190, subcode: 463, category: 'AUTHENTICATION', retryable: false },
+  ] as const)(
+    'classifies Meta error $code/$subcode as $category (retryable=$retryable)',
+    async ({ code, subcode, category, retryable }) => {
+      const fetcher = vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              error: {
+                code,
+                ...(subcode ? { error_subcode: subcode } : {}),
+                message: 'Meta error',
+              },
+            }),
+            { status: 400, headers: { 'content-type': 'application/json' } },
+          ),
+      ) as typeof fetch;
+
+      await expect(
+        new MetaMessengerClient(config, fetcher).sendText('page-1', 'psid-1', 'hi', 'page-token'),
+      ).rejects.toMatchObject({
+        category,
+        code: subcode ? `META_${code}_${subcode}` : `META_${code}`,
+        meta: {
+          numericCode: code,
+          ...(subcode ? { numericSubcode: subcode } : {}),
+        },
+      });
+      expect(isRetryableMetaCategory(category)).toBe(retryable);
+    },
+  );
+
+  it('parses Retry-After seconds and HTTP-date values safely', () => {
+    expect(parseRetryAfterMs('60')).toBe(60_000);
+    expect(parseRetryAfterMs('0')).toBe(0);
+    const future = new Date(Date.now() + 120_000).toUTCString();
+    const parsedFuture = parseRetryAfterMs(future);
+    expect(parsedFuture).toBeGreaterThan(100_000);
+    expect(parsedFuture).toBeLessThanOrEqual(125_000);
+    expect(parseRetryAfterMs('not-a-date')).toBeUndefined();
+    expect(parseRetryAfterMs(undefined)).toBeUndefined();
+  });
+
+  it('parses X-App-Usage, X-Page-Usage, and X-Business-Use-Case-Usage headers', () => {
+    const headers = new Headers({
+      'x-app-usage': JSON.stringify({ call_count: 25, total_cputime: 10, total_time: 12 }),
+      'x-page-usage': JSON.stringify({ call_count: 68, total_cputime: 20, total_time: 22 }),
+      'x-business-use-case-usage': JSON.stringify({
+        '123456': [
+          {
+            type: 'pages',
+            call_count: 96,
+            total_cputime: 45,
+            total_time: 50,
+            estimated_time_to_regain_access: 15,
+          },
+        ],
+      }),
+    });
+    expect(parseMetaUsageHeaders(headers)).toEqual({
+      app: { callCount: 25, totalCpuTime: 10, totalTime: 12 },
+      page: { callCount: 68, totalCpuTime: 20, totalTime: 22 },
+      businessUseCase: [
+        {
+          type: 'pages',
+          callCount: 96,
+          totalCpuTime: 45,
+          totalTime: 50,
+          estimatedTimeToRegainAccessMinutes: 15,
+        },
+      ],
+      maxUsagePercent: 96,
+      estimatedTimeToRegainAccessMinutes: 15,
+    });
+    expect(parseMetaUsageHeaders(new Headers())).toBeNull();
+  });
+
+  it('invokes onUsage without failing an accepted response if telemetry throws', async () => {
+    const onUsage = vi.fn().mockRejectedValue(new Error('db down'));
+    const fetcher = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ id: 'page-1', name: 'Maevelle' }), {
+          status: 200,
+          headers: {
+            'content-type': 'application/json',
+            'x-page-usage': JSON.stringify({ call_count: 42, total_cputime: 10, total_time: 11 }),
+          },
+        }),
+    ) as typeof fetch;
+
+    await expect(
+      new MetaMessengerClient({ ...config, onUsage }, fetcher).verifyPage('page-1', 'page-token'),
+    ).resolves.toEqual({ id: 'page-1', name: 'Maevelle' });
+    expect(onUsage).toHaveBeenCalledWith(expect.objectContaining({ maxUsagePercent: 42 }));
   });
 });

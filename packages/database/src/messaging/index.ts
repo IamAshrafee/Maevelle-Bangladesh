@@ -1648,7 +1648,7 @@ export async function processMessagingDeliveries(
     for (const kind of registry.kinds()) {
       const result = await sql<
         typeof claimed & {}
-      >`with candidate as(select di.id from messaging.delivery_intents di join messaging.channel_connections cc on cc.id=di.channel_connection_id where cc.channel_kind=${kind} and cc.status in('ACTIVE','DEGRADED') and di.status in('PENDING','RETRY_WAIT') and di.attempt_count<di.max_attempts and di.available_at<=now() order by di.available_at,di.id for update of di skip locked limit 1), claimed as(update messaging.delivery_intents di set status='PROCESSING',lease_owner=${workerId},lease_expires_at=now()+interval '60 seconds',attempt_count=attempt_count+1,updated_at=now() from candidate where di.id=candidate.id returning di.*) update messaging.messages m set delivery_state='SENDING',updated_at=now() from claimed,messaging.channel_connections cc where m.id=claimed.message_id and cc.id=claimed.channel_connection_id returning claimed.id,claimed.organization_id,claimed.message_id,m.conversation_id,claimed.channel_connection_id,claimed.provider_request_key,claimed.attempt_count,claimed.max_attempts,cc.channel_kind,m.text_body`.execute(
+      >`with candidate as(select di.id from messaging.delivery_intents di join messaging.channel_connections cc on cc.id=di.channel_connection_id left join messaging.facebook_connection_state fb on fb.organization_id=cc.organization_id and fb.channel_connection_id=cc.id where cc.channel_kind=${kind} and cc.status in('ACTIVE','DEGRADED') and (cc.channel_kind<>'FACEBOOK' or (coalesce(fb.policy_status,'CLEAR')<>'BLOCKED' and (fb.rate_limited_until is null or fb.rate_limited_until<=now()))) and di.status in('PENDING','RETRY_WAIT') and di.attempt_count<di.max_attempts and di.available_at<=now() order by di.available_at,di.id for update of di skip locked limit 1), claimed as(update messaging.delivery_intents di set status='PROCESSING',lease_owner=${workerId},lease_expires_at=now()+interval '60 seconds',attempt_count=attempt_count+1,updated_at=now() from candidate where di.id=candidate.id returning di.*) update messaging.messages m set delivery_state='SENDING',updated_at=now() from claimed,messaging.channel_connections cc where m.id=claimed.message_id and cc.id=claimed.channel_connection_id returning claimed.id,claimed.organization_id,claimed.message_id,m.conversation_id,claimed.channel_connection_id,claimed.provider_request_key,claimed.attempt_count,claimed.max_attempts,cc.channel_kind,m.text_body`.execute(
         db,
       );
       claimed = result.rows[0];
@@ -1724,10 +1724,15 @@ async function completeDelivery(
           : outcome.type === 'UNKNOWN'
             ? 'UNKNOWN'
             : 'FAILED_PERMANENT';
-    const retryAt =
-      outcome.type === 'TRANSIENT_FAILURE' && outcome.retryAfter
-        ? new Date(outcome.retryAfter)
-        : new Date(Date.now() + Math.min(300_000, 1000 * 2 ** claim.attempt_count));
+    const fallbackRetryAt = new Date(Date.now() + Math.min(300_000, 1000 * 2 ** claim.attempt_count));
+    const parsedRetryAt = (() => {
+      if (outcome.type !== 'TRANSIENT_FAILURE' || !outcome.retryAfter) return undefined;
+      const trimmed = outcome.retryAfter.trim();
+      if (/^\d+$/.test(trimmed)) return new Date(Date.now() + Math.min(3_600_000, Number(trimmed) * 1000));
+      const ts = Date.parse(trimmed);
+      return Number.isFinite(ts) && ts > Date.now() ? new Date(ts) : undefined;
+    })();
+    const retryAt = parsedRetryAt ?? fallbackRetryAt;
     const code = outcome.type === 'ACCEPTED' ? null : outcome.code;
     const completed = await sql<{
       id: string;

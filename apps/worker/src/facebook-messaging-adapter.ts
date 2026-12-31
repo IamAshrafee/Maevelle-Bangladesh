@@ -1,4 +1,4 @@
-import { MetaGraphError, MetaMessengerClient } from '@maevelle/core';
+import { isRetryableMetaCategory, MetaGraphError, MetaMessengerClient } from '@maevelle/core';
 import type { DatabaseClient } from '@maevelle/database';
 import * as facebook from '@maevelle/database/messaging';
 import { completeMediaUploadSession, createMediaUploadSession } from '@maevelle/database/media';
@@ -17,11 +17,28 @@ export interface FacebookWorkerConfig {
   readonly requestTimeoutMs: number;
 }
 
+function safeFailureMessage(error: MetaGraphError): string {
+  if (error.category === 'AUTHENTICATION' || error.category === 'PERMISSION')
+    return 'Facebook authorization must be renewed.';
+  if (error.category === 'POLICY') {
+    if (error.meta?.numericSubcode === 2018278)
+      return 'The Facebook 24-hour customer-service reply window is closed.';
+    if (error.meta?.numericSubcode === 1893063)
+      return 'Meta temporarily restricted messaging for this Facebook Page.';
+    return 'Facebook policy rejected this message.';
+  }
+  if (error.category === 'RECIPIENT')
+    return 'This Facebook user cannot receive messages from the Page right now.';
+  if (error.category === 'VALIDATION' && error.meta?.numericSubcode === 2018109)
+    return 'The attachment exceeds Facebook size limits.';
+  return 'Facebook rejected this message.';
+}
+
 function outcome(error: unknown) {
   if (!(error instanceof MetaGraphError))
     return { type: 'TRANSIENT_FAILURE' as const, code: 'META_ADAPTER_EXCEPTION' };
   if (error.category === 'UNKNOWN_OUTCOME') return { type: 'UNKNOWN' as const, code: error.code };
-  if (error.category === 'RATE_LIMIT' || error.category === 'TEMPORARY')
+  if (isRetryableMetaCategory(error.category))
     return {
       type: 'TRANSIENT_FAILURE' as const,
       code: error.code,
@@ -30,10 +47,7 @@ function outcome(error: unknown) {
   return {
     type: 'PERMANENT_FAILURE' as const,
     code: error.code,
-    safeMessage:
-      error.category === 'AUTHENTICATION' || error.category === 'PERMISSION'
-        ? 'Facebook authorization must be renewed.'
-        : 'Facebook rejected this message.',
+    safeMessage: safeFailureMessage(error),
   };
 }
 
@@ -44,10 +58,24 @@ export function createFacebookMessagingAdapter(input: {
   config: FacebookWorkerConfig;
   fetcher?: typeof fetch;
 }): ChannelAdapter {
-  const client = new MetaMessengerClient(input.config, input.fetcher);
   return {
     kind: 'FACEBOOK',
     async deliver(command) {
+      const client = new MetaMessengerClient(
+        {
+          ...input.config,
+          onUsage: async (usage) => {
+            await facebook.recordFacebookUsageSnapshot(input.database.db, {
+              organizationId: command.organizationId,
+              connectionId: command.connectionId,
+              maxUsagePercent: usage.maxUsagePercent,
+              estimatedTimeToRegainAccessMinutes: usage.estimatedTimeToRegainAccessMinutes,
+              snapshot: usage as unknown as Record<string, unknown>,
+            });
+          },
+        },
+        input.fetcher,
+      );
       let credential: Awaited<ReturnType<typeof facebook.loadFacebookCredential>> | undefined;
       let acceptedProviderMessageId: string | undefined;
       try {
@@ -60,6 +88,18 @@ export function createFacebookMessagingAdapter(input: {
             type: 'PERMANENT_FAILURE',
             code: 'FACEBOOK_CONNECTION_UNAVAILABLE',
             safeMessage: 'Facebook connection is unavailable.',
+          };
+        if (credential.policyStatus === 'BLOCKED')
+          return {
+            type: 'TRANSIENT_FAILURE',
+            code: 'META_POLICY_BLOCK',
+            retryAfter: new Date(Date.now() + 15 * 60_000).toISOString(),
+          };
+        if (credential.rateLimitedUntil && credential.rateLimitedUntil > new Date())
+          return {
+            type: 'TRANSIENT_FAILURE',
+            code: 'META_RATE_LIMITED',
+            retryAfter: credential.rateLimitedUntil.toISOString(),
           };
         if (
           !credential.grantedScopes.includes('pages_messaging') ||
@@ -143,6 +183,13 @@ export function createFacebookMessagingAdapter(input: {
             connectionId: command.connectionId,
             category: error.category,
             code: error.code,
+            ...(error.meta?.numericSubcode !== undefined
+              ? { subcode: error.meta.numericSubcode }
+              : {}),
+            ...(error.meta?.retryAfterMs !== undefined
+              ? { retryAfterMs: error.meta.retryAfterMs }
+              : {}),
+            message: error.message,
           });
         return outcome(error);
       }
@@ -518,6 +565,31 @@ export async function processFacebookProviderEvents(
           attemptCount: event.attemptCount,
           outcome: 'PROCESSED',
         });
+      } else if (event.eventType === 'POLICY_ENFORCEMENT') {
+        const enforcement = record(payload.policy_enforcement);
+        const action = enforcement?.action;
+        if (action === 'warning' || action === 'block' || action === 'unblock') {
+          await facebook.applyFacebookPolicyEnforcement(database.db, {
+            organizationId: event.organizationId,
+            connectionId: event.connectionId,
+            action,
+            reason: typeof enforcement?.reason === 'string' ? enforcement.reason : null,
+            occurredAt: timestamp,
+          });
+          await facebook.completeFacebookProviderEvent(database.db, {
+            id: event.id,
+            leaseOwner: event.leaseOwner,
+            attemptCount: event.attemptCount,
+            outcome: 'PROCESSED',
+          });
+        } else {
+          await facebook.completeFacebookProviderEvent(database.db, {
+            id: event.id,
+            leaseOwner: event.leaseOwner,
+            attemptCount: event.attemptCount,
+            outcome: 'IGNORED',
+          });
+        }
       } else
         await facebook.completeFacebookProviderEvent(database.db, {
           id: event.id,

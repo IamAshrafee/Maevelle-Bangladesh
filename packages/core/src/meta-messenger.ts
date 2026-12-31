@@ -1,9 +1,57 @@
+import { createHmac } from 'node:crypto';
+
+export interface MetaUsageMetrics {
+  readonly callCount: number;
+  readonly totalCpuTime: number;
+  readonly totalTime: number;
+  readonly estimatedTimeToRegainAccessMinutes?: number;
+  readonly type?: string;
+}
+
+export interface MetaUsageSnapshot {
+  readonly app: MetaUsageMetrics | null;
+  readonly page: MetaUsageMetrics | null;
+  readonly businessUseCase: readonly MetaUsageMetrics[];
+  readonly maxUsagePercent: number;
+  readonly estimatedTimeToRegainAccessMinutes: number;
+}
+
 export interface MetaMessengerConfig {
   readonly appId: string;
   readonly appSecret: string;
   readonly graphApiVersion: string;
   readonly oauthCallbackUrl: string;
   readonly requestTimeoutMs: number;
+  readonly onUsage?: (usage: MetaUsageSnapshot) => void | Promise<void>;
+}
+
+export interface MetaLongLivedTokenResult {
+  readonly accessToken: string;
+  readonly expiresInSeconds: number | null;
+}
+
+export interface MetaDebugTokenResult {
+  readonly isValid: boolean;
+  readonly appId: string | null;
+  readonly type: string | null;
+  readonly userId: string | null;
+  readonly expiresAt: string | null;
+  readonly dataAccessExpiresAt: string | null;
+  readonly issuedAt: string | null;
+  readonly scopes: readonly string[];
+  readonly granularScopes: readonly {
+    readonly scope: string;
+    readonly targetIds: readonly string[];
+  }[];
+}
+
+export function computeAppSecretProof(accessToken: string, appSecret: string): string {
+  return createHmac('sha256', appSecret).update(accessToken, 'utf8').digest('hex');
+}
+
+function unixTimestampToIso(value: unknown): string | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null;
+  return new Date(value * 1000).toISOString();
 }
 
 export interface MetaPageCredential {
@@ -66,10 +114,96 @@ export class MetaGraphError extends Error {
     message: string,
     public readonly retryAfter?: string,
     public readonly requestId?: string,
+    public readonly meta?: {
+      readonly numericCode?: number;
+      readonly numericSubcode?: number;
+      readonly retryAfterMs?: number;
+      readonly usage?: MetaUsageSnapshot;
+    },
   ) {
     super(message);
     this.name = 'MetaGraphError';
   }
+}
+
+export function isRetryableMetaCategory(category: MetaGraphError['category']): boolean {
+  return category === 'RATE_LIMIT' || category === 'TEMPORARY';
+}
+
+export function parseRetryAfterMs(value: string | null | undefined): number | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : undefined;
+  }
+  const timestamp = Date.parse(trimmed);
+  if (!Number.isFinite(timestamp)) return undefined;
+  return Math.max(0, timestamp - Date.now());
+}
+
+function parseUsageMetrics(raw: unknown): MetaUsageMetrics | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const num = (value: unknown) =>
+    typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
+  const regain =
+    typeof obj.estimated_time_to_regain_access === 'number' &&
+    Number.isFinite(obj.estimated_time_to_regain_access) &&
+    obj.estimated_time_to_regain_access > 0
+      ? obj.estimated_time_to_regain_access
+      : undefined;
+  return {
+    callCount: num(obj.call_count),
+    totalCpuTime: num(obj.total_cputime),
+    totalTime: num(obj.total_time),
+    ...(regain !== undefined ? { estimatedTimeToRegainAccessMinutes: regain } : {}),
+    ...(typeof obj.type === 'string' ? { type: obj.type } : {}),
+  };
+}
+
+function safeParseJsonHeader(value: string | null): unknown {
+  if (!value) return null;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+}
+
+/** Parses Meta `X-App-Usage`, `X-Page-Usage`, and `X-Business-Use-Case-Usage` headers. */
+export function parseMetaUsageHeaders(headers: Headers): MetaUsageSnapshot | null {
+  const app = parseUsageMetrics(safeParseJsonHeader(headers.get('x-app-usage')));
+  const page = parseUsageMetrics(safeParseJsonHeader(headers.get('x-page-usage')));
+  const bucRoot = safeParseJsonHeader(headers.get('x-business-use-case-usage'));
+  const businessUseCase: MetaUsageMetrics[] = [];
+  if (bucRoot && typeof bucRoot === 'object' && !Array.isArray(bucRoot)) {
+    for (const entries of Object.values(bucRoot as Record<string, unknown>)) {
+      if (!Array.isArray(entries)) continue;
+      for (const entry of entries) {
+        const parsed = parseUsageMetrics(entry);
+        if (parsed) businessUseCase.push(parsed);
+      }
+    }
+  }
+  if (!app && !page && businessUseCase.length === 0) return null;
+  const all = [...(app ? [app] : []), ...(page ? [page] : []), ...businessUseCase];
+  const maxUsagePercent = all.reduce(
+    (max, item) => Math.max(max, item.callCount, item.totalCpuTime, item.totalTime),
+    0,
+  );
+  const estimatedTimeToRegainAccessMinutes = all.reduce(
+    (max, item) => Math.max(max, item.estimatedTimeToRegainAccessMinutes ?? 0),
+    0,
+  );
+  return {
+    app,
+    page,
+    businessUseCase,
+    maxUsagePercent,
+    estimatedTimeToRegainAccessMinutes,
+  };
 }
 
 type Fetcher = typeof fetch;
@@ -111,7 +245,23 @@ function nextPageCursor(response: Record<string, unknown>, previous?: string): s
   return cursor;
 }
 
-function classifyError(payload: unknown, status: number, retryAfter?: string): MetaGraphError {
+const RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 80001, 80002, 80003, 80004, 80006]);
+const POLICY_SUBCODES = new Set([2018278, 1893063]);
+const RECIPIENT_SUBCODES = new Set([2018001, 1545041]);
+
+function classifyError(
+  payload: unknown,
+  status: number,
+  retryAfter?: string,
+  usage?: MetaUsageSnapshot,
+): MetaGraphError {
+  const retryAfterMs =
+    parseRetryAfterMs(retryAfter) ??
+    (usage && usage.estimatedTimeToRegainAccessMinutes > 0
+      ? usage.estimatedTimeToRegainAccessMinutes * 60_000
+      : undefined);
+  const normalizedRetryAfter =
+    retryAfterMs !== undefined ? new Date(Date.now() + retryAfterMs).toISOString() : undefined;
   const root = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
   const rawError = (root as Record<string, unknown>).error;
   if (!rawError || typeof rawError !== 'object' || Array.isArray(rawError))
@@ -119,7 +269,9 @@ function classifyError(payload: unknown, status: number, retryAfter?: string): M
       status === 429 ? 'RATE_LIMIT' : status >= 500 ? 'TEMPORARY' : 'PROVIDER',
       `META_HTTP_${status}`,
       'Meta request failed.',
-      retryAfter,
+      normalizedRetryAfter,
+      undefined,
+      { ...(retryAfterMs !== undefined ? { retryAfterMs } : {}), ...(usage ? { usage } : {}) },
     );
   const error = rawError as Record<string, unknown>;
   const code = typeof error.code === 'number' ? error.code : 0;
@@ -128,21 +280,29 @@ function classifyError(payload: unknown, status: number, retryAfter?: string): M
   const requestId = typeof error.fbtrace_id === 'string' ? error.fbtrace_id : undefined;
   const message =
     typeof error.message === 'string' ? error.message.slice(0, 300) : 'Meta request failed.';
-  const category =
-    code === 190
+  // Subcode checks MUST precede generic top-level codes (e.g., code 10 with
+  // subcode 2018278 is a 24h messaging window violation, NOT a revoked token).
+  const category: MetaGraphError['category'] = POLICY_SUBCODES.has(subcode)
+    ? 'POLICY'
+    : code === 190
       ? 'AUTHENTICATION'
-      : code === 10 || code === 200
-        ? 'PERMISSION'
-        : code === 4 || code === 17 || code === 32 || code === 613 || status === 429
-          ? 'RATE_LIMIT'
-          : code === 551 || subcode === 2018278
-            ? 'RECIPIENT'
-            : code === 100
-              ? 'VALIDATION'
-              : status >= 500
-                ? 'TEMPORARY'
+      : RATE_LIMIT_CODES.has(code) || status === 429
+        ? 'RATE_LIMIT'
+        : code === 551 || RECIPIENT_SUBCODES.has(subcode)
+          ? 'RECIPIENT'
+          : subcode === 2018109 || code === 100
+            ? 'VALIDATION'
+            : code === 1 || code === 2 || status >= 500
+              ? 'TEMPORARY'
+              : code === 10 || code === 200
+                ? 'PERMISSION'
                 : 'PROVIDER';
-  return new MetaGraphError(category, safeCode, message, retryAfter, requestId);
+  return new MetaGraphError(category, safeCode, message, normalizedRetryAfter, requestId, {
+    ...(code ? { numericCode: code } : {}),
+    ...(subcode ? { numericSubcode: subcode } : {}),
+    ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+    ...(usage ? { usage } : {}),
+  });
 }
 
 export class MetaMessengerClient {
@@ -179,6 +339,73 @@ export class MetaMessengerClient {
       ).access_token,
       'access_token',
     );
+  }
+
+  /**
+   * Exchanges a short-lived user token for a long-lived user token (~60 days).
+   * Querying `/me/accounts` with this long-lived user token yields non-expiring
+   * Page access tokens (until password/role/permission revocation).
+   */
+  public async exchangeForLongLivedUserToken(
+    shortLivedUserToken: string,
+  ): Promise<MetaLongLivedTokenResult> {
+    const url = this.url('/oauth/access_token');
+    url.searchParams.set('grant_type', 'fb_exchange_token');
+    url.searchParams.set('client_id', this.config.appId);
+    url.searchParams.set('client_secret', this.config.appSecret);
+    url.searchParams.set('fb_exchange_token', shortLivedUserToken);
+    const response = object(await this.request(url, { method: 'GET' }));
+    return {
+      accessToken: requiredText(response.access_token, 'access_token'),
+      expiresInSeconds:
+        typeof response.expires_in === 'number' && Number.isFinite(response.expires_in)
+          ? response.expires_in
+          : null,
+    };
+  }
+
+  /**
+   * Inspects token validity, expiry, data-access window, scopes, and app-scoped
+   * user identity via Meta's `/debug_token` endpoint using the app access token.
+   */
+  public async debugToken(inputToken: string): Promise<MetaDebugTokenResult> {
+    const appAccessToken = `${this.config.appId}|${this.config.appSecret}`;
+    const url = this.url('/debug_token');
+    url.searchParams.set('input_token', inputToken);
+    url.searchParams.set('access_token', appAccessToken);
+    url.searchParams.set(
+      'appsecret_proof',
+      computeAppSecretProof(appAccessToken, this.config.appSecret),
+    );
+    const response = object(await this.request(url, { method: 'GET' }));
+    const data = object(response.data ?? {});
+    const granularScopes = Array.isArray(data.granular_scopes)
+      ? data.granular_scopes.flatMap((entry) => {
+          const item = entry && typeof entry === 'object' ? (entry as Record<string, unknown>) : null;
+          if (!item || typeof item.scope !== 'string') return [];
+          return [
+            {
+              scope: item.scope,
+              targetIds: Array.isArray(item.target_ids)
+                ? item.target_ids.filter((id): id is string => typeof id === 'string')
+                : [],
+            },
+          ];
+        })
+      : [];
+    return {
+      isValid: data.is_valid === true,
+      appId: typeof data.app_id === 'string' ? data.app_id : null,
+      type: typeof data.type === 'string' ? data.type : null,
+      userId: typeof data.user_id === 'string' ? data.user_id : null,
+      expiresAt: unixTimestampToIso(data.expires_at),
+      dataAccessExpiresAt: unixTimestampToIso(data.data_access_expires_at),
+      issuedAt: unixTimestampToIso(data.issued_at),
+      scopes: Array.isArray(data.scopes)
+        ? data.scopes.filter((scope): scope is string => typeof scope === 'string')
+        : [],
+      granularScopes,
+    };
   }
 
   public async listPages(userToken: string): Promise<readonly MetaPageCredential[]> {
@@ -572,11 +799,25 @@ export class MetaMessengerClient {
   }
 
   private async request(url: URL, init: RequestInit): Promise<unknown> {
+    const requestUrl = new URL(url.toString());
+    if (!requestUrl.searchParams.has('appsecret_proof') && init.headers) {
+      const headers = new Headers(init.headers);
+      const authorization = headers.get('authorization');
+      if (authorization?.startsWith('Bearer ')) {
+        const token = authorization.slice(7).trim();
+        if (token) {
+          requestUrl.searchParams.set(
+            'appsecret_proof',
+            computeAppSecretProof(token, this.config.appSecret),
+          );
+        }
+      }
+    }
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.config.requestTimeoutMs);
     let response: Response;
     try {
-      response = await this.fetcher(url, { ...init, signal: controller.signal });
+      response = await this.fetcher(requestUrl, { ...init, signal: controller.signal });
     } catch (error) {
       throw new MetaGraphError(
         'UNKNOWN_OUTCOME',
@@ -594,11 +835,20 @@ export class MetaMessengerClient {
     } catch {
       payload = {};
     }
+    const usage = parseMetaUsageHeaders(response.headers) ?? undefined;
+    if (usage && this.config.onUsage) {
+      try {
+        await this.config.onUsage(usage);
+      } catch {
+        // Usage telemetry must never turn an accepted provider call into an unknown outcome.
+      }
+    }
     if (!response.ok)
       throw classifyError(
         payload,
         response.status,
         response.headers.get('retry-after') ?? undefined,
+        usage,
       );
     return payload;
   }

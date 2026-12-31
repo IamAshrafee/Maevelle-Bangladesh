@@ -432,6 +432,8 @@ export interface FacebookIntegrationAvailability {
   readonly graphApiVersion: string | null;
   readonly requiredScopes: readonly string[];
   readonly oauthCallbackUrl: string | null;
+  readonly deauthorizeCallbackUrl?: string | null;
+  readonly dataDeletionCallbackUrl?: string | null;
 }
 
 export interface FacebookEligiblePage {
@@ -462,7 +464,17 @@ export interface FacebookConnectionView {
   readonly lastOutboundAt: string | null;
   readonly lastVerifiedAt: string | null;
   readonly lastErrorCode: string | null;
+  readonly lastErrorSubcode?: number | null;
   readonly disconnectedAt: string | null;
+  readonly tokenExpiresAt?: string | null;
+  readonly dataAccessExpiresAt?: string | null;
+  readonly tokenLastDebuggedAt?: string | null;
+  readonly tokenIsValid?: boolean | null;
+  readonly policyStatus?: 'CLEAR' | 'WARNING' | 'BLOCKED';
+  readonly policyReason?: string | null;
+  readonly policyUpdatedAt?: string | null;
+  readonly rateLimitedUntil?: string | null;
+  readonly usagePercent?: number | null;
   readonly readiness: {
     readonly authorization: 'READY' | 'INCOMPLETE' | 'NEEDS_REAUTHORIZATION';
     readonly webhook: 'READY' | 'NOT_SUBSCRIBED' | 'UNHEALTHY';

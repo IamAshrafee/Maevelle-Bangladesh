@@ -211,6 +211,8 @@ export const migrations = {
   '3277_customer_pickup_indexes': customerPickupIndexes,
   '3278_order_workspace_indexes': orderWorkspaceIndexes,
   '3279_order_list_indexes': orderListIndexes,
+  '3280_meta_token_and_compliance': metaTokenAndCompliance,
+  '3281_meta_policy_and_rate_limits': metaPolicyAndRateLimits,
 } satisfies Record<string, Migration>;
 
 export const migrationProvider: MigrationProvider = {
@@ -271,3 +273,5 @@ import * as customerPickup from './3276_customer_pickup.js';
 import * as customerPickupIndexes from './3277_customer_pickup_indexes.js';
 import * as orderWorkspaceIndexes from './3278_order_workspace_indexes.js';
 import * as orderListIndexes from './3279_order_list_indexes.js';
+import * as metaTokenAndCompliance from './3280_meta_token_and_compliance.js';
+import * as metaPolicyAndRateLimits from './3281_meta_policy_and_rate_limits.js';

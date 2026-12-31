@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { MetaMessengerClient } from '@maevelle/core';
+import { MetaGraphError, MetaMessengerClient } from '@maevelle/core';
 import type { DatabaseClient } from '@maevelle/database';
 import * as messaging from '@maevelle/database/messaging';
 import type { ObjectStoragePort } from '@maevelle/media';
@@ -233,3 +233,125 @@ it.each(['Facebook', 'Instagram'] as const)(
     ]);
   },
 );
+
+describe('Facebook policy enforcement and error backpressure', () => {
+  it('classifies 24h window error 10/2018278 as POLICY without invalidating credentials', async () => {
+    vi.spyOn(facebook, 'loadFacebookCredential').mockResolvedValue({
+      organizationId: command.organizationId,
+      pageId: 'page-1',
+      pageName: 'Page',
+      pageAccessToken: 'page-token',
+      graphApiVersion: 'v26.0',
+      status: 'CONNECTED',
+      grantedScopes: ['pages_messaging'],
+      pageTasks: ['MESSAGING'],
+      webhookSubscriptionHealthy: true,
+      routingStatus: 'OWNER_CONFIRMED',
+      lastInboundAt: new Date(),
+      policyStatus: 'CLEAR',
+      rateLimitedUntil: null,
+    });
+    vi.spyOn(facebook, 'loadFacebookDeliveryContext').mockResolvedValue({
+      recipientId: 'psid-1',
+      eligibleUntil: new Date(Date.now() + 60_000),
+      text: 'Late reply',
+      attachment: null,
+    });
+    vi.spyOn(MetaMessengerClient.prototype, 'sendText').mockRejectedValue(
+      new MetaGraphError(
+        'POLICY',
+        'META_10_2018278',
+        'This message is sent outside of allowed window.',
+        undefined,
+        'trace-1',
+        { numericCode: 10, numericSubcode: 2018278 },
+      ),
+    );
+    const recordFailure = vi
+      .spyOn(facebook, 'recordFacebookProviderFailure')
+      .mockResolvedValue();
+
+    await expect(
+      createFacebookMessagingAdapter({ database, encryptionKey, storage, config }).deliver(command),
+    ).resolves.toEqual({
+      type: 'PERMANENT_FAILURE',
+      code: 'META_10_2018278',
+      safeMessage: 'The Facebook 24-hour customer-service reply window is closed.',
+    });
+    expect(recordFailure).toHaveBeenCalledWith(
+      database.db,
+      expect.objectContaining({
+        category: 'POLICY',
+        code: 'META_10_2018278',
+        subcode: 2018278,
+      }),
+    );
+  });
+
+  it('pauses outbound Facebook sends without calling Meta when policyStatus is BLOCKED', async () => {
+    vi.spyOn(facebook, 'loadFacebookCredential').mockResolvedValue({
+      organizationId: command.organizationId,
+      pageId: 'page-1',
+      pageName: 'Page',
+      pageAccessToken: 'page-token',
+      graphApiVersion: 'v26.0',
+      status: 'CONNECTED',
+      grantedScopes: ['pages_messaging'],
+      pageTasks: ['MESSAGING'],
+      webhookSubscriptionHealthy: true,
+      routingStatus: 'OWNER_CONFIRMED',
+      lastInboundAt: new Date(),
+      policyStatus: 'BLOCKED',
+      rateLimitedUntil: null,
+    });
+    const sendText = vi.spyOn(MetaMessengerClient.prototype, 'sendText');
+
+    const result = await createFacebookMessagingAdapter({
+      database,
+      encryptionKey,
+      storage,
+      config,
+    }).deliver(command);
+    expect(result).toMatchObject({ type: 'TRANSIENT_FAILURE', code: 'META_POLICY_BLOCK' });
+    expect(sendText).not.toHaveBeenCalled();
+  });
+
+  it('processes messaging_policy_enforcement webhooks into policy state updates', async () => {
+    const receivedAt = new Date('2026-10-21T10:00:00.000Z');
+    vi.spyOn(facebook, 'claimFacebookProviderEvent')
+      .mockResolvedValueOnce({
+        id: '1',
+        organizationId: command.organizationId,
+        connectionId: command.connectionId,
+        pageId: 'page-1',
+        eventType: 'POLICY_ENFORCEMENT',
+        payload: {
+          recipient: { id: 'page-1' },
+          timestamp: receivedAt.getTime(),
+          policy_enforcement: { action: 'block', reason: 'Excessive spam' },
+        },
+        receivedAt,
+        attemptCount: 1,
+        maxAttempts: 8,
+        leaseOwner: 'worker',
+      })
+      .mockResolvedValueOnce(undefined);
+    const applyPolicy = vi
+      .spyOn(facebook, 'applyFacebookPolicyEnforcement')
+      .mockResolvedValue();
+    const complete = vi.spyOn(facebook, 'completeFacebookProviderEvent').mockResolvedValue();
+
+    await expect(processFacebookProviderEvents(database, 'worker', 5)).resolves.toBe(1);
+    expect(applyPolicy).toHaveBeenCalledWith(database.db, {
+      organizationId: command.organizationId,
+      connectionId: command.connectionId,
+      action: 'block',
+      reason: 'Excessive spam',
+      occurredAt: receivedAt,
+    });
+    expect(complete).toHaveBeenCalledWith(
+      database.db,
+      expect.objectContaining({ id: '1', outcome: 'PROCESSED' }),
+    );
+  });
+});

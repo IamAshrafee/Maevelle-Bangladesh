@@ -8,6 +8,7 @@ import type { DatabaseClient } from '@maevelle/database';
 import * as instagram from '@maevelle/database/messaging';
 
 import { verifyMetaSignature } from './facebook-messaging.js';
+import { verifyMetaVerifyToken } from './meta-security.js';
 import {
   authenticateMessagingAdmin,
   hasMessagingInboxAccess,
@@ -74,9 +75,8 @@ export function registerInstagramMessagingRoutes(
     async (request, reply) => {
       const query = request.query as Record<string, string | undefined>;
       if (
-        !config.instagramWebhookVerifyToken ||
         query['hub.mode'] !== 'subscribe' ||
-        query['hub.verify_token'] !== config.instagramWebhookVerifyToken ||
+        !verifyMetaVerifyToken(query['hub.verify_token'], config.instagramWebhookVerifyToken) ||
         !query['hub.challenge']
       )
         return reply.code(403).send({
