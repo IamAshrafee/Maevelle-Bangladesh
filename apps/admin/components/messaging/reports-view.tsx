@@ -11,7 +11,7 @@ import {
   RefreshCw,
   UsersRound,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { MessagingReportSummary } from '@maevelle/contracts/messaging';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -34,27 +34,50 @@ import { MessagingActivityChart } from './reports-activity-chart';
 import { ReportsChannelBreakdown } from './reports-channel-breakdown';
 import { formatMessagingDuration } from './format';
 
+function reportCacheKey(filters: ReportFilters) {
+  return `${filters.from}|${filters.to}|${filters.channelKind}|${filters.assigneeMembershipId}`;
+}
+
 export function ReportsView() {
   const [draft, setDraft] = useState(defaultReportFilters);
   const [applied, setApplied] = useState(draft);
   const [result, setResult] = useState<{ report: MessagingReportSummary; filters: ReportFilters } | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [refreshing, setRefreshing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [error, setError] = useState('');
+  const cacheRef = useRef(new Map<string, MessagingReportSummary>());
 
   useEffect(() => {
     const controller = new AbortController();
-    setState('loading');
+    const key = reportCacheKey(applied);
+    const cached = cacheRef.current.get(key);
+    if (cached) {
+      setResult({ report: cached, filters: applied });
+      setState('ready');
+      setRefreshing(true);
+    } else if (result) {
+      setRefreshing(true);
+    } else {
+      setState('loading');
+    }
     void api.getReport(applied, controller.signal)
       .then((report) => {
         if (controller.signal.aborted) return;
+        cacheRef.current.set(key, report);
         setResult({ report, filters: applied });
+        setError('');
         setState('ready');
       })
       .catch((failure: unknown) => {
         if (controller.signal.aborted) return;
-        setError(failure instanceof Error ? failure.message : 'Try loading the messaging report again.');
-        setState('error');
+        if (!cached) {
+          setError(failure instanceof Error ? failure.message : 'Try loading the messaging report again.');
+          setState('error');
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setRefreshing(false);
       });
     return () => controller.abort();
   }, [applied, refreshKey]);
@@ -62,21 +85,26 @@ export function ReportsView() {
   function applyFilters(next: ReportFilters) {
     setDraft(next);
     setApplied({ ...next });
+    const cached = cacheRef.current.get(reportCacheKey(next));
+    if (cached) {
+      setResult({ report: cached, filters: next });
+      setState('ready');
+    }
   }
 
   const report = result?.report;
   const totals = report?.totals;
 
   return (
-    <div className="h-full overflow-y-auto p-4 sm:p-6 bg-background">
-      <div className="mx-auto max-w-6xl space-y-6">
+    <div className="h-full overflow-y-auto bg-background p-3 [scrollbar-width:thin] [scrollbar-color:color-mix(in_srgb,var(--muted-foreground)_40%,transparent)_transparent] sm:p-5">
+      <div className="mx-auto max-w-6xl space-y-5">
         <ReportsControls
           draft={draft}
           onChange={setDraft}
           onApply={applyFilters}
           onRefresh={() => setRefreshKey((key) => key + 1)}
           assignees={report?.assigneeOptions ?? []}
-          loading={state === 'loading'}
+          loading={refreshing || state === 'loading'}
         />
         {state === 'error' ? (
           <ErrorState
@@ -86,9 +114,8 @@ export function ReportsView() {
           />
         ) : null}
         {result ? (
-          <p className="text-sm text-muted-foreground" aria-live="polite">
-            {state === 'loading' ? 'Updating report. ' : null}
-            Showing {result.filters.from} through {result.filters.to}
+          <p className="text-xs text-muted-foreground font-mono tabular-nums" aria-live="polite">
+            Showing {result.filters.from} → {result.filters.to}
             {result.filters.channelKind ? ` · ${reportChannels[result.filters.channelKind]}` : ''}
             {result.filters.assigneeMembershipId
               ? ` · ${report?.assigneeOptions?.find((agent) => agent.membershipId === result.filters.assigneeMembershipId)?.displayName ?? 'Selected assignee'}`
@@ -123,8 +150,8 @@ export function ReportsView() {
         ) : (
           <div
             className={cn(
-              'space-y-6 transition-opacity duration-150',
-              state === 'loading' && 'opacity-60',
+              'space-y-5 transition-opacity duration-150',
+              refreshing && 'opacity-75',
             )}
           >
             <MessagingActivityChart days={report.dailyActivity ?? []} />

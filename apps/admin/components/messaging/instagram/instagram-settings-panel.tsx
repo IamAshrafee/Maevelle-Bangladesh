@@ -1,7 +1,7 @@
 'use client';
 
 import { Activity, AlertCircle, History, Instagram, Lock, Plus, ShieldCheck } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryParamsSync } from '@/lib/navigation/use-query-params-sync';
 
 import type {
@@ -31,20 +31,31 @@ export function InstagramSettingsPanel() {
   const [connections, setConnections] = useState<readonly InstagramConnectionView[]>([]);
   const [availability, setAvailability] = useState<InstagramIntegrationAvailability | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [section, setSection] = useState<Section>('overview');
+  const [section, setSectionState] = useState<Section>('overview');
+  const [mountedSections, setMountedSections] = useState<ReadonlySet<Section>>(
+    () => new Set(['overview']),
+  );
+  const setSection = useCallback((next: Section) => {
+    setSectionState(next);
+    setMountedSections((current) => (current.has(next) ? current : new Set(current).add(next)));
+  }, []);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [attemptId, setAttemptId] = useState<string | null>(null);
   const [disconnectOpen, setDisconnectOpen] = useState(false);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+  const loadedRef = useRef(false);
 
   const load = useCallback(async () => {
-    setState('loading');
+    if (loadedRef.current) setRefreshing(true);
+    else setState('loading');
     try {
       const [nextAvailability, nextConnections] = await Promise.all([
         api.getInstagramAvailability(),
         canView ? api.listInstagramConnections() : Promise.resolve([]),
       ]);
+      loadedRef.current = true;
       setAvailability(nextAvailability);
       setConnections(nextConnections);
       setSelectedId((current) =>
@@ -56,8 +67,18 @@ export function InstagramSettingsPanel() {
       setError('');
       setState('ready');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Instagram settings could not be loaded.');
-      setState('error');
+      if (!loadedRef.current) {
+        setError(cause instanceof Error ? cause.message : 'Instagram settings could not be loaded.');
+        setState('error');
+      } else {
+        toast.add({
+          title: 'Could not refresh Instagram settings',
+          description: cause instanceof Error ? cause.message : 'Try again.',
+          type: 'error',
+        });
+      }
+    } finally {
+      setRefreshing(false);
     }
   }, [canView]);
 
@@ -116,7 +137,7 @@ export function InstagramSettingsPanel() {
     );
 
   return (
-    <div className={`space-y-5 ${state === 'loading' ? 'opacity-60 transition-opacity' : ''}`}>
+    <div className={`space-y-4 ${refreshing ? 'opacity-75 transition-opacity duration-150' : ''}`}>
       {!activeConnection ? (
         <section className="space-y-5 rounded-2xl border border-dashed border-border bg-card p-5 text-center shadow-2xs sm:p-9">
           <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-primary-subtle text-primary">
@@ -181,7 +202,7 @@ export function InstagramSettingsPanel() {
         </section>
       ) : (
         <div className="space-y-4">
-          <div className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {connections
               .filter((connection) => connection.status !== 'DISCONNECTED')
               .map((connection) => (
@@ -224,7 +245,7 @@ export function InstagramSettingsPanel() {
           />
 
           <nav
-            className="no-scrollbar flex gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1"
+            className="flex gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             aria-label="Instagram connection sections"
           >
             {(
@@ -246,19 +267,39 @@ export function InstagramSettingsPanel() {
             ))}
           </nav>
 
-          {section === 'overview' || section === 'diagnostics' ? (
-            <InstagramHealthCard
-              connection={activeConnection}
-              canManage={canManage}
-              onRefresh={load}
-            />
+          {mountedSections.has('overview') || mountedSections.has('diagnostics') ? (
+            <div
+              aria-hidden={section === 'sync'}
+              inert={section === 'sync'}
+              className={
+                section === 'sync'
+                  ? '[content-visibility:hidden] supports-[not(content-visibility:hidden)]:hidden'
+                  : undefined
+              }
+            >
+              <InstagramHealthCard
+                connection={activeConnection}
+                canManage={canManage}
+                onRefresh={load}
+              />
+            </div>
           ) : null}
-          {section === 'sync' ? (
-            <InstagramSyncCard
-              connection={activeConnection}
-              canManage={canManage}
-              onRefreshConnection={load}
-            />
+          {mountedSections.has('sync') ? (
+            <div
+              aria-hidden={section !== 'sync'}
+              inert={section !== 'sync'}
+              className={
+                section !== 'sync'
+                  ? '[content-visibility:hidden] supports-[not(content-visibility:hidden)]:hidden'
+                  : undefined
+              }
+            >
+              <InstagramSyncCard
+                connection={activeConnection}
+                canManage={canManage}
+                onRefreshConnection={load}
+              />
+            </div>
           ) : null}
         </div>
       )}

@@ -2,6 +2,7 @@
 
 import {
   Activity,
+  AlertCircle,
   AlertTriangle,
   Check,
   History,
@@ -191,6 +192,49 @@ export function InstagramConnectionOverview({
             </Button>
           </div>
         </div>
+
+        {connection.policyStatus === 'BLOCKED' || connection.policyStatus === 'WARNING' ? (
+          <div
+            className={cn(
+              'mt-4 rounded-xl border p-3.5 text-xs text-foreground',
+              connection.policyStatus === 'BLOCKED'
+                ? 'border-destructive/40 bg-destructive/10'
+                : 'border-warning/40 bg-warning/10',
+            )}
+          >
+            <div
+              className={cn(
+                'flex items-center gap-2 font-semibold',
+                connection.policyStatus === 'BLOCKED' ? 'text-destructive' : 'text-warning',
+              )}
+            >
+              <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+              <span>
+                {connection.policyStatus === 'BLOCKED'
+                  ? 'Outbound Messaging Paused by Meta Policy Restriction'
+                  : 'Meta Policy Warning Detected'}
+              </span>
+            </div>
+            {connection.policyReason ? (
+              <p className="mt-1 pl-6 text-muted-foreground">{connection.policyReason}</p>
+            ) : null}
+          </div>
+        ) : null}
+
+        {connection.rateLimitedUntil &&
+        new Date(connection.rateLimitedUntil).getTime() > Date.now() ? (
+          <div className="mt-3 rounded-xl border border-warning/35 bg-warning/10 p-3 text-xs text-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-2 font-medium text-warning">
+                <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+                Meta rate-limit cooldown active
+              </span>
+              <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                Resumes at {new Date(connection.rateLimitedUntil).toLocaleTimeString()}
+              </span>
+            </div>
+          </div>
+        ) : null}
 
         {connection.readiness.blockers.length ? (
           <div className="mt-4 rounded-xl border border-warning/40 bg-warning/10 p-3">

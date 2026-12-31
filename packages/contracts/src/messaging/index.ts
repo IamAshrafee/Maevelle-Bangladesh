@@ -137,6 +137,8 @@ export interface BusinessHoursView {
 
 export interface FollowUpView extends ConversationFollowUpSummary {
   readonly conversationId: string;
+  readonly contactDisplayName?: string | null;
+  readonly channelKind?: ChannelKind | null;
   readonly note: string | null;
   readonly createdByMembershipId: string | null;
   readonly source?: 'STAFF' | 'CUSTOMER_FEEDBACK';

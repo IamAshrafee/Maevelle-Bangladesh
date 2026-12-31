@@ -3,6 +3,7 @@ import { MAX_MESSAGING_BULK_ITEMS } from '@maevelle/contracts/messaging';
 
 import type {
   AgentAvailabilityView,
+  ChannelKind,
   ConversationActivityView,
   ConversationDetail,
   FollowUpView,
@@ -901,10 +902,16 @@ function mapFollowUp(row: {
   version: string;
   created_at: Date;
   updated_at: Date;
+  contact_display_name?: string | null;
+  channel_kind?: ChannelKind | null;
 }): FollowUpView {
   return {
     id: row.id,
     conversationId: row.conversation_id,
+    ...(row.contact_display_name !== undefined
+      ? { contactDisplayName: row.contact_display_name }
+      : {}),
+    ...(row.channel_kind !== undefined ? { channelKind: row.channel_kind } : {}),
     responsibleMembershipId: row.responsible_membership_id,
     createdByMembershipId: row.created_by_membership_id,
     source: row.source,
@@ -951,8 +958,16 @@ export async function listFollowUps(
     version: string;
     created_at: Date;
     updated_at: Date;
-  }>`select follow_up.id,follow_up.conversation_id,follow_up.responsible_membership_id,follow_up.created_by_membership_id,follow_up.source,follow_up.due_at,follow_up.note,follow_up.status,follow_up.completed_at,follow_up.cancelled_at,follow_up.reminder_sent_at,follow_up.version::text,follow_up.created_at,follow_up.updated_at
-    from messaging.conversation_follow_ups follow_up join messaging.conversations c on c.organization_id=follow_up.organization_id and c.id=follow_up.conversation_id
+    contact_display_name: string | null;
+    channel_kind: ChannelKind;
+  }>`select follow_up.id,follow_up.conversation_id,follow_up.responsible_membership_id,follow_up.created_by_membership_id,follow_up.source,follow_up.due_at,follow_up.note,follow_up.status,follow_up.completed_at,follow_up.cancelled_at,follow_up.reminder_sent_at,follow_up.version::text,follow_up.created_at,follow_up.updated_at,
+      coalesce(nullif(trim(ct.display_name),''),nullif(trim(ci.username),''),null) contact_display_name,
+      cc.channel_kind
+    from messaging.conversation_follow_ups follow_up
+    join messaging.conversations c on c.organization_id=follow_up.organization_id and c.id=follow_up.conversation_id
+    join messaging.channel_connections cc on cc.organization_id=c.organization_id and cc.id=c.channel_connection_id
+    left join messaging.contacts ct on ct.organization_id=c.organization_id and ct.id=c.contact_id
+    left join messaging.contact_identities ci on ci.organization_id=c.organization_id and ci.id=c.contact_identity_id
     where follow_up.organization_id=${input.actor.organizationId} and ${accessFilter} and (${input.conversationId ?? null}::uuid is null or follow_up.conversation_id=${input.conversationId ?? null}::uuid)
       and (${input.status ?? null}::text is null or follow_up.status=${input.status ?? null}) and (${input.mine ?? false}=false or follow_up.responsible_membership_id=${input.actor.membershipId})
     order by case when follow_up.status='PENDING' then 0 else 1 end,follow_up.due_at,follow_up.id limit ${limit}`.execute(

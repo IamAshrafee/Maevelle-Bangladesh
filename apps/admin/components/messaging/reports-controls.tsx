@@ -69,13 +69,24 @@ export function ReportsControls({
           <p className="text-xs text-muted-foreground">Reporting dates use Bangladesh time.</p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          {presets.map(({ label, value }) => (
-            <Button key={value} type="button" variant="outline" size="sm" className="min-h-9"
-              onClick={() => onApply({ ...draft, ...getDateRangeFromPreset(value, MESSAGING_REPORT_TIMEZONE) })}>
-              {label}
-            </Button>
-          ))}
-          <Button type="button" variant="ghost" size="icon-sm" className="min-h-9 min-w-9"
+          {presets.map(({ label, value }) => {
+            const range = getDateRangeFromPreset(value, MESSAGING_REPORT_TIMEZONE);
+            const active = draft.from === range.from && draft.to === range.to;
+            return (
+              <Button
+                key={value}
+                type="button"
+                variant={active ? 'secondary' : 'outline'}
+                size="sm"
+                aria-pressed={active}
+                className="min-h-8 text-xs"
+                onClick={() => onApply({ ...draft, ...range })}
+              >
+                {label}
+              </Button>
+            );
+          })}
+          <Button type="button" variant="ghost" size="icon-sm" className="min-h-8 min-w-8"
             onClick={onRefresh} disabled={loading} aria-label="Refresh report">
             <RefreshCw className={cn('size-3.5', loading && 'animate-spin')} />
           </Button>

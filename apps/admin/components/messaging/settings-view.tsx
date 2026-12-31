@@ -147,7 +147,7 @@ export function SettingsView() {
   }, []);
 
   return (
-    <div className="h-full overflow-y-auto bg-background p-3 sm:p-5">
+    <div className="h-full overflow-y-auto bg-background p-3 [scrollbar-width:thin] [scrollbar-color:color-mix(in_srgb,var(--muted-foreground)_40%,transparent)_transparent] sm:p-5">
       <div className="mx-auto max-w-6xl space-y-4">
         {/* Navigation Tabs Bar */}
         <div className="flex flex-col gap-2.5 border-b border-border/80 pb-3 sm:flex-row sm:items-center sm:justify-between">
@@ -700,7 +700,7 @@ function AddAssignmentRuleDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Add Assignment Rule</DialogTitle>
           <DialogDescription>
@@ -785,7 +785,7 @@ function ContentLibrary({
   return (
     <div className="space-y-4">
       {/* Sub tabs: Saved Replies vs Tags */}
-      <div className="no-scrollbar flex max-w-xs gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1 shadow-2xs">
+      <div className="flex max-w-xs gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1 shadow-2xs [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <Button
           variant={subTab === 'replies' ? 'secondary' : 'ghost'}
           size="sm"
@@ -1154,7 +1154,7 @@ function SavedReplyDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{initialReply ? 'Edit Saved Reply' : 'New Saved Reply'}</DialogTitle>
           <DialogDescription>
@@ -1240,7 +1240,7 @@ function TagDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-sm">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>Create Conversation Tag</DialogTitle>
           <DialogDescription>

@@ -38,14 +38,16 @@ type HoursDraft = Omit<BusinessHoursView, 'id'>;
 type HoursLoadState =
   | { status: 'loading' }
   | { status: 'error'; message: string }
-  | { status: 'ready'; value: BusinessHoursView | null };
+  | { status: 'ready'; value: BusinessHoursView | null; revision: number };
 
 export function BusinessHoursSettings() {
   const [state, setState] = useState<HoursLoadState>({ status: 'loading' });
+  const [refreshing, setRefreshing] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
 
   function reload() {
-    setState({ status: 'loading' });
+    if (state.status === 'ready') setRefreshing(true);
+    else setState({ status: 'loading' });
     setLoadAttempt((attempt) => attempt + 1);
   }
 
@@ -53,15 +55,28 @@ export function BusinessHoursSettings() {
     const controller = new AbortController();
     void api.getBusinessHours(undefined, controller.signal)
       .then((value) => {
-        if (!controller.signal.aborted) setState({ status: 'ready', value });
+        if (!controller.signal.aborted) {
+          setState((current) => ({
+            status: 'ready',
+            value,
+            revision: current.status === 'ready' ? current.revision + 1 : 0,
+          }));
+        }
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
-          setState({
-            status: 'error',
-            message: error instanceof Error ? error.message : 'Try loading the schedule again.',
-          });
+          setState((current) =>
+            current.status === 'ready'
+              ? current
+              : {
+                  status: 'error',
+                  message: error instanceof Error ? error.message : 'Try loading the schedule again.',
+                },
+          );
         }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setRefreshing(false);
       });
     return () => controller.abort();
   }, [loadAttempt]);
@@ -70,7 +85,15 @@ export function BusinessHoursSettings() {
   if (state.status === 'error') {
     return <ErrorState title="Business hours unavailable" message={state.message} onRetry={reload} />;
   }
-  return <BusinessHoursEditor initialValue={state.value} onReload={reload} />;
+  return (
+    <div className={cn(refreshing && 'opacity-75 transition-opacity duration-150')}>
+      <BusinessHoursEditor
+        key={state.revision}
+        initialValue={state.value}
+        onReload={reload}
+      />
+    </div>
+  );
 }
 
 export function BusinessHoursEditor({
@@ -147,7 +170,8 @@ export function BusinessHoursEditor({
         </CardHeader>
 
         <CardContent className="space-y-4">
-          <div className="rounded-lg border border-border overflow-hidden">
+          {/* Desktop weekly table */}
+          <div className="hidden rounded-lg border border-border overflow-hidden md:block">
             <Table density="compact" containerClassName="border-0 shadow-none">
               <TableHeader>
                 <TableRow>
@@ -214,6 +238,60 @@ export function BusinessHoursEditor({
                 })}
               </TableBody>
             </Table>
+          </div>
+
+          {/* Mobile weekly rows */}
+          <div className="divide-y divide-border rounded-lg border border-border md:hidden">
+            {weekdays.map(([day, label]) => {
+              const interval = value.weeklySchedule[day]?.[0];
+              const isOpen = Boolean(interval);
+
+              return (
+                <div key={day} className="space-y-2 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-foreground">{label}</span>
+                    <label className="flex items-center gap-2 text-xs cursor-pointer">
+                      <Checkbox
+                        aria-label={`${label} support hours`}
+                        checked={isOpen}
+                        onCheckedChange={(checked) => updateDay(day, 'enabled', Boolean(checked))}
+                      />
+                      <span
+                        className={cn(
+                          isOpen ? 'text-foreground font-medium' : 'text-muted-foreground',
+                        )}
+                      >
+                        {isOpen ? 'Open' : 'Closed'}
+                      </span>
+                    </label>
+                  </div>
+                  {isOpen && interval ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="space-y-1 text-[11px] text-muted-foreground">
+                        <span>Open</span>
+                        <Input
+                          type="time"
+                          aria-label={`${label} opening time`}
+                          value={interval.start}
+                          onChange={(event) => updateDay(day, 'start', event.target.value)}
+                          className="h-8 w-full font-mono text-xs tabular-nums"
+                        />
+                      </label>
+                      <label className="space-y-1 text-[11px] text-muted-foreground">
+                        <span>Close</span>
+                        <Input
+                          type="time"
+                          aria-label={`${label} closing time`}
+                          value={interval.end}
+                          onChange={(event) => updateDay(day, 'end', event.target.value)}
+                          className="h-8 w-full font-mono text-xs tabular-nums"
+                        />
+                      </label>
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
 
           <div className="pt-2">
@@ -433,7 +511,7 @@ function AddExceptionDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Add Holiday or Date Exception</DialogTitle>
           <DialogDescription>
