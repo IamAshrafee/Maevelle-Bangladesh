@@ -92,6 +92,42 @@ export default function PrivacyPolicyPage() {
           Signed-in shoppers can view complete order records inside My Orders.
         </p>
       </ContentSection>
+
+      <ContentSection id="facebook-messenger" title="Facebook Messenger support">
+        <p>
+          When you message the Maevelle Bangladesh Facebook Page, Meta sends Maevelle the message,
+          any attachments, a sender identifier associated with our Page, and conversation activity
+          such as delivery and read events. Authorized Maevelle staff use this information to read
+          and reply to your messages and keep a record of your support conversation.
+        </p>
+        <p>
+          Replies from Maevelle are sent through Meta back to your Messenger conversation. Meta also
+          handles your information under its own{' '}
+          <a
+            className="font-semibold text-primary underline underline-offset-4 hover:text-primary-hover"
+            href="https://www.facebook.com/privacy/policy/"
+          >
+            privacy policy
+          </a>
+          .
+        </p>
+      </ContentSection>
+
+      <ContentSection id="data-deletion" title="Request deletion of Messenger data">
+        <p>
+          To ask Maevelle to delete information it received through Messenger, use{' '}
+          <Link
+            className="font-semibold text-primary underline underline-offset-4 hover:text-primary-hover"
+            href="/contact"
+          >
+            Contact Us
+          </Link>
+          . Include the approximate date of your conversation and an email address where we can
+          reply. We may ask you to confirm that the conversation belongs to you before we act on the
+          request. Some order, payment, or audit records may need to be kept for operational or
+          legal responsibilities.
+        </p>
+      </ContentSection>
     </ContentPageShell>
   );
 }

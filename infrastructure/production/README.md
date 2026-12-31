@@ -580,3 +580,21 @@ External smoke, Contact API authorization, and public browser checks passed.
 The API logged a database connection timeout followed by search errors just
 after reopening. A repeat smoke run passed and the logs showed no recurrence
 through 10:59 UTC. The live verification used read-only requests.
+
+### Facebook Messenger activation repair
+
+On 31 December 2026 at 09:23 UTC, release
+`e93a39fe10460366d9c716c49ecef41c60166b38` updated the API only. The image ID
+is `b47038fa12c9e2e2ede32128d15f5bfefd0e4d627240831187fbc04b13594541`.
+The previous compatible API revision is `36ef25ba854dbf34ad18c3488092546b74758baf`.
+No migrations ran. API readiness, public deployment smoke checks, and the
+shared service baseline passed. The protected release directory contains the
+previous API unit, image IDs, and schema checks.
+
+Production Facebook OAuth requests `business_management` in addition to the
+Page permissions because the Maevelle Page belongs to a Meta business
+portfolio. The app dashboard shows the five Messenger webhook event fields
+subscribed for Maevelle Bangladesh. A message from an app-role account
+appeared in the Live Inbox, and the Admin reply arrived in the original
+Messenger conversation. Admin records the operational smoke test as passed.
+Meta app access remains in development mode pending public approval.
