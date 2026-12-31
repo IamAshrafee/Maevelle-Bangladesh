@@ -314,6 +314,51 @@ function classifyError(
   });
 }
 
+export interface MetaQuickReply {
+  readonly title: string;
+  readonly payload: string;
+}
+
+export interface MetaSendOptions {
+  readonly messagingType?: 'RESPONSE' | 'MESSAGE_TAG';
+  readonly tag?: 'HUMAN_AGENT';
+  readonly replyToMid?: string;
+  readonly quickReplies?: readonly MetaQuickReply[];
+}
+
+export interface MetaMessengerProfilePayload {
+  readonly getStarted?: { readonly payload: string };
+  readonly iceBreakers?: readonly { readonly question: string; readonly payload: string }[];
+  readonly persistentMenu?: readonly {
+    readonly locale: string;
+    readonly composerInputDisabled?: boolean;
+    readonly callToActions: readonly Record<string, unknown>[];
+  }[];
+}
+
+function buildSendEnvelope(
+  recipientId: string,
+  message: Record<string, unknown>,
+  options?: MetaSendOptions,
+): Record<string, unknown> {
+  const messagingType = options?.tag ? 'MESSAGE_TAG' : (options?.messagingType ?? 'RESPONSE');
+  const nextMessage: Record<string, unknown> = { ...message };
+  if (options?.quickReplies?.length) {
+    nextMessage.quick_replies = options.quickReplies.slice(0, 13).map((item) => ({
+      content_type: 'text',
+      title: item.title.trim().slice(0, 20),
+      payload: item.payload.slice(0, 1000),
+    }));
+  }
+  return {
+    recipient: { id: recipientId },
+    messaging_type: messagingType,
+    ...(options?.tag ? { tag: options.tag } : {}),
+    ...(options?.replyToMid ? { reply_to: { mid: options.replyToMid } } : {}),
+    message: nextMessage,
+  };
+}
+
 export class MetaMessengerClient {
   public constructor(
     private readonly config: MetaMessengerConfig,
@@ -787,12 +832,79 @@ export class MetaMessengerClient {
     };
   }
 
-  public async sendText(pageId: string, recipientId: string, message: string, pageToken: string) {
-    return this.send(pageId, pageToken, {
-      recipient: { id: recipientId },
-      messaging_type: 'RESPONSE',
-      message: { text: message },
+  public async sendText(
+    pageId: string,
+    recipientId: string,
+    message: string,
+    pageToken: string,
+    options?: MetaSendOptions,
+  ) {
+    return this.send(
+      pageId,
+      pageToken,
+      buildSendEnvelope(recipientId, { text: message.slice(0, 2_000) }, options),
+    );
+  }
+
+  public async sendSenderAction(
+    pageId: string,
+    recipientId: string,
+    action: 'mark_seen' | 'typing_on' | 'typing_off',
+    pageToken: string,
+  ): Promise<void> {
+    await this.request(this.url(`/${encodeURIComponent(pageId)}/messages`), {
+      method: 'POST',
+      headers: { ...this.auth(pageToken), 'content-type': 'application/json' },
+      body: JSON.stringify({ recipient: { id: recipientId }, sender_action: action }),
     });
+  }
+
+  public async sendMessageReaction(
+    pageId: string,
+    recipientId: string,
+    targetMessageId: string,
+    action: 'react' | 'unreact',
+    pageToken: string,
+    reaction?: string,
+  ): Promise<void> {
+    await this.request(this.url(`/${encodeURIComponent(pageId)}/messages`), {
+      method: 'POST',
+      headers: { ...this.auth(pageToken), 'content-type': 'application/json' },
+      body: JSON.stringify({
+        recipient: { id: recipientId },
+        sender_action: action,
+        payload: {
+          message_id: targetMessageId,
+          ...(action === 'react' && reaction ? { reaction } : {}),
+        },
+      }),
+    });
+  }
+
+  public async setMessengerProfile(
+    pageId: string,
+    profile: MetaMessengerProfilePayload,
+    pageToken: string,
+  ): Promise<void> {
+    const body: Record<string, unknown> = {};
+    if (profile.getStarted) body.get_started = profile.getStarted;
+    if (profile.iceBreakers) body.ice_breakers = profile.iceBreakers.slice(0, 4);
+    if (profile.persistentMenu) body.persistent_menu = profile.persistentMenu;
+    await this.request(this.url(`/${encodeURIComponent(pageId)}/messenger_profile`), {
+      method: 'POST',
+      headers: { ...this.auth(pageToken), 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  public async getMessengerProfile(
+    pageId: string,
+    pageToken: string,
+    fields: readonly string[] = ['get_started', 'ice_breakers', 'persistent_menu'],
+  ): Promise<Record<string, unknown>> {
+    const url = this.url(`/${encodeURIComponent(pageId)}/messenger_profile`);
+    url.searchParams.set('fields', fields.join(','));
+    return object(await this.request(url, { headers: this.auth(pageToken) }));
   }
 
   public async sendInstagramText(
@@ -825,12 +937,17 @@ export class MetaMessengerClient {
     attachmentId: string,
     pageToken: string,
     type: 'image' | 'video' | 'audio' | 'file' = 'image',
+    options?: MetaSendOptions,
   ) {
-    return this.send(pageId, pageToken, {
-      recipient: { id: recipientId },
-      messaging_type: 'RESPONSE',
-      message: { attachment: { type, payload: { attachment_id: attachmentId } } },
-    });
+    return this.send(
+      pageId,
+      pageToken,
+      buildSendEnvelope(
+        recipientId,
+        { attachment: { type, payload: { attachment_id: attachmentId } } },
+        options,
+      ),
+    );
   }
 
   public async uploadAttachment(

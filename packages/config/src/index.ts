@@ -81,6 +81,7 @@ export interface RuntimeConfig {
   readonly metaOAuthCallbackUrl?: string;
   readonly metaOAuthScopes: readonly string[];
   readonly metaRequestTimeoutMs: number;
+  readonly metaHumanAgentEnabled: boolean;
   readonly instagramAppId?: string;
   readonly instagramAppSecret?: string;
   readonly instagramGraphApiVersion?: string;
@@ -641,6 +642,7 @@ export function parseConfig(environment: Environment): RuntimeConfig {
     ...(metaOAuthCallbackUrl ? { metaOAuthCallbackUrl } : {}),
     metaOAuthScopes,
     metaRequestTimeoutMs: integer(environment, 'META_REQUEST_TIMEOUT_MS', 15_000, 1_000, 60_000),
+    metaHumanAgentEnabled: environment.META_HUMAN_AGENT_ENABLED === 'true',
     ...(instagramAppId ? { instagramAppId } : {}),
     ...(instagramAppSecret ? { instagramAppSecret } : {}),
     ...(instagramGraphApiVersion ? { instagramGraphApiVersion } : {}),

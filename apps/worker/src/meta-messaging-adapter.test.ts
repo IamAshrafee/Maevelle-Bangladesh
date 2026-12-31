@@ -701,6 +701,63 @@ describe('Facebook policy enforcement and error backpressure', () => {
       'cached-att-1',
       'page-token',
       'image',
+      { messagingType: 'RESPONSE' },
+    );
+  });
+
+  it('gates HUMAN_AGENT strictly behind config flag and forwards replyToMid', async () => {
+    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60_000);
+    const yesterday = new Date(Date.now() - 24 * 60 * 60_000);
+    vi.spyOn(facebook, 'loadFacebookCredential').mockResolvedValue({
+      organizationId: command.organizationId,
+      pageId: 'page-1',
+      pageName: 'Page',
+      pageAccessToken: 'page-token',
+      graphApiVersion: 'v26.0',
+      status: 'CONNECTED',
+      grantedScopes: ['pages_messaging'],
+      pageTasks: ['MESSAGING'],
+      webhookSubscriptionHealthy: true,
+      routingStatus: 'OWNER_CONFIRMED',
+      lastInboundAt: twoDaysAgo,
+      policyStatus: 'CLEAR',
+      rateLimitedUntil: null,
+    });
+    vi.spyOn(facebook, 'loadFacebookDeliveryContext').mockResolvedValue({
+      recipientId: 'psid-1',
+      eligibleUntil: yesterday,
+      lastInboundAt: twoDaysAgo,
+      senderType: 'STAFF',
+      replyToProviderMessageId: 'mid.parent',
+      text: 'Checking your order!',
+      attachment: null,
+    });
+    const sendText = vi
+      .spyOn(MetaMessengerClient.prototype, 'sendText')
+      .mockResolvedValue({ recipientId: 'psid-1', messageId: 'mid.ha' });
+    vi.spyOn(facebook, 'recordFacebookSendSuccess').mockResolvedValue();
+
+    // Fail-closed when disabled (default).
+    await expect(
+      createFacebookMessagingAdapter({ database, encryptionKey, storage, config }).deliver(command),
+    ).resolves.toMatchObject({ type: 'PERMANENT_FAILURE', code: 'REPLY_WINDOW_CLOSED' });
+    expect(sendText).not.toHaveBeenCalled();
+
+    // Allowed when explicitly enabled within 7 days for human staff replies.
+    await expect(
+      createFacebookMessagingAdapter({
+        database,
+        encryptionKey,
+        storage,
+        config: { ...config, humanAgentEnabled: true },
+      }).deliver(command),
+    ).resolves.toEqual({ type: 'ACCEPTED', providerMessageId: 'mid.ha' });
+    expect(sendText).toHaveBeenCalledWith(
+      'page-1',
+      'psid-1',
+      'Checking your order!',
+      'page-token',
+      { messagingType: 'MESSAGE_TAG', tag: 'HUMAN_AGENT', replyToMid: 'mid.parent' },
     );
   });
 });

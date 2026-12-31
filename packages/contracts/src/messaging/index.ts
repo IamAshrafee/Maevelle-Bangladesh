@@ -515,6 +515,7 @@ export interface FacebookReplyEligibility {
     | 'ACTIVATION_INCOMPLETE'
     | 'UNSUPPORTED_CONTENT';
   readonly eligibleUntil: string | null;
+  readonly windowMode?: 'STANDARD_24H' | 'HUMAN_AGENT_7D' | 'CLOSED';
   readonly supportedAttachmentMimeTypes: readonly string[];
   readonly nextAction:
     'REPLY' | 'WAIT_FOR_CUSTOMER' | 'REAUTHORIZE' | 'REVIEW_ACTIVATION' | 'CONTACT_UNAVAILABLE';
@@ -629,6 +630,7 @@ export interface InstagramReplyEligibility {
     | 'ACTIVATION_INCOMPLETE'
     | 'UNSUPPORTED_CONTENT';
   readonly eligibleUntil: string | null;
+  readonly windowMode?: 'STANDARD_24H' | 'HUMAN_AGENT_7D' | 'CLOSED';
   readonly supportedAttachmentMimeTypes: readonly string[];
   readonly nextAction:
     'REPLY' | 'WAIT_FOR_CUSTOMER' | 'REAUTHORIZE' | 'REVIEW_ACTIVATION' | 'CONTACT_UNAVAILABLE';

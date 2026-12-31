@@ -110,6 +110,7 @@ export async function startWorker(config: RuntimeConfig = loadConfig()): Promise
             graphApiVersion: config.metaGraphApiVersion,
             oauthCallbackUrl: config.metaOAuthCallbackUrl,
             requestTimeoutMs: config.metaRequestTimeoutMs,
+            humanAgentEnabled: config.metaHumanAgentEnabled,
           },
         }
       : {}),

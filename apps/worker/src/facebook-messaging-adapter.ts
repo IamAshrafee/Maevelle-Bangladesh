@@ -16,6 +16,7 @@ export interface FacebookWorkerConfig {
   readonly graphApiVersion: string;
   readonly oauthCallbackUrl: string;
   readonly requestTimeoutMs: number;
+  readonly humanAgentEnabled?: boolean;
 }
 
 function safeFailureMessage(error: MetaGraphError): string {
@@ -125,12 +126,30 @@ export function createFacebookMessagingAdapter(input: {
           connectionId: command.connectionId,
           messageId: command.messageId,
         });
-        if (!context.eligibleUntil || context.eligibleUntil <= new Date())
+        const now = Date.now();
+        const standardOpen = context.eligibleUntil !== null && context.eligibleUntil.getTime() > now;
+        // HUMAN_AGENT is strictly gated behind explicit App Review approval config
+        // and restricted to human staff replies within 7 days of the last customer message.
+        const useHumanAgent =
+          !standardOpen &&
+          input.config.humanAgentEnabled === true &&
+          context.senderType === 'STAFF' &&
+          context.lastInboundAt != null &&
+          now - context.lastInboundAt.getTime() <= 7 * 24 * 60 * 60_000;
+        if (!standardOpen && !useHumanAgent)
           return {
             type: 'PERMANENT_FAILURE',
             code: 'REPLY_WINDOW_CLOSED',
             safeMessage: 'The Facebook customer-service reply window is closed.',
           };
+        const sendOptions = {
+          ...(useHumanAgent
+            ? { messagingType: 'MESSAGE_TAG' as const, tag: 'HUMAN_AGENT' as const }
+            : { messagingType: 'RESPONSE' as const }),
+          ...(context.replyToProviderMessageId
+            ? { replyToMid: context.replyToProviderMessageId }
+            : {}),
+        };
         let sent: { messageId: string };
         if (context.attachment) {
           const metaType = context.attachment.kind.toLowerCase() as
@@ -185,6 +204,7 @@ export function createFacebookMessagingAdapter(input: {
             attachmentId,
             credential.pageAccessToken,
             metaType,
+            sendOptions,
           );
         } else if (context.text)
           sent = await client.sendText(
@@ -192,6 +212,7 @@ export function createFacebookMessagingAdapter(input: {
             context.recipientId,
             context.text,
             credential.pageAccessToken,
+            sendOptions,
           );
         else
           return {

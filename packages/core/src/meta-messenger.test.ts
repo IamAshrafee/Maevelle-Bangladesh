@@ -447,4 +447,69 @@ describe('MetaMessengerClient', () => {
       client.sendAttachment('page-1', 'psid-1', id, 'page-token', 'video'),
     ).resolves.toEqual({ recipientId: 'psid-1', messageId: 'mid.video' });
   });
+
+  it('supports HUMAN_AGENT tag, reply_to, quick replies, sender actions, reactions, and profile', async () => {
+    const quickReplies = Array.from({ length: 15 }, (_, index) => ({
+      title: `Quick option number ${index + 1} with extra text`,
+      payload: `QR_${index + 1}`,
+    }));
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockImplementationOnce(async (_url, init) => {
+        const body = JSON.parse(String(init?.body));
+        expect(body.messaging_type).toBe('MESSAGE_TAG');
+        expect(body.tag).toBe('HUMAN_AGENT');
+        expect(body.reply_to).toEqual({ mid: 'mid.orig' });
+        expect(body.message.quick_replies).toHaveLength(13);
+        expect(body.message.quick_replies[0].title.length).toBeLessThanOrEqual(20);
+        return Response.json({ recipient_id: 'psid-1', message_id: 'mid.ha' });
+      })
+      .mockImplementationOnce(async (_url, init) => {
+        expect(JSON.parse(String(init?.body))).toEqual({
+          recipient: { id: 'psid-1' },
+          sender_action: 'typing_on',
+        });
+        return Response.json({ recipient_id: 'psid-1' });
+      })
+      .mockImplementationOnce(async (_url, init) => {
+        expect(JSON.parse(String(init?.body))).toEqual({
+          recipient: { id: 'psid-1' },
+          sender_action: 'react',
+          payload: { message_id: 'mid.orig', reaction: 'love' },
+        });
+        return Response.json({ recipient_id: 'psid-1' });
+      })
+      .mockImplementationOnce(async (url, init) => {
+        expect(String(url)).toContain('/page-1/messenger_profile');
+        const body = JSON.parse(String(init?.body));
+        expect(body.get_started).toEqual({ payload: 'GET_STARTED' });
+        expect(body.ice_breakers).toHaveLength(4);
+        return Response.json({ result: 'success' });
+      });
+
+    const client = new MetaMessengerClient(config, fetcher);
+    await expect(
+      client.sendText('page-1', 'psid-1', 'Following up', 'page-token', {
+        tag: 'HUMAN_AGENT',
+        replyToMid: 'mid.orig',
+        quickReplies,
+      }),
+    ).resolves.toEqual({ recipientId: 'psid-1', messageId: 'mid.ha' });
+    await client.sendSenderAction('page-1', 'psid-1', 'typing_on', 'page-token');
+    await client.sendMessageReaction('page-1', 'psid-1', 'mid.orig', 'react', 'page-token', 'love');
+    await client.setMessengerProfile(
+      'page-1',
+      {
+        getStarted: { payload: 'GET_STARTED' },
+        iceBreakers: [
+          { question: 'Q1', payload: 'P1' },
+          { question: 'Q2', payload: 'P2' },
+          { question: 'Q3', payload: 'P3' },
+          { question: 'Q4', payload: 'P4' },
+          { question: 'Q5', payload: 'P5' },
+        ],
+      },
+      'page-token',
+    );
+  });
 });

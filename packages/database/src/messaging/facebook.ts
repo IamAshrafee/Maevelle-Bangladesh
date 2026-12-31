@@ -547,6 +547,9 @@ export async function loadFacebookDeliveryContext(
 ): Promise<{
   recipientId: string;
   eligibleUntil: Date | null;
+  lastInboundAt?: Date | null;
+  senderType?: string | null;
+  replyToProviderMessageId?: string | null;
   text: string | null;
   attachment: null | {
     provider: string;
@@ -561,6 +564,9 @@ export async function loadFacebookDeliveryContext(
   const result = await sql<{
     external_subject_id: string;
     reply_eligible_until: Date | null;
+    last_inbound_at: Date | null;
+    sender_type: string;
+    reply_to_provider_message_id: string | null;
     text_body: string | null;
     storage_provider: string | null;
     bucket_name: string | null;
@@ -569,7 +575,22 @@ export async function loadFacebookDeliveryContext(
     media_asset_id: string | null;
     filename: string | null;
     kind: string | null;
-  }>`select identity.external_subject_id,conversation.reply_eligible_until,message.text_body,object.storage_provider,object.bucket_name,object.object_key,object.mime_type,attachment.media_asset_id,attachment.filename,attachment.kind from messaging.messages message join messaging.conversations conversation on conversation.organization_id=message.organization_id and conversation.id=message.conversation_id join messaging.contact_identities identity on identity.organization_id=conversation.organization_id and identity.id=conversation.contact_identity_id left join messaging.message_attachments attachment on attachment.organization_id=message.organization_id and attachment.message_id=message.id left join media.media_assets asset on asset.organization_id=attachment.organization_id and asset.id=attachment.media_asset_id left join media.media_objects object on object.organization_id=asset.organization_id and object.id=asset.current_object_id where message.organization_id=${input.organizationId} and message.id=${input.messageId}::uuid and conversation.channel_connection_id=${input.connectionId}::uuid and conversation.channel_kind='FACEBOOK' order by attachment.position limit 2`.execute(
+  }>`select identity.external_subject_id,conversation.reply_eligible_until,conversation.last_inbound_at,message.sender_type,
+      (select ref.external_id from messaging.message_external_references ref
+       where ref.organization_id=message.organization_id
+         and ref.channel_connection_id=conversation.channel_connection_id
+         and ref.message_id=message.reply_to_message_id
+         and ref.reference_type='PROVIDER_MESSAGE'
+       limit 1) reply_to_provider_message_id,
+      message.text_body,object.storage_provider,object.bucket_name,object.object_key,object.mime_type,attachment.media_asset_id,attachment.filename,attachment.kind
+    from messaging.messages message
+    join messaging.conversations conversation on conversation.organization_id=message.organization_id and conversation.id=message.conversation_id
+    join messaging.contact_identities identity on identity.organization_id=conversation.organization_id and identity.id=conversation.contact_identity_id
+    left join messaging.message_attachments attachment on attachment.organization_id=message.organization_id and attachment.message_id=message.id
+    left join media.media_assets asset on asset.organization_id=attachment.organization_id and asset.id=attachment.media_asset_id
+    left join media.media_objects object on object.organization_id=asset.organization_id and object.id=asset.current_object_id
+    where message.organization_id=${input.organizationId} and message.id=${input.messageId}::uuid and conversation.channel_connection_id=${input.connectionId}::uuid and conversation.channel_kind='FACEBOOK'
+    order by attachment.position limit 2`.execute(
     db,
   );
   if (!result.rows[0] || result.rows.length > 1)
@@ -583,6 +604,9 @@ export async function loadFacebookDeliveryContext(
   return {
     recipientId: row.external_subject_id,
     eligibleUntil: row.reply_eligible_until,
+    lastInboundAt: row.last_inbound_at,
+    senderType: row.sender_type,
+    replyToProviderMessageId: row.reply_to_provider_message_id,
     text: row.text_body,
     attachment:
       row.storage_provider && row.bucket_name && row.object_key && row.mime_type
@@ -2098,9 +2122,43 @@ export async function applyFacebookHandoverEvent(
   });
 }
 
+export async function loadFacebookConversationActionTarget(
+  db: Db,
+  input: { organizationId: string; conversationId: string; messageId?: string },
+): Promise<{
+  connectionId: string;
+  recipientId: string;
+  providerMessageId: string | null;
+}> {
+  const result = await sql<{
+    channel_connection_id: string;
+    external_subject_id: string;
+    provider_message_id: string | null;
+  }>`select c.channel_connection_id,ci.external_subject_id,
+      ${input.messageId ? sql`(select ref.external_id from messaging.message_external_references ref where ref.organization_id=c.organization_id and ref.channel_connection_id=c.channel_connection_id and ref.message_id=${input.messageId}::uuid and ref.reference_type='PROVIDER_MESSAGE' limit 1)` : sql`null::text`} provider_message_id
+    from messaging.conversations c
+    join messaging.contact_identities ci
+      on ci.organization_id=c.organization_id and ci.id=c.contact_identity_id
+    where c.organization_id=${input.organizationId}
+      and c.id=${input.conversationId}::uuid
+      and c.channel_kind='FACEBOOK'
+    limit 1`.execute(db);
+  const row = result.rows[0];
+  if (!row)
+    throw new MessagingDomainError(
+      'CONVERSATION_NOT_FOUND',
+      'Facebook conversation was not found.',
+    );
+  return {
+    connectionId: row.channel_connection_id,
+    recipientId: row.external_subject_id,
+    providerMessageId: row.provider_message_id,
+  };
+}
+
 export async function getFacebookReplyEligibility(
   db: Db,
-  input: { organizationId: string; conversationId: string },
+  input: { organizationId: string; conversationId: string; humanAgentEnabled?: boolean },
 ): Promise<FacebookReplyEligibility> {
   const result = await sql<{
     connection_status: string;
@@ -2108,7 +2166,8 @@ export async function getFacebookReplyEligibility(
     granted_scopes: string[];
     page_tasks: string[];
     reply_eligible_until: Date | null;
-  }>`select state.status connection_status,state.credential_healthy,state.granted_scopes,state.page_tasks,conversation.reply_eligible_until from messaging.conversations conversation join messaging.facebook_connection_state state on state.organization_id=conversation.organization_id and state.channel_connection_id=conversation.channel_connection_id where conversation.organization_id=${input.organizationId} and conversation.id=${input.conversationId}::uuid and conversation.channel_kind='FACEBOOK'`.execute(
+    last_inbound_at: Date | null;
+  }>`select state.status connection_status,state.credential_healthy,state.granted_scopes,state.page_tasks,conversation.reply_eligible_until,conversation.last_inbound_at from messaging.conversations conversation join messaging.facebook_connection_state state on state.organization_id=conversation.organization_id and state.channel_connection_id=conversation.channel_connection_id where conversation.organization_id=${input.organizationId} and conversation.id=${input.conversationId}::uuid and conversation.channel_kind='FACEBOOK'`.execute(
     db,
   );
   const row = result.rows[0];
@@ -2123,8 +2182,25 @@ export async function getFacebookReplyEligibility(
     !row.credential_healthy ||
     messagingPermissionMissing ||
     !['CONNECTED', 'LIMITED_PERMISSIONS'].includes(row.connection_status);
+  const now = Date.now();
   const noMessage = !row.reply_eligible_until;
-  const closed = row.reply_eligible_until !== null && row.reply_eligible_until <= new Date();
+  const standardOpen = row.reply_eligible_until !== null && row.reply_eligible_until.getTime() > now;
+  const humanAgentOpen =
+    !standardOpen &&
+    Boolean(input.humanAgentEnabled) &&
+    row.last_inbound_at !== null &&
+    now - row.last_inbound_at.getTime() <= 7 * 24 * 60 * 60_000;
+  const windowMode: NonNullable<FacebookReplyEligibility['windowMode']> = standardOpen
+    ? 'STANDARD_24H'
+    : humanAgentOpen
+      ? 'HUMAN_AGENT_7D'
+      : 'CLOSED';
+  const eligibleUntil = standardOpen
+    ? iso(row.reply_eligible_until)
+    : humanAgentOpen && row.last_inbound_at
+      ? new Date(row.last_inbound_at.getTime() + 7 * 24 * 60 * 60_000).toISOString()
+      : iso(row.reply_eligible_until);
+  const closed = !standardOpen && !humanAgentOpen;
   const reason = unavailable
     ? row.connection_status === 'NEEDS_REAUTHORIZATION' || messagingPermissionMissing
       ? 'PERMISSION_MISSING'
@@ -2141,7 +2217,8 @@ export async function getFacebookReplyEligibility(
   return {
     allowed: reason === 'ELIGIBLE',
     reason,
-    eligibleUntil: iso(row.reply_eligible_until),
+    eligibleUntil,
+    windowMode,
     supportedAttachmentMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
     nextAction:
       reason === 'ELIGIBLE'

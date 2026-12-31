@@ -905,10 +905,164 @@ export function registerFacebookMessagingRoutes(
           data: await facebook.getFacebookReplyEligibility(database.db, {
             organizationId: context.organizationId,
             conversationId,
+            humanAgentEnabled: config.metaHumanAgentEnabled,
           }),
         };
       } catch (error) {
         return sendMessagingError(reply, error, request.id);
+      }
+    },
+  );
+
+  app.post(
+    '/admin/messaging/conversations/:conversationId/facebook-sender-action',
+    {
+      schema: {
+        params: Type.Object({ conversationId: Type.String({ format: 'uuid' }) }),
+        body: Type.Object(
+          {
+            action: Type.Union([
+              Type.Literal('mark_seen'),
+              Type.Literal('typing_on'),
+              Type.Literal('typing_off'),
+            ]),
+          },
+          { additionalProperties: false },
+        ),
+      },
+    },
+    async (request, reply) => {
+      const context = await authenticateMessagingAdmin(
+        database,
+        auth,
+        request.headers,
+        'messaging.reply',
+      );
+      if (!context || !hasMessagingInboxAccess(context))
+        return reply
+          .code(403)
+          .send({ error: { code: 'FORBIDDEN', message: 'Messaging reply access is required.' } });
+      if (!client)
+        return reply
+          .code(503)
+          .send({ error: { code: 'META_NOT_CONFIGURED', message: 'Facebook is not configured.' } });
+      const { conversationId } = request.params as { conversationId: string };
+      const { action } = request.body as { action: 'mark_seen' | 'typing_on' | 'typing_off' };
+      try {
+        await facebook.getConversation(database.db, {
+          organizationId: context.organizationId,
+          conversationId,
+          membershipId: context.membershipId,
+          access: messagingAccess(context),
+        });
+        const target = await facebook.loadFacebookConversationActionTarget(database.db, {
+          organizationId: context.organizationId,
+          conversationId,
+        });
+        const credential = await facebook.loadFacebookCredential(database.db, {
+          organizationId: context.organizationId,
+          connectionId: target.connectionId,
+          encryptionKey: encryptionKey(config),
+        });
+        await client.sendSenderAction(
+          credential.pageId,
+          target.recipientId,
+          action,
+          credential.pageAccessToken,
+        );
+        return reply.code(204).send();
+      } catch (error) {
+        if (error instanceof facebook.MessagingDomainError)
+          return sendMessagingError(reply, error, request.id);
+        return reply.code(502).send({
+          error: {
+            code: graphErrorCode(error),
+            message: 'Facebook sender action could not be delivered.',
+          },
+        });
+      }
+    },
+  );
+
+  app.post(
+    '/admin/messaging/conversations/:conversationId/facebook-reaction',
+    {
+      schema: {
+        params: Type.Object({ conversationId: Type.String({ format: 'uuid' }) }),
+        body: Type.Object(
+          {
+            messageId: Type.String({ format: 'uuid' }),
+            action: Type.Union([Type.Literal('react'), Type.Literal('unreact')]),
+            reaction: Type.Optional(Type.String({ minLength: 1, maxLength: 32 })),
+          },
+          { additionalProperties: false },
+        ),
+      },
+    },
+    async (request, reply) => {
+      const context = await authenticateMessagingAdmin(
+        database,
+        auth,
+        request.headers,
+        'messaging.reply',
+      );
+      if (!context || !hasMessagingInboxAccess(context))
+        return reply
+          .code(403)
+          .send({ error: { code: 'FORBIDDEN', message: 'Messaging reply access is required.' } });
+      if (!client)
+        return reply
+          .code(503)
+          .send({ error: { code: 'META_NOT_CONFIGURED', message: 'Facebook is not configured.' } });
+      const { conversationId } = request.params as { conversationId: string };
+      const body = request.body as {
+        messageId: string;
+        action: 'react' | 'unreact';
+        reaction?: string;
+      };
+      try {
+        await facebook.getConversation(database.db, {
+          organizationId: context.organizationId,
+          conversationId,
+          membershipId: context.membershipId,
+          access: messagingAccess(context),
+        });
+        const target = await facebook.loadFacebookConversationActionTarget(database.db, {
+          organizationId: context.organizationId,
+          conversationId,
+          messageId: body.messageId,
+        });
+        if (!target.providerMessageId) {
+          return reply.code(422).send({
+            error: {
+              code: 'PROVIDER_MESSAGE_ID_MISSING',
+              message: 'This message does not have a Meta message reference yet.',
+            },
+          });
+        }
+        const credential = await facebook.loadFacebookCredential(database.db, {
+          organizationId: context.organizationId,
+          connectionId: target.connectionId,
+          encryptionKey: encryptionKey(config),
+        });
+        await client.sendMessageReaction(
+          credential.pageId,
+          target.recipientId,
+          target.providerMessageId,
+          body.action,
+          credential.pageAccessToken,
+          body.reaction,
+        );
+        return reply.code(204).send();
+      } catch (error) {
+        if (error instanceof facebook.MessagingDomainError)
+          return sendMessagingError(reply, error, request.id);
+        return reply.code(502).send({
+          error: {
+            code: graphErrorCode(error),
+            message: 'Facebook reaction could not be delivered.',
+          },
+        });
       }
     },
   );
