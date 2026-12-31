@@ -618,7 +618,12 @@ export function registerFacebookMessagingRoutes(
           credential.pageId,
           credential.pageAccessToken,
         );
-        const optionalFields = new Set(['message_echoes', 'messaging_policy_enforcement']);
+        const optionalFields = new Set([
+          'message_echoes',
+          'messaging_policy_enforcement',
+          'messaging_handovers',
+          'standby',
+        ]);
         const healthy =
           subscription.subscribed &&
           facebook.FACEBOOK_WEBHOOK_FIELDS.every(

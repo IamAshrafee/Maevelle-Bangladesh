@@ -35,6 +35,8 @@ export const FACEBOOK_WEBHOOK_FIELDS = [
   'message_deliveries',
   'message_reads',
   'messaging_policy_enforcement',
+  'messaging_handovers',
+  'standby',
 ] as const;
 
 function digest(value: string): string {
@@ -1115,7 +1117,7 @@ export function facebookEventKey(pageId: string, event: Record<string, unknown>)
       ? (event.postback as Record<string, unknown>)
       : undefined;
   if (typeof postback?.mid === 'string') return `postback:${postback.mid}`;
-  return `event:${digest(JSON.stringify({ pageId, sender: event.sender, recipient: event.recipient, timestamp: event.timestamp, delivery: event.delivery, read: event.read, postback: event.postback, reaction: event.reaction, policy_enforcement: event.policy_enforcement }))}`;
+  return `event:${digest(JSON.stringify({ pageId, sender: event.sender, recipient: event.recipient, timestamp: event.timestamp, delivery: event.delivery, read: event.read, postback: event.postback, reaction: event.reaction, policy_enforcement: event.policy_enforcement, pass_thread_control: event.pass_thread_control, take_thread_control: event.take_thread_control, request_thread_control: event.request_thread_control }))}`;
 }
 
 export async function acceptFacebookWebhookEvents(
@@ -1128,7 +1130,7 @@ export async function acceptFacebookWebhookEvents(
   for (const entry of entries) {
     const pageId = typeof entry.id === 'string' ? entry.id : '';
     if (!pageId) continue;
-    const events = metaMessagingEvents(entry, pageId);
+    const events = metaMessagingEvents(entry, pageId, { includeCustomerStandby: true });
     if (!events.length) continue;
     const connection = await sql<{
       organization_id: string;
@@ -1152,7 +1154,11 @@ export async function acceptFacebookWebhookEvents(
               ? 'READ'
               : event.policy_enforcement
                 ? 'POLICY_ENFORCEMENT'
-                : 'UNSUPPORTED';
+                : event.pass_thread_control ||
+                    event.take_thread_control ||
+                    event.request_thread_control
+                  ? 'HANDOVER'
+                  : 'UNSUPPORTED';
       const inserted =
         await sql`insert into messaging.provider_events(organization_id,channel_connection_id,provider,provider_account_id,event_key,event_type,payload,provider_occurred_at,status) values(${connection.rows[0].organization_id},${connection.rows[0].id},'META_MESSENGER',${pageId},${key},${eventType},${JSON.stringify(event)}::jsonb,${typeof event.timestamp === 'number' ? new Date(event.timestamp) : null},'PENDING') on conflict(provider,provider_account_id,event_key) do nothing returning id`.execute(
           db,
@@ -1449,9 +1455,13 @@ export async function applyFacebookReceipt(
       id: string;
       conversation_id: string;
     }>`update messaging.messages message set
-        delivery_state=case when ${input.state}='READ' then 'READ' when delivery_state in('SENT','SENDING','QUEUED','UNKNOWN') then 'DELIVERED' else delivery_state end,
-        delivered_at=case when ${input.state} in('DELIVERED','READ') then coalesce(delivered_at,${input.occurredAt}) else delivered_at end,
-        read_at=case when ${input.state}='READ' then coalesce(read_at,${input.occurredAt}) else read_at end,
+        delivery_state=case
+          when ${input.state}='READ' and delivery_state in('QUEUED','SENDING','SENT','DELIVERED','UNKNOWN') then 'READ'
+          when ${input.state}='DELIVERED' and delivery_state in('SENT','SENDING','QUEUED','UNKNOWN') then 'DELIVERED'
+          else delivery_state
+        end,
+        delivered_at=case when ${input.state} in('DELIVERED','READ') and delivery_state in('QUEUED','SENDING','SENT','DELIVERED','UNKNOWN') then coalesce(delivered_at,${input.occurredAt}) else delivered_at end,
+        read_at=case when ${input.state}='READ' and delivery_state in('QUEUED','SENDING','SENT','DELIVERED','UNKNOWN') then coalesce(read_at,${input.occurredAt}) else read_at end,
         failed_at=case when delivery_state='UNKNOWN' then null else failed_at end,
         failure_code=case when delivery_state='UNKNOWN' then null else failure_code end,
         updated_at=now()
@@ -1459,6 +1469,7 @@ export async function applyFacebookReceipt(
       where ref.organization_id=${input.organizationId} and ref.channel_connection_id=${input.connectionId}::uuid
         and ref.reference_type='PROVIDER_MESSAGE' and ref.external_id=any(${input.providerMessageIds}::text[])
         and message.organization_id=ref.organization_id and message.id=ref.message_id
+        and message.delivery_state in('QUEUED','SENDING','SENT','DELIVERED','UNKNOWN')
       returning message.id,message.conversation_id`.execute(tx);
 
     for (const row of result.rows) {
@@ -1488,27 +1499,160 @@ export async function applyFacebookReceipt(
   });
 }
 
+async function applyFacebookWatermark(
+  db: Db,
+  input: {
+    organizationId: string;
+    connectionId: string;
+    recipientId: string;
+    state: 'DELIVERED' | 'READ';
+    occurredAt: Date;
+  },
+): Promise<number> {
+  return db.transaction().execute(async (tx) => {
+    const eligibleStates =
+      input.state === 'READ'
+        ? sql`('QUEUED','SENDING','SENT','DELIVERED','UNKNOWN')`
+        : sql`('QUEUED','SENDING','SENT','UNKNOWN')`;
+    const result = await sql<{
+      id: string;
+      conversation_id: string;
+    }>`update messaging.messages message set
+        delivery_state=${input.state},
+        delivered_at=coalesce(delivered_at,${input.occurredAt}),
+        read_at=case when ${input.state}='READ' then coalesce(read_at,${input.occurredAt}) else read_at end,
+        failed_at=case when delivery_state='UNKNOWN' then null else failed_at end,
+        failure_code=case when delivery_state='UNKNOWN' then null else failure_code end,
+        updated_at=now()
+      from messaging.conversations conversation
+      join messaging.contact_identities identity
+        on identity.organization_id=conversation.organization_id and identity.id=conversation.contact_identity_id
+      where message.organization_id=${input.organizationId}
+        and message.conversation_id=conversation.id
+        and conversation.channel_connection_id=${input.connectionId}::uuid
+        and identity.external_subject_id=${input.recipientId}
+        and message.direction='OUTBOUND'
+        and coalesce(message.provider_created_at,message.created_at)<=${input.occurredAt}
+        and message.delivery_state in ${eligibleStates}
+      returning message.id,message.conversation_id`.execute(tx);
+
+    for (const row of result.rows) {
+      await sql`update messaging.delivery_intents set
+          status='SUCCEEDED',completed_at=coalesce(completed_at,now()),lease_owner=null,lease_expires_at=null,
+          last_error_code=null,updated_at=now()
+        where organization_id=${input.organizationId} and message_id=${row.id}
+          and status in('PROCESSING','RECONCILIATION_REQUIRED','RETRY_WAIT','PENDING')`.execute(tx);
+
+      const payload = { conversationId: row.conversation_id, messageId: row.id, state: input.state };
+      await appendRealtimeEvent(tx as Db, {
+        organizationId: input.organizationId,
+        audienceType: 'ORGANIZATION',
+        conversationId: row.conversation_id,
+        eventType: 'messaging.message.delivery_changed.v1',
+        aggregateId: row.id,
+        aggregateVersion: 1,
+        payload,
+      });
+      await sql`insert into platform.outbox_events(
+          organization_id,event_type,event_version,aggregate_type,aggregate_id,aggregate_version,payload,occurred_at
+        ) values(
+          ${input.organizationId},'messaging.message.delivery_changed.v1',1,'messaging.message',
+          ${row.id},1,${JSON.stringify(payload)}::jsonb,now()
+        )`.execute(tx);
+    }
+    return result.rows.length;
+  });
+}
+
 export async function applyFacebookReadWatermark(
   db: Db,
   input: { organizationId: string; connectionId: string; recipientId: string; occurredAt: Date },
 ): Promise<number> {
-  const result = await sql<{
-    id: string;
-    conversation_id: string;
-  }>`update messaging.messages message set delivery_state='READ',delivered_at=coalesce(delivered_at,${input.occurredAt}),read_at=coalesce(read_at,${input.occurredAt}),updated_at=now() from messaging.conversations conversation join messaging.contact_identities identity on identity.organization_id=conversation.organization_id and identity.id=conversation.contact_identity_id where message.organization_id=${input.organizationId} and message.conversation_id=conversation.id and conversation.channel_connection_id=${input.connectionId}::uuid and identity.external_subject_id=${input.recipientId} and message.direction='OUTBOUND' and message.provider_created_at is null and message.created_at<=${input.occurredAt} and message.delivery_state in('QUEUED','SENDING','SENT','DELIVERED') returning message.id,message.conversation_id`.execute(
-    db,
-  );
-  for (const row of result.rows)
-    await appendRealtimeEvent(db, {
+  return applyFacebookWatermark(db, { ...input, state: 'READ' });
+}
+
+export async function applyFacebookDeliveryWatermark(
+  db: Db,
+  input: { organizationId: string; connectionId: string; recipientId: string; occurredAt: Date },
+): Promise<number> {
+  return applyFacebookWatermark(db, { ...input, state: 'DELIVERED' });
+}
+
+export async function applyFacebookHandoverEvent(
+  db: Db,
+  input: {
+    organizationId: string;
+    connectionId: string;
+    senderId: string;
+    eventKind: 'PASS_THREAD_CONTROL' | 'TAKE_THREAD_CONTROL' | 'REQUEST_THREAD_CONTROL';
+    newOwnerAppId?: string | null;
+    previousOwnerAppId?: string | null;
+    requestedOwnerAppId?: string | null;
+    metadata?: string | null;
+    occurredAt: Date;
+  },
+): Promise<void> {
+  const target = await resolveFacebookConversation(db, {
+    organizationId: input.organizationId,
+    connectionId: input.connectionId,
+    senderId: input.senderId,
+    reuseClosed: true,
+  });
+  await db.transaction().execute(async (tx) => {
+    const state = await sql<{ app_id: string }>`
+      select app_id from messaging.facebook_connection_state
+      where organization_id=${input.organizationId} and channel_connection_id=${input.connectionId}::uuid`.execute(
+      tx,
+    );
+    const localAppId = state.rows[0]?.app_id ?? null;
+    const handover = {
+      eventKind: input.eventKind,
+      newOwnerAppId: input.newOwnerAppId ?? null,
+      previousOwnerAppId: input.previousOwnerAppId ?? null,
+      requestedOwnerAppId: input.requestedOwnerAppId ?? null,
+      metadata: input.metadata ? input.metadata.slice(0, 500) : null,
+      occurredAt: input.occurredAt.toISOString(),
+    };
+    await sql`update messaging.conversations
+      set context=jsonb_set(
+            jsonb_set(coalesce(context,'{}'::jsonb),'{facebook}',coalesce(context->'facebook','{}'::jsonb),true),
+            '{facebook,handover}',
+            ${JSON.stringify(handover)}::jsonb,
+            true
+          ),
+          updated_at=now(),
+          version=version+1
+      where organization_id=${input.organizationId} and id=${target.conversationId}::uuid`.execute(tx);
+    await sql`insert into messaging.conversation_events(
+        organization_id,conversation_id,event_type,to_value,reason
+      ) values(
+        ${input.organizationId},${target.conversationId}::uuid,'FACEBOOK_HANDOVER',
+        ${JSON.stringify(handover)}::jsonb,${input.metadata ? input.metadata.slice(0, 500) : null}
+      )`.execute(tx);
+    // Flag routing conflict only when an external app unexpectedly takes thread control away from us.
+    if (
+      localAppId &&
+      input.eventKind === 'TAKE_THREAD_CONTROL' &&
+      input.previousOwnerAppId === localAppId &&
+      input.newOwnerAppId &&
+      input.newOwnerAppId !== localAppId
+    ) {
+      await sql`update messaging.facebook_connection_state
+        set routing_status='CONFLICT',last_error_code='META_HANDOVER_CONFLICT',
+            last_error_at=now(),updated_at=now(),version=version+1
+        where organization_id=${input.organizationId} and channel_connection_id=${input.connectionId}::uuid
+          and routing_status='OWNER_CONFIRMED'`.execute(tx);
+    }
+    await appendRealtimeEvent(tx as Db, {
       organizationId: input.organizationId,
       audienceType: 'ORGANIZATION',
-      conversationId: row.conversation_id,
-      eventType: 'messaging.message.delivery_changed.v1',
-      aggregateId: row.id,
+      conversationId: target.conversationId,
+      eventType: 'messaging.conversation.updated.v1',
+      aggregateId: target.conversationId,
       aggregateVersion: 1,
-      payload: { conversationId: row.conversation_id, messageId: row.id, state: 'READ' },
+      payload: { conversationId: target.conversationId, handover },
     });
-  return result.rows.length;
+  });
 }
 
 export async function getFacebookReplyEligibility(

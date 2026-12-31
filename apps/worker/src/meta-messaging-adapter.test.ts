@@ -354,4 +354,149 @@ describe('Facebook policy enforcement and error backpressure', () => {
       expect.objectContaining({ id: '1', outcome: 'PROCESSED' }),
     );
   });
+
+  it('uses read.watermark instead of event.timestamp for READ receipts', async () => {
+    const envelopeAt = new Date('2026-10-21T10:05:00.000Z');
+    const watermarkAt = new Date('2026-10-21T10:00:00.000Z');
+    vi.spyOn(facebook, 'claimFacebookProviderEvent')
+      .mockResolvedValueOnce({
+        id: '2',
+        organizationId: command.organizationId,
+        connectionId: command.connectionId,
+        pageId: 'page-1',
+        eventType: 'READ',
+        payload: {
+          sender: { id: 'psid-1' },
+          recipient: { id: 'page-1' },
+          timestamp: envelopeAt.getTime(),
+          read: { watermark: watermarkAt.getTime() },
+        },
+        receivedAt: envelopeAt,
+        attemptCount: 1,
+        maxAttempts: 8,
+        leaseOwner: 'worker',
+      })
+      .mockResolvedValueOnce(undefined);
+    const applyRead = vi.spyOn(facebook, 'applyFacebookReadWatermark').mockResolvedValue(2);
+    const complete = vi.spyOn(facebook, 'completeFacebookProviderEvent').mockResolvedValue();
+
+    await expect(processFacebookProviderEvents(database, 'worker', 5)).resolves.toBe(1);
+    expect(applyRead).toHaveBeenCalledWith(database.db, {
+      organizationId: command.organizationId,
+      connectionId: command.connectionId,
+      recipientId: 'psid-1',
+      occurredAt: watermarkAt,
+    });
+    expect(complete).toHaveBeenCalledWith(
+      database.db,
+      expect.objectContaining({ id: '2', outcome: 'PROCESSED' }),
+    );
+  });
+
+  it('applies delivery.watermark even when mids are omitted', async () => {
+    const watermarkAt = new Date('2026-10-21T10:01:00.000Z');
+    vi.spyOn(facebook, 'claimFacebookProviderEvent')
+      .mockResolvedValueOnce({
+        id: '3',
+        organizationId: command.organizationId,
+        connectionId: command.connectionId,
+        pageId: 'page-1',
+        eventType: 'DELIVERY',
+        payload: {
+          sender: { id: 'psid-1' },
+          recipient: { id: 'page-1' },
+          timestamp: watermarkAt.getTime() + 10_000,
+          delivery: { watermark: watermarkAt.getTime() },
+        },
+        receivedAt: watermarkAt,
+        attemptCount: 1,
+        maxAttempts: 8,
+        leaseOwner: 'worker',
+      })
+      .mockResolvedValueOnce(undefined);
+    const applyReceipt = vi.spyOn(facebook, 'applyFacebookReceipt').mockResolvedValue(0);
+    const applyDelivery = vi.spyOn(facebook, 'applyFacebookDeliveryWatermark').mockResolvedValue(1);
+    vi.spyOn(facebook, 'completeFacebookProviderEvent').mockResolvedValue();
+
+    await expect(processFacebookProviderEvents(database, 'worker', 5)).resolves.toBe(1);
+    expect(applyReceipt).not.toHaveBeenCalled();
+    expect(applyDelivery).toHaveBeenCalledWith(database.db, {
+      organizationId: command.organizationId,
+      connectionId: command.connectionId,
+      recipientId: 'psid-1',
+      occurredAt: watermarkAt,
+    });
+  });
+
+  it('records handover events and preserves standby customer messages', async () => {
+    const occurredAt = new Date('2026-10-21T10:02:00.000Z');
+    vi.spyOn(facebook, 'claimFacebookProviderEvent')
+      .mockResolvedValueOnce({
+        id: '4',
+        organizationId: command.organizationId,
+        connectionId: command.connectionId,
+        pageId: 'page-1',
+        eventType: 'HANDOVER',
+        payload: {
+          sender: { id: 'psid-1' },
+          recipient: { id: 'page-1' },
+          timestamp: occurredAt.getTime(),
+          pass_thread_control: {
+            new_owner_app_id: 999,
+            previous_owner_app_id: 111,
+            metadata: 'handoff to agent',
+          },
+        },
+        receivedAt: occurredAt,
+        attemptCount: 1,
+        maxAttempts: 8,
+        leaseOwner: 'worker',
+      })
+      .mockResolvedValueOnce({
+        id: '5',
+        organizationId: command.organizationId,
+        connectionId: command.connectionId,
+        pageId: 'page-1',
+        eventType: 'MESSAGE',
+        payload: {
+          sender: { id: 'psid-1' },
+          recipient: { id: 'page-1' },
+          timestamp: occurredAt.getTime(),
+          __metaStandby: true,
+          message: { mid: 'mid.standby', text: 'Need help' },
+        },
+        receivedAt: occurredAt,
+        attemptCount: 1,
+        maxAttempts: 8,
+        leaseOwner: 'worker',
+      })
+      .mockResolvedValueOnce(undefined);
+    const applyHandover = vi.spyOn(facebook, 'applyFacebookHandoverEvent').mockResolvedValue();
+    const ingest = vi.spyOn(facebook, 'ingestFacebookMessage').mockResolvedValue();
+    const complete = vi.spyOn(facebook, 'completeFacebookProviderEvent').mockResolvedValue();
+
+    await expect(processFacebookProviderEvents(database, 'worker', 5)).resolves.toBe(2);
+    expect(applyHandover).toHaveBeenCalledWith(database.db, {
+      organizationId: command.organizationId,
+      connectionId: command.connectionId,
+      senderId: 'psid-1',
+      eventKind: 'PASS_THREAD_CONTROL',
+      newOwnerAppId: '999',
+      previousOwnerAppId: '111',
+      requestedOwnerAppId: null,
+      metadata: 'handoff to agent',
+      occurredAt,
+    });
+    expect(ingest).toHaveBeenCalledWith(
+      database.db,
+      expect.objectContaining({
+        messageId: 'mid.standby',
+        structuredPayload: { facebook: { channel: 'STANDBY' } },
+      }),
+    );
+    expect(complete.mock.calls.map(([, input]) => input.outcome)).toEqual([
+      'PROCESSED',
+      'PROCESSED',
+    ]);
+  });
 });

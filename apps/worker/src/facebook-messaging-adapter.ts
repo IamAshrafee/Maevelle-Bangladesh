@@ -481,6 +481,13 @@ export async function processFacebookProviderEvents(
           continue;
         }
         const quickReply = record(message.quick_reply);
+        const isStandby = payload.__metaStandby === true;
+        const facebookContext: Record<string, unknown> = {
+          ...(quickReply && typeof quickReply.payload === 'string'
+            ? { quickReplyPayload: quickReply.payload }
+            : {}),
+          ...(isStandby ? { channel: 'STANDBY' } : {}),
+        };
         await facebook.ingestFacebookMessage(database.db, {
           organizationId: event.organizationId,
           connectionId: event.connectionId,
@@ -489,10 +496,9 @@ export async function processFacebookProviderEvents(
           text: typeof message.text === 'string' ? message.text : null,
           providerCreatedAt: timestamp,
           attachments,
-          structuredPayload:
-            quickReply && typeof quickReply.payload === 'string'
-              ? { facebook: { quickReplyPayload: quickReply.payload } }
-              : {},
+          structuredPayload: Object.keys(facebookContext).length
+            ? { facebook: facebookContext }
+            : {},
         });
         await facebook.completeFacebookProviderEvent(database.db, {
           id: event.id,
@@ -539,13 +545,28 @@ export async function processFacebookProviderEvents(
         const mids = Array.isArray(delivery?.mids)
           ? delivery.mids.filter((mid): mid is string => typeof mid === 'string')
           : [];
-        await facebook.applyFacebookReceipt(database.db, {
-          organizationId: event.organizationId,
-          connectionId: event.connectionId,
-          providerMessageIds: mids,
-          state: 'DELIVERED',
-          occurredAt: timestamp,
-        });
+        const watermarkMs = typeof delivery?.watermark === 'number' ? delivery.watermark : undefined;
+        const watermarkDate =
+          watermarkMs !== undefined && Number.isFinite(new Date(watermarkMs).getTime())
+            ? new Date(watermarkMs)
+            : undefined;
+        if (mids.length) {
+          await facebook.applyFacebookReceipt(database.db, {
+            organizationId: event.organizationId,
+            connectionId: event.connectionId,
+            providerMessageIds: mids,
+            state: 'DELIVERED',
+            occurredAt: watermarkDate ?? timestamp,
+          });
+        }
+        if (watermarkDate && senderId) {
+          await facebook.applyFacebookDeliveryWatermark(database.db, {
+            organizationId: event.organizationId,
+            connectionId: event.connectionId,
+            recipientId: senderId,
+            occurredAt: watermarkDate,
+          });
+        }
         await facebook.completeFacebookProviderEvent(database.db, {
           id: event.id,
           leaseOwner: event.leaseOwner,
@@ -553,11 +574,17 @@ export async function processFacebookProviderEvents(
           outcome: 'PROCESSED',
         });
       } else if (event.eventType === 'READ' && senderId) {
+        const read = record(payload.read);
+        const watermarkMs = typeof read?.watermark === 'number' ? read.watermark : undefined;
+        const watermarkDate =
+          watermarkMs !== undefined && Number.isFinite(new Date(watermarkMs).getTime())
+            ? new Date(watermarkMs)
+            : timestamp;
         await facebook.applyFacebookReadWatermark(database.db, {
           organizationId: event.organizationId,
           connectionId: event.connectionId,
           recipientId: senderId,
-          occurredAt: timestamp,
+          occurredAt: watermarkDate,
         });
         await facebook.completeFacebookProviderEvent(database.db, {
           id: event.id,
@@ -565,6 +592,46 @@ export async function processFacebookProviderEvents(
           attemptCount: event.attemptCount,
           outcome: 'PROCESSED',
         });
+      } else if (event.eventType === 'HANDOVER' && senderId) {
+        const pass = record(payload.pass_thread_control);
+        const take = record(payload.take_thread_control);
+        const req = record(payload.request_thread_control);
+        const active = pass ?? take ?? req;
+        const eventKind = pass
+          ? 'PASS_THREAD_CONTROL'
+          : take
+            ? 'TAKE_THREAD_CONTROL'
+            : req
+              ? 'REQUEST_THREAD_CONTROL'
+              : undefined;
+        if (active && eventKind) {
+          const strId = (v: unknown) =>
+            typeof v === 'string' || typeof v === 'number' ? String(v) : null;
+          await facebook.applyFacebookHandoverEvent(database.db, {
+            organizationId: event.organizationId,
+            connectionId: event.connectionId,
+            senderId,
+            eventKind,
+            newOwnerAppId: strId(active.new_owner_app_id),
+            previousOwnerAppId: strId(active.previous_owner_app_id),
+            requestedOwnerAppId: strId(active.requested_owner_app_id),
+            metadata: typeof active.metadata === 'string' ? active.metadata : null,
+            occurredAt: timestamp,
+          });
+          await facebook.completeFacebookProviderEvent(database.db, {
+            id: event.id,
+            leaseOwner: event.leaseOwner,
+            attemptCount: event.attemptCount,
+            outcome: 'PROCESSED',
+          });
+        } else {
+          await facebook.completeFacebookProviderEvent(database.db, {
+            id: event.id,
+            leaseOwner: event.leaseOwner,
+            attemptCount: event.attemptCount,
+            outcome: 'IGNORED',
+          });
+        }
       } else if (event.eventType === 'POLICY_ENFORCEMENT') {
         const enforcement = record(payload.policy_enforcement);
         const action = enforcement?.action;

@@ -9,17 +9,23 @@ function records(value: unknown): Record<string, unknown>[] {
 export function metaMessagingEvents(
   entry: Record<string, unknown>,
   accountId: string,
+  options?: { readonly includeCustomerStandby?: boolean },
 ): Record<string, unknown>[] {
-  const standbyReplies = records(entry.standby).filter(
-    ({ sender, message }) =>
-      message &&
-      typeof sender === 'object' &&
-      sender !== null &&
-      'id' in sender &&
-      sender.id === accountId,
-  );
+  const standbyEvents = records(entry.standby)
+    .filter((item) => {
+      if (options?.includeCustomerStandby) return true;
+      const { sender, message } = item;
+      return (
+        Boolean(message) &&
+        typeof sender === 'object' &&
+        sender !== null &&
+        'id' in sender &&
+        sender.id === accountId
+      );
+    })
+    .map((item) => ({ ...item, __metaStandby: true }));
   const changes = records(entry.changes)
     .filter(({ field }) => field === 'messages' || field === 'message_echoes')
     .flatMap(({ value }) => records([value]));
-  return [...records(entry.messaging), ...standbyReplies, ...changes];
+  return [...records(entry.messaging), ...standbyEvents, ...changes];
 }
