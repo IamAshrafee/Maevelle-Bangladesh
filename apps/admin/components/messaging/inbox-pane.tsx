@@ -17,7 +17,6 @@ import {
   X,
 } from 'lucide-react';
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { formatDistanceToNowStrict } from 'date-fns';
 
 import {
   MAX_MESSAGING_BULK_ITEMS,
@@ -51,6 +50,7 @@ import {
   saveAdminSoundEnabled,
 } from './admin-notifications';
 import * as api from './api';
+import { formatCompactAge } from './format';
 import { useMessaging } from './messaging-provider';
 import type { ConversationScope, InboxFilters, InboxSort } from './types';
 import type { InboxCounts } from '@maevelle/contracts/messaging';
@@ -120,6 +120,7 @@ export function InboxPane() {
         messaging.filters.needsReply,
         messaging.filters.followUp,
         messaging.filters.tagId,
+        messaging.filters.assignedMembershipId,
       ].filter(Boolean).length,
     [messaging.filters],
   );
@@ -179,33 +180,33 @@ export function InboxPane() {
       className="flex h-full min-h-0 flex-col border-r border-border bg-card"
       aria-label="Conversation inbox"
     >
-      <div className="shrink-0 space-y-3 border-b border-border p-3">
+      <div className="shrink-0 space-y-2 border-b border-border/80 px-3 pb-2.5 pt-3">
         <div className="flex items-center gap-2">
           <SearchInput
             value={query}
             onChange={setQuery}
-            placeholder="Search conversations"
+            placeholder="Search chats…"
             aria-label="Search conversations"
-            className="flex-1"
+            className="h-9 flex-1 text-sm sm:h-8 sm:text-xs"
           />
           <Tooltip>
             <TooltipTrigger
               render={
                 <Button
-                  variant="outline"
+                  variant={activeFilterCount ? 'secondary' : 'outline'}
                   size="icon"
                   onClick={() => {
                     setDraft(messaging.filters);
                     setFiltersOpen(true);
                   }}
                   aria-label="Open inbox filters"
-                  className="relative shrink-0"
+                  className="relative size-9 shrink-0 sm:size-8"
                 />
               }
             >
               <Filter className="size-4" />
               {activeFilterCount ? (
-                <span className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full border border-primary/40 bg-primary-subtle text-[10px] font-bold text-primary-hover dark:text-primary font-mono">
+                <span className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full bg-primary font-mono text-[10px] font-bold text-primary-foreground">
                   {activeFilterCount}
                 </span>
               ) : null}
@@ -214,89 +215,105 @@ export function InboxPane() {
           </Tooltip>
         </div>
 
+        {/* Segmented scope switcher */}
         <div
-          className="flex gap-1 overflow-x-auto overscroll-x-contain pb-1"
+          className="grid grid-flow-col auto-cols-fr gap-0.5 rounded-xl bg-muted/70 p-0.5"
           aria-label="Inbox scope"
         >
           {scopeOptions.map((option) => {
             if (option.value === 'all' && !canViewAll) return null;
             const count = messaging.counts?.[option.countKey];
-            return (
-              <Button
-                key={option.value}
-                variant={messaging.filters.scope === option.value ? 'secondary' : 'ghost'}
-                size="sm"
-                onClick={() => setScope(option.value)}
-                className="min-h-9 shrink-0"
-              >
-                {option.label}
-                {typeof count === 'number' ? (
-                  <Badge variant="outline" className="ml-1 min-w-[2ch] tabular-nums font-mono">
-                    {count}
-                  </Badge>
-                ) : null}
-              </Button>
-            );
-          })}
-        </div>
-
-        <div
-          className="flex gap-1.5 overflow-x-auto overscroll-x-contain"
-          role="group"
-          aria-label="Filter by visitor type"
-        >
-          {(
-            [
-              { value: undefined, label: 'Everyone' },
-              { value: 'CUSTOMER', label: 'Customers' },
-              { value: 'GUEST', label: 'Guests' },
-            ] as const
-          ).map((option) => {
-            const isActive = (messaging.filters.customerType ?? undefined) === option.value;
+            const isActive = messaging.filters.scope === option.value;
             return (
               <button
-                key={option.label}
+                key={option.value}
                 type="button"
                 aria-pressed={isActive}
-                onClick={() =>
-                  messaging.setFilters(
-                    optionalFilter(messaging.filters, 'customerType', option.value),
-                  )
-                }
+                onClick={() => setScope(option.value)}
                 className={cn(
-                  'min-h-8 shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'flex h-8 min-w-0 items-center justify-center gap-1 rounded-[10px] px-2 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   isActive
-                    ? 'border-primary/30 bg-primary-subtle text-primary'
-                    : 'border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground',
+                    ? 'bg-card text-foreground shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground',
                 )}
               >
-                {option.label}
+                <span className="truncate">{option.label}</span>
+                {typeof count === 'number' ? (
+                  <span
+                    className={cn(
+                      'min-w-[2ch] rounded-full px-1 font-mono text-[10px] tabular-nums',
+                      isActive ? 'bg-muted text-foreground' : 'text-muted-foreground',
+                    )}
+                  >
+                    {count}
+                  </span>
+                ) : null}
               </button>
             );
           })}
         </div>
 
-        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span className="flex items-center gap-1.5">
+        {/* Quick channel pills + utility controls */}
+        <div className="flex items-center justify-between gap-2">
+          <div
+            className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            role="group"
+            aria-label="Filter by channel"
+          >
+            {(
+              [
+                { value: undefined, label: 'All' },
+                { value: 'WEBSITE', label: 'Web', icon: MessageCircle },
+                { value: 'FACEBOOK', label: 'FB', icon: Facebook },
+                { value: 'INSTAGRAM', label: 'IG', icon: Instagram },
+              ] as const
+            ).map((option) => {
+              const isActive = (messaging.filters.channelKind ?? undefined) === option.value;
+              const Icon = 'icon' in option ? option.icon : null;
+              return (
+                <button
+                  key={option.label}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() =>
+                    messaging.setFilters(
+                      optionalFilter(messaging.filters, 'channelKind', option.value),
+                    )
+                  }
+                  className={cn(
+                    'flex h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    isActive
+                      ? 'border-primary/35 bg-primary-subtle text-primary'
+                      : 'border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground',
+                  )}
+                >
+                  {Icon ? <Icon className="size-3" aria-hidden="true" /> : null}
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground">
             <span
               className={cn(
-                'size-2 rounded-full',
+                'mr-1 size-1.5 rounded-full',
                 messaging.realtimeState === 'connected' ? 'bg-success' : 'bg-warning',
               )}
+              title={
+                messaging.realtimeState === 'connected'
+                  ? 'Live updates connected'
+                  : messaging.realtimeState === 'offline'
+                    ? 'Offline'
+                    : 'Reconnecting…'
+              }
             />
-            {messaging.realtimeState === 'connected'
-              ? 'Live updates'
-              : messaging.realtimeState === 'offline'
-                ? 'Offline'
-                : 'Reconnecting'}
-          </span>
-          <div className="flex items-center gap-1">
             <Tooltip>
               <TooltipTrigger
                 render={
                   <Button
                     variant="ghost"
                     size="icon-sm"
+                    className="size-7"
                     aria-label={soundEnabled ? 'Mute message sound' : 'Enable message sound'}
                     aria-pressed={soundEnabled}
                     onClick={() => {
@@ -324,6 +341,7 @@ export function InboxPane() {
                     <Button
                       variant="ghost"
                       size="icon-sm"
+                      className="size-7"
                       aria-label="Enable browser alerts"
                       aria-pressed={notifPermission === 'granted'}
                       onClick={() => {
@@ -361,8 +379,19 @@ export function InboxPane() {
               </Tooltip>
             ) : null}
             <Button
-              variant="ghost"
-              size="sm"
+              variant={selectedVisibleCount ? 'secondary' : 'ghost'}
+              size="icon-sm"
+              className="size-7"
+              aria-label={
+                selectedVisibleCount === bulkSelectionSize
+                  ? 'Clear selection'
+                  : 'Select conversations'
+              }
+              title={
+                messaging.conversations.length > bulkSelectionSize
+                  ? `Select first ${bulkSelectionSize}`
+                  : 'Select all visible'
+              }
               onClick={() =>
                 setSelected(
                   selectedVisibleCount === bulkSelectionSize
@@ -371,8 +400,7 @@ export function InboxPane() {
                 )
               }
             >
-              <CheckSquare2 className="size-4" />
-              {messaging.conversations.length > bulkSelectionSize ? `Select first ${bulkSelectionSize}` : 'Select'}
+              <CheckSquare2 className="size-3.5" />
             </Button>
           </div>
         </div>
@@ -410,7 +438,7 @@ export function InboxPane() {
         </div>
       ) : null}
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-width:thin] [scrollbar-color:color-mix(in_srgb,var(--muted-foreground)_40%,transparent)_transparent]">
         {messaging.inboxState === 'loading' && !messaging.conversations.length ? (
           <div className="divide-y divide-border/60">
             {Array.from({ length: 5 }).map((_, i) => (
@@ -442,11 +470,25 @@ export function InboxPane() {
         {messaging.inboxState === 'ready' && !messaging.conversations.length ? (
           <EmptyState
             icon={Search}
-            title={query ? 'No matching conversations' : 'No conversations here'}
+            title={query || activeFilterCount ? 'No matching conversations' : 'No conversations here'}
             description={
-              query
+              query || activeFilterCount
                 ? 'Clear the search or adjust the active filters.'
                 : 'New customer conversations will appear here automatically.'
+            }
+            action={
+              query || activeFilterCount ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setQuery('');
+                    messaging.setFilters({ scope: messaging.filters.scope, sort: 'newest' });
+                  }}
+                >
+                  Reset filters
+                </Button>
+              ) : undefined
             }
             className="m-3 border-0"
           />
@@ -458,18 +500,21 @@ export function InboxPane() {
             messaging.inboxState === 'loading' ? 'opacity-60 transition-opacity' : undefined
           }
         >
-          {messaging.conversations.map((item) => {
+          {messaging.conversations.map((item, index) => {
             const active = item.id === messaging.selectedConversationId;
             const isSelected = selected.has(item.id);
+            const isBelowFold = index >= 10;
             return (
               <div
                 key={item.id}
                 className={cn(
-                  'group relative flex border-b border-border transition-colors duration-150 before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:transition-colors before:duration-150',
+                  'group relative flex border-b border-border/60 transition-colors duration-150 before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-r-full before:transition-colors before:duration-150',
+                  // Defer layout/paint strictly for rows below the initial fold.
+                  isBelowFold && '[content-visibility:auto] [contain-intrinsic-size:auto_84px]',
                   active
-                    ? 'bg-primary-subtle before:bg-primary'
+                    ? 'bg-primary-subtle/80 before:bg-primary'
                     : item.unreadCount
-                      ? 'bg-primary-subtle/35 before:bg-primary/65 hover:bg-muted/60'
+                      ? 'bg-primary-subtle/25 before:bg-primary/60 hover:bg-muted/60'
                       : 'before:bg-transparent hover:bg-muted/60',
                 )}
                 role="listitem"
@@ -486,15 +531,15 @@ export function InboxPane() {
                 <button
                   type="button"
                   onClick={() => messaging.selectConversation(item.id)}
-                  className="min-w-0 flex-1 p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  className="min-w-0 flex-1 px-3 py-3 text-left transition-colors duration-100 active:bg-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:py-2.5"
                   aria-current={active ? 'true' : undefined}
                 >
-                  <div className="flex items-start gap-2.5">
-                    <div className="relative shrink-0 mt-0.5">
-                      <Avatar size="default" className="size-9">
+                  <div className="flex items-center gap-3">
+                    <div className="relative shrink-0">
+                      <Avatar size="default" className="size-10 sm:size-9">
                         <AvatarFallback
                           className={cn(
-                            'text-[11px] font-semibold',
+                            'text-xs font-semibold',
                             item.contact.customerId
                               ? 'bg-primary-subtle text-primary ring-1 ring-primary/20'
                               : 'bg-muted text-muted-foreground',
@@ -503,7 +548,7 @@ export function InboxPane() {
                           {getInitials(item.contact.displayName)}
                         </AvatarFallback>
                       </Avatar>
-                      <span className="absolute -bottom-1 -right-1 flex size-4 items-center justify-center rounded-full bg-card border border-border shadow-2xs">
+                      <span className="absolute -bottom-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full border border-border bg-card shadow-2xs">
                         {item.channel.kind === 'FACEBOOK' ? (
                           <Facebook className="size-2.5 text-info" />
                         ) : item.channel.kind === 'INSTAGRAM' ? (
@@ -514,17 +559,16 @@ export function InboxPane() {
                       </span>
                     </div>
 
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-start justify-between gap-1">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          {item.unreadCount ? (
-                            <span
-                              className="size-2 shrink-0 rounded-full bg-primary"
-                              aria-hidden="true"
-                            />
-                          ) : null}
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-1">
                           <span
-                            className={cn('truncate text-sm', item.unreadCount && 'font-semibold')}
+                            className={cn(
+                              'truncate text-[15px] leading-snug sm:text-[13.5px]',
+                              item.unreadCount
+                                ? 'font-semibold text-foreground'
+                                : 'font-medium text-foreground',
+                            )}
                           >
                             {item.contact.displayName ??
                               (item.channel.kind === 'FACEBOOK'
@@ -533,97 +577,89 @@ export function InboxPane() {
                                   ? 'Instagram user'
                                   : 'Website visitor')}
                           </span>
+                          {item.contact.customerId ? (
+                            <BadgeCheck
+                              className="size-3.5 shrink-0 text-primary"
+                              aria-label="Verified customer"
+                            />
+                          ) : null}
                           {item.isStarred ? (
-                            <Star className="size-3.5 shrink-0 fill-warning text-warning" />
+                            <Star className="size-3 shrink-0 fill-warning text-warning" />
                           ) : null}
                         </div>
-                        <time className="text-[11px] tabular-nums font-mono text-muted-foreground shrink-0">
-                          {item.lastMessage
-                            ? formatDistanceToNowStrict(new Date(item.lastMessage.createdAt), {
-                                addSuffix: true,
-                              })
-                            : ''}
+                        <time
+                          className={cn(
+                            'shrink-0 font-mono text-[11px] tabular-nums',
+                            item.unreadCount
+                              ? 'font-medium text-primary'
+                              : 'text-muted-foreground',
+                          )}
+                        >
+                          {item.lastMessage ? formatCompactAge(item.lastMessage.createdAt) : ''}
                         </time>
                       </div>
 
-                      <div className="flex items-center justify-between gap-1 mt-0.5">
-                        <p className="line-clamp-2 text-xs text-muted-foreground flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p
+                          className={cn(
+                            'min-w-0 flex-1 truncate text-[13px] leading-snug sm:text-xs',
+                            item.unreadCount
+                              ? 'font-medium text-foreground/90'
+                              : 'text-muted-foreground',
+                          )}
+                        >
+                          {item.lastMessage?.direction === 'OUTBOUND' ? (
+                            <span className="font-normal text-muted-foreground">You: </span>
+                          ) : null}
                           {item.lastMessage?.preview || 'Conversation started'}
                         </p>
                         {item.unreadCount ? (
-                          <span className="ml-2 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums font-mono">
-                            {item.unreadCount}
+                          <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 font-mono text-[10px] font-semibold tabular-nums text-primary-foreground">
+                            {item.unreadCount > 99 ? '99+' : item.unreadCount}
+                          </span>
+                        ) : null}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <StatusBadge status={item.status} />
+                        {item.priority !== 'NORMAL' ? (
+                          <Badge variant="outline" className="h-4 gap-0.5 px-1.5 text-[9px]">
+                            <ChevronsUp className="size-2.5" /> {item.priority.toLowerCase()}
+                          </Badge>
+                        ) : null}
+                        {item.followUp ? (
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              'h-4 px-1.5 text-[9px]',
+                              item.followUp.isOverdue && 'border-destructive text-destructive',
+                            )}
+                          >
+                            {item.followUp.isOverdue ? 'Overdue' : 'Follow-up'}
+                          </Badge>
+                        ) : null}
+                        {item.tags?.slice(0, 1).map((tag) => (
+                          <Badge
+                            key={tag.id}
+                            variant="outline"
+                            className="h-4 max-w-20 truncate px-1.5 text-[9px]"
+                          >
+                            {tag.label}
+                          </Badge>
+                        ))}
+                        {item.needsReply ? (
+                          <span className="ml-auto inline-flex items-center gap-1 text-[10px] font-medium text-warning">
+                            <span className="size-1.5 rounded-full bg-warning" />
+                            Reply
+                          </span>
+                        ) : item.assignee?.displayName ? (
+                          <span className="ml-auto truncate text-[10px] text-muted-foreground">
+                            {item.assignee.displayName}
                           </span>
                         ) : null}
                       </div>
                     </div>
                   </div>
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                    <StatusBadge status={item.status} />
-                    {item.contact.customerId ? (
-                      <Badge
-                        variant="secondary"
-                        className="gap-1 border-primary/30 bg-primary-subtle text-[10px] font-medium text-primary"
-                      >
-                        <BadgeCheck className="size-2.5" aria-hidden="true" /> Customer
-                      </Badge>
-                    ) : (
-                      <Badge
-                        variant="outline"
-                        className="border-border bg-card/60 text-[10px] font-normal text-muted-foreground"
-                      >
-                        Guest
-                      </Badge>
-                    )}
-                    {item.priority !== 'NORMAL' ? (
-                      <Badge variant="outline" className="text-[10px]">
-                        <ChevronsUp className="size-3" /> {item.priority.toLowerCase()}
-                      </Badge>
-                    ) : null}
-                    {item.channel.kind === 'FACEBOOK' ? (
-                      <Badge
-                        variant="secondary"
-                        className="gap-1 border-info/25 bg-info/10 text-[10px] font-medium text-info"
-                      >
-                        <Facebook className="size-2.5" /> Messenger
-                      </Badge>
-                    ) : item.channel.kind === 'INSTAGRAM' ? (
-                      <Badge
-                        variant="secondary"
-                        className="gap-1 border-primary/20 bg-primary-subtle text-[10px] font-medium text-primary"
-                      >
-                        <Instagram className="size-2.5" aria-hidden="true" /> Instagram
-                      </Badge>
-                    ) : (
-                      <Badge variant="secondary" className="text-[10px]">
-                        <MessageCircle className="size-3" /> {item.channel.kind.toLowerCase()}
-                      </Badge>
-                    )}
-                    {item.followUp ? (
-                      <Badge
-                        variant="outline"
-                        className={cn(
-                          'text-[10px]',
-                          item.followUp.isOverdue && 'border-destructive text-destructive',
-                        )}
-                      >
-                        Follow-up
-                      </Badge>
-                    ) : null}
-                    {item.tags?.slice(0, 2).map((tag) => (
-                      <Badge
-                        key={tag.id}
-                        variant="outline"
-                        className="max-w-24 truncate text-[10px]"
-                      >
-                        {tag.label}
-                      </Badge>
-                    ))}
-                  </div>
-                  <p className="mt-1.5 truncate text-[11px] text-muted-foreground">
-                    {item.assignee?.displayName ?? 'Unassigned'}
-                    {item.needsReply ? ' · Needs reply' : ''}
-                  </p>
                 </button>
               </div>
             );

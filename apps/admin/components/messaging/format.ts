@@ -19,6 +19,20 @@ export function formatTime(value: string | Date) {
   return timeFormatter.format(typeof value === 'string' ? new Date(value) : value);
 }
 
+/** Compact relative timestamp (`now`, `4m`, `3h`, `2d`, `Jan 1`) for dense inbox lists. */
+export function formatCompactAge(value: string | Date): string {
+  const date = typeof value === 'string' ? new Date(value) : value;
+  const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
+  if (diffSec < 60) return 'now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h`;
+  const diffDays = Math.floor(diffHr / 24);
+  if (diffDays < 7) return `${diffDays}d`;
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
 export function formatMessagingDuration(seconds: number | null) {
   if (seconds === null) return '—';
   if (seconds < 60) return `${Math.round(seconds)}s`;

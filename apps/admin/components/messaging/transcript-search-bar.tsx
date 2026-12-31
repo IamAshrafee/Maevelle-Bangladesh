@@ -73,11 +73,11 @@ export function TranscriptSearchBar({
               }
             }
           }}
-          placeholder="Search in this conversation… (Enter / Shift+Enter to cycle)"
-          className="h-8 pl-8 pr-20 text-xs"
+          placeholder="Search messages…"
+          className="h-8 pl-8 pr-24 text-xs"
         />
         {matchLabel ? (
-          <span className="pointer-events-none absolute right-2.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+          <span className="pointer-events-none absolute right-2.5 font-mono text-[10px] tabular-nums text-muted-foreground">
             {matchLabel}
           </span>
         ) : null}

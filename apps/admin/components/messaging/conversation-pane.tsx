@@ -58,6 +58,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils';
 import * as api from './api';
 import { isSendKeyboardShortcut } from './client-state';
+import { EmojiQuickPicker } from './emoji-quick-picker';
 import * as facebookApi from './facebook/facebook-api';
 import * as instagramApi from './instagram/instagram-api';
 import { instagramReplyCopy, instagramReplyDraftIssue } from './instagram/instagram-types';
@@ -195,14 +196,14 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
       className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-x-hidden bg-background"
       aria-label="Active conversation"
     >
-      <header className="flex min-h-16 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-card px-3 py-2 sm:flex-nowrap">
+      <header className="flex min-h-13 w-full min-w-0 shrink-0 items-center gap-1.5 border-b border-border bg-card px-2 py-1.5 sm:gap-2 sm:px-3">
         <Tooltip>
           <TooltipTrigger
             render={
               <Button
                 variant="ghost"
                 size="icon"
-                className="min-h-11 min-w-11 lg:hidden"
+                className="size-9 shrink-0 lg:hidden"
                 onClick={() => messaging.selectConversation(null)}
                 aria-label="Back to inbox"
               />
@@ -212,8 +213,8 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
           </TooltipTrigger>
           <TooltipContent>Back to inbox</TooltipContent>
         </Tooltip>
-        <div className="min-w-0 flex-1 basis-[calc(100%-3rem)] sm:basis-auto">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-1.5">
             <h2 className="truncate text-sm font-semibold">
               {conversation.contact.displayName ??
                 (conversation.channel.kind === 'FACEBOOK'
@@ -225,11 +226,11 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
             {conversation.contact.customerId ? (
               <Link
                 href={`/customers/${conversation.contact.customerId}`}
-                className="shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
+                className="hidden shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:inline-flex"
               >
                 <Badge
                   variant="secondary"
-                  className="gap-1 border-primary/20 bg-primary-subtle text-[10px] font-medium text-primary hover:bg-primary/15 transition-colors duration-150"
+                  className="gap-1 border-primary/20 bg-primary-subtle text-[10px] font-medium text-primary transition-colors duration-150 hover:bg-primary/15"
                 >
                   <BadgeCheck className="size-2.5" aria-hidden="true" />
                   <span>Customer</span>
@@ -243,7 +244,7 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
             ) : (
               <Badge
                 variant="outline"
-                className="shrink-0 text-[10px] font-normal text-muted-foreground"
+                className="hidden shrink-0 text-[10px] font-normal text-muted-foreground sm:inline-flex"
               >
                 Guest
               </Badge>
@@ -251,24 +252,24 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
             {conversation.channel.kind === 'FACEBOOK' ? (
               <Badge
                 variant="secondary"
-                className="shrink-0 gap-1 border-info/25 bg-info/10 text-[10px] font-medium text-info"
+                className="hidden shrink-0 gap-1 border-info/25 bg-info/10 text-[10px] font-medium text-info sm:inline-flex"
               >
                 <Facebook className="size-2.5" /> Messenger
               </Badge>
             ) : conversation.channel.kind === 'INSTAGRAM' ? (
               <Badge
                 variant="secondary"
-                className="shrink-0 gap-1 border-primary/20 bg-primary-subtle text-[10px] font-medium text-primary"
+                className="hidden shrink-0 gap-1 border-primary/20 bg-primary-subtle text-[10px] font-medium text-primary sm:inline-flex"
               >
                 <Instagram className="size-2.5" aria-hidden="true" /> Instagram
               </Badge>
             ) : (
-              <Badge variant="secondary" className="shrink-0 text-[10px]">
+              <Badge variant="secondary" className="hidden shrink-0 text-[10px] sm:inline-flex">
                 {conversation.channel.kind.toLowerCase()}
               </Badge>
             )}
           </div>
-          <p className="truncate text-xs text-muted-foreground">
+          <p className="truncate text-[11px] text-muted-foreground sm:text-xs">
             {conversation.channel.kind === 'INSTAGRAM' && conversation.contact.username
               ? `@${conversation.contact.username} · `
               : ''}
@@ -280,6 +281,7 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
           <Button
             variant="outline"
             size="sm"
+            className="hidden h-8 shrink-0 sm:inline-flex"
             aria-busy={isClaiming}
             disabled={isClaiming}
             onClick={() => void claimConversation(conversation.id)}
@@ -289,7 +291,7 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
           </Button>
         ) : null}
         {canManageStatus ? (
-          <div className="flex items-center gap-1">
+          <div className="hidden shrink-0 items-center gap-1 sm:flex">
             {conversation.status !== 'RESOLVED' && conversation.status !== 'CLOSED' ? (
               <Tooltip>
                 <TooltipTrigger
@@ -303,7 +305,7 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
                   }
                 >
                   <CheckCircle2 className="size-3.5" />
-                  <span className="hidden sm:inline">Resolve</span>
+                  <span>Resolve</span>
                 </TooltipTrigger>
                 <TooltipContent>Mark conversation resolved</TooltipContent>
               </Tooltip>
@@ -320,7 +322,7 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
                   }
                 >
                   <RotateCcw className="size-3.5" />
-                  <span className="hidden sm:inline">Reopen</span>
+                  <span>Reopen</span>
                 </TooltipTrigger>
                 <TooltipContent>Reopen conversation</TooltipContent>
               </Tooltip>
@@ -351,7 +353,9 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
             </DropdownMenu>
           </div>
         ) : (
-          <StatusBadge status={conversation.status} />
+          <div className="hidden shrink-0 sm:block">
+            <StatusBadge status={conversation.status} />
+          </div>
         )}
         {canManagePriority ? (
           <Tooltip>
@@ -360,6 +364,7 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
                 <Button
                   variant={conversation.isStarred ? 'secondary' : 'ghost'}
                   size="icon"
+                  className="hidden size-8 shrink-0 sm:inline-flex"
                   aria-label={conversation.isStarred ? 'Remove star' : 'Star conversation'}
                   onClick={() =>
                     void messaging.setPriority(conversation.priority, !conversation.isStarred)
@@ -383,6 +388,7 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
               <Button
                 variant={isSearchOpen ? 'secondary' : 'ghost'}
                 size="icon"
+                className="size-9 shrink-0"
                 aria-label={isSearchOpen ? 'Close search' : 'Search in conversation'}
                 onClick={() => setIsSearchOpen((open) => !open)}
               />
@@ -399,6 +405,7 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
               <Button
                 variant="ghost"
                 size="icon"
+                className="size-9 shrink-0 xl:hidden"
                 onClick={onOpenContext}
                 aria-label="Open customer context"
               />
@@ -406,11 +413,85 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
           >
             <PanelRightOpen className="size-4" />
           </TooltipTrigger>
-          <TooltipContent>Customer context & notes</TooltipContent>
+          <TooltipContent>Customer context &amp; notes</TooltipContent>
         </Tooltip>
       </header>
 
-      <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-border bg-card px-3 py-2">
+      <div className="flex w-full min-w-0 shrink-0 items-center gap-1.5 overflow-x-auto border-b border-border bg-card/80 px-2 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:px-3">
+        {!conversation.assignee && messaging.capabilities.includes('messaging.claim') ? (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 shrink-0 gap-1 text-xs sm:hidden"
+            aria-busy={isClaiming}
+            disabled={isClaiming}
+            onClick={() => void claimConversation(conversation.id)}
+          >
+            {isClaiming ? <Loader2 className="size-3.5 animate-spin" /> : <UserRoundCheck className="size-3.5" />}
+            Claim
+          </Button>
+        ) : null}
+        {canManageStatus ? (
+          <div className="flex shrink-0 items-center gap-1 sm:hidden">
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button variant="outline" size="sm" className="h-7 gap-1 px-2 text-xs">
+                    <StatusBadge status={conversation.status} />
+                    <ChevronDown className="size-3" />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="start">
+                <DropdownMenuLabel>Conversation status</DropdownMenuLabel>
+                {statuses.map((status) => (
+                  <DropdownMenuItem key={status} onClick={() => void messaging.setStatus(status)}>
+                    {status === conversation.status ? (
+                      <Check className="size-4" />
+                    ) : (
+                      <span className="size-4" />
+                    )}
+                    {status.toLowerCase()}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            {conversation.status !== 'RESOLVED' && conversation.status !== 'CLOSED' ? (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="size-7 text-success hover:bg-success/10 hover:text-success"
+                aria-label="Mark resolved"
+                onClick={() => void messaging.setStatus('RESOLVED')}
+              >
+                <CheckCircle2 className="size-3.5" />
+              </Button>
+            ) : conversation.status === 'RESOLVED' || conversation.customerFollowUpRequested ? (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="size-7"
+                aria-label="Reopen conversation"
+                onClick={() => void messaging.setStatus('OPEN')}
+              >
+                <RotateCcw className="size-3.5" />
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {canManagePriority ? (
+          <Button
+            variant={conversation.isStarred ? 'secondary' : 'ghost'}
+            size="icon-sm"
+            className="size-7 shrink-0 sm:hidden"
+            aria-label={conversation.isStarred ? 'Remove star' : 'Star conversation'}
+            onClick={() =>
+              void messaging.setPriority(conversation.priority, !conversation.isStarred)
+            }
+          >
+            <Star className={cn('size-3.5', conversation.isStarred && 'fill-warning text-warning')} />
+          </Button>
+        ) : null}
         {canManagePriority ? (
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button variant="ghost" size="sm" />}>
@@ -591,6 +672,11 @@ function Composer({
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
   const lastTypingEmitRef = useRef(0);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (replyingTo) textareaRef.current?.focus();
+  }, [replyingTo]);
   const [eligibility, setEligibility] = useState<
     FacebookReplyEligibility | InstagramReplyEligibility | null
   >(null);
@@ -1043,10 +1129,28 @@ function Composer({
           </div>
         ) : null}
         <Textarea
+          ref={textareaRef}
           value={text}
           name="customer-reply"
           autoComplete="off"
           disabled={sending || isMetaBlocked || (isInstagram && attachmentIds.length > 0)}
+          onPaste={(event) => {
+            if (isMetaBlocked || uploading || sending) return;
+            const file = Array.from(event.clipboardData?.files ?? []).find((candidate) =>
+              ['image/jpeg', 'image/png', 'image/webp'].includes(candidate.type),
+            );
+            if (!file) return;
+            if (isMeta && selectedProduct) {
+              toast.add({
+                title: 'Remove product card first',
+                description: 'Meta replies cannot mix a product card and an image attachment.',
+                type: 'warning',
+              });
+              return;
+            }
+            event.preventDefault();
+            void attach(file);
+          }}
           onChange={(event) => {
             const nextValue = event.target.value;
             setText(nextValue);
@@ -1066,6 +1170,11 @@ function Composer({
             }
           }}
           onKeyDown={(event) => {
+            if (event.key === 'Escape' && replyingTo && !slashReplies.length) {
+              event.preventDefault();
+              onClearReply();
+              return;
+            }
             if (slashReplies.length) {
               if (event.key === 'Escape') {
                 event.preventDefault();
@@ -1114,7 +1223,7 @@ function Composer({
           }
           aria-label="Customer reply"
           maxLength={conversation?.capabilities.maximumTextLength ?? (isInstagram ? 1000 : isFacebook ? 2000 : 10000)}
-          className="min-h-20 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0 disabled:cursor-not-allowed"
+          className="max-h-40 min-h-14 resize-none overflow-y-auto border-0 bg-transparent shadow-none [field-sizing:content] focus-visible:ring-0 disabled:cursor-not-allowed sm:min-h-20"
         />
         {selectedProduct ? (
           <div className="mb-2 flex items-center gap-2 rounded-lg border border-primary/25 bg-primary-subtle/50 p-2 text-xs">
@@ -1161,6 +1270,24 @@ function Composer({
         ) : null}
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1">
+            <EmojiQuickPicker
+              disabled={sending || isMetaBlocked || (isInstagram && attachmentIds.length > 0)}
+              onSelect={(emoji) => {
+                const el = textareaRef.current;
+                if (!el) {
+                  setText((current) => `${current}${emoji}`);
+                  return;
+                }
+                const start = el.selectionStart ?? text.length;
+                const end = el.selectionEnd ?? text.length;
+                const next = `${text.slice(0, start)}${emoji}${text.slice(end)}`;
+                setText(next);
+                requestAnimationFrame(() => {
+                  el.focus();
+                  el.setSelectionRange(start + emoji.length, start + emoji.length);
+                });
+              }}
+            />
             {conversation?.capabilities.attachments ? (
               <Button
                 variant="ghost"
@@ -1169,17 +1296,19 @@ function Composer({
                   uploading ||
                   sending ||
                   isMetaBlocked ||
-                  (isMeta && attachmentIds.length >= 1) ||
+                  (isMeta && (attachmentIds.length >= 1 || Boolean(selectedProduct))) ||
                   (isInstagram && Boolean(text.trim()))
                 }
                 render={<label />}
                 aria-label="Attach image"
                 title={
-                  isMeta && attachmentIds.length >= 1
-                    ? `Only 1 image is allowed per ${isInstagram ? 'Instagram' : 'Facebook'} reply`
-                    : isInstagram && text.trim()
-                      ? 'Clear text before attaching an Instagram image'
-                      : 'Attach image'
+                  isMeta && selectedProduct
+                    ? 'Remove the product card before attaching an image'
+                    : isMeta && attachmentIds.length >= 1
+                      ? `Only 1 image is allowed per ${isInstagram ? 'Instagram' : 'Facebook'} reply`
+                      : isInstagram && text.trim()
+                        ? 'Clear text before attaching an Instagram image'
+                        : 'Attach image (or paste screenshot)'
                 }
               >
                 {uploading ? (
@@ -1199,7 +1328,7 @@ function Composer({
                     uploading ||
                     sending ||
                     isMetaBlocked ||
-                    (isMeta && attachmentIds.length >= 1) ||
+                    (isMeta && (attachmentIds.length >= 1 || Boolean(selectedProduct))) ||
                     (isInstagram && Boolean(text.trim()))
                   }
                   className="sr-only"
@@ -1218,18 +1347,22 @@ function Composer({
                     <Button
                       variant="ghost"
                       size="icon"
-                      disabled={sending || isMetaBlocked}
+                      disabled={sending || isMetaBlocked || (isMeta && attachmentIds.length > 0)}
                       aria-label="Send product card"
-                      title="Attach product card"
+                      title={
+                        isMeta && attachmentIds.length > 0
+                          ? 'Remove the image before attaching a product card'
+                          : 'Attach product card'
+                      }
                     />
                   }
                 >
                   <ShoppingBag className="size-4" />
                 </PopoverTrigger>
-                <PopoverContent className="w-80 p-3" align="start">
-                  <div className="space-y-2">
-                    <SearchInput
-                      value={productQuery}
+                <PopoverContent className="w-[min(20rem,calc(100vw-1.5rem))] p-3" align="start">
+                <div className="space-y-2">
+                  <SearchInput
+                    value={productQuery}
                       onChange={setProductQuery}
                       onClear={() => setProductQuery('')}
                       placeholder="Search products…"
@@ -1284,12 +1417,14 @@ function Composer({
             <Popover open={replyOpen} onOpenChange={setReplyOpen}>
               <PopoverTrigger
                 render={
-                  <Button variant="ghost" size="sm" className="gap-1 text-xs">
-                    Saved reply <ChevronDown className="size-3" />
+                  <Button variant="ghost" size="sm" className="shrink-0 gap-1 px-2 text-xs">
+                    <span className="sm:hidden">Templates</span>
+                    <span className="hidden sm:inline">Saved replies</span>
+                    <ChevronDown className="size-3" />
                   </Button>
                 }
               />
-              <PopoverContent className="w-80 p-3" align="start">
+              <PopoverContent className="w-[min(20rem,calc(100vw-1.5rem))] p-3" align="start">
                 {savedReplies.length ? (
                   <div className="space-y-2">
                     <SearchInput
@@ -1343,11 +1478,11 @@ function Composer({
               </PopoverContent>
             </Popover>
           </div>
-          <div className="flex items-center gap-2">
-            {isMeta ? (
+          <div className="flex shrink-0 items-center gap-1.5">
+            {isMeta && text.length > 0 ? (
               <span
                 className={cn(
-                  'font-mono text-[10px] tabular-nums min-w-[7ch] text-right',
+                  'min-w-[6ch] text-right font-mono text-[10px] tabular-nums',
                   text.length >= (conversation?.capabilities.maximumTextLength ?? (isInstagram ? 1000 : 2000)) * 0.9
                     ? 'text-warning'
                     : 'text-muted-foreground',
@@ -1360,6 +1495,8 @@ function Composer({
               <TooltipTrigger
                 render={
                   <Button
+                    size="sm"
+                    className="h-9 shrink-0 gap-1.5 px-3"
                     disabled={
                       (!text.trim() && !attachmentIds.length && !selectedProduct) ||
                       uploading ||
@@ -1379,7 +1516,7 @@ function Composer({
           </div>
         </div>
       </div>
-      <p className="mt-1 text-center text-[10px] text-muted-foreground">
+      <p className="mt-1 hidden text-center text-[10px] text-muted-foreground sm:block">
         Enter to send · Shift+Enter for new line · Type / for saved replies
       </p>
     </div>

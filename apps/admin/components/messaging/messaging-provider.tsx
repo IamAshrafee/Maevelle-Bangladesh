@@ -177,6 +177,37 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
     'idle' | 'loading' | 'ready' | 'error'
   >('idle');
   const [conversationError, setConversationError] = useState('');
+  const conversationCacheRef = useRef(
+    new Map<
+      string,
+      {
+        detail: ConversationDetail;
+        messages: readonly MessageView[];
+        nextCursor: string | null;
+      }
+    >(),
+  );
+  const saveConversationCache = useCallback(
+    (
+      orgId: string,
+      id: string,
+      entry: {
+        detail: ConversationDetail;
+        messages: readonly MessageView[];
+        nextCursor: string | null;
+      },
+    ) => {
+      const cache = conversationCacheRef.current;
+      const cacheKey = `${orgId}:${id}`;
+      cache.delete(cacheKey);
+      cache.set(cacheKey, entry);
+      if (cache.size > 25) {
+        const oldest = cache.keys().next().value;
+        if (oldest) cache.delete(oldest);
+      }
+    },
+    [],
+  );
   const [typingConversationId, setTypingConversationId] = useState<string | null>(null);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -272,6 +303,7 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
   const refreshConversation = useCallback(async () => {
     if (!selectedConversationId) return;
     const operation = operationFor(selectedConversationId);
+    const orgId = context.organizationId;
     try {
       const [detail, page] = await Promise.all([
         api.getConversation(selectedConversationId),
@@ -279,7 +311,18 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
       ]);
       if (!operationIsCurrent(operation)) return;
       setConversation(detail);
-      setMessages((current) => mergeMessages(current, page.data));
+      setMessages((current) => {
+        const merged = mergeMessages(current, page.data);
+        saveConversationCache(orgId, selectedConversationId, {
+          detail,
+          messages: merged,
+          nextCursor: olderHistoryLoaded.current
+            ? (conversationCacheRef.current.get(`${orgId}:${selectedConversationId}`)?.nextCursor ??
+              page.pagination.nextCursor)
+            : page.pagination.nextCursor,
+        });
+        return merged;
+      });
       if (!olderHistoryLoaded.current) setMessageCursor(page.pagination.nextCursor);
       setConversationError('');
       setConversationState('ready');
@@ -288,27 +331,42 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
       setConversationError(friendlyError(error, 'The conversation could not be loaded.'));
       setConversationState('error');
       if (error instanceof ApiRequestError && [403, 404].includes(error.status)) {
+        conversationCacheRef.current.delete(`${orgId}:${selectedConversationId}`);
         setConversation(null);
         setMessages([]);
       }
     }
-  }, [operationFor, operationIsCurrent, selectedConversationId]);
+  }, [context.organizationId, operationFor, operationIsCurrent, saveConversationCache, selectedConversationId]);
 
   useEffect(() => {
-    setConversation(null);
-    setMessages([]);
-    setMessageCursor(null);
     olderHistoryLoaded.current = false;
     lastMarkedSequenceRef.current = null;
     lastMetaSeenSequenceRef.current = null;
     markReadInFlightRef.current.clear();
     if (!selectedConversationId) {
+      setConversation(null);
+      setMessages([]);
+      setMessageCursor(null);
       setConversationState('idle');
       return;
     }
+    const orgId = context.organizationId;
+    const cached = conversationCacheRef.current.get(`${orgId}:${selectedConversationId}`);
+    if (cached) {
+      // Render cached conversation immediately with zero skeleton flash, then revalidate silently.
+      setConversation(cached.detail);
+      setMessages(cached.messages);
+      setMessageCursor(cached.nextCursor);
+      setConversationError('');
+      setConversationState('ready');
+    } else {
+      setConversation(null);
+      setMessages([]);
+      setMessageCursor(null);
+      setConversationState('loading');
+    }
     const controller = new AbortController();
     const operation = operationFor(selectedConversationId);
-    setConversationState('loading');
     void Promise.all([
       api.getConversation(selectedConversationId, controller.signal),
       api.listMessages(selectedConversationId, undefined, controller.signal),
@@ -316,20 +374,34 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
       .then(([detail, page]) => {
         if (controller.signal.aborted || !operationIsCurrent(operation)) return;
         setConversation(detail);
-        setMessages((current) => mergeMessages(page.data, current));
+        setMessages((current) => {
+          const merged = cached ? mergeMessages(current, page.data) : mergeMessages(page.data, current);
+          saveConversationCache(orgId, selectedConversationId, {
+            detail,
+            messages: merged,
+            nextCursor: olderHistoryLoaded.current
+              ? (conversationCacheRef.current.get(`${orgId}:${selectedConversationId}`)?.nextCursor ??
+                page.pagination.nextCursor)
+              : page.pagination.nextCursor,
+          });
+          return merged;
+        });
         if (!olderHistoryLoaded.current) setMessageCursor(page.pagination.nextCursor);
         setConversationError('');
         setConversationState('ready');
       })
       .catch((error) => {
         if (controller.signal.aborted || !operationIsCurrent(operation)) return;
-        setConversationError(friendlyError(error, 'The conversation could not be loaded.'));
-        setConversationState('error');
+        if (!cached) {
+          setConversationError(friendlyError(error, 'The conversation could not be loaded.'));
+          setConversationState('error');
+        }
       });
     return () => controller.abort();
-  }, [context.organizationId, operationFor, operationIsCurrent, selectedConversationId]);
+  }, [context.organizationId, operationFor, operationIsCurrent, saveConversationCache, selectedConversationId]);
 
   useEffect(() => {
+    conversationCacheRef.current.clear();
     setConversations([]);
     setConversation(null);
     setMessages([]);

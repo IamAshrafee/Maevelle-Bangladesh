@@ -3,8 +3,6 @@
 import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
-import { ADMIN_EASE } from '@/components/motion/motion-primitives';
 import { WorkspaceTabs, type WorkspaceTabItem } from '@/components/ui/workspace-tabs';
 import { ImmersiveWorkspace } from '@/components/workspaces/immersive-workspace';
 import {
@@ -57,11 +55,21 @@ function MessagingWorkspaceContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [view, setViewState] = useState<WorkspaceView>(() => resolveInitialView(searchParams));
+  // Cache visited views so switching tabs restores instantaneously with zero skeleton flash.
+  const [mountedViews, setMountedViews] = useState<ReadonlySet<WorkspaceView>>(
+    () => new Set([resolveInitialView(searchParams)]),
+  );
   const [contextOpen, setContextOpen] = useState(false);
 
   const setView = useCallback(
     (nextView: WorkspaceView) => {
       setViewState(nextView);
+      setMountedViews((current) => {
+        if (current.has(nextView)) return current;
+        const next = new Set(current);
+        next.add(nextView);
+        return next;
+      });
       const params = new URLSearchParams(searchParams.toString());
       if (nextView === 'inbox') params.delete('view');
       else params.set('view', nextView);
@@ -72,13 +80,17 @@ function MessagingWorkspaceContent() {
   );
 
   useEffect(() => {
-    if (searchParams.has('facebook') || searchParams.has('instagram')) setViewState('settings');
+    if (searchParams.has('facebook') || searchParams.has('instagram')) {
+      setViewState('settings');
+      setMountedViews((current) => (current.has('settings') ? current : new Set(current).add('settings')));
+    }
   }, [searchParams]);
 
   const requestedConversationId = searchParams.get('conversationId');
   useEffect(() => {
     if (requestedConversationId && messaging.selectedConversationId !== requestedConversationId) {
       setViewState('inbox');
+      setMountedViews((current) => (current.has('inbox') ? current : new Set(current).add('inbox')));
       messaging.selectConversation(requestedConversationId);
     }
   }, [requestedConversationId]);
@@ -110,18 +122,21 @@ function MessagingWorkspaceContent() {
       : []),
   ];
 
+  const inactivePaneClass =
+    'pointer-events-none absolute inset-0 [content-visibility:hidden] supports-[not(content-visibility:hidden)]:hidden';
+
   return (
     <ImmersiveWorkspace>
       <header
         className={cn(
-          'flex min-h-16 shrink-0 flex-col justify-center gap-2 border-b border-border bg-card px-3 py-2 sm:px-4 xl:flex-row xl:items-center xl:justify-between',
+          'flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-1.5 sm:flex-nowrap sm:px-4',
           view === 'inbox' && messaging.selectedConversationId && 'hidden lg:flex',
         )}
       >
-        <div className="min-w-0">
-          <h1 className="text-lg font-bold tracking-tight sm:text-xl">Messaging</h1>
-          <p className="hidden text-xs text-muted-foreground sm:block">
-            Customer conversations, collaboration, follow-ups, and operational controls.
+        <div className="flex min-w-0 items-center gap-2.5">
+          <h1 className="truncate text-base font-bold tracking-tight sm:text-lg">Messaging</h1>
+          <p className="hidden truncate text-xs text-muted-foreground 2xl:block">
+            Conversations, follow-ups, and channels
           </p>
         </div>
         <div className="flex min-w-0 items-center gap-2">
@@ -137,64 +152,56 @@ function MessagingWorkspaceContent() {
           <AvailabilityControl />
         </div>
       </header>
-      <div className="min-h-0 flex-1">
-        <AnimatePresence initial={false} mode="wait">
-          {view === 'inbox' ? (
-            <motion.div
-              key="workspace-inbox"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.12, ease: ADMIN_EASE }}
-              className="grid h-full min-h-0 lg:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)] xl:grid-cols-[minmax(19rem,23rem)_minmax(28rem,1fr)_minmax(18rem,21rem)]"
+      <div className="relative min-h-0 w-full min-w-0 flex-1 overflow-x-hidden">
+        {mountedViews.has('inbox') ? (
+          <div
+            aria-hidden={view !== 'inbox'}
+            inert={view !== 'inbox'}
+            className={cn(
+              'grid h-full min-h-0 w-full min-w-0 grid-cols-1 overflow-x-hidden lg:grid-cols-[minmax(17rem,20.5rem)_minmax(0,1fr)] xl:grid-cols-[minmax(18rem,21rem)_minmax(26rem,1fr)_minmax(17.5rem,20rem)]',
+              view !== 'inbox' && inactivePaneClass,
+            )}
+          >
+            <div className={cn('min-h-0 min-w-0 overflow-x-hidden', messaging.selectedConversationId && 'hidden lg:block')}>
+              <InboxPane />
+            </div>
+            <div
+              className={cn('min-h-0 min-w-0 overflow-x-hidden', !messaging.selectedConversationId && 'hidden lg:block')}
             >
-              <div className={cn('min-h-0', messaging.selectedConversationId && 'hidden lg:block')}>
-                <InboxPane />
-              </div>
-              <div
-                className={cn('min-h-0', !messaging.selectedConversationId && 'hidden lg:block')}
-              >
-                <ConversationPane onOpenContext={() => setContextOpen(true)} />
-              </div>
-              <div className="hidden min-h-0 border-l border-border xl:block">
-                <CollaborationPanel key={messaging.selectedConversationId} />
-              </div>
-            </motion.div>
-          ) : view === 'follow-ups' ? (
-            <motion.div
-              key="workspace-follow-ups"
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.14, ease: ADMIN_EASE }}
-              className="h-full min-h-0"
-            >
-              <FollowUpsView onOpenConversation={() => setView('inbox')} />
-            </motion.div>
-          ) : view === 'reports' ? (
-            <motion.div
-              key="workspace-reports"
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.14, ease: ADMIN_EASE }}
-              className="h-full min-h-0"
-            >
-              <ReportsView />
-            </motion.div>
-          ) : (
-            <motion.div
-              key="workspace-settings"
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.14, ease: ADMIN_EASE }}
-              className="h-full min-h-0"
-            >
-              <SettingsView />
-            </motion.div>
-          )}
-        </AnimatePresence>
+              <ConversationPane onOpenContext={() => setContextOpen(true)} />
+            </div>
+            <div className="hidden min-h-0 min-w-0 border-l border-border xl:block">
+              <CollaborationPanel />
+            </div>
+          </div>
+        ) : null}
+        {mountedViews.has('follow-ups') ? (
+          <div
+            aria-hidden={view !== 'follow-ups'}
+            inert={view !== 'follow-ups'}
+            className={cn('h-full min-h-0', view !== 'follow-ups' && inactivePaneClass)}
+          >
+            <FollowUpsView onOpenConversation={() => setView('inbox')} />
+          </div>
+        ) : null}
+        {mountedViews.has('reports') ? (
+          <div
+            aria-hidden={view !== 'reports'}
+            inert={view !== 'reports'}
+            className={cn('h-full min-h-0', view !== 'reports' && inactivePaneClass)}
+          >
+            <ReportsView />
+          </div>
+        ) : null}
+        {mountedViews.has('settings') ? (
+          <div
+            aria-hidden={view !== 'settings'}
+            inert={view !== 'settings'}
+            className={cn('h-full min-h-0', view !== 'settings' && inactivePaneClass)}
+          >
+            <SettingsView />
+          </div>
+        ) : null}
       </div>
       <Sheet open={contextOpen} onOpenChange={setContextOpen}>
         <SheetContent side="right" className="w-full p-0 sm:max-w-md">
@@ -204,7 +211,7 @@ function MessagingWorkspaceContent() {
               Customer commerce history and internal collaboration.
             </SheetDescription>
           </SheetHeader>
-          <CollaborationPanel key={messaging.selectedConversationId} />
+          <CollaborationPanel />
         </SheetContent>
       </Sheet>
     </ImmersiveWorkspace>

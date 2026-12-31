@@ -37,7 +37,14 @@ export function FacebookSettingsPanel() {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<SectionTab>('overview');
+  const [activeTab, setActiveTabState] = useState<SectionTab>('overview');
+  const [mountedTabs, setMountedTabs] = useState<ReadonlySet<SectionTab>>(
+    () => new Set(['overview']),
+  );
+  const setActiveTab = (next: SectionTab) => {
+    setActiveTabState(next);
+    setMountedTabs((current) => (current.has(next) ? current : new Set(current).add(next)));
+  };
   const [wizardOpen, setWizardOpen] = useState(false);
   const [initialAttemptId, setInitialAttemptId] = useState<string | null>(null);
   const [routingDialogOpen, setRoutingDialogOpen] = useState(false);
@@ -271,9 +278,17 @@ export function FacebookSettingsPanel() {
             </Button>
           </div>
 
-          {/* Active Tab Contents */}
-          {activeTab === 'overview' ? (
-            <div className="space-y-4">
+          {/* Active Tab Contents — keep visited tabs mounted so sync polling persists cleanly */}
+          {mountedTabs.has('overview') ? (
+            <div
+              aria-hidden={activeTab !== 'overview'}
+              inert={activeTab !== 'overview'}
+              className={
+                activeTab !== 'overview'
+                  ? '[content-visibility:hidden] supports-[not(content-visibility:hidden)]:hidden'
+                  : 'space-y-4'
+              }
+            >
               <FacebookHealthCard
                 connection={activeConnection}
                 availability={availability}
@@ -284,21 +299,41 @@ export function FacebookSettingsPanel() {
             </div>
           ) : null}
 
-          {activeTab === 'diagnostics' ? (
-            <FacebookHealthCard
-              connection={activeConnection}
-              mode="diagnostics"
-              onRefresh={loadData}
-              canManage={canManage}
-            />
+          {mountedTabs.has('diagnostics') ? (
+            <div
+              aria-hidden={activeTab !== 'diagnostics'}
+              inert={activeTab !== 'diagnostics'}
+              className={
+                activeTab !== 'diagnostics'
+                  ? '[content-visibility:hidden] supports-[not(content-visibility:hidden)]:hidden'
+                  : undefined
+              }
+            >
+              <FacebookHealthCard
+                connection={activeConnection}
+                mode="diagnostics"
+                onRefresh={loadData}
+                canManage={canManage}
+              />
+            </div>
           ) : null}
 
-          {activeTab === 'sync' ? (
-            <FacebookSyncCard
-              connection={activeConnection}
-              onRefreshConnection={loadData}
-              canManage={canManage}
-            />
+          {mountedTabs.has('sync') ? (
+            <div
+              aria-hidden={activeTab !== 'sync'}
+              inert={activeTab !== 'sync'}
+              className={
+                activeTab !== 'sync'
+                  ? '[content-visibility:hidden] supports-[not(content-visibility:hidden)]:hidden'
+                  : undefined
+              }
+            >
+              <FacebookSyncCard
+                connection={activeConnection}
+                onRefreshConnection={loadData}
+                canManage={canManage}
+              />
+            </div>
           ) : null}
         </div>
       )}

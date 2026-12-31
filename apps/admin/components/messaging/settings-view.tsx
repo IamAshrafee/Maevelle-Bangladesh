@@ -86,10 +86,18 @@ export function SettingsView() {
   const searchParams = useSearchParams();
   const hasFacebookParam = Boolean(searchParams.get('facebook'));
   const hasInstagramParam = Boolean(searchParams.get('instagram'));
-  const [tab, setTab] = useState<SettingsTab>('channels');
-  const [channelSubTab, setChannelSubTab] = useState<ChannelSubTab>(
+  const [tab, setTabState] = useState<SettingsTab>('channels');
+  const [channelSubTab, setChannelSubTabState] = useState<ChannelSubTab>(
     hasInstagramParam ? 'instagram' : hasFacebookParam ? 'facebook' : 'website',
   );
+  const [mountedChannels, setMountedChannels] = useState<ReadonlySet<ChannelSubTab>>(
+    () => new Set([hasInstagramParam ? 'instagram' : hasFacebookParam ? 'facebook' : 'website']),
+  );
+  const setTab = (next: SettingsTab) => setTabState(next);
+  const setChannelSubTab = (next: ChannelSubTab) => {
+    setChannelSubTabState(next);
+    setMountedChannels((current) => (current.has(next) ? current : new Set(current).add(next)));
+  };
   const [channels, setChannels] = useState<readonly ChannelSettingsView[]>([]);
   const [rules, setRules] = useState<readonly AssignmentRuleView[]>([]);
   const [tags, setTags] = useState<readonly MessagingTag[]>([]);
@@ -98,8 +106,8 @@ export function SettingsView() {
   const [preferences, setPreferences] = useState<readonly NotificationPreferenceView[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
 
-  async function load() {
-    setState('loading');
+  async function load(silent = false) {
+    if (!silent) setState('loading');
     try {
       const [
         nextChannels,
@@ -128,27 +136,29 @@ export function SettingsView() {
       setPreferences(nextPreferences);
       setState('ready');
     } catch {
-      setState('error');
+      if (!silent) setState('error');
     }
   }
+
+  const silentReload = () => load(true);
 
   useEffect(() => {
     void load();
   }, []);
 
   return (
-    <div className="h-full overflow-y-auto bg-background p-4 sm:p-6">
-      <div className="mx-auto max-w-6xl space-y-6">
+    <div className="h-full overflow-y-auto bg-background p-3 sm:p-5">
+      <div className="mx-auto max-w-6xl space-y-4">
         {/* Navigation Tabs Bar */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border/80 pb-4">
+        <div className="flex flex-col gap-2.5 border-b border-border/80 pb-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="text-xl font-bold tracking-tight">Messaging Settings</h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Service connections, business hours, routing automation, canned content, and alerts.
+            <h2 className="text-lg font-bold tracking-tight">Messaging Settings</h2>
+            <p className="text-xs text-muted-foreground">
+              Channels, business hours, routing, replies, and alerts.
             </p>
           </div>
 
-          <div className="no-scrollbar flex gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1 shadow-2xs">
+          <div className="flex gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1 shadow-2xs [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {(
               [
                 ['channels', 'Channels', MessageSquare],
@@ -200,9 +210,17 @@ export function SettingsView() {
           />
         ) : null}
 
-        {state === 'ready' && tab === 'channels' ? (
-          <div className="space-y-5">
-            <div className="no-scrollbar flex max-w-md gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1 shadow-2xs">
+        {state === 'ready' ? (
+          <div
+            aria-hidden={tab !== 'channels'}
+            inert={tab !== 'channels'}
+            className={cn(
+              'space-y-4',
+              tab !== 'channels' &&
+                '[content-visibility:hidden] supports-[not(content-visibility:hidden)]:hidden',
+            )}
+          >
+            <div className="flex max-w-md gap-1 overflow-x-auto rounded-xl border border-border bg-card p-1 shadow-2xs [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <Button
                 variant={channelSubTab === 'website' ? 'secondary' : 'ghost'}
                 size="sm"
@@ -232,13 +250,42 @@ export function SettingsView() {
               </Button>
             </div>
 
-            {channelSubTab === 'website' ? (
-              <Channels channels={channels} onReload={load} />
-            ) : channelSubTab === 'facebook' ? (
-              <FacebookSettingsPanel />
-            ) : (
-              <InstagramSettingsPanel />
-            )}
+            {mountedChannels.has('website') ? (
+              <div
+                aria-hidden={channelSubTab !== 'website'}
+                inert={channelSubTab !== 'website'}
+                className={cn(
+                  channelSubTab !== 'website' &&
+                    '[content-visibility:hidden] supports-[not(content-visibility:hidden)]:hidden',
+                )}
+              >
+                <Channels channels={channels} onReload={silentReload} />
+              </div>
+            ) : null}
+            {mountedChannels.has('facebook') ? (
+              <div
+                aria-hidden={channelSubTab !== 'facebook'}
+                inert={channelSubTab !== 'facebook'}
+                className={cn(
+                  channelSubTab !== 'facebook' &&
+                    '[content-visibility:hidden] supports-[not(content-visibility:hidden)]:hidden',
+                )}
+              >
+                <FacebookSettingsPanel />
+              </div>
+            ) : null}
+            {mountedChannels.has('instagram') ? (
+              <div
+                aria-hidden={channelSubTab !== 'instagram'}
+                inert={channelSubTab !== 'instagram'}
+                className={cn(
+                  channelSubTab !== 'instagram' &&
+                    '[content-visibility:hidden] supports-[not(content-visibility:hidden)]:hidden',
+                )}
+              >
+                <InstagramSettingsPanel />
+              </div>
+            ) : null}
           </div>
         ) : null}
 
@@ -251,7 +298,7 @@ export function SettingsView() {
             rules={rules}
             agents={agents}
             canManageRules={messaging.capabilities.includes('messaging.settings.manage')}
-            onReload={load}
+            onReload={silentReload}
           />
         ) : null}
 
@@ -261,12 +308,12 @@ export function SettingsView() {
             replies={replies}
             canManageTags={messaging.capabilities.includes('messaging.tags.manage')}
             canManageReplies={messaging.capabilities.includes('messaging.saved_replies.manage')}
-            onReload={load}
+            onReload={silentReload}
           />
         ) : null}
 
         {state === 'ready' && tab === 'notifications' ? (
-          <Notifications preferences={preferences} onReload={load} />
+          <Notifications preferences={preferences} onReload={silentReload} />
         ) : null}
       </div>
     </div>

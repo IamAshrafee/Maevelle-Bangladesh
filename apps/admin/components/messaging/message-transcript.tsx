@@ -103,6 +103,16 @@ function TranscriptVisibilityTracker({
   return null;
 }
 
+function canGroupMessages(a: MessageView | null | undefined, b: MessageView | null | undefined): boolean {
+  if (!a || !b) return false;
+  if (a.type === 'SYSTEM_EVENT' || b.type === 'SYSTEM_EVENT') return false;
+  if (a.direction !== b.direction) return false;
+  if (a.sender.type !== b.sender.type || a.sender.id !== b.sender.id) return false;
+  if (!isSameDay(a.createdAt, b.createdAt)) return false;
+  const deltaMs = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+  return deltaMs >= 0 && deltaMs <= 5 * 60_000;
+}
+
 export interface MessageTranscriptProps {
   isSearchOpen?: boolean | undefined;
   onCloseSearch?: (() => void) | undefined;
@@ -261,6 +271,20 @@ function MessageTranscriptInner({
     setOffscreenUnreadCount(0);
   }, [scroller]);
 
+  const handleJumpToMessage = useCallback(
+    (messageId: string) => {
+      setTargetMessageId(messageId);
+      scroller.scrollToMessage(`msg-${messageId}`, {
+        behavior: 'smooth',
+        align: 'center',
+      });
+      setTimeout(() => {
+        setTargetMessageId((current) => (current === messageId ? null : current));
+      }, 2_200);
+    },
+    [scroller],
+  );
+
   // Identify first unread inbound message for the unread marker
   const lastReadSeq = (conversation as { lastReadSequence?: string | null } | null)
     ?.lastReadSequence;
@@ -289,13 +313,13 @@ function MessageTranscriptInner({
 
       <TranscriptVisibilityTracker messages={messages} onMarkAsRead={messaging.markAsRead} />
 
-      <MessageScroller className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+      <MessageScroller className="relative flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden">
         <MessageScrollerViewport
           preserveScrollOnPrepend={true}
-          className="size-full min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4"
+          className="size-full min-h-0 min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain scroll-smooth p-3 [scrollbar-width:thin] [scrollbar-color:color-mix(in_srgb,var(--muted-foreground)_40%,transparent)_transparent] sm:p-4"
           aria-live="polite"
         >
-          <MessageScrollerContent className="mx-auto flex w-full max-w-3xl flex-col gap-3.5">
+          <MessageScrollerContent className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-2">
             {/* History loader / start marker */}
             {messaging.hasOlderMessages ? (
               <MessageScrollerItem
@@ -333,11 +357,17 @@ function MessageTranscriptInner({
             {/* Message transcript items */}
             {messages.map((message, index) => {
               const prevMessage = index > 0 ? messages[index - 1] : null;
+              const nextMessage = index < messages.length - 1 ? messages[index + 1] : null;
               const isDifferentDay =
                 !prevMessage || !isSameDay(message.createdAt, prevMessage.createdAt);
               const isFirstUnread = index === firstUnreadIndex;
+              const isNextUnread = index + 1 === firstUnreadIndex;
               const isMatch = searchMatchIds.includes(message.id);
               const isTarget = targetMessageId === message.id;
+              const groupedWithPrev =
+                !isDifferentDay && !isFirstUnread && canGroupMessages(prevMessage, message);
+              const groupedWithNext =
+                !isNextUnread && canGroupMessages(message, nextMessage);
 
               return (
                 <React.Fragment key={message.id}>
@@ -372,7 +402,7 @@ function MessageTranscriptInner({
                   <MessageScrollerItem
                     messageId={`msg-${message.id}`}
                     scrollAnchor={false}
-                    className="min-w-0"
+                    className={groupedWithPrev ? 'min-w-0' : 'mt-4.5 min-w-0 first:mt-0 sm:mt-4'}
                   >
                     <TranscriptMessageItem
                       message={message}
@@ -382,9 +412,12 @@ function MessageTranscriptInner({
                           ? messages.find((candidate) => candidate.id === message.replyToMessageId)
                           : undefined
                       }
+                      groupedWithPrev={groupedWithPrev}
+                      groupedWithNext={groupedWithNext}
                       canReact={canReact}
                       onReply={onReply}
                       onReact={onReact}
+                      onJumpToMessage={handleJumpToMessage}
                       searchQuery={searchQuery}
                       isSearchMatch={isMatch}
                       isTarget={isTarget}
@@ -422,18 +455,17 @@ function MessageTranscriptInner({
         {offscreenUnreadCount > 0 ? (
           <MessageScrollerButton
             direction="end"
-            className="bottom-4 right-4 z-10 border-border bg-card text-foreground shadow-md transition-colors duration-150 hover:bg-muted"
+            className="bottom-3 z-10 shadow-md"
             onClick={handleScrollToEnd}
             render={
               <Button
                 variant="secondary"
                 size="sm"
-                className="h-8 gap-1.5 border border-primary/30 bg-card px-3 text-xs font-semibold text-primary shadow-md hover:bg-primary-subtle"
+                className="h-8 gap-1.5 border border-primary/30 bg-card/90 px-3 text-xs font-semibold text-primary shadow-md backdrop-blur-md hover:bg-primary-subtle"
               >
                 <ArrowDown className="size-3.5" />
-                <span>
-                  {offscreenUnreadCount} new message
-                  {offscreenUnreadCount > 1 ? 's' : ''}
+                <span className="tabular-nums">
+                  {offscreenUnreadCount} new
                 </span>
               </Button>
             }
@@ -441,7 +473,7 @@ function MessageTranscriptInner({
         ) : (
           <MessageScrollerButton
             direction="end"
-            className="bottom-4 right-4 z-10 border-border bg-card text-foreground shadow-md transition-colors duration-150 hover:bg-muted"
+            className="bottom-3 z-10 border-border bg-card/90 text-foreground shadow-md backdrop-blur-md transition-colors duration-150 hover:bg-muted"
             onClick={handleScrollToEnd}
           />
         )}

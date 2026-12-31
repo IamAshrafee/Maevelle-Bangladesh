@@ -165,14 +165,37 @@ export function CollaborationPanel() {
     ? messaging.conversation
     : null;
   const loadController = useRef<AbortController | null>(null);
+  const sharedMetaLoadedRef = useRef(false);
+  const contextCacheRef = useRef(
+    new Map<
+      string,
+      {
+        customerContext: MessagingCustomerContextView | null;
+        notes: readonly InternalNoteView[];
+        timeline: readonly ConversationActivityView[];
+        history: readonly AssignmentHistoryView[];
+        followUps: readonly FollowUpView[];
+      }
+    >(),
+  );
 
-  async function refresh() {
+  async function refresh(silent = false) {
     if (!conversation) return;
     loadController.current?.abort();
     const controller = new AbortController();
     loadController.current = controller;
     const { signal } = controller;
-    setState('loading');
+    const cached = contextCacheRef.current.get(conversation.id);
+    if (cached) {
+      setCustomerContext(cached.customerContext);
+      setNotes(cached.notes);
+      setTimeline(cached.timeline);
+      setHistory(cached.history);
+      setFollowUps(cached.followUps);
+      setState('ready');
+    } else if (!silent) {
+      setState('loading');
+    }
     const canContext = messaging.capabilities.includes('messaging.customer_context.view');
     const canFollowUp = messaging.capabilities.includes('messaging.follow_ups.manage');
     const canViewAvailability = messaging.capabilities.includes('messaging.availability.view');
@@ -183,14 +206,22 @@ export function CollaborationPanel() {
           api.listNotes(conversation.id, signal),
           api.listTimeline(conversation.id, signal),
           api.listAssignmentHistory(conversation.id, signal),
-          api.listTags(false, signal),
+          sharedMetaLoadedRef.current && silent
+            ? Promise.resolve(tags)
+            : api.listTags(false, signal),
           canFollowUp
             ? api.listFollowUps({ conversationId: conversation.id }, signal)
             : Promise.resolve([]),
-          canViewAvailability ? api.listEligibleAgents(signal) :
-            canFollowUp ? api.getOwnAvailability(signal).then((agent) => agent ? [agent] : []) : Promise.resolve([]),
+          sharedMetaLoadedRef.current && silent
+            ? Promise.resolve(agents)
+            : canViewAvailability
+              ? api.listEligibleAgents(signal)
+              : canFollowUp
+                ? api.getOwnAvailability(signal).then((agent) => (agent ? [agent] : []))
+                : Promise.resolve([]),
         ]);
       if (signal.aborted) return;
+      sharedMetaLoadedRef.current = true;
       setCustomerContext(context);
       setNotes(nextNotes);
       setTimeline(nextTimeline);
@@ -198,14 +229,26 @@ export function CollaborationPanel() {
       setTags(nextTags);
       setFollowUps(nextFollowUps);
       setAgents(nextAgents);
+      contextCacheRef.current.delete(conversation.id);
+      contextCacheRef.current.set(conversation.id, {
+        customerContext: context,
+        notes: nextNotes,
+        timeline: nextTimeline,
+        history: nextHistory,
+        followUps: nextFollowUps,
+      });
+      if (contextCacheRef.current.size > 25) {
+        const oldest = contextCacheRef.current.keys().next().value;
+        if (oldest) contextCacheRef.current.delete(oldest);
+      }
       setState('ready');
     } catch {
-      if (!signal.aborted) setState('error');
+      if (!signal.aborted && !cached) setState('error');
     }
   }
 
   useEffect(() => {
-    void refresh();
+    void refresh(Boolean(contextCacheRef.current.get(conversation?.id ?? '')));
     return () => loadController.current?.abort();
   }, [
     conversation?.id,
@@ -233,7 +276,7 @@ export function CollaborationPanel() {
           </Button>
         ))}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 [scrollbar-width:thin] [scrollbar-color:color-mix(in_srgb,var(--muted-foreground)_40%,transparent)_transparent]">
         {state === 'loading' ? (
           <div className="grid h-40 place-items-center">
             <Loader2 className="size-5 animate-spin text-muted-foreground" />
