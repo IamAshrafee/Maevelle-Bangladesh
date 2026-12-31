@@ -65,6 +65,7 @@ import {
   createFacebookMessagingAdapter,
   processFacebookHistoricalSyncs,
   processFacebookProviderEvents,
+  retryPendingMetaAttachmentDownloads,
   type FacebookWorkerConfig,
 } from './facebook-messaging-adapter.js';
 import {
@@ -454,6 +455,14 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
             )
           : Promise.resolve(0),
         runJob(() => refreshFacebookAttachmentSecurity(options.database.db)),
+        options.mediaStorage
+          ? runJob(() =>
+              retryPendingMetaAttachmentDownloads({
+                database: options.database,
+                storage: options.mediaStorage!,
+              }),
+            )
+          : Promise.resolve(0),
         runJob(() =>
           processInstagramProviderEvents(
             options.database,

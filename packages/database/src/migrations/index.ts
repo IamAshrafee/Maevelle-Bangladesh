@@ -214,6 +214,7 @@ export const migrations = {
   '3280_meta_token_and_compliance': metaTokenAndCompliance,
   '3281_meta_policy_and_rate_limits': metaPolicyAndRateLimits,
   '3282_messaging_schema_and_indexes': messagingSchemaAndIndexes,
+  '3283_meta_attachment_cache': metaAttachmentCache,
 } satisfies Record<string, Migration>;
 
 export const migrationProvider: MigrationProvider = {
@@ -277,3 +278,4 @@ import * as orderListIndexes from './3279_order_list_indexes.js';
 import * as metaTokenAndCompliance from './3280_meta_token_and_compliance.js';
 import * as metaPolicyAndRateLimits from './3281_meta_policy_and_rate_limits.js';
 import * as messagingSchemaAndIndexes from './3282_messaging_schema_and_indexes.js';
+import * as metaAttachmentCache from './3283_meta_attachment_cache.js';

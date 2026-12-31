@@ -411,4 +411,40 @@ describe('MetaMessengerClient', () => {
       100,
     );
   });
+
+  it('uploads and sends video and file attachments with matching Meta types', async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockImplementationOnce(async (url, init) => {
+        expect(String(url)).toContain('/page-1/message_attachments');
+        const form = init?.body as FormData;
+        expect(JSON.parse(String(form.get('message')))).toEqual({
+          attachment: { type: 'video', payload: { is_reusable: true } },
+        });
+        expect((form.get('filedata') as File).name).toBe('lookbook.mp4');
+        return Response.json({ attachment_id: 'att-video-1' });
+      })
+      .mockImplementationOnce(async (_url, init) => {
+        expect(JSON.parse(String(init?.body))).toEqual({
+          recipient: { id: 'psid-1' },
+          messaging_type: 'RESPONSE',
+          message: { attachment: { type: 'video', payload: { attachment_id: 'att-video-1' } } },
+        });
+        return Response.json({ recipient_id: 'psid-1', message_id: 'mid.video' });
+      });
+
+    const client = new MetaMessengerClient(config, fetcher);
+    const id = await client.uploadAttachment(
+      'page-1',
+      Buffer.from('mp4bytes'),
+      'video/mp4',
+      'video',
+      'lookbook.mp4',
+      'page-token',
+    );
+    expect(id).toBe('att-video-1');
+    await expect(
+      client.sendAttachment('page-1', 'psid-1', id, 'page-token', 'video'),
+    ).resolves.toEqual({ recipientId: 'psid-1', messageId: 'mid.video' });
+  });
 });

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { isRetryableMetaCategory, MetaGraphError, MetaMessengerClient } from '@maevelle/core';
 import type { DatabaseClient } from '@maevelle/database';
 import * as facebook from '@maevelle/database/messaging';
@@ -132,24 +133,58 @@ export function createFacebookMessagingAdapter(input: {
           };
         let sent: { messageId: string };
         if (context.attachment) {
-          const content = await input.storage.get(context.attachment);
-          if (!content)
-            return {
-              type: 'PERMANENT_FAILURE',
-              code: 'ATTACHMENT_UNAVAILABLE',
-              safeMessage: 'The private image is unavailable.',
-            };
-          const attachmentId = await client.uploadImage(
-            credential.pageId,
-            content,
-            context.attachment.mimeType,
-            credential.pageAccessToken,
-          );
+          const metaType = context.attachment.kind.toLowerCase() as
+            | 'image'
+            | 'video'
+            | 'audio'
+            | 'file';
+          let attachmentId: string | null = null;
+          if (context.attachment.mediaAssetId) {
+            attachmentId = await facebook
+              .getCachedMetaAttachmentId(input.database.db, {
+                organizationId: command.organizationId,
+                connectionId: command.connectionId,
+                mediaAssetId: context.attachment.mediaAssetId,
+              })
+              .catch(() => null);
+          }
+          if (!attachmentId) {
+            const content = await input.storage.get(context.attachment);
+            if (!content)
+              return {
+                type: 'PERMANENT_FAILURE',
+                code: 'ATTACHMENT_UNAVAILABLE',
+                safeMessage: 'The private attachment is unavailable.',
+              };
+            const ext = EXTENSION_BY_MIME[context.attachment.mimeType] ?? 'bin';
+            const fileName = context.attachment.fileName ?? `${metaType}.${ext}`;
+            attachmentId = await client.uploadAttachment(
+              credential.pageId,
+              content,
+              context.attachment.mimeType,
+              metaType,
+              fileName,
+              credential.pageAccessToken,
+            );
+            if (context.attachment.mediaAssetId) {
+              await facebook
+                .saveCachedMetaAttachmentId(input.database.db, {
+                  organizationId: command.organizationId,
+                  connectionId: command.connectionId,
+                  mediaAssetId: context.attachment.mediaAssetId,
+                  providerAttachmentId: attachmentId,
+                  attachmentType: metaType,
+                  mimeType: context.attachment.mimeType,
+                })
+                .catch(() => undefined);
+            }
+          }
           sent = await client.sendAttachment(
             credential.pageId,
             context.recipientId,
             attachmentId,
             credential.pageAccessToken,
+            metaType,
           );
         } else if (context.text)
           sent = await client.sendText(
@@ -249,21 +284,35 @@ async function validateRemoteUrl(value: string): Promise<URL> {
   return url;
 }
 
-async function fetchProviderImage(
+const EXTENSION_BY_MIME: Readonly<Record<string, string>> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'video/mp4': 'mp4',
+  'audio/mpeg': 'mp3',
+  'audio/mp4': 'm4a',
+  'audio/ogg': 'ogg',
+  'application/pdf': 'pdf',
+};
+
+const MEDIA_LIBRARY_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']);
+
+async function fetchProviderMedia(
   value: string,
   fetcher: typeof fetch,
-  maxBytes = 5 * 1024 * 1024,
-): Promise<{ content: Buffer; mimeType: 'image/jpeg' | 'image/png' | 'image/webp' }> {
+  maxBytes = 25 * 1024 * 1024,
+): Promise<{ content: Buffer; mimeType: string }> {
   let url = await validateRemoteUrl(value);
   for (let redirect = 0; redirect <= 3; redirect++) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10_000);
+    const timeout = setTimeout(() => controller.abort(), 15_000);
     let response: Response;
     try {
       response = await fetcher(url, {
         redirect: 'manual',
         signal: controller.signal,
-        headers: { accept: 'image/jpeg,image/png,image/webp' },
+        headers: { accept: Object.keys(EXTENSION_BY_MIME).join(',') },
       });
     } finally {
       clearTimeout(timeout);
@@ -277,9 +326,8 @@ async function fetchProviderImage(
     if (!response.ok || !response.body) throw new Error('MEDIA_DOWNLOAD_FAILED');
     const declared = Number(response.headers.get('content-length') ?? 0);
     if (declared > maxBytes) throw new Error('MEDIA_TOO_LARGE');
-    const mime = response.headers.get('content-type')?.split(';', 1)[0]?.trim();
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime ?? ''))
-      throw new Error('MEDIA_TYPE_UNSUPPORTED');
+    const mime = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+    if (!EXTENSION_BY_MIME[mime]) throw new Error('MEDIA_TYPE_UNSUPPORTED');
     const reader = response.body.getReader();
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -295,10 +343,96 @@ async function fetchProviderImage(
     }
     return {
       content: Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))),
-      mimeType: mime as 'image/jpeg' | 'image/png' | 'image/webp',
+      mimeType: mime,
     };
   }
   throw new Error('MEDIA_DOWNLOAD_FAILED');
+}
+
+export async function importMetaProviderMedia(input: {
+  database: DatabaseClient;
+  storage: ObjectStoragePort;
+  organizationId: string;
+  url: string;
+  fetcher: typeof fetch;
+  kind?: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE' | 'STICKER';
+  fileName?: string;
+}): Promise<{
+  mediaAssetId?: string;
+  mimeType: string;
+  fileName: string;
+  byteSize: number;
+  securityStatus: 'QUARANTINED' | 'AVAILABLE';
+  storageLocator?: { provider: string; bucket: string; key: string };
+}> {
+  const maxBytes =
+    input.kind === 'IMAGE' || input.kind === 'STICKER' ? 8 * 1024 * 1024 : 25 * 1024 * 1024;
+  const downloaded = await fetchProviderMedia(input.url, input.fetcher, maxBytes);
+  const ext = EXTENSION_BY_MIME[downloaded.mimeType] ?? 'bin';
+  const resolvedName = input.fileName ?? `meta-${(input.kind ?? 'media').toLowerCase()}.${ext}`;
+  const checksum = sha256(downloaded.content);
+
+  // Store image/PDF assets through the Media library pipeline; store video,
+  // audio, and GIF directly in private object storage so Sharp rendition jobs
+  // are never handed unsupported formats.
+  if (MEDIA_LIBRARY_MIMES.has(downloaded.mimeType)) {
+    const session = await createMediaUploadSession(input.database.db, {
+      organizationId: input.organizationId,
+      uploadSource: 'API',
+      originalFilename: resolvedName,
+      declaredMimeType: downloaded.mimeType,
+      declaredByteSize: downloaded.content.length,
+      visibility: 'PRIVATE',
+      storageProvider: input.storage.provider,
+      bucket: input.storage.privateBucket,
+      objectKey: (assetId, extension) =>
+        createMediaObjectKey({
+          organizationId: input.organizationId,
+          assetId,
+          extension,
+          purpose: 'original',
+        }),
+      expiresAt: new Date(Date.now() + 15 * 60_000),
+      maximumBytes: maxBytes,
+    });
+    await input.storage.put(
+      { provider: session.provider, bucket: session.bucket, key: session.objectKey },
+      downloaded.content,
+      { contentType: downloaded.mimeType, checksumSha256: checksum },
+    );
+    await completeMediaUploadSession(input.database.db, {
+      organizationId: input.organizationId,
+      sessionId: session.id,
+      actualByteSize: downloaded.content.length,
+      actualContentType: downloaded.mimeType,
+      checksumSha256: checksum,
+    });
+    return {
+      mediaAssetId: session.assetId,
+      mimeType: downloaded.mimeType,
+      fileName: resolvedName,
+      byteSize: downloaded.content.length,
+      securityStatus: 'QUARANTINED',
+    };
+  }
+
+  const objectKey = `messaging-media/${input.organizationId}/${randomUUID()}.${ext}`;
+  await input.storage.put(
+    { provider: input.storage.provider, bucket: input.storage.privateBucket, key: objectKey },
+    downloaded.content,
+    { contentType: downloaded.mimeType, checksumSha256: checksum },
+  );
+  return {
+    mimeType: downloaded.mimeType,
+    fileName: resolvedName,
+    byteSize: downloaded.content.length,
+    securityStatus: 'AVAILABLE',
+    storageLocator: {
+      provider: input.storage.provider,
+      bucket: input.storage.privateBucket,
+      key: objectKey,
+    },
+  };
 }
 
 export async function importMetaProviderImage(input: {
@@ -309,45 +443,67 @@ export async function importMetaProviderImage(input: {
   fetcher: typeof fetch;
   fileName?: string;
 }) {
-  const downloaded = await fetchProviderImage(input.url, input.fetcher);
-  const session = await createMediaUploadSession(input.database.db, {
-    organizationId: input.organizationId,
-    uploadSource: 'API',
-    originalFilename: input.fileName ?? 'meta-image',
-    declaredMimeType: downloaded.mimeType,
-    declaredByteSize: downloaded.content.length,
-    visibility: 'PRIVATE',
-    storageProvider: input.storage.provider,
-    bucket: input.storage.privateBucket,
-    objectKey: (assetId, extension) =>
-      createMediaObjectKey({
-        organizationId: input.organizationId,
-        assetId,
-        extension,
-        purpose: 'original',
-      }),
-    expiresAt: new Date(Date.now() + 15 * 60_000),
-    maximumBytes: 5 * 1024 * 1024,
-  });
-  const checksum = sha256(downloaded.content);
-  await input.storage.put(
-    { provider: session.provider, bucket: session.bucket, key: session.objectKey },
-    downloaded.content,
-    { contentType: downloaded.mimeType, checksumSha256: checksum },
-  );
-  await completeMediaUploadSession(input.database.db, {
-    organizationId: input.organizationId,
-    sessionId: session.id,
-    actualByteSize: downloaded.content.length,
-    actualContentType: downloaded.mimeType,
-    checksumSha256: checksum,
+  const result = await importMetaProviderMedia({
+    ...input,
+    kind: 'IMAGE',
+    fileName: input.fileName ?? 'meta-image',
   });
   return {
-    mediaAssetId: session.assetId,
-    mimeType: downloaded.mimeType,
-    fileName: input.fileName ?? 'meta-image',
-    byteSize: downloaded.content.length,
+    mediaAssetId: result.mediaAssetId!,
+    mimeType: result.mimeType,
+    fileName: result.fileName,
+    byteSize: result.byteSize,
   };
+}
+
+/** Retries transient `REMOTE_ONLY` inbound Facebook media downloads (bounded). */
+export async function retryPendingMetaAttachmentDownloads(input: {
+  database: DatabaseClient;
+  storage: ObjectStoragePort;
+  fetcher?: typeof fetch;
+  limit?: number;
+}): Promise<number> {
+  const pending = await facebook.listPendingRemoteMetaAttachments(
+    input.database.db,
+    input.limit ?? 10,
+  );
+  let recovered = 0;
+  for (const item of pending) {
+    if (item.kind === 'PROVIDER_SHARE') continue;
+    try {
+      const imported = await importMetaProviderMedia({
+        database: input.database,
+        storage: input.storage,
+        organizationId: item.organizationId,
+        url: item.sourceUrl,
+        fetcher: input.fetcher ?? fetch,
+        kind: item.kind,
+        ...(item.fileName ? { fileName: item.fileName } : {}),
+      });
+      await facebook.recordMetaAttachmentDownloadResult(input.database.db, {
+        id: item.id,
+        organizationId: item.organizationId,
+        ok: true,
+        ...(imported.mediaAssetId ? { mediaAssetId: imported.mediaAssetId } : {}),
+        mimeType: imported.mimeType,
+        byteSize: imported.byteSize,
+        fileName: imported.fileName,
+        securityStatus: imported.securityStatus,
+        ...(imported.storageLocator ? { storageLocator: imported.storageLocator } : {}),
+      });
+      recovered++;
+    } catch (error) {
+      const code =
+        error instanceof Error ? error.message.slice(0, 100) : 'MEDIA_DOWNLOAD_FAILED';
+      await facebook.recordMetaAttachmentDownloadResult(input.database.db, {
+        id: item.id,
+        organizationId: item.organizationId,
+        ok: false,
+        errorCode: code,
+      });
+    }
+  }
+  return recovered;
 }
 
 export async function processFacebookProviderEvents(
@@ -454,20 +610,34 @@ export async function processFacebookProviderEvents(
                     ? { externalId: String(providerPayload.sticker_id) }
                     : {}),
                 };
-                if (kind === 'IMAGE' && typeof providerPayload?.url === 'string' && media)
+                // Download images/stickers inline through the Media library; leave
+                // large video/audio/file attachments for retryPendingMetaAttachmentDownloads()
+                // so webhook processing stays fast and private storage locators are saved cleanly.
+                if (
+                  (kind === 'IMAGE' || kind === 'STICKER') &&
+                  typeof providerPayload?.url === 'string' &&
+                  media
+                )
                   try {
+                    const imported = await importMetaProviderMedia({
+                      database,
+                      storage: media.storage,
+                      organizationId: event.organizationId,
+                      url: providerPayload.url,
+                      fetcher: media.fetcher ?? fetch,
+                      kind,
+                      fileName: `facebook-${kind.toLowerCase()}`,
+                    });
+                    if (!imported.mediaAssetId) return base;
                     return {
                       ...base,
-                      ...(await importMetaProviderImage({
-                        database,
-                        storage: media.storage,
-                        organizationId: event.organizationId,
-                        url: providerPayload.url,
-                        fetcher: media.fetcher ?? fetch,
-                        fileName: 'facebook-image',
-                      })),
+                      mediaAssetId: imported.mediaAssetId,
+                      mimeType: imported.mimeType,
+                      fileName: imported.fileName,
+                      byteSize: imported.byteSize,
                     };
                   } catch {
+                    // Left as REMOTE_ONLY so retryPendingMetaAttachmentDownloads() can retry with tracking.
                     return base;
                   }
                 return base;

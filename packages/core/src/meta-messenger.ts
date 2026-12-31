@@ -824,26 +824,29 @@ export class MetaMessengerClient {
     recipientId: string,
     attachmentId: string,
     pageToken: string,
+    type: 'image' | 'video' | 'audio' | 'file' = 'image',
   ) {
     return this.send(pageId, pageToken, {
       recipient: { id: recipientId },
       messaging_type: 'RESPONSE',
-      message: { attachment: { type: 'image', payload: { attachment_id: attachmentId } } },
+      message: { attachment: { type, payload: { attachment_id: attachmentId } } },
     });
   }
 
-  public async uploadImage(
+  public async uploadAttachment(
     pageId: string,
     content: Buffer,
     mimeType: string,
+    type: 'image' | 'video' | 'audio' | 'file',
+    fileName: string,
     pageToken: string,
   ): Promise<string> {
     const form = new FormData();
     form.set(
       'message',
-      JSON.stringify({ attachment: { type: 'image', payload: { is_reusable: true } } }),
+      JSON.stringify({ attachment: { type, payload: { is_reusable: true } } }),
     );
-    form.set('filedata', new Blob([content], { type: mimeType }), 'image');
+    form.set('filedata', new Blob([content], { type: mimeType }), fileName || type);
     const response = object(
       await this.request(this.url(`/${encodeURIComponent(pageId)}/message_attachments`), {
         method: 'POST',
@@ -852,6 +855,17 @@ export class MetaMessengerClient {
       }),
     );
     return requiredText(response.attachment_id, 'attachment_id');
+  }
+
+  public async uploadImage(
+    pageId: string,
+    content: Buffer,
+    mimeType: string,
+    pageToken: string,
+  ): Promise<string> {
+    const ext =
+      mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpg';
+    return this.uploadAttachment(pageId, content, mimeType, 'image', `image.${ext}`, pageToken);
   }
 
   private async send(pageId: string, pageToken: string, body: unknown) {

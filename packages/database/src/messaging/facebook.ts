@@ -548,7 +548,15 @@ export async function loadFacebookDeliveryContext(
   recipientId: string;
   eligibleUntil: Date | null;
   text: string | null;
-  attachment: null | { provider: string; bucket: string; key: string; mimeType: string };
+  attachment: null | {
+    provider: string;
+    bucket: string;
+    key: string;
+    mimeType: string;
+    mediaAssetId: string | null;
+    fileName: string | null;
+    kind: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE';
+  };
 }> {
   const result = await sql<{
     external_subject_id: string;
@@ -558,7 +566,10 @@ export async function loadFacebookDeliveryContext(
     bucket_name: string | null;
     object_key: string | null;
     mime_type: string | null;
-  }>`select identity.external_subject_id,conversation.reply_eligible_until,message.text_body,object.storage_provider,object.bucket_name,object.object_key,object.mime_type from messaging.messages message join messaging.conversations conversation on conversation.organization_id=message.organization_id and conversation.id=message.conversation_id join messaging.contact_identities identity on identity.organization_id=conversation.organization_id and identity.id=conversation.contact_identity_id left join messaging.message_attachments attachment on attachment.organization_id=message.organization_id and attachment.message_id=message.id left join media.media_assets asset on asset.organization_id=attachment.organization_id and asset.id=attachment.media_asset_id left join media.media_objects object on object.organization_id=asset.organization_id and object.id=asset.current_object_id where message.organization_id=${input.organizationId} and message.id=${input.messageId}::uuid and conversation.channel_connection_id=${input.connectionId}::uuid and conversation.channel_kind='FACEBOOK' order by attachment.position limit 2`.execute(
+    media_asset_id: string | null;
+    filename: string | null;
+    kind: string | null;
+  }>`select identity.external_subject_id,conversation.reply_eligible_until,message.text_body,object.storage_provider,object.bucket_name,object.object_key,object.mime_type,attachment.media_asset_id,attachment.filename,attachment.kind from messaging.messages message join messaging.conversations conversation on conversation.organization_id=message.organization_id and conversation.id=message.conversation_id join messaging.contact_identities identity on identity.organization_id=conversation.organization_id and identity.id=conversation.contact_identity_id left join messaging.message_attachments attachment on attachment.organization_id=message.organization_id and attachment.message_id=message.id left join media.media_assets asset on asset.organization_id=attachment.organization_id and asset.id=attachment.media_asset_id left join media.media_objects object on object.organization_id=asset.organization_id and object.id=asset.current_object_id where message.organization_id=${input.organizationId} and message.id=${input.messageId}::uuid and conversation.channel_connection_id=${input.connectionId}::uuid and conversation.channel_kind='FACEBOOK' order by attachment.position limit 2`.execute(
     db,
   );
   if (!result.rows[0] || result.rows.length > 1)
@@ -567,6 +578,8 @@ export async function loadFacebookDeliveryContext(
       'Facebook delivery content is unavailable or ambiguous.',
     );
   const row = result.rows[0];
+  const attachmentKind =
+    row.kind === 'VIDEO' || row.kind === 'AUDIO' || row.kind === 'FILE' ? row.kind : 'IMAGE';
   return {
     recipientId: row.external_subject_id,
     eligibleUntil: row.reply_eligible_until,
@@ -578,9 +591,142 @@ export async function loadFacebookDeliveryContext(
             bucket: row.bucket_name,
             key: row.object_key,
             mimeType: row.mime_type,
+            mediaAssetId: row.media_asset_id,
+            fileName: row.filename,
+            kind: attachmentKind,
           }
         : null,
   };
+}
+
+export async function getCachedMetaAttachmentId(
+  db: Db,
+  input: { organizationId: string; connectionId: string; mediaAssetId: string },
+): Promise<string | null> {
+  const result = await sql<{ provider_attachment_id: string }>`
+    select provider_attachment_id
+    from messaging.meta_attachment_cache
+    where organization_id=${input.organizationId}
+      and channel_connection_id=${input.connectionId}::uuid
+      and media_asset_id=${input.mediaAssetId}::uuid
+    limit 1`.execute(db);
+  return result.rows[0]?.provider_attachment_id ?? null;
+}
+
+export async function saveCachedMetaAttachmentId(
+  db: Db,
+  input: {
+    organizationId: string;
+    connectionId: string;
+    mediaAssetId: string;
+    providerAttachmentId: string;
+    attachmentType: 'image' | 'video' | 'audio' | 'file';
+    mimeType: string;
+  },
+): Promise<void> {
+  await sql`
+    insert into messaging.meta_attachment_cache(
+      organization_id,channel_connection_id,media_asset_id,provider_attachment_id,attachment_type,mime_type
+    ) values(
+      ${input.organizationId},${input.connectionId}::uuid,${input.mediaAssetId}::uuid,
+      ${input.providerAttachmentId},${input.attachmentType},${input.mimeType}
+    )
+    on conflict(organization_id,channel_connection_id,media_asset_id)
+    do update set provider_attachment_id=excluded.provider_attachment_id,
+      attachment_type=excluded.attachment_type,
+      mime_type=excluded.mime_type,
+      created_at=now()`.execute(db);
+}
+
+export interface PendingRemoteMetaAttachment {
+  readonly id: string;
+  readonly organizationId: string;
+  readonly kind: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE' | 'STICKER' | 'PROVIDER_SHARE';
+  readonly sourceUrl: string;
+  readonly fileName: string | null;
+  readonly downloadAttempts: number;
+}
+
+export async function listPendingRemoteMetaAttachments(
+  db: Db,
+  limit = 10,
+): Promise<readonly PendingRemoteMetaAttachment[]> {
+  const safeLimit = Math.min(Math.max(1, Math.trunc(limit)), 50);
+  const result = await sql<{
+    id: string;
+    organization_id: string;
+    kind: PendingRemoteMetaAttachment['kind'];
+    source_url: string;
+    filename: string | null;
+    download_attempts: number;
+  }>`select attachment.id,attachment.organization_id,attachment.kind,
+        attachment.provider_metadata->>'sourceUrl' source_url,
+        attachment.filename,attachment.download_attempts
+      from messaging.message_attachments attachment
+      join messaging.messages message
+        on message.organization_id=attachment.organization_id and message.id=attachment.message_id
+      join messaging.conversations conversation
+        on conversation.organization_id=message.organization_id and conversation.id=message.conversation_id
+      where conversation.channel_kind='FACEBOOK'
+        and attachment.security_status='REMOTE_ONLY'
+        and attachment.download_attempts<3
+        and attachment.expires_at>now()
+        and attachment.provider_metadata ? 'sourceUrl'
+        and attachment.kind in('IMAGE','VIDEO','AUDIO','FILE','STICKER')
+      order by attachment.expires_at,attachment.id
+      limit ${safeLimit}`.execute(db);
+  return result.rows.map((row) => ({
+    id: row.id,
+    organizationId: row.organization_id,
+    kind: row.kind,
+    sourceUrl: row.source_url,
+    fileName: row.filename,
+    downloadAttempts: row.download_attempts,
+  }));
+}
+
+export async function recordMetaAttachmentDownloadResult(
+  db: Db,
+  input:
+    | {
+        id: string;
+        organizationId: string;
+        ok: true;
+        mediaAssetId?: string;
+        mimeType: string;
+        byteSize: number;
+        fileName: string;
+        securityStatus: 'QUARANTINED' | 'AVAILABLE';
+        storageLocator?: { provider: string; bucket: string; key: string };
+      }
+    | {
+        id: string;
+        organizationId: string;
+        ok: false;
+        errorCode: string;
+      },
+): Promise<void> {
+  if (input.ok) {
+    await sql`update messaging.message_attachments
+      set media_asset_id=coalesce(${input.mediaAssetId ?? null}::uuid,media_asset_id),
+          mime_type=${input.mimeType},
+          byte_size=${input.byteSize},
+          filename=coalesce(filename,${input.fileName}),
+          security_status=${input.securityStatus},
+          provider_metadata=case
+            when ${input.storageLocator ? JSON.stringify(input.storageLocator) : null}::jsonb is not null
+              then jsonb_set(provider_metadata,'{storage}',${input.storageLocator ? JSON.stringify(input.storageLocator) : null}::jsonb,true)
+            else provider_metadata
+          end,
+          download_attempts=download_attempts+1,
+          download_error_code=null
+      where organization_id=${input.organizationId} and id=${input.id}::uuid`.execute(db);
+  } else {
+    await sql`update messaging.message_attachments
+      set download_attempts=download_attempts+1,
+          download_error_code=${input.errorCode.slice(0, 100)}
+      where organization_id=${input.organizationId} and id=${input.id}::uuid`.execute(db);
+  }
 }
 
 export async function recordFacebookProviderFailure(

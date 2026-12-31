@@ -645,4 +645,62 @@ describe('Facebook policy enforcement and error backpressure', () => {
       'PROCESSED',
     ]);
   });
+
+  it('reuses cached Meta attachment_id without re-uploading media', async () => {
+    const assetId = crypto.randomUUID();
+    vi.spyOn(facebook, 'loadFacebookCredential').mockResolvedValue({
+      organizationId: command.organizationId,
+      pageId: 'page-1',
+      pageName: 'Page',
+      pageAccessToken: 'page-token',
+      graphApiVersion: 'v26.0',
+      status: 'CONNECTED',
+      grantedScopes: ['pages_messaging'],
+      pageTasks: ['MESSAGING'],
+      webhookSubscriptionHealthy: true,
+      routingStatus: 'OWNER_CONFIRMED',
+      lastInboundAt: new Date(),
+      policyStatus: 'CLEAR',
+      rateLimitedUntil: null,
+    });
+    vi.spyOn(facebook, 'loadFacebookDeliveryContext').mockResolvedValue({
+      recipientId: 'psid-1',
+      eligibleUntil: new Date(Date.now() + 60_000),
+      text: null,
+      attachment: {
+        provider: 'test',
+        bucket: 'private',
+        key: 'k1',
+        mimeType: 'image/jpeg',
+        mediaAssetId: assetId,
+        fileName: 'kurti.jpg',
+        kind: 'IMAGE',
+      },
+    });
+    const getCache = vi
+      .spyOn(facebook, 'getCachedMetaAttachmentId')
+      .mockResolvedValue('cached-att-1');
+    const upload = vi.spyOn(MetaMessengerClient.prototype, 'uploadAttachment');
+    const sendAttachment = vi
+      .spyOn(MetaMessengerClient.prototype, 'sendAttachment')
+      .mockResolvedValue({ recipientId: 'psid-1', messageId: 'mid.cached' });
+    vi.spyOn(facebook, 'recordFacebookSendSuccess').mockResolvedValue();
+
+    await expect(
+      createFacebookMessagingAdapter({ database, encryptionKey, storage, config }).deliver(command),
+    ).resolves.toEqual({ type: 'ACCEPTED', providerMessageId: 'mid.cached' });
+    expect(getCache).toHaveBeenCalledWith(database.db, {
+      organizationId: command.organizationId,
+      connectionId: command.connectionId,
+      mediaAssetId: assetId,
+    });
+    expect(upload).not.toHaveBeenCalled();
+    expect(sendAttachment).toHaveBeenCalledWith(
+      'page-1',
+      'psid-1',
+      'cached-att-1',
+      'page-token',
+      'image',
+    );
+  });
 });
