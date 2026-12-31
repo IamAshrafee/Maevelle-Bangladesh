@@ -47,6 +47,7 @@ export function registerMessagingRoutes(
   database: DatabaseClient,
   auth: Auth,
   storage?: ObjectStoragePort,
+  options?: { readonly metaHumanAgentEnabled?: boolean },
 ): void {
   const activeByMembership = new Map<string, number>();
   const controllers = new Set<AbortController>();
@@ -576,6 +577,7 @@ export function registerMessagingRoutes(
           ...(productCard ? { structuredPayload: { productCard } } : {}),
           ...(body.attachmentIds ? { attachmentIds: body.attachmentIds } : {}),
           ...(body.replyToMessageId ? { replyToMessageId: body.replyToMessageId } : {}),
+          ...(options?.metaHumanAgentEnabled ? { humanAgentEnabled: true } : {}),
           requestId: request.id,
         });
         return reply.code(result.replayed ? 200 : 202).send({ data: result.message });

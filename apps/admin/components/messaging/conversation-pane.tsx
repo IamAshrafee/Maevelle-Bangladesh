@@ -34,6 +34,7 @@ import type {
   ConversationStatus,
   FacebookReplyEligibility,
   InstagramReplyEligibility,
+  MessageView,
   SavedReplyView,
 } from '@maevelle/contracts/messaging';
 
@@ -73,7 +74,32 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
   const [agents, setAgents] = useState<readonly AgentAvailabilityView[]>([]);
   const [savedReplies, setSavedReplies] = useState<readonly SavedReplyView[]>([]);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [replyingTo, setReplyingTo] = useState<MessageView | null>(null);
   const [claimingConversationId, setClaimingConversationId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setReplyingTo(null);
+  }, [conversation?.id]);
+
+  const handleReact = useCallback(
+    (message: MessageView, emoji: string) => {
+      if (!conversation || conversation.channel.kind !== 'FACEBOOK') return;
+      void facebookApi
+        .sendFacebookReaction(conversation.id, {
+          messageId: message.id,
+          action: 'react',
+          reaction: emoji,
+        })
+        .catch((error) => {
+          toast.add({
+            title: 'Reaction could not be sent',
+            description: error instanceof Error ? error.message : 'Try again.',
+            type: 'error',
+          });
+        });
+    },
+    [conversation],
+  );
   const canAssign = messaging.capabilities.includes('messaging.assign');
   const canReply = messaging.capabilities.includes('messaging.reply');
   const canManageStatus = messaging.capabilities.includes('messaging.status.manage');
@@ -453,10 +479,18 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
         <InstagramConversationContext context={conversation.providerContext} />
       ) : null}
 
-      <MessageTranscript isSearchOpen={isSearchOpen} onCloseSearch={() => setIsSearchOpen(false)} />
+      <MessageTranscript
+        isSearchOpen={isSearchOpen}
+        onCloseSearch={() => setIsSearchOpen(false)}
+        canReact={canReply && conversation.channel.kind === 'FACEBOOK'}
+        onReply={canReply ? setReplyingTo : undefined}
+        onReact={canReply && conversation.channel.kind === 'FACEBOOK' ? handleReact : undefined}
+      />
       <Composer
         canReply={canReply && conversation.capabilities.replies}
         savedReplies={savedReplies}
+        replyingTo={replyingTo}
+        onClearReply={() => setReplyingTo(null)}
       />
     </section>
   );
@@ -472,11 +506,12 @@ function FacebookConversationContext({ context }: { context: Readonly<Record<str
   const facebook = record(context.facebook);
   if (!facebook) return null;
   const referral = record(facebook.referral);
+  const adsContext = record(referral?.adsContextData);
   const handover = record(facebook.handover);
   const details = [
     facebook.channel === 'STANDBY' ? 'Received via standby' : null,
     referral
-      ? `Ad / Ref: ${typeof referral.adId === 'string' ? referral.adId : typeof referral.ref === 'string' ? referral.ref : 'attributed'}`
+      ? `Ad / Ref: ${typeof adsContext?.ad_title === 'string' && adsContext.ad_title ? adsContext.ad_title : typeof referral.adId === 'string' ? referral.adId : typeof referral.ref === 'string' ? referral.ref : 'attributed'}`
       : null,
     handover && typeof handover.eventKind === 'string'
       ? `Handover: ${handover.eventKind.toLowerCase().replaceAll('_', ' ')}`
@@ -533,9 +568,13 @@ function InstagramConversationContext({ context }: { context: Readonly<Record<st
 function Composer({
   canReply,
   savedReplies,
+  replyingTo,
+  onClearReply,
 }: {
   canReply: boolean;
   savedReplies: readonly SavedReplyView[];
+  replyingTo: MessageView | null;
+  onClearReply: () => void;
 }) {
   const messaging = useMessaging();
   const [text, setText] = useState('');
@@ -737,12 +776,14 @@ function Composer({
         selectedProduct
           ? { productId: selectedProduct.productId, variantId: selectedProduct.variantId ?? null }
           : undefined,
+        replyingTo?.id ?? null,
       );
       if (queued && generation === operationGenerationRef.current) {
         // The pending message now owns this immutable draft, including uncertain outcomes.
         setText('');
         setAttachmentIds([]);
         setSelectedProduct(null);
+        onClearReply();
       }
       if (isMeta) void refreshEligibility();
     } finally {
@@ -981,6 +1022,26 @@ function Composer({
           isMetaBlocked && 'cursor-not-allowed bg-muted/30 opacity-60',
         )}
       >
+        {replyingTo ? (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border-l-2 border-primary bg-muted/50 px-2.5 py-1.5 text-xs">
+            <div className="min-w-0">
+              <p className="truncate font-medium text-foreground">
+                Replying to {replyingTo.sender.name ?? (replyingTo.direction === 'OUTBOUND' ? 'Page' : 'Customer')}
+              </p>
+              <p className="truncate text-muted-foreground">
+                {replyingTo.text ?? 'Attachment message'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClearReply}
+              className="rounded-sm p-1 text-muted-foreground hover:text-foreground"
+              aria-label="Cancel reply"
+            >
+              <X className="size-3.5" />
+            </button>
+          </div>
+        ) : null}
         <Textarea
           value={text}
           name="customer-reply"

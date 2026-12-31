@@ -806,21 +806,46 @@ export function registerFacebookMessagingRoutes(
               message: 'Conversation Routing must be owner-confirmed before subscription.',
             },
           });
-        if (body.subscribed)
-          await client.subscribePage(
-            credential.pageId,
-            credential.pageAccessToken,
-            facebook.FACEBOOK_WEBHOOK_FIELDS,
-          );
-        else await client.unsubscribePage(credential.pageId, credential.pageAccessToken);
-        await facebook.markFacebookSubscription(database.db, {
-          organizationId: context.organizationId,
-          connectionId,
-          healthy: body.subscribed,
-          fields: body.subscribed ? facebook.FACEBOOK_WEBHOOK_FIELDS : [],
-          actorId: context.actorId,
-          ...(!body.subscribed ? { errorCode: 'SUBSCRIPTION_DISABLED' } : {}),
-        });
+        if (body.subscribed) {
+          const coreFields = ['messages', 'messaging_postbacks', 'message_deliveries', 'message_reads'] as const;
+          let subscribedFields: readonly string[] = facebook.FACEBOOK_WEBHOOK_FIELDS;
+          try {
+            await client.subscribePage(
+              credential.pageId,
+              credential.pageAccessToken,
+              facebook.FACEBOOK_WEBHOOK_FIELDS,
+            );
+          } catch (error) {
+            if (error instanceof MetaGraphError && error.meta?.numericCode === 100) {
+              // Optional App Dashboard fields may not be enabled yet; fall back to the 4 core fields.
+              await client.subscribePage(
+                credential.pageId,
+                credential.pageAccessToken,
+                coreFields,
+              );
+              subscribedFields = coreFields;
+            } else {
+              throw error;
+            }
+          }
+          await facebook.markFacebookSubscription(database.db, {
+            organizationId: context.organizationId,
+            connectionId,
+            healthy: true,
+            fields: subscribedFields,
+            actorId: context.actorId,
+          });
+        } else {
+          await client.unsubscribePage(credential.pageId, credential.pageAccessToken);
+          await facebook.markFacebookSubscription(database.db, {
+            organizationId: context.organizationId,
+            connectionId,
+            healthy: false,
+            fields: [],
+            actorId: context.actorId,
+            errorCode: 'SUBSCRIPTION_DISABLED',
+          });
+        }
         return {
           data: await facebook.getFacebookConnection(
             database.db,
@@ -964,7 +989,39 @@ export function registerFacebookMessagingRoutes(
           connectionId: target.connectionId,
           encryptionKey: encryptionKey(config),
         });
-        await client.sendSenderAction(
+        if (credential.policyStatus === 'BLOCKED') {
+          return reply.code(422).send({
+            error: {
+              code: 'META_POLICY_BLOCK',
+              message: 'Meta temporarily restricted messaging for this Page.',
+            },
+          });
+        }
+        if (credential.rateLimitedUntil && credential.rateLimitedUntil > new Date()) {
+          return reply.code(429).send({
+            error: {
+              code: 'META_RATE_LIMITED',
+              message: 'Facebook messaging is temporarily rate limited.',
+            },
+          });
+        }
+        const actionClient = new MetaMessengerClient({
+          appId: config.metaAppId!,
+          appSecret: config.metaAppSecret!,
+          graphApiVersion: config.metaGraphApiVersion!,
+          oauthCallbackUrl: config.metaOAuthCallbackUrl!,
+          requestTimeoutMs: config.metaRequestTimeoutMs,
+          onUsage: async (usage) => {
+            await facebook.recordFacebookUsageSnapshot(database.db, {
+              organizationId: context.organizationId,
+              connectionId: target.connectionId,
+              maxUsagePercent: usage.maxUsagePercent,
+              estimatedTimeToRegainAccessMinutes: usage.estimatedTimeToRegainAccessMinutes,
+              snapshot: usage as unknown as Record<string, unknown>,
+            });
+          },
+        });
+        await actionClient.sendSenderAction(
           credential.pageId,
           target.recipientId,
           action,
@@ -1020,6 +1077,14 @@ export function registerFacebookMessagingRoutes(
         action: 'react' | 'unreact';
         reaction?: string;
       };
+      if (body.action === 'react' && !body.reaction?.trim()) {
+        return reply.code(400).send({
+          error: {
+            code: 'VALIDATION_FAILED',
+            message: 'A reaction emoji is required when adding a reaction.',
+          },
+        });
+      }
       try {
         await facebook.getConversation(database.db, {
           organizationId: context.organizationId,
@@ -1045,14 +1110,57 @@ export function registerFacebookMessagingRoutes(
           connectionId: target.connectionId,
           encryptionKey: encryptionKey(config),
         });
-        await client.sendMessageReaction(
+        if (credential.policyStatus === 'BLOCKED') {
+          return reply.code(422).send({
+            error: {
+              code: 'META_POLICY_BLOCK',
+              message: 'Meta temporarily restricted messaging for this Page.',
+            },
+          });
+        }
+        if (credential.rateLimitedUntil && credential.rateLimitedUntil > new Date()) {
+          return reply.code(429).send({
+            error: {
+              code: 'META_RATE_LIMITED',
+              message: 'Facebook messaging is temporarily rate limited.',
+            },
+          });
+        }
+        const reactionClient = new MetaMessengerClient({
+          appId: config.metaAppId!,
+          appSecret: config.metaAppSecret!,
+          graphApiVersion: config.metaGraphApiVersion!,
+          oauthCallbackUrl: config.metaOAuthCallbackUrl!,
+          requestTimeoutMs: config.metaRequestTimeoutMs,
+          onUsage: async (usage) => {
+            await facebook.recordFacebookUsageSnapshot(database.db, {
+              organizationId: context.organizationId,
+              connectionId: target.connectionId,
+              maxUsagePercent: usage.maxUsagePercent,
+              estimatedTimeToRegainAccessMinutes: usage.estimatedTimeToRegainAccessMinutes,
+              snapshot: usage as unknown as Record<string, unknown>,
+            });
+          },
+        });
+        await reactionClient.sendMessageReaction(
           credential.pageId,
           target.recipientId,
           target.providerMessageId,
           body.action,
           credential.pageAccessToken,
-          body.reaction,
+          body.reaction?.trim(),
         );
+        // Apply optimistically so the Admin transcript reflects Page reactions immediately.
+        await facebook.applyFacebookReactionEvent(database.db, {
+          organizationId: context.organizationId,
+          connectionId: target.connectionId,
+          senderId: credential.pageId,
+          messageId: target.providerMessageId,
+          action: body.action,
+          emoji: body.action === 'react' ? (body.reaction?.trim() ?? null) : null,
+          reaction: body.action === 'react' ? (body.reaction?.trim() ?? null) : null,
+          occurredAt: new Date(),
+        }).catch(() => false);
         return reply.code(204).send();
       } catch (error) {
         if (error instanceof facebook.MessagingDomainError)

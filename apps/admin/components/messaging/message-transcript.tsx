@@ -106,9 +106,18 @@ function TranscriptVisibilityTracker({
 export interface MessageTranscriptProps {
   isSearchOpen?: boolean | undefined;
   onCloseSearch?: (() => void) | undefined;
+  canReact?: boolean | undefined;
+  onReply?: ((message: MessageView) => void) | undefined;
+  onReact?: ((message: MessageView, emoji: string) => void) | undefined;
 }
 
-function MessageTranscriptInner({ isSearchOpen = false, onCloseSearch }: MessageTranscriptProps) {
+function MessageTranscriptInner({
+  isSearchOpen = false,
+  onCloseSearch,
+  canReact,
+  onReply,
+  onReact,
+}: MessageTranscriptProps) {
   const messaging = useMessaging();
   const searchParams = useSearchParams();
   const scroller = useMessageScroller();
@@ -368,6 +377,14 @@ function MessageTranscriptInner({ isSearchOpen = false, onCloseSearch }: Message
                     <TranscriptMessageItem
                       message={message}
                       channelKind={conversation?.channel.kind}
+                      replyTarget={
+                        message.replyToMessageId
+                          ? messages.find((candidate) => candidate.id === message.replyToMessageId)
+                          : undefined
+                      }
+                      canReact={canReact}
+                      onReply={onReply}
+                      onReact={onReact}
                       searchQuery={searchQuery}
                       isSearchMatch={isMatch}
                       isTarget={isTarget}

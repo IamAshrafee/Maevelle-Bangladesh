@@ -51,6 +51,7 @@ export interface PendingMessage {
   readonly attachmentIds: readonly string[];
   readonly productId?: string;
   readonly variantId?: string;
+  readonly replyToMessageId?: string;
   readonly createdAt: string;
   readonly state: 'SENDING' | 'UNCERTAIN' | 'REJECTED';
   readonly error?: string;
@@ -164,6 +165,15 @@ export interface MessagingCustomerContextView {
     readonly orderNumber: string;
     readonly createdAt: string;
   }[];
+  readonly facebookReferral?: {
+    readonly source: string | null;
+    readonly providerSource: string | null;
+    readonly adId: string | null;
+    readonly ref: string | null;
+    readonly adTitle: string | null;
+    readonly productId: string | null;
+    readonly occurredAt: string | null;
+  } | null;
   readonly productContext: readonly {
     readonly pageType: string;
     readonly path: string;

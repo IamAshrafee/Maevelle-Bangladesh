@@ -532,10 +532,11 @@ describe('MetaMessengerClient', () => {
       .mockImplementationOnce(async (_url, init) => {
         const body = JSON.parse(String(init?.body));
         expect(body.messaging_type).toBe('UTILITY');
-        expect(body.message.attachment.payload).toMatchObject({
-          template_type: 'utility',
+        expect(body.message).toBeUndefined();
+        expect(body.template).toMatchObject({
           name: 'order_confirmed',
           language: { code: 'en_US' },
+          components: [{ type: 'body', parameters: [{ type: 'text', text: 'ORD-ABC1234' }] }],
         });
         return Response.json({ recipient_id: 'psid-1', message_id: 'mid.util' });
       });
@@ -572,5 +573,17 @@ describe('MetaMessengerClient', () => {
         'page-token',
       ),
     ).resolves.toEqual({ recipientId: 'psid-1', messageId: 'mid.util' });
+  });
+
+  it('truncates sendText by Unicode code points without splitting emoji surrogate pairs', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementationOnce(async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      const text = String(body.message.text);
+      expect(Array.from(text)).toHaveLength(2_000);
+      expect(text.endsWith('😊')).toBe(true);
+      return Response.json({ recipient_id: 'psid-1', message_id: 'mid.emoji' });
+    });
+    const client = new MetaMessengerClient(config, fetcher);
+    await client.sendText('page-1', 'psid-1', `${'a'.repeat(1_999)}😊extra`, 'page-token');
   });
 });

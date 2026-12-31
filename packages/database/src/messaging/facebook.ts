@@ -148,7 +148,7 @@ export async function authorizeFacebookOAuthAttempt(
       }),
       input.encryptionKey,
     );
-    await sql`update messaging.facebook_oauth_attempts set status='AUTHORIZED',granted_scopes=${input.grantedScopes}::text[],authorization_ciphertext=${encrypted},authorization_key_id=${input.encryptionKey.id},eligible_pages=${JSON.stringify(safePages)}::jsonb,authorized_at=now(),updated_at=now() where id=${attempt.id}`.execute(
+    await sql`update messaging.facebook_oauth_attempts set status='AUTHORIZED',granted_scopes=${input.grantedScopes}::text[],authorization_ciphertext=${encrypted},authorization_key_id=${input.encryptionKey.id},authorized_meta_user_id=${input.authorizedMetaUserId ?? null},eligible_pages=${JSON.stringify(safePages)}::jsonb,authorized_at=now(),updated_at=now() where id=${attempt.id}`.execute(
       tx,
     );
     return attempt.id;
@@ -352,6 +352,7 @@ interface ConnectionRow {
   permission_review_status: FacebookConnectionView['permissionReviewStatus'];
   routing_status: FacebookConnectionView['readiness']['routing'];
   operational_status: FacebookConnectionView['readiness']['operational'];
+  sync_id: string | null;
   sync_status: FacebookSyncView['status'] | null;
   coverage_status: FacebookSyncView['coverageStatus'] | null;
   webhook_subscription_healthy: boolean;
@@ -435,6 +436,7 @@ function mapConnection(row: ConnectionRow): FacebookConnectionView {
     policyUpdatedAt: iso(row.policy_updated_at),
     rateLimitedUntil: iso(row.rate_limited_until),
     usagePercent: row.usage_percent,
+    latestSyncId: row.sync_id,
     readiness: {
       authorization,
       webhook,
@@ -450,7 +452,7 @@ function mapConnection(row: ConnectionRow): FacebookConnectionView {
   };
 }
 const connectionSelect = sql.raw(
-  `select cc.id,cc.provider_account_id,cc.display_name,state.status facebook_status,state.graph_api_version,state.granted_scopes,state.required_scopes,state.page_tasks,state.subscribed_fields,state.permission_review_status,state.routing_status,state.operational_status,state.webhook_subscription_healthy,state.credential_healthy,state.last_webhook_at,state.last_inbound_at,state.last_outbound_at,state.last_verified_at,state.last_error_code,state.last_error_subcode,state.disconnected_at,state.token_expires_at,state.data_access_expires_at,state.token_last_debugged_at,state.token_is_valid,state.policy_status,state.policy_reason,state.policy_updated_at,state.rate_limited_until,state.usage_percent,state.version::text,sync.status sync_status,sync.coverage_status from messaging.channel_connections cc join messaging.facebook_connection_state state on state.organization_id=cc.organization_id and state.channel_connection_id=cc.id left join lateral(select job.status,job.coverage_status from messaging.facebook_sync_jobs job where job.organization_id=cc.organization_id and job.channel_connection_id=cc.id order by job.created_at desc limit 1) sync on true`,
+  `select cc.id,cc.provider_account_id,cc.display_name,state.status facebook_status,state.graph_api_version,state.granted_scopes,state.required_scopes,state.page_tasks,state.subscribed_fields,state.permission_review_status,state.routing_status,state.operational_status,state.webhook_subscription_healthy,state.credential_healthy,state.last_webhook_at,state.last_inbound_at,state.last_outbound_at,state.last_verified_at,state.last_error_code,state.last_error_subcode,state.disconnected_at,state.token_expires_at,state.data_access_expires_at,state.token_last_debugged_at,state.token_is_valid,state.policy_status,state.policy_reason,state.policy_updated_at,state.rate_limited_until,state.usage_percent,state.version::text,sync.id sync_id,sync.status sync_status,sync.coverage_status from messaging.channel_connections cc join messaging.facebook_connection_state state on state.organization_id=cc.organization_id and state.channel_connection_id=cc.id left join lateral(select job.id,job.status,job.coverage_status from messaging.facebook_sync_jobs job where job.organization_id=cc.organization_id and job.channel_connection_id=cc.id order by job.created_at desc limit 1) sync on true`,
 );
 
 export async function listFacebookConnections(
@@ -667,6 +669,17 @@ export async function saveCachedMetaAttachmentId(
       created_at=now()`.execute(db);
 }
 
+export async function deleteCachedMetaAttachmentId(
+  db: Db,
+  input: { organizationId: string; connectionId: string; mediaAssetId: string },
+): Promise<void> {
+  await sql`
+    delete from messaging.meta_attachment_cache
+    where organization_id=${input.organizationId}
+      and channel_connection_id=${input.connectionId}::uuid
+      and media_asset_id=${input.mediaAssetId}::uuid`.execute(db);
+}
+
 export interface PendingRemoteMetaAttachment {
   readonly id: string;
   readonly organizationId: string;
@@ -696,11 +709,12 @@ export async function listPendingRemoteMetaAttachments(
         on message.organization_id=attachment.organization_id and message.id=attachment.message_id
       join messaging.conversations conversation
         on conversation.organization_id=message.organization_id and conversation.id=message.conversation_id
-      where conversation.channel_kind='FACEBOOK'
+      where conversation.channel_kind in('FACEBOOK','INSTAGRAM')
         and attachment.security_status='REMOTE_ONLY'
         and attachment.download_attempts<3
         and attachment.expires_at>now()
-        and attachment.provider_metadata ? 'sourceUrl'
+        and jsonb_typeof(attachment.provider_metadata->'sourceUrl')='string'
+        and length(attachment.provider_metadata->>'sourceUrl')>0
         and attachment.kind in('IMAGE','VIDEO','AUDIO','FILE','STICKER')
       order by attachment.expires_at,attachment.id
       limit ${safeLimit}`.execute(db);
@@ -917,26 +931,45 @@ export async function handleMetaDeauthorizeRequest(
   },
 ): Promise<{ confirmationCode: string; affectedConnections: number }> {
   const confirmationCode = generateConfirmationCode();
+  const isInstagram = input.provider === 'META_INSTAGRAM';
   return db.transaction().execute(async (tx) => {
-    const matches = await sql<{
-      organization_id: string;
-      channel_connection_id: string;
-      integration_account_id: string;
-    }>`select organization_id,channel_connection_id,integration_account_id
-       from messaging.facebook_connection_state
-       where app_id=${input.appId} and authorized_meta_user_id=${input.metaUserId} and status<>'DISCONNECTED'
-       for update`.execute(tx);
+    const matches = isInstagram
+      ? await sql<{
+          organization_id: string;
+          channel_connection_id: string;
+          integration_account_id: string;
+        }>`select organization_id,channel_connection_id,integration_account_id
+           from messaging.instagram_connection_state
+           where app_id=${input.appId} and authorized_meta_user_id=${input.metaUserId} and status<>'DISCONNECTED'
+           for update`.execute(tx)
+      : await sql<{
+          organization_id: string;
+          channel_connection_id: string;
+          integration_account_id: string;
+        }>`select organization_id,channel_connection_id,integration_account_id
+           from messaging.facebook_connection_state
+           where app_id=${input.appId} and authorized_meta_user_id=${input.metaUserId} and status<>'DISCONNECTED'
+           for update`.execute(tx);
     for (const row of matches.rows) {
       await sql`delete from integrations.provider_credentials
         where organization_id=${row.organization_id} and integration_account_id=${row.integration_account_id}::uuid`.execute(
         tx,
       );
-      await sql`update messaging.facebook_connection_state
-        set status='NEEDS_REAUTHORIZATION',credential_healthy=false,webhook_subscription_healthy=false,
-            token_is_valid=false,last_error_at=now(),last_error_code='APP_DEAUTHORIZED',updated_at=now(),version=version+1
-        where organization_id=${row.organization_id} and channel_connection_id=${row.channel_connection_id}::uuid`.execute(
-        tx,
-      );
+      if (isInstagram) {
+        await sql`update messaging.instagram_connection_state
+          set status='NEEDS_REAUTHORIZATION',credential_healthy=false,webhook_subscription_healthy=false,
+              token_is_valid=false,last_error_at=now(),last_error_code='APP_DEAUTHORIZED',updated_at=now(),version=version+1
+          where organization_id=${row.organization_id} and channel_connection_id=${row.channel_connection_id}::uuid`.execute(
+          tx,
+        );
+      } else {
+        await sql`update messaging.facebook_connection_state
+          set status='NEEDS_REAUTHORIZATION',credential_healthy=false,webhook_subscription_healthy=false,
+              token_is_valid=false,last_error_at=now(),last_error_code='APP_DEAUTHORIZED',updated_at=now(),version=version+1
+          where organization_id=${row.organization_id} and channel_connection_id=${row.channel_connection_id}::uuid`.execute(
+          tx,
+        );
+      }
       await sql`update messaging.channel_connections
         set status='DEGRADED',last_error_at=now(),last_error_code='APP_DEAUTHORIZED',updated_at=now(),version=version+1
         where organization_id=${row.organization_id} and id=${row.channel_connection_id}::uuid`.execute(
@@ -956,7 +989,9 @@ export async function handleMetaDeauthorizeRequest(
       await appendAuditEvent(tx, {
         organizationId: row.organization_id,
         actorType: 'SYSTEM',
-        action: 'messaging.facebook.deauthorized_by_meta',
+        action: isInstagram
+          ? 'messaging.instagram.deauthorized_by_meta'
+          : 'messaging.facebook.deauthorized_by_meta',
         targetType: 'messaging.channel_connection',
         targetId: row.channel_connection_id,
         metadata: { appId: input.appId, confirmationCode },
@@ -983,15 +1018,25 @@ export async function handleMetaDataDeletionRequest(
   },
 ): Promise<{ confirmationCode: string; status: 'COMPLETED' | 'NO_MATCH'; affectedConnections: number }> {
   const confirmationCode = generateConfirmationCode();
+  const isInstagram = input.provider === 'META_INSTAGRAM';
   return db.transaction().execute(async (tx) => {
-    const matches = await sql<{
-      organization_id: string;
-      channel_connection_id: string;
-      integration_account_id: string;
-    }>`select organization_id,channel_connection_id,integration_account_id
-       from messaging.facebook_connection_state
-       where app_id=${input.appId} and authorized_meta_user_id=${input.metaUserId} and status<>'DISCONNECTED'
-       for update`.execute(tx);
+    const matches = isInstagram
+      ? await sql<{
+          organization_id: string;
+          channel_connection_id: string;
+          integration_account_id: string;
+        }>`select organization_id,channel_connection_id,integration_account_id
+           from messaging.instagram_connection_state
+           where app_id=${input.appId} and authorized_meta_user_id=${input.metaUserId} and status<>'DISCONNECTED'
+           for update`.execute(tx)
+      : await sql<{
+          organization_id: string;
+          channel_connection_id: string;
+          integration_account_id: string;
+        }>`select organization_id,channel_connection_id,integration_account_id
+           from messaging.facebook_connection_state
+           where app_id=${input.appId} and authorized_meta_user_id=${input.metaUserId} and status<>'DISCONNECTED'
+           for update`.execute(tx);
     for (const row of matches.rows) {
       await sql`delete from integrations.provider_credentials
         where organization_id=${row.organization_id} and integration_account_id=${row.integration_account_id}::uuid`.execute(
@@ -1002,20 +1047,28 @@ export async function handleMetaDataDeletionRequest(
         where organization_id=${row.organization_id} and id=${row.integration_account_id}::uuid`.execute(
         tx,
       );
-      await sql`update messaging.facebook_connection_state
-        set status='DISCONNECTED',credential_healthy=false,webhook_subscription_healthy=false,
-            token_is_valid=false,authorized_meta_user_id=null,disconnected_at=now(),
-            last_error_at=now(),last_error_code='DATA_DELETION_REQUESTED',updated_at=now(),version=version+1
-        where organization_id=${row.organization_id} and channel_connection_id=${row.channel_connection_id}::uuid`.execute(
-        tx,
-      );
+      if (isInstagram) {
+        await sql`update messaging.instagram_connection_state
+          set status='DISCONNECTED',credential_healthy=false,webhook_subscription_healthy=false,
+              token_is_valid=false,authorized_meta_user_id=null,disconnected_at=now(),
+              last_error_at=now(),last_error_code='DATA_DELETION_REQUESTED',updated_at=now(),version=version+1
+          where organization_id=${row.organization_id} and channel_connection_id=${row.channel_connection_id}::uuid`.execute(
+          tx,
+        );
+      } else {
+        await sql`update messaging.facebook_connection_state
+          set status='DISCONNECTED',credential_healthy=false,webhook_subscription_healthy=false,
+              token_is_valid=false,authorized_meta_user_id=null,disconnected_at=now(),
+              last_error_at=now(),last_error_code='DATA_DELETION_REQUESTED',updated_at=now(),version=version+1
+          where organization_id=${row.organization_id} and channel_connection_id=${row.channel_connection_id}::uuid`.execute(
+          tx,
+        );
+      }
       await sql`update messaging.channel_connections
         set status='DISCONNECTED',last_error_at=now(),last_error_code='DATA_DELETION_REQUESTED',updated_at=now(),version=version+1
         where organization_id=${row.organization_id} and id=${row.channel_connection_id}::uuid`.execute(
         tx,
       );
-      await sql`delete from messaging.facebook_oauth_attempts
-        where organization_id=${row.organization_id} and status in('PENDING','AUTHORIZED')`.execute(tx);
       await sql`with failed as(
           update messaging.delivery_intents
           set status='FAILED_FINAL',last_error_code='DATA_DELETION_REQUESTED',completed_at=now(),updated_at=now()
@@ -1030,16 +1083,28 @@ export async function handleMetaDataDeletionRequest(
       await appendAuditEvent(tx, {
         organizationId: row.organization_id,
         actorType: 'SYSTEM',
-        action: 'messaging.facebook.data_deletion_processed',
+        action: isInstagram
+          ? 'messaging.instagram.data_deletion_processed'
+          : 'messaging.facebook.data_deletion_processed',
         targetType: 'messaging.channel_connection',
         targetId: row.channel_connection_id,
         metadata: { appId: input.appId, confirmationCode },
       });
     }
-    // Redact the user identifier on prior connection records too, retaining only compliance audit.
-    await sql`update messaging.facebook_connection_state
-      set authorized_meta_user_id=null,updated_at=now()
-      where app_id=${input.appId} and authorized_meta_user_id=${input.metaUserId}`.execute(tx);
+    // Delete only OAuth attempts belonging to this Meta user (never wipe other admins' attempts).
+    if (isInstagram) {
+      await sql`delete from messaging.instagram_oauth_attempts
+        where authorized_meta_user_id=${input.metaUserId} and status in('PENDING','AUTHORIZED')`.execute(tx);
+      await sql`update messaging.instagram_connection_state
+        set authorized_meta_user_id=null,updated_at=now()
+        where app_id=${input.appId} and authorized_meta_user_id=${input.metaUserId}`.execute(tx);
+    } else {
+      await sql`delete from messaging.facebook_oauth_attempts
+        where authorized_meta_user_id=${input.metaUserId} and status in('PENDING','AUTHORIZED')`.execute(tx);
+      await sql`update messaging.facebook_connection_state
+        set authorized_meta_user_id=null,updated_at=now()
+        where app_id=${input.appId} and authorized_meta_user_id=${input.metaUserId}`.execute(tx);
+    }
 
     const primaryOrgId = matches.rows[0]?.organization_id ?? null;
     const status: 'COMPLETED' | 'NO_MATCH' = matches.rows.length ? 'COMPLETED' : 'NO_MATCH';
@@ -1679,6 +1744,17 @@ export async function applyFacebookMessageEdit(
         ? (row.structured_payload.facebook as Record<string, unknown>)
         : {};
     const priorHistory = Array.isArray(fbMeta.editHistory) ? fbMeta.editHistory : [];
+    const maxPriorEdit = priorHistory.reduce<number>((max, entry) => {
+      const value =
+        entry && typeof entry === 'object' && 'editNumber' in entry
+          ? Number((entry as { editNumber?: unknown }).editNumber)
+          : 0;
+      return Number.isFinite(value) && value > max ? value : max;
+    }, 0);
+    // Ignore stale out-of-order edit revisions so newer text is never overwritten.
+    if (input.editNumber > 0 && maxPriorEdit > 0 && input.editNumber <= maxPriorEdit) {
+      return true;
+    }
     const nextHistory = [
       ...priorHistory.slice(-4),
       { text: row.text_body, editedAt: input.occurredAt.toISOString(), editNumber: input.editNumber },
@@ -1742,6 +1818,20 @@ export async function applyFacebookMessageDeleted(
       aggregateVersion: 1,
       payload: { conversationId: row.conversation_id, messageId: row.message_id, retracted: true },
     });
+    const latest = await sql<{ id: string }>`
+      select last_message_id id from messaging.conversations
+      where organization_id=${input.organizationId} and id=${row.conversation_id}::uuid`.execute(tx);
+    if (latest.rows[0]?.id === row.message_id) {
+      await appendRealtimeEvent(tx as Db, {
+        organizationId: input.organizationId,
+        audienceType: 'ORGANIZATION',
+        conversationId: row.conversation_id,
+        eventType: 'messaging.inbox.invalidated.v1',
+        aggregateId: row.conversation_id,
+        aggregateVersion: 1,
+        payload: { conversationId: row.conversation_id },
+      });
+    }
     return true;
   });
 }

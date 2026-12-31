@@ -79,6 +79,14 @@ export async function authorizeInstagramOAuthAttempt(
       pageAccessToken: string;
       pageTasks: readonly string[];
     }[];
+    authorizedMetaUserId?: string | null;
+    tokenMetadata?: {
+      readonly tokenType: string | null;
+      readonly tokenExpiresAt: Date | null;
+      readonly dataAccessExpiresAt: Date | null;
+      readonly tokenIsValid: boolean | null;
+      readonly tokenLastDebuggedAt: Date | null;
+    };
     encryptionKey: EncryptionKey;
   },
 ): Promise<string> {
@@ -116,10 +124,23 @@ export async function authorizeInstagramOAuthAttempt(
       ],
     }));
     const encrypted = encryptSecret(
-      JSON.stringify({ userToken: input.userToken, accounts: input.accounts }),
+      JSON.stringify({
+        userToken: input.userToken,
+        accounts: input.accounts,
+        authorizedMetaUserId: input.authorizedMetaUserId ?? null,
+        tokenMetadata: input.tokenMetadata
+          ? {
+              tokenType: input.tokenMetadata.tokenType,
+              tokenExpiresAt: input.tokenMetadata.tokenExpiresAt?.toISOString() ?? null,
+              dataAccessExpiresAt: input.tokenMetadata.dataAccessExpiresAt?.toISOString() ?? null,
+              tokenIsValid: input.tokenMetadata.tokenIsValid,
+              tokenLastDebuggedAt: input.tokenMetadata.tokenLastDebuggedAt?.toISOString() ?? null,
+            }
+          : null,
+      }),
       input.encryptionKey,
     );
-    await sql`update messaging.instagram_oauth_attempts set status='AUTHORIZED',granted_scopes=${input.grantedScopes}::text[],authorization_ciphertext=${encrypted},authorization_key_id=${input.encryptionKey.id},eligible_accounts=${JSON.stringify(safeAccounts)}::jsonb,authorized_at=now(),updated_at=now() where id=${attempt.id}`.execute(
+    await sql`update messaging.instagram_oauth_attempts set status='AUTHORIZED',granted_scopes=${input.grantedScopes}::text[],authorization_ciphertext=${encrypted},authorization_key_id=${input.encryptionKey.id},authorized_meta_user_id=${input.authorizedMetaUserId ?? null},eligible_accounts=${JSON.stringify(safeAccounts)}::jsonb,authorized_at=now(),updated_at=now() where id=${attempt.id}`.execute(
       tx,
     );
     return attempt.id;
@@ -216,7 +237,17 @@ export async function connectInstagramAccount(
         pageAccessToken: string;
         pageTasks: string[];
       }>;
+      authorizedMetaUserId?: string | null;
+      tokenMetadata?: {
+        tokenType: string | null;
+        tokenExpiresAt: string | null;
+        dataAccessExpiresAt: string | null;
+        tokenIsValid: boolean | null;
+        tokenLastDebuggedAt: string | null;
+      } | null;
     };
+    const authorizedMetaUserId = authorization.authorizedMetaUserId ?? null;
+    const tokenMetadata = authorization.tokenMetadata ?? null;
     const account = authorization.accounts.find(
       (candidate) => candidate.id === input.instagramAccountId,
     );
@@ -260,7 +291,7 @@ export async function connectInstagramAccount(
       await sql`update messaging.channel_connections set display_name=${account.name},status=${missingScopes.length ? 'DEGRADED' : 'ACTIVE'},provider_account_id=${account.id},last_error_code=null,updated_at=now(),version=version+1 where organization_id=${input.organizationId} and id=${connectionId}`.execute(
         tx,
       );
-      await sql`update messaging.instagram_connection_state set page_id=${account.pageId},page_name=${account.pageName},username=${account.username},account_type=${account.accountType},status=${stateStatus},graph_api_version=${input.graphApiVersion},granted_scopes=${attempt.granted_scopes}::text[],required_scopes=${input.requiredScopes}::text[],page_tasks=${account.pageTasks}::text[],credential_healthy=true,webhook_subscription_healthy=false,subscribed_fields='{}',disconnected_at=null,disconnected_by_actor_id=null,last_error_code=null,updated_at=now(),version=version+1 where organization_id=${input.organizationId} and channel_connection_id=${connectionId}`.execute(
+      await sql`update messaging.instagram_connection_state set page_id=${account.pageId},page_name=${account.pageName},username=${account.username},account_type=${account.accountType},status=${stateStatus},graph_api_version=${input.graphApiVersion},granted_scopes=${attempt.granted_scopes}::text[],required_scopes=${input.requiredScopes}::text[],page_tasks=${account.pageTasks}::text[],credential_healthy=true,webhook_subscription_healthy=false,subscribed_fields='{}',authorized_meta_user_id=coalesce(${authorizedMetaUserId},authorized_meta_user_id),token_type=coalesce(${tokenMetadata?.tokenType ?? null},token_type),token_expires_at=${tokenMetadata?.tokenExpiresAt ?? null}::timestamptz,data_access_expires_at=${tokenMetadata?.dataAccessExpiresAt ?? null}::timestamptz,token_is_valid=coalesce(${tokenMetadata?.tokenIsValid ?? null}::boolean,true),token_last_debugged_at=${tokenMetadata?.tokenLastDebuggedAt ?? null}::timestamptz,disconnected_at=null,disconnected_by_actor_id=null,last_error_code=null,updated_at=now(),version=version+1 where organization_id=${input.organizationId} and channel_connection_id=${connectionId}`.execute(
         tx,
       );
     } else {
@@ -283,7 +314,7 @@ export async function connectInstagramAccount(
         tx,
       );
       connectionId = connection.rows[0]!.id;
-      await sql`insert into messaging.instagram_connection_state(organization_id,channel_connection_id,integration_account_id,app_id,page_id,page_name,instagram_account_id,username,account_type,status,graph_api_version,granted_scopes,required_scopes,page_tasks) values(${input.organizationId},${connectionId},${integrationAccount.rows[0]!.id},${input.appId},${account.pageId},${account.pageName},${account.id},${account.username},${account.accountType},${stateStatus},${input.graphApiVersion},${attempt.granted_scopes}::text[],${input.requiredScopes}::text[],${account.pageTasks}::text[])`.execute(
+      await sql`insert into messaging.instagram_connection_state(organization_id,channel_connection_id,integration_account_id,app_id,page_id,page_name,instagram_account_id,username,account_type,status,graph_api_version,granted_scopes,required_scopes,page_tasks,authorized_meta_user_id,token_type,token_expires_at,data_access_expires_at,token_is_valid,token_last_debugged_at) values(${input.organizationId},${connectionId},${integrationAccount.rows[0]!.id},${input.appId},${account.pageId},${account.pageName},${account.id},${account.username},${account.accountType},${stateStatus},${input.graphApiVersion},${attempt.granted_scopes}::text[],${input.requiredScopes}::text[],${account.pageTasks}::text[],${authorizedMetaUserId},${tokenMetadata?.tokenType ?? null},${tokenMetadata?.tokenExpiresAt ?? null}::timestamptz,${tokenMetadata?.dataAccessExpiresAt ?? null}::timestamptz,${tokenMetadata?.tokenIsValid ?? true}::boolean,${tokenMetadata?.tokenLastDebuggedAt ?? null}::timestamptz)`.execute(
         tx,
       );
     }
@@ -325,6 +356,16 @@ interface ConnectionRow {
   last_outbound_at: Date | null;
   last_verified_at: Date | null;
   last_error_code: string | null;
+  last_error_subcode: number | null;
+  token_expires_at: Date | null;
+  data_access_expires_at: Date | null;
+  token_last_debugged_at: Date | null;
+  token_is_valid: boolean | null;
+  policy_status: 'CLEAR' | 'WARNING' | 'BLOCKED';
+  policy_reason: string | null;
+  policy_updated_at: Date | null;
+  rate_limited_until: Date | null;
+  usage_percent: number | null;
   disconnected_at: Date | null;
   version: string;
   sync_id: string | null;
@@ -387,6 +428,16 @@ function mapConnection(row: ConnectionRow): InstagramConnectionView {
     lastOutboundAt: iso(row.last_outbound_at),
     lastVerifiedAt: iso(row.last_verified_at),
     lastErrorCode: row.last_error_code,
+    lastErrorSubcode: row.last_error_subcode,
+    tokenExpiresAt: iso(row.token_expires_at),
+    dataAccessExpiresAt: iso(row.data_access_expires_at),
+    tokenLastDebuggedAt: iso(row.token_last_debugged_at),
+    tokenIsValid: row.token_is_valid,
+    policyStatus: row.policy_status,
+    policyReason: row.policy_reason,
+    policyUpdatedAt: iso(row.policy_updated_at),
+    rateLimitedUntil: iso(row.rate_limited_until),
+    usagePercent: row.usage_percent,
     disconnectedAt: iso(row.disconnected_at),
     latestSyncId: row.sync_id,
     readiness: {
@@ -403,7 +454,7 @@ function mapConnection(row: ConnectionRow): InstagramConnectionView {
 }
 
 const connectionSelect = sql.raw(
-  `select cc.id,state.instagram_account_id,state.page_id,state.page_name,state.username,cc.display_name,state.account_type,state.status instagram_status,state.graph_api_version,state.granted_scopes,state.required_scopes,state.page_tasks,state.subscribed_fields,state.permission_review_status,state.webhook_subscription_healthy,state.credential_healthy,state.last_webhook_at,state.last_inbound_at,state.last_outbound_at,state.last_verified_at,state.last_error_code,state.disconnected_at,state.version::text,sync.id sync_id,sync.status sync_status,sync.coverage_status from messaging.channel_connections cc join messaging.instagram_connection_state state on state.organization_id=cc.organization_id and state.channel_connection_id=cc.id left join lateral(select job.id,job.status,job.coverage_status from messaging.instagram_sync_jobs job where job.organization_id=cc.organization_id and job.channel_connection_id=cc.id order by job.created_at desc limit 1) sync on true`,
+  `select cc.id,state.instagram_account_id,state.page_id,state.page_name,state.username,cc.display_name,state.account_type,state.status instagram_status,state.graph_api_version,state.granted_scopes,state.required_scopes,state.page_tasks,state.subscribed_fields,state.permission_review_status,state.webhook_subscription_healthy,state.credential_healthy,state.last_webhook_at,state.last_inbound_at,state.last_outbound_at,state.last_verified_at,state.last_error_code,state.last_error_subcode,state.token_expires_at,state.data_access_expires_at,state.token_last_debugged_at,state.token_is_valid,state.policy_status,state.policy_reason,state.policy_updated_at,state.rate_limited_until,state.usage_percent,state.disconnected_at,state.version::text,sync.id sync_id,sync.status sync_status,sync.coverage_status from messaging.channel_connections cc join messaging.instagram_connection_state state on state.organization_id=cc.organization_id and state.channel_connection_id=cc.id left join lateral(select job.id,job.status,job.coverage_status from messaging.instagram_sync_jobs job where job.organization_id=cc.organization_id and job.channel_connection_id=cc.id order by job.created_at desc limit 1) sync on true`,
 );
 
 export async function listInstagramConnections(
@@ -446,9 +497,11 @@ export async function loadInstagramCredential(
     granted_scopes: string[];
     page_tasks: string[];
     webhook_subscription_healthy: boolean;
+    policy_status: 'CLEAR' | 'WARNING' | 'BLOCKED';
+    rate_limited_until: Date | null;
     secret_ciphertext: string;
     secret_key_id: string;
-  }>`select cc.organization_id,state.instagram_account_id,state.page_id,cc.display_name,state.graph_api_version,state.status,state.granted_scopes,state.page_tasks,state.webhook_subscription_healthy,credential.secret_ciphertext,credential.secret_key_id from messaging.channel_connections cc join messaging.instagram_connection_state state on state.organization_id=cc.organization_id and state.channel_connection_id=cc.id join integrations.provider_credentials credential on credential.organization_id=state.organization_id and credential.integration_account_id=state.integration_account_id where cc.id=${input.connectionId}::uuid${scope}`.execute(
+  }>`select cc.organization_id,state.instagram_account_id,state.page_id,cc.display_name,state.graph_api_version,state.status,state.granted_scopes,state.page_tasks,state.webhook_subscription_healthy,state.policy_status,state.rate_limited_until,credential.secret_ciphertext,credential.secret_key_id from messaging.channel_connections cc join messaging.instagram_connection_state state on state.organization_id=cc.organization_id and state.channel_connection_id=cc.id join integrations.provider_credentials credential on credential.organization_id=state.organization_id and credential.integration_account_id=state.integration_account_id where cc.id=${input.connectionId}::uuid${scope}`.execute(
     db,
   );
   const row = result.rows[0];
@@ -470,6 +523,8 @@ export async function loadInstagramCredential(
     grantedScopes: row.granted_scopes,
     pageTasks: row.page_tasks,
     webhookSubscriptionHealthy: row.webhook_subscription_healthy,
+    policyStatus: row.policy_status,
+    rateLimitedUntil: row.rate_limited_until,
     pageAccessToken: credential.pageAccessToken,
   };
 }
@@ -513,16 +568,70 @@ export async function loadInstagramDeliveryContext(
 
 export async function recordInstagramProviderFailure(
   db: Db,
-  input: { organizationId: string; connectionId: string; category: string; code: string },
+  input: {
+    organizationId: string;
+    connectionId: string;
+    category: string;
+    code: string;
+    subcode?: number;
+    retryAfterMs?: number;
+    message?: string;
+  },
 ): Promise<void> {
   const reauthorize = ['AUTHENTICATION', 'PERMISSION'].includes(input.category);
-  await sql`update messaging.instagram_connection_state set status=case when ${reauthorize} then 'NEEDS_REAUTHORIZATION' else status end,credential_healthy=case when ${reauthorize} then false else credential_healthy end,last_error_at=now(),last_error_code=${input.code},updated_at=now(),version=version+1 where organization_id=${input.organizationId} and channel_connection_id=${input.connectionId}::uuid`.execute(
+  const policyBlocked = input.category === 'POLICY' && input.subcode === 1893063;
+  const rateLimitedUntil =
+    input.category === 'RATE_LIMIT'
+      ? new Date(Date.now() + Math.max(5_000, Math.min(input.retryAfterMs ?? 60_000, 3_600_000)))
+      : null;
+  await sql`update messaging.instagram_connection_state
+    set status=case when ${reauthorize} then 'NEEDS_REAUTHORIZATION' else status end,
+        credential_healthy=case when ${reauthorize} then false else credential_healthy end,
+        policy_status=case when ${policyBlocked} then 'BLOCKED' else policy_status end,
+        policy_reason=case when ${policyBlocked} then coalesce(${input.message ?? null},'Meta temporarily restricted messaging for this Instagram account.') else policy_reason end,
+        policy_updated_at=case when ${policyBlocked} then now() else policy_updated_at end,
+        rate_limited_until=case when ${rateLimitedUntil}::timestamptz is not null then greatest(coalesce(rate_limited_until,'-infinity'::timestamptz),${rateLimitedUntil}::timestamptz) else rate_limited_until end,
+        last_error_at=now(),
+        last_error_code=${input.code},
+        last_error_subcode=${input.subcode ?? null},
+        updated_at=now(),
+        version=version+1
+    where organization_id=${input.organizationId} and channel_connection_id=${input.connectionId}::uuid`.execute(
     db,
   );
   if (reauthorize)
     await sql`update messaging.channel_connections set status='DEGRADED',last_error_at=now(),last_error_code=${input.code},updated_at=now(),version=version+1 where organization_id=${input.organizationId} and id=${input.connectionId}::uuid`.execute(
       db,
     );
+}
+
+export async function recordInstagramUsageSnapshot(
+  db: Db,
+  input: {
+    organizationId: string;
+    connectionId: string;
+    maxUsagePercent: number;
+    estimatedTimeToRegainAccessMinutes: number;
+    snapshot: Record<string, unknown>;
+  },
+): Promise<void> {
+  const usagePercent = Math.min(1000, Math.max(0, Math.round(input.maxUsagePercent)));
+  const cooldownMs =
+    input.estimatedTimeToRegainAccessMinutes > 0
+      ? Math.min(input.estimatedTimeToRegainAccessMinutes * 60_000, 3_600_000)
+      : usagePercent >= 95
+        ? 30_000
+        : 0;
+  const cooldownUntil = cooldownMs > 0 ? new Date(Date.now() + cooldownMs) : null;
+  await sql`update messaging.instagram_connection_state
+    set usage_percent=${usagePercent},
+        usage_snapshot=${JSON.stringify(input.snapshot)}::jsonb,
+        usage_updated_at=now(),
+        rate_limited_until=case when ${cooldownUntil}::timestamptz is not null then greatest(coalesce(rate_limited_until,'-infinity'::timestamptz),${cooldownUntil}::timestamptz) else rate_limited_until end,
+        updated_at=now()
+    where organization_id=${input.organizationId} and channel_connection_id=${input.connectionId}::uuid`.execute(
+    db,
+  );
 }
 
 export async function recordInstagramSendSuccess(
@@ -1279,10 +1388,28 @@ export async function purgeExpiredInstagramResources(db: Db, batchLimit = 500): 
   return result.rows.length;
 }
 
-export async function refreshInstagramAttachmentSecurity(db: Db): Promise<number> {
+export async function refreshInstagramAttachmentSecurity(db: Db, batchLimit = 200): Promise<number> {
+  const limit = Math.min(Math.max(1, Math.trunc(batchLimit)), 1_000);
   const result = await sql<{
     id: string;
-  }>`update messaging.message_attachments attachment set security_status=case asset.status when 'READY' then 'AVAILABLE' when 'FAILED' then 'REJECTED' else attachment.security_status end from media.media_assets asset,messaging.messages message,messaging.conversations conversation where attachment.media_asset_id=asset.id and attachment.organization_id=asset.organization_id and message.organization_id=attachment.organization_id and message.id=attachment.message_id and conversation.organization_id=message.organization_id and conversation.id=message.conversation_id and conversation.channel_kind='INSTAGRAM' and attachment.security_status='QUARANTINED' and asset.status in('READY','FAILED') returning attachment.id`.execute(
+  }>`with candidate as(
+      select attachment.id,asset.status asset_status
+      from messaging.message_attachments attachment
+      join media.media_assets asset
+        on attachment.media_asset_id=asset.id and attachment.organization_id=asset.organization_id
+      join messaging.messages message
+        on message.organization_id=attachment.organization_id and message.id=attachment.message_id
+      join messaging.conversations conversation
+        on conversation.organization_id=message.organization_id and conversation.id=message.conversation_id
+      where conversation.channel_kind='INSTAGRAM'
+        and attachment.security_status='QUARANTINED'
+        and asset.status in('READY','FAILED')
+      for update of attachment skip locked
+      limit ${limit}
+    ) update messaging.message_attachments attachment
+      set security_status=case candidate.asset_status when 'READY' then 'AVAILABLE' when 'FAILED' then 'REJECTED' else attachment.security_status end
+      from candidate where attachment.id=candidate.id
+      returning attachment.id`.execute(
     db,
   );
   return result.rows.length;

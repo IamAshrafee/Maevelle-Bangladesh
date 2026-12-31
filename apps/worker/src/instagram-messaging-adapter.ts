@@ -56,10 +56,24 @@ export function createInstagramMessagingAdapter(input: {
   config: InstagramWorkerConfig;
   fetcher?: typeof fetch;
 }): ChannelAdapter {
-  const client = new MetaMessengerClient(input.config, input.fetcher);
   return {
     kind: 'INSTAGRAM',
     async deliver(command) {
+      const client = new MetaMessengerClient(
+        {
+          ...input.config,
+          onUsage: async (usage) => {
+            await instagram.recordInstagramUsageSnapshot(input.database.db, {
+              organizationId: command.organizationId,
+              connectionId: command.connectionId,
+              maxUsagePercent: usage.maxUsagePercent,
+              estimatedTimeToRegainAccessMinutes: usage.estimatedTimeToRegainAccessMinutes,
+              snapshot: usage as unknown as Record<string, unknown>,
+            });
+          },
+        },
+        input.fetcher,
+      );
       let credential: Awaited<ReturnType<typeof instagram.loadInstagramCredential>> | undefined;
       let acceptedProviderMessageId: string | undefined;
       try {
@@ -72,6 +86,18 @@ export function createInstagramMessagingAdapter(input: {
             type: 'PERMANENT_FAILURE',
             code: 'INSTAGRAM_CONNECTION_UNAVAILABLE',
             safeMessage: 'Instagram connection is unavailable.',
+          };
+        if (credential.policyStatus === 'BLOCKED')
+          return {
+            type: 'TRANSIENT_FAILURE',
+            code: 'META_POLICY_BLOCK',
+            retryAfter: new Date(Date.now() + 15 * 60_000).toISOString(),
+          };
+        if (credential.rateLimitedUntil && credential.rateLimitedUntil > new Date())
+          return {
+            type: 'TRANSIENT_FAILURE',
+            code: 'META_RATE_LIMITED',
+            retryAfter: credential.rateLimitedUntil.toISOString(),
           };
         if (
           !credential.grantedScopes.includes('instagram_manage_messages') ||
@@ -155,6 +181,13 @@ export function createInstagramMessagingAdapter(input: {
             connectionId: command.connectionId,
             category: error.category,
             code: error.code,
+            ...(error.meta?.numericSubcode !== undefined
+              ? { subcode: error.meta.numericSubcode }
+              : {}),
+            ...(error.meta?.retryAfterMs !== undefined
+              ? { retryAfterMs: error.meta.retryAfterMs }
+              : {}),
+            message: error.message,
           });
         return outcome(error);
       }

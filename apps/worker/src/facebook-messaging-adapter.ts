@@ -168,6 +168,18 @@ export function createFacebookMessagingAdapter(input: {
             ? `ORDER_PRODUCT:${card.productId}:${card.variantId}`
             : `ORDER_PRODUCT:${card.productId}`;
           if (productUrl && productUrl.startsWith('https://')) {
+            const noteText = context.text?.trim();
+            // Send staff note separately before the Generic Template card so typed
+            // text is never silently dropped (Option A from audit plan).
+            if (noteText && noteText !== card.title.trim()) {
+              await client.sendText(
+                credential.pageId,
+                context.recipientId,
+                noteText,
+                credential.pageAccessToken,
+                sendOptions,
+              );
+            }
             sent = await client.sendGenericTemplate(
               credential.pageId,
               context.recipientId,
@@ -210,6 +222,7 @@ export function createFacebookMessagingAdapter(input: {
             | 'audio'
             | 'file';
           let attachmentId: string | null = null;
+          let usedCachedAttachment = false;
           if (context.attachment.mediaAssetId) {
             attachmentId = await facebook
               .getCachedMetaAttachmentId(input.database.db, {
@@ -218,46 +231,83 @@ export function createFacebookMessagingAdapter(input: {
                 mediaAssetId: context.attachment.mediaAssetId,
               })
               .catch(() => null);
+            usedCachedAttachment = Boolean(attachmentId);
           }
+          const uploadFreshAttachment = async () => {
+            const content = await input.storage.get(context.attachment!);
+            if (!content) return null;
+            const ext = EXTENSION_BY_MIME[context.attachment!.mimeType] ?? 'bin';
+            const fileName = context.attachment!.fileName ?? `${metaType}.${ext}`;
+            const freshId = await client.uploadAttachment(
+              credential!.pageId,
+              content,
+              context.attachment!.mimeType,
+              metaType,
+              fileName,
+              credential!.pageAccessToken,
+            );
+            if (context.attachment!.mediaAssetId) {
+              await facebook
+                .saveCachedMetaAttachmentId(input.database.db, {
+                  organizationId: command.organizationId,
+                  connectionId: command.connectionId,
+                  mediaAssetId: context.attachment!.mediaAssetId,
+                  providerAttachmentId: freshId,
+                  attachmentType: metaType,
+                  mimeType: context.attachment!.mimeType,
+                })
+                .catch(() => undefined);
+            }
+            return freshId;
+          };
           if (!attachmentId) {
-            const content = await input.storage.get(context.attachment);
-            if (!content)
+            attachmentId = await uploadFreshAttachment();
+            if (!attachmentId)
               return {
                 type: 'PERMANENT_FAILURE',
                 code: 'ATTACHMENT_UNAVAILABLE',
                 safeMessage: 'The private attachment is unavailable.',
               };
-            const ext = EXTENSION_BY_MIME[context.attachment.mimeType] ?? 'bin';
-            const fileName = context.attachment.fileName ?? `${metaType}.${ext}`;
-            attachmentId = await client.uploadAttachment(
+          }
+          try {
+            sent = await client.sendAttachment(
               credential.pageId,
-              content,
-              context.attachment.mimeType,
-              metaType,
-              fileName,
+              context.recipientId,
+              attachmentId,
               credential.pageAccessToken,
+              metaType,
+              sendOptions,
             );
-            if (context.attachment.mediaAssetId) {
+          } catch (sendError) {
+            // If a cached Meta attachment_id expired or was deleted, invalidate, re-upload once, and retry.
+            if (
+              usedCachedAttachment &&
+              context.attachment.mediaAssetId &&
+              sendError instanceof MetaGraphError &&
+              sendError.category === 'VALIDATION' &&
+              sendError.meta?.numericCode === 100
+            ) {
               await facebook
-                .saveCachedMetaAttachmentId(input.database.db, {
+                .deleteCachedMetaAttachmentId(input.database.db, {
                   organizationId: command.organizationId,
                   connectionId: command.connectionId,
                   mediaAssetId: context.attachment.mediaAssetId,
-                  providerAttachmentId: attachmentId,
-                  attachmentType: metaType,
-                  mimeType: context.attachment.mimeType,
                 })
                 .catch(() => undefined);
+              const freshId = await uploadFreshAttachment();
+              if (!freshId) throw sendError;
+              sent = await client.sendAttachment(
+                credential.pageId,
+                context.recipientId,
+                freshId,
+                credential.pageAccessToken,
+                metaType,
+                sendOptions,
+              );
+            } else {
+              throw sendError;
             }
           }
-          sent = await client.sendAttachment(
-            credential.pageId,
-            context.recipientId,
-            attachmentId,
-            credential.pageAccessToken,
-            metaType,
-            sendOptions,
-          );
         } else if (context.text)
           sent = await client.sendText(
             credential.pageId,
@@ -615,7 +665,7 @@ export async function processFacebookProviderEvents(
           continue;
         }
         if (message.is_deleted === true) {
-          await facebook.applyFacebookMessageDeleted(database.db, {
+          const applied = await facebook.applyFacebookMessageDeleted(database.db, {
             organizationId: event.organizationId,
             connectionId: event.connectionId,
             messageId: mid,
@@ -625,7 +675,8 @@ export async function processFacebookProviderEvents(
             id: event.id,
             leaseOwner: event.leaseOwner,
             attemptCount: event.attemptCount,
-            outcome: 'PROCESSED',
+            outcome: !applied && event.attemptCount < 2 ? 'RETRY' : 'PROCESSED',
+            ...(!applied && event.attemptCount < 2 ? { errorCode: 'TARGET_MESSAGE_PENDING' } : {}),
           });
           processed++;
           continue;
@@ -769,7 +820,21 @@ export async function processFacebookProviderEvents(
               connectionId: event.connectionId,
               encryptionKey: profile.encryptionKey,
             });
-            const profileClient = new MetaMessengerClient(profile.config, profile.fetcher);
+            const profileClient = new MetaMessengerClient(
+              {
+                ...profile.config,
+                onUsage: async (usage) => {
+                  await facebook.recordFacebookUsageSnapshot(database.db, {
+                    organizationId: event.organizationId,
+                    connectionId: event.connectionId,
+                    maxUsagePercent: usage.maxUsagePercent,
+                    estimatedTimeToRegainAccessMinutes: usage.estimatedTimeToRegainAccessMinutes,
+                    snapshot: usage as unknown as Record<string, unknown>,
+                  });
+                },
+              },
+              profile.fetcher,
+            );
             const userProfile = await profileClient.getUserProfile(senderId, cred.pageAccessToken);
             if (userProfile) {
               await facebook.updateFacebookContactProfile(database.db, {
@@ -843,7 +908,7 @@ export async function processFacebookProviderEvents(
             ? reaction.action
             : undefined;
         if (mid && action) {
-          await facebook.applyFacebookReactionEvent(database.db, {
+          const applied = await facebook.applyFacebookReactionEvent(database.db, {
             organizationId: event.organizationId,
             connectionId: event.connectionId,
             senderId,
@@ -857,7 +922,8 @@ export async function processFacebookProviderEvents(
             id: event.id,
             leaseOwner: event.leaseOwner,
             attemptCount: event.attemptCount,
-            outcome: 'PROCESSED',
+            outcome: !applied && event.attemptCount < 2 ? 'RETRY' : 'PROCESSED',
+            ...(!applied && event.attemptCount < 2 ? { errorCode: 'TARGET_MESSAGE_PENDING' } : {}),
           });
         } else {
           await facebook.completeFacebookProviderEvent(database.db, {
@@ -872,7 +938,7 @@ export async function processFacebookProviderEvents(
         const mid = typeof edit?.mid === 'string' ? edit.mid : undefined;
         const text = typeof edit?.text === 'string' ? edit.text : undefined;
         if (mid && text) {
-          await facebook.applyFacebookMessageEdit(database.db, {
+          const applied = await facebook.applyFacebookMessageEdit(database.db, {
             organizationId: event.organizationId,
             connectionId: event.connectionId,
             messageId: mid,
@@ -884,7 +950,8 @@ export async function processFacebookProviderEvents(
             id: event.id,
             leaseOwner: event.leaseOwner,
             attemptCount: event.attemptCount,
-            outcome: 'PROCESSED',
+            outcome: !applied && event.attemptCount < 2 ? 'RETRY' : 'PROCESSED',
+            ...(!applied && event.attemptCount < 2 ? { errorCode: 'TARGET_MESSAGE_PENDING' } : {}),
           });
         } else {
           await facebook.completeFacebookProviderEvent(database.db, {
@@ -1067,7 +1134,21 @@ export async function processFacebookHistoricalSyncs(input: {
 }): Promise<number> {
   const job = await facebook.claimFacebookSyncJob(input.database.db, input.workerId);
   if (!job) return 0;
-  const client = new MetaMessengerClient(input.config, input.fetcher);
+  const client = new MetaMessengerClient(
+    {
+      ...input.config,
+      onUsage: async (usage) => {
+        await facebook.recordFacebookUsageSnapshot(input.database.db, {
+          organizationId: job.organizationId,
+          connectionId: job.connectionId,
+          maxUsagePercent: usage.maxUsagePercent,
+          estimatedTimeToRegainAccessMinutes: usage.estimatedTimeToRegainAccessMinutes,
+          snapshot: usage as unknown as Record<string, unknown>,
+        });
+      },
+    },
+    input.fetcher,
+  );
   try {
     const credential = await facebook.loadFacebookCredential(input.database.db, {
       connectionId: job.connectionId,
@@ -1169,6 +1250,7 @@ export async function processFacebookHistoricalSyncs(input: {
               : 'FILE') as 'IMAGE' | 'AUDIO' | 'VIDEO' | 'FILE',
         ...(attachment.id ? { externalId: attachment.id } : {}),
         ...(attachment.mimeType ? { mimeType: attachment.mimeType } : {}),
+        ...(attachment.url ? { sourceUrl: attachment.url } : {}),
       }));
       try {
         const inserted = await facebook.ingestHistoricalFacebookMessage(input.database.db, {

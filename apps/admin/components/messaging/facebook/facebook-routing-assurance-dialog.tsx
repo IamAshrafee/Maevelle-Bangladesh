@@ -8,7 +8,7 @@ import {
   ShieldCheck,
   Wifi,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import type { FacebookConnectionView } from '@maevelle/contracts/messaging';
 
@@ -65,6 +65,22 @@ export function FacebookRoutingAssuranceDialog({
   const [savingSubscription, setSavingSubscription] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const hasReplySync = connection.subscribedFields.includes('message_echoes');
+
+  useEffect(() => {
+    if (!open) return;
+    setRoutingStatus(connection.readiness.routing);
+    setPermissionReviewStatus(connection.permissionReviewStatus);
+    setOperationalStatus(connection.readiness.operational);
+    setBusinessSuiteReviewed(connection.readiness.routing === 'OWNER_CONFIRMED');
+    setRoutingImpactReviewed(connection.readiness.routing === 'OWNER_CONFIRMED');
+    setErrorMsg(null);
+  }, [
+    open,
+    connection.version,
+    connection.readiness.routing,
+    connection.permissionReviewStatus,
+    connection.readiness.operational,
+  ]);
 
   async function handleSaveAssurance() {
     if (!canManage) return;
@@ -141,7 +157,7 @@ export function FacebookRoutingAssuranceDialog({
             <div>
               <DialogTitle>Conversation Routing & Business Suite Coexistence</DialogTitle>
               <DialogDescription>
-                Phase 06.5 safety assurance controls for Meta Page coexistence and live webhooks.
+                Safety assurance controls for Meta Page coexistence and live webhook routing.
               </DialogDescription>
             </div>
           </div>

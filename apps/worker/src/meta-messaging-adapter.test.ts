@@ -794,6 +794,9 @@ describe('Facebook policy enforcement and error backpressure', () => {
       },
       attachment: null,
     });
+    const sendText = vi
+      .spyOn(MetaMessengerClient.prototype, 'sendText')
+      .mockResolvedValue({ recipientId: 'psid-1', messageId: 'mid.note' });
     const sendTemplate = vi
       .spyOn(MetaMessengerClient.prototype, 'sendGenericTemplate')
       .mockResolvedValue({ recipientId: 'psid-1', messageId: 'mid.template' });
@@ -807,6 +810,13 @@ describe('Facebook policy enforcement and error backpressure', () => {
         config: { ...config, storefrontBaseUrl: 'https://maevelle.bd' },
       }).deliver(command),
     ).resolves.toEqual({ type: 'ACCEPTED', providerMessageId: 'mid.template' });
+    expect(sendText).toHaveBeenCalledWith(
+      'page-1',
+      'psid-1',
+      'Check this out',
+      'page-token',
+      { messagingType: 'RESPONSE' },
+    );
     expect(sendTemplate).toHaveBeenCalledWith(
       'page-1',
       'psid-1',
@@ -825,5 +835,103 @@ describe('Facebook policy enforcement and error backpressure', () => {
       'page-token',
       { messagingType: 'RESPONSE' },
     );
+  });
+
+  it('invalidates a stale cached Meta attachment_id, re-uploads once, and retries', async () => {
+    vi.spyOn(facebook, 'loadFacebookCredential').mockResolvedValue({
+      organizationId: command.organizationId,
+      pageId: 'page-1',
+      pageName: 'Page',
+      pageAccessToken: 'page-token',
+      graphApiVersion: 'v26.0',
+      status: 'CONNECTED',
+      grantedScopes: ['pages_messaging'],
+      pageTasks: ['MESSAGING'],
+      webhookSubscriptionHealthy: true,
+      routingStatus: 'OWNER_CONFIRMED',
+      lastInboundAt: new Date(),
+      policyStatus: 'CLEAR',
+      rateLimitedUntil: null,
+    });
+    vi.spyOn(facebook, 'loadFacebookDeliveryContext').mockResolvedValue({
+      recipientId: 'psid-1',
+      eligibleUntil: new Date(Date.now() + 60_000),
+      text: null,
+      attachment: {
+        provider: 'local',
+        bucket: 'private',
+        key: 'img.png',
+        mimeType: 'image/png',
+        mediaAssetId: 'asset-1',
+        fileName: 'img.png',
+        kind: 'IMAGE',
+      },
+    });
+    vi.spyOn(facebook, 'getCachedMetaAttachmentId').mockResolvedValue('stale-att-id');
+    const delCache = vi.spyOn(facebook, 'deleteCachedMetaAttachmentId').mockResolvedValue();
+    const saveCache = vi.spyOn(facebook, 'saveCachedMetaAttachmentId').mockResolvedValue();
+    const mockStorage = {
+      ...storage,
+      get: vi.fn().mockResolvedValue(Buffer.from('png-bytes')),
+    } as typeof storage;
+    const upload = vi
+      .spyOn(MetaMessengerClient.prototype, 'uploadAttachment')
+      .mockResolvedValue('fresh-att-id');
+    const sendAttachment = vi
+      .spyOn(MetaMessengerClient.prototype, 'sendAttachment')
+      .mockRejectedValueOnce(new MetaGraphError('VALIDATION', 'META_100', 'Invalid attachment', undefined, undefined, { numericCode: 100 }))
+      .mockResolvedValueOnce({ recipientId: 'psid-1', messageId: 'mid.fresh' });
+    vi.spyOn(facebook, 'recordFacebookSendSuccess').mockResolvedValue();
+
+    await expect(
+      createFacebookMessagingAdapter({ database, encryptionKey, storage: mockStorage, config }).deliver(command),
+    ).resolves.toEqual({ type: 'ACCEPTED', providerMessageId: 'mid.fresh' });
+    expect(delCache).toHaveBeenCalledWith(database.db, {
+      organizationId: command.organizationId,
+      connectionId: command.connectionId,
+      mediaAssetId: 'asset-1',
+    });
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(saveCache).toHaveBeenCalled();
+    expect(sendAttachment).toHaveBeenCalledTimes(2);
+    expect(sendAttachment).toHaveBeenLastCalledWith(
+      'page-1',
+      'psid-1',
+      'fresh-att-id',
+      'page-token',
+      'image',
+      { messagingType: 'RESPONSE' },
+    );
+  });
+
+  it('retries REACTION once when the target message has not been ingested yet', async () => {
+    vi.spyOn(facebook, 'claimFacebookProviderEvent')
+      .mockResolvedValueOnce({
+        id: 'evt-react-1',
+        organizationId: command.organizationId,
+        connectionId: command.connectionId,
+        pageId: 'page-1',
+        eventType: 'REACTION',
+        payload: {
+          sender: { id: 'psid-1' },
+          recipient: { id: 'page-1' },
+          timestamp: Date.now(),
+          reaction: { mid: 'mid.missing', action: 'react', emoji: '❤️' },
+        },
+        receivedAt: new Date(),
+        attemptCount: 1,
+        maxAttempts: 5,
+        leaseOwner: 'w1',
+      })
+      .mockResolvedValueOnce(undefined);
+    vi.spyOn(facebook, 'applyFacebookReactionEvent').mockResolvedValue(false);
+    const complete = vi.spyOn(facebook, 'completeFacebookProviderEvent').mockResolvedValue();
+
+    await processFacebookProviderEvents(database, 'w1', 5);
+    expect(complete).toHaveBeenCalledWith(database.db, expect.objectContaining({
+      id: 'evt-react-1',
+      outcome: 'RETRY',
+      errorCode: 'TARGET_MESSAGE_PENDING',
+    }));
   });
 });

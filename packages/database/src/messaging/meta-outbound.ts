@@ -101,14 +101,15 @@ export async function storeMetaOutboundReply(
     for (const [position, attachment] of attachments.entries()) {
       const metadata = {
         externalId: attachment.externalId ?? null,
-        ...(input.live ? { sourceUrl: attachment.sourceUrl ?? null } : { historical: true }),
+        ...(attachment.sourceUrl ? { sourceUrl: attachment.sourceUrl } : {}),
+        ...(input.live ? {} : { historical: true }),
       };
       await sql`insert into messaging.message_attachments(organization_id,message_id,position,kind,
           media_asset_id,filename,mime_type,byte_size,security_status,provider_metadata,expires_at)
         values(${input.organizationId},${messageId},${position},${attachment.kind},
           ${attachment.mediaAssetId ?? null},${attachment.fileName ?? null},${attachment.mimeType ?? null},
           ${attachment.byteSize ?? null},${attachment.mediaAssetId ? 'QUARANTINED' : 'REMOTE_ONLY'},
-          ${JSON.stringify(metadata)}::jsonb,case when ${input.live} then now()+interval '7 days' end)`.execute(
+          ${JSON.stringify(metadata)}::jsonb,case when ${Boolean(attachment.sourceUrl)} then now()+interval '7 days' else null end)`.execute(
         tx,
       );
     }

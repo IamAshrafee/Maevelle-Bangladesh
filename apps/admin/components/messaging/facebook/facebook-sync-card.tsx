@@ -62,8 +62,24 @@ export function FacebookSyncCard({
   }
 
   useEffect(() => {
+    if (
+      connection.latestSyncId &&
+      !activeSync &&
+      (connection.readiness.history === 'IN_PROGRESS' ||
+        connection.readiness.history === 'PROVIDER_EXHAUSTED' ||
+        connection.readiness.history === 'FAILED')
+    ) {
+      if (connection.readiness.history === 'IN_PROGRESS') {
+        pollSyncJob(connection.latestSyncId);
+      } else {
+        void api
+          .getFacebookSyncJob(connection.latestSyncId)
+          .then(setActiveSync)
+          .catch(() => undefined);
+      }
+    }
     return () => stopPolling();
-  }, []);
+  }, [connection.latestSyncId, connection.readiness.history]);
 
   async function handleStartSync() {
     if (!canManage) return;

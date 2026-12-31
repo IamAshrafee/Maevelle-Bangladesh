@@ -268,7 +268,9 @@ export function registerAuthRoutes(
   registerTeamAccessRoutes(app, database, auth, config);
   registerAssetRoutes(app, database, auth);
   registerSettingsRoutes(app, database, auth, config);
-  registerMessagingRoutes(app, database, auth, objectStorage);
+  registerMessagingRoutes(app, database, auth, objectStorage, {
+    metaHumanAgentEnabled: config.metaHumanAgentEnabled,
+  });
   registerFacebookMessagingRoutes(app, database, auth, config);
   registerInstagramMessagingRoutes(app, database, auth, config);
   registerStorefrontMessagingRoutes(app, database, config, objectStorage, resolveShopper);

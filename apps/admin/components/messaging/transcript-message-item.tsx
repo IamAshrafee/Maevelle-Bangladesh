@@ -4,6 +4,7 @@ import {
   AlertCircle,
   Check,
   CheckCheck,
+  CornerUpLeft,
   Download,
   FileIcon,
   ImageIcon,
@@ -11,6 +12,7 @@ import {
   Loader2,
   RefreshCw,
   ShieldAlert,
+  SmilePlus,
   X,
 } from 'lucide-react';
 import * as React from 'react';
@@ -25,9 +27,12 @@ import {
   MessageFooter,
   MessageHeader,
 } from '@/components/ui/message';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 import { formatFileSize, formatTime } from './format';
 import type { PendingMessage } from './types';
+
+const QUICK_REACTIONS = ['❤️', '👍', '😊', '😮', '😢', '🙏'] as const;
 
 export function HighlightedText({ text, query }: { text: string; query?: string | undefined }) {
   if (!query || !query.trim()) {
@@ -282,6 +287,10 @@ function DeliveryStatusIndicator({ delivery }: { delivery: MessageView['delivery
 export interface TranscriptMessageItemProps {
   message: MessageView;
   channelKind?: ChannelKind | undefined;
+  replyTarget?: MessageView | undefined;
+  canReact?: boolean | undefined;
+  onReply?: ((message: MessageView) => void) | undefined;
+  onReact?: ((message: MessageView, emoji: string) => void) | undefined;
   searchQuery?: string | undefined;
   isSearchMatch?: boolean | undefined;
   isTarget?: boolean | undefined;
@@ -290,10 +299,15 @@ export interface TranscriptMessageItemProps {
 export function TranscriptMessageItem({
   message,
   channelKind,
+  replyTarget,
+  canReact,
+  onReply,
+  onReact,
   searchQuery,
   isSearchMatch,
   isTarget,
 }: TranscriptMessageItemProps) {
+  const [reactOpen, setReactOpen] = React.useState(false);
   const outbound = message.direction === 'OUTBOUND';
   const system = message.type === 'SYSTEM_EVENT';
 
@@ -340,6 +354,11 @@ export function TranscriptMessageItem({
         .join('')
         .toUpperCase() || (outbound ? 'M' : 'C');
 
+  const fbMeta = message.structuredPayload?.facebook;
+  const reactions = fbMeta?.reactions ? Object.entries(fbMeta.reactions) : [];
+  const editHistory = fbMeta?.editHistory ?? [];
+  const isStandby = fbMeta?.channel === 'STANDBY';
+
   return (
     <Message
       id={`msg-${message.id}`}
@@ -369,6 +388,11 @@ export function TranscriptMessageItem({
       <MessageContent className={cn('max-w-[85%] sm:max-w-[78%]')}>
         <MessageHeader className="gap-2">
           <span className="truncate font-medium text-foreground">{senderName}</span>
+          {isStandby ? (
+            <span className="rounded bg-warning/15 px-1.5 py-0.5 font-mono text-[9px] font-medium uppercase tracking-wide text-warning">
+              Standby
+            </span>
+          ) : null}
           <time className="font-mono text-[10px] tabular-nums text-muted-foreground">
             {formatTime(message.createdAt)}
           </time>
@@ -382,6 +406,18 @@ export function TranscriptMessageItem({
               : 'rounded-tl-xs border border-border bg-card text-foreground',
           )}
         >
+          {replyTarget || fbMeta?.replyToMid ? (
+            <div className="mb-2 rounded-lg border-l-2 border-primary/50 bg-muted/50 px-2.5 py-1 text-xs text-muted-foreground">
+              <span className="block truncate font-medium text-foreground">
+                {replyTarget
+                  ? replyTarget.sender.name ?? (replyTarget.direction === 'OUTBOUND' ? 'Page' : 'Customer')
+                  : 'Replied message'}
+              </span>
+              <span className="line-clamp-1">
+                {replyTarget?.text ?? 'Referenced Messenger message'}
+              </span>
+            </div>
+          ) : null}
           {message.structuredPayload?.productCard ? (
             <div className="mb-2 flex items-center gap-2.5 rounded-xl border border-border/80 bg-card p-2 text-xs shadow-2xs">
               {message.structuredPayload.productCard.imageUrl ? (
@@ -444,14 +480,110 @@ export function TranscriptMessageItem({
           ))}
         </div>
 
-        <MessageFooter className="gap-2">
+        {reactions.length ? (
+          <div className="mt-1 flex flex-wrap gap-1" aria-label="Message reactions">
+            {reactions.map(([actorId, item]) => {
+              const glyph = item.emoji || item.reaction || '👍';
+              return (
+                <span
+                  key={actorId}
+                  className="inline-flex items-center rounded-full border border-border bg-card px-1.5 py-0.5 text-xs shadow-2xs"
+                  title={`Reacted ${formatTime(item.updatedAt)}`}
+                >
+                  {glyph}
+                </span>
+              );
+            })}
+          </div>
+        ) : null}
+
+        <MessageFooter className="flex-wrap gap-2">
           {message.editedAt ? (
-            <span
-              className="font-mono text-[10px] text-muted-foreground"
-              title={`Edited ${formatTime(message.editedAt)}`}
-            >
-              Edited
-            </span>
+            editHistory.length ? (
+              <Popover>
+                <PopoverTrigger
+                  render={
+                    <button
+                      type="button"
+                      className="font-mono text-[10px] text-muted-foreground underline-offset-2 hover:underline"
+                    />
+                  }
+                >
+                  Edited ({editHistory.length})
+                </PopoverTrigger>
+                <PopoverContent className="w-64 space-y-2 p-3 text-xs" align={outbound ? 'end' : 'start'}>
+                  <p className="font-semibold text-foreground">Edit history</p>
+                  <div className="space-y-1.5">
+                    {editHistory.map((entry, idx) => (
+                      <div key={`${entry.editNumber}-${idx}`} className="rounded border border-border bg-muted/30 p-2">
+                        <p className="break-words text-foreground">{entry.text ?? '(empty)'}</p>
+                        <p className="mt-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">
+                          Rev {entry.editNumber} · {formatTime(entry.editedAt)}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </PopoverContent>
+              </Popover>
+            ) : (
+              <span
+                className="font-mono text-[10px] text-muted-foreground"
+                title={`Edited ${formatTime(message.editedAt)}`}
+              >
+                Edited
+              </span>
+            )
+          ) : null}
+          {!message.retractedAt && (onReply || (canReact && onReact)) ? (
+            <div className="flex items-center gap-1">
+              {onReply ? (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  className="h-6 gap-1 px-1.5 text-[10px] text-muted-foreground hover:text-foreground"
+                  onClick={() => onReply(message)}
+                  aria-label="Reply to message"
+                >
+                  <CornerUpLeft className="size-3" />
+                  <span>Reply</span>
+                </Button>
+              ) : null}
+              {canReact && onReact ? (
+                <Popover open={reactOpen} onOpenChange={setReactOpen}>
+                  <PopoverTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        className="h-6 gap-1 px-1.5 text-[10px] text-muted-foreground hover:text-foreground"
+                        aria-label="React to message"
+                      />
+                    }
+                  >
+                    <SmilePlus className="size-3" />
+                    <span>React</span>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-auto p-1.5" align={outbound ? 'end' : 'start'}>
+                    <div className="flex items-center gap-1">
+                      {QUICK_REACTIONS.map((emoji) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          onClick={() => {
+                            onReact(message, emoji);
+                            setReactOpen(false);
+                          }}
+                          className="grid size-8 place-items-center rounded-md text-base transition-colors duration-150 hover:bg-muted"
+                          aria-label={`React with ${emoji}`}
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              ) : null}
+            </div>
           ) : null}
           {outbound ? <DeliveryStatusIndicator delivery={message.delivery} /> : null}
         </MessageFooter>

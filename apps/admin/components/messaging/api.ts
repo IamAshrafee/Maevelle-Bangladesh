@@ -85,6 +85,7 @@ export const sendMessage = (
     attachmentIds?: readonly string[];
     productId?: string;
     variantId?: string;
+    replyToMessageId?: string;
     organizationId?: string;
   },
 ) =>
@@ -97,6 +98,7 @@ export const sendMessage = (
       ...(input.attachmentIds?.length ? { attachmentIds: input.attachmentIds } : {}),
       ...(input.productId ? { productId: input.productId } : {}),
       ...(input.variantId ? { variantId: input.variantId } : {}),
+      ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}),
     }),
   });
 

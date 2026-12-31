@@ -207,15 +207,35 @@ export function registerInstagramMessagingRoutes(
         const shortLivedToken = await client.exchangeCode(query.code);
         const longLived = await client.exchangeForLongLivedUserToken(shortLivedToken);
         const userToken = longLived.accessToken;
-        const [accounts, permissions] = await Promise.all([
+        const [accounts, permissions, tokenDebug] = await Promise.all([
           client.listInstagramAccounts(userToken),
           client.inspectPermissions(userToken),
+          client.debugToken(userToken).catch(() => null),
         ]);
+        const debuggedAt = new Date();
         const attemptId = await instagram.authorizeInstagramOAuthAttempt(database.db, {
           state: query.state,
           userToken,
           grantedScopes: permissions,
           accounts,
+          authorizedMetaUserId: tokenDebug?.userId ?? null,
+          tokenMetadata: tokenDebug
+            ? {
+                tokenType: tokenDebug.type,
+                tokenExpiresAt: null,
+                dataAccessExpiresAt: tokenDebug.dataAccessExpiresAt
+                  ? new Date(tokenDebug.dataAccessExpiresAt)
+                  : null,
+                tokenIsValid: tokenDebug.isValid,
+                tokenLastDebuggedAt: debuggedAt,
+              }
+            : {
+                tokenType: null,
+                tokenExpiresAt: null,
+                dataAccessExpiresAt: null,
+                tokenIsValid: true,
+                tokenLastDebuggedAt: null,
+              },
           encryptionKey: encryptionKey(config),
         });
         const destination = adminMessagingDestination(config);

@@ -33,6 +33,7 @@ import {
   showAdminMessageNotification,
 } from './admin-notifications';
 import * as api from './api';
+import * as facebookApi from './facebook/facebook-api';
 import type { InboxFilters, PendingMessage } from './types';
 import { adminSendJournalKey, canQueueAdminSend, persistAdminSends, readAdminSends } from './send-journal';
 import { useMessagingRealtime, type MessagingTypingEvent } from './use-messaging-realtime';
@@ -72,6 +73,7 @@ interface MessagingContextValue {
     text: string,
     attachmentIds?: readonly string[],
     productCard?: { productId: string; variantId?: string | null },
+    replyToMessageId?: string | null,
   ) => Promise<boolean>;
   readonly retryPending: (key: string) => Promise<boolean>;
   readonly removePending: (key: string) => void;
@@ -180,6 +182,7 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const baseTitleRef = useRef<string | null>(null);
   const lastMarkedSequenceRef = useRef<string | null>(null);
+  const lastMetaSeenSequenceRef = useRef<string | null>(null);
   const markReadInFlightRef = useRef(new Set<string>());
   const selectedConversationRef = useRef<string | null>(selectedConversationId);
   const selectionGenerationRef = useRef(0);
@@ -297,6 +300,7 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
     setMessageCursor(null);
     olderHistoryLoaded.current = false;
     lastMarkedSequenceRef.current = null;
+    lastMetaSeenSequenceRef.current = null;
     markReadInFlightRef.current.clear();
     if (!selectedConversationId) {
       setConversationState('idle');
@@ -509,6 +513,14 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
             lastMarkedSequenceRef.current,
             sequence,
           );
+          if (
+            conversation?.id === selectedConversationId &&
+            conversation.channel.kind === 'FACEBOOK' &&
+            lastMetaSeenSequenceRef.current !== sequence
+          ) {
+            lastMetaSeenSequenceRef.current = sequence;
+            void facebookApi.sendFacebookSenderAction(selectedConversationId, 'mark_seen').catch(() => undefined);
+          }
         }
       } catch {
         // ignore transient mark-read network failure
@@ -516,7 +528,7 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
         markReadInFlightRef.current.delete(sequence);
       }
     },
-    [operationFor, operationIsCurrent, selectedConversationId],
+    [conversation?.channel.kind, conversation?.id, operationFor, operationIsCurrent, selectedConversationId],
   );
 
   const ensureMessageLoaded = useCallback(
@@ -562,6 +574,7 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
           ...(pending.text ? { text: pending.text } : {}),
           ...(pending.productId ? { productId: pending.productId } : {}),
           ...(pending.variantId ? { variantId: pending.variantId } : {}),
+          ...(pending.replyToMessageId ? { replyToMessageId: pending.replyToMessageId } : {}),
           attachmentIds: pending.attachmentIds,
         });
         updateJournal(journalKey, (items) => items.filter((item) => item.key !== pending.key));
@@ -589,6 +602,7 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
       text: string,
       attachmentIds: readonly string[] = [],
       productCard?: { productId: string; variantId?: string | null },
+      replyToMessageId?: string | null,
     ) => {
       if (!selectedConversationId || (!text.trim() && attachmentIds.length === 0 && !productCard)) return false;
       if (!canQueueAdminSend(journal.current.items)) {
@@ -605,6 +619,7 @@ export function MessagingProvider({ children }: { children: ReactNode }) {
         attachmentIds,
         ...(productCard?.productId ? { productId: productCard.productId } : {}),
         ...(productCard?.variantId ? { variantId: productCard.variantId } : {}),
+        ...(replyToMessageId ? { replyToMessageId } : {}),
         createdAt: new Date().toISOString(),
         state: 'SENDING',
       });

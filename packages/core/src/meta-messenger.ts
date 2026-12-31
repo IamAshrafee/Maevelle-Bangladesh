@@ -358,6 +358,19 @@ export interface MetaMessengerProfilePayload {
   }[];
 }
 
+/** Slices a string cleanly by Unicode code points so emojis/surrogate pairs are never split. */
+function truncateCodePoints(value: string, maxCodePoints: number): string {
+  if (maxCodePoints <= 0) return '';
+  let result = '';
+  let count = 0;
+  for (const char of value) {
+    if (count >= maxCodePoints) break;
+    result += char;
+    count += 1;
+  }
+  return result;
+}
+
 function buildSendEnvelope(
   recipientId: string,
   message: Record<string, unknown>,
@@ -368,7 +381,7 @@ function buildSendEnvelope(
   if (options?.quickReplies?.length) {
     nextMessage.quick_replies = options.quickReplies.slice(0, 13).map((item) => ({
       content_type: 'text',
-      title: item.title.trim().slice(0, 20),
+      title: truncateCodePoints(item.title.trim(), 20),
       payload: item.payload.slice(0, 1000),
     }));
   }
@@ -864,7 +877,7 @@ export class MetaMessengerClient {
     return this.send(
       pageId,
       pageToken,
-      buildSendEnvelope(recipientId, { text: message.slice(0, 2_000) }, options),
+      buildSendEnvelope(recipientId, { text: truncateCodePoints(message, 2_000) }, options),
     );
   }
 
@@ -891,16 +904,16 @@ export class MetaMessengerClient {
         .slice(0, 3)
         .map((button) =>
           button.type === 'web_url'
-            ? { type: 'web_url', url: button.url, title: button.title.trim().slice(0, 20) }
+            ? { type: 'web_url', url: button.url, title: truncateCodePoints(button.title.trim(), 20) }
             : {
                 type: 'postback',
-                title: button.title.trim().slice(0, 20),
+                title: truncateCodePoints(button.title.trim(), 20),
                 payload: button.payload.slice(0, 1000),
               },
         );
       return {
-        title: element.title.trim().slice(0, 80),
-        ...(element.subtitle ? { subtitle: element.subtitle.trim().slice(0, 80) } : {}),
+        title: truncateCodePoints(element.title.trim(), 80),
+        ...(element.subtitle ? { subtitle: truncateCodePoints(element.subtitle.trim(), 80) } : {}),
         ...(safeImage ? { image_url: safeImage } : {}),
         ...(safeDefaultUrl
           ? { default_action: { type: 'web_url', url: safeDefaultUrl } }
@@ -934,6 +947,8 @@ export class MetaMessengerClient {
   /**
    * Sends a pre-approved Meta Utility Message Template (`pages_utility_messaging`)
    * for transactional post-purchase/shipping updates outside the 24h window.
+   * Per Meta's Messenger Platform spec, `template` is a top-level field (not
+   * nested under `message.attachment`).
    */
   public async sendUtilityTemplate(
     pageId: string,
@@ -946,21 +961,15 @@ export class MetaMessengerClient {
     return this.send(pageId, pageToken, {
       recipient: { id: recipientId },
       messaging_type: 'UTILITY',
-      message: {
-        attachment: {
-          type: 'template',
-          payload: {
-            template_type: 'utility',
-            name: templateName,
-            language: { code: languageCode },
-            components: components.map((component) => ({
-              type: component.type,
-              ...(component.subType ? { sub_type: component.subType } : {}),
-              ...(component.index !== undefined ? { index: String(component.index) } : {}),
-              parameters: component.parameters,
-            })),
-          },
-        },
+      template: {
+        name: templateName,
+        language: { code: languageCode },
+        components: components.map((component) => ({
+          type: component.type,
+          ...(component.subType ? { sub_type: component.subType } : {}),
+          ...(component.index !== undefined ? { index: String(component.index) } : {}),
+          parameters: component.parameters,
+        })),
       },
     });
   }

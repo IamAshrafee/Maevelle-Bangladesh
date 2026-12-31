@@ -574,6 +574,7 @@ interface MessageRow {
   sender_name: string | null;
   message_type: MessageView['type'];
   client_message_id: string | null;
+  reply_to_message_id?: string | null;
   text_body: string | null;
   structured_payload?: Record<string, unknown> | null;
   delivery_state: MessageView['delivery']['state'];
@@ -583,7 +584,40 @@ interface MessageRow {
   retracted_at: Date | null;
 }
 
+function extractFacebookMessageMetadata(
+  payload: Record<string, unknown> | null | undefined,
+): NonNullable<MessageView['structuredPayload']>['facebook'] | undefined {
+  if (!payload || typeof payload !== 'object') return undefined;
+  const raw = payload.facebook;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const fb = raw as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  if (fb.reactions && typeof fb.reactions === 'object' && !Array.isArray(fb.reactions)) {
+    out.reactions = fb.reactions;
+  }
+  if (Array.isArray(fb.editHistory) && fb.editHistory.length) {
+    out.editHistory = fb.editHistory;
+  }
+  if (typeof fb.replyToMid === 'string' && fb.replyToMid) out.replyToMid = fb.replyToMid;
+  if (typeof fb.quickReplyPayload === 'string') out.quickReplyPayload = fb.quickReplyPayload;
+  if ('postbackPayload' in fb && (typeof fb.postbackPayload === 'string' || fb.postbackPayload === null)) {
+    out.postbackPayload = fb.postbackPayload;
+  }
+  if (fb.channel === 'STANDBY') out.channel = 'STANDBY';
+  return Object.keys(out).length
+    ? (out as NonNullable<MessageView['structuredPayload']>['facebook'])
+    : undefined;
+}
+
 function mapMessage(row: MessageRow, attachments: MessageView['attachments'] = []): MessageView {
+  const productCard =
+    row.structured_payload &&
+    typeof row.structured_payload === 'object' &&
+    'productCard' in row.structured_payload &&
+    row.structured_payload.productCard
+      ? (row.structured_payload.productCard as ChatProductCardPayload)
+      : undefined;
+  const facebook = extractFacebookMessageMetadata(row.structured_payload);
   return {
     id: row.id,
     conversationId: row.conversation_id,
@@ -592,14 +626,13 @@ function mapMessage(row: MessageRow, attachments: MessageView['attachments'] = [
     sender: { type: row.sender_type, id: row.sender_id, name: row.sender_name },
     type: row.message_type,
     clientMessageId: row.client_message_id,
+    replyToMessageId: row.reply_to_message_id ?? null,
     text: row.text_body,
-    ...(row.structured_payload &&
-    typeof row.structured_payload === 'object' &&
-    'productCard' in row.structured_payload &&
-    row.structured_payload.productCard
+    ...(productCard || facebook
       ? {
           structuredPayload: {
-            productCard: row.structured_payload.productCard as ChatProductCardPayload,
+            ...(productCard ? { productCard } : {}),
+            ...(facebook ? { facebook } : {}),
           },
         }
       : {}),
@@ -666,7 +699,7 @@ async function loadMessage(
   const result =
     await sql<MessageRow>`select m.id,m.conversation_id,m.sequence::text,m.direction,m.sender_type,
     coalesce(m.sender_membership_id,m.sender_contact_identity_id)::text sender_id,coalesce(mem.display_name,ci.display_name) sender_name,
-    m.message_type,m.client_message_id,m.text_body,m.structured_payload,m.delivery_state,m.failure_code,m.created_at,m.edited_at,m.retracted_at
+    m.message_type,m.client_message_id,m.reply_to_message_id,m.text_body,m.structured_payload,m.delivery_state,m.failure_code,m.created_at,m.edited_at,m.retracted_at
     from messaging.messages m left join iam.organization_memberships mem on mem.id=m.sender_membership_id
     left join messaging.contact_identities ci on ci.id=m.sender_contact_identity_id
     where m.organization_id=${organizationId}::uuid and m.id=${messageId}::uuid`.execute(db);
@@ -692,7 +725,7 @@ export async function listMessages(
   const before = decodeCursor<{ sequence: string }>(input.before);
   const result =
     await sql<MessageRow>`select m.id,m.conversation_id,m.sequence::text,m.direction,m.sender_type,coalesce(m.sender_membership_id,m.sender_contact_identity_id)::text sender_id,
-    coalesce(mem.display_name,ci.display_name) sender_name,m.message_type,m.client_message_id,m.text_body,m.structured_payload,m.delivery_state,m.failure_code,m.created_at,m.edited_at,m.retracted_at
+    coalesce(mem.display_name,ci.display_name) sender_name,m.message_type,m.client_message_id,m.reply_to_message_id,m.text_body,m.structured_payload,m.delivery_state,m.failure_code,m.created_at,m.edited_at,m.retracted_at
     from messaging.messages m left join iam.organization_memberships mem on mem.id=m.sender_membership_id left join messaging.contact_identities ci on ci.id=m.sender_contact_identity_id
     where m.organization_id=${input.organizationId}::uuid and m.conversation_id=${input.conversationId}::uuid and (${before?.sequence ?? null}::bigint is null or m.sequence<${before?.sequence ?? null}::bigint)
     order by m.sequence desc limit ${limit + 1}`.execute(db);
@@ -766,6 +799,7 @@ export async function prepareOutboundMessage(
     };
     attachmentIds?: readonly string[];
     replyToMessageId?: string;
+    humanAgentEnabled?: boolean;
     requestId?: string;
   },
 ): Promise<{ message: MessageView; replayed: boolean }> {
@@ -861,26 +895,43 @@ export async function prepareOutboundMessage(
           'CONVERSATION_CLOSED',
           'Closed conversations cannot receive replies.',
         );
+      if (conversation.channel.kind === 'FACEBOOK' || conversation.channel.kind === 'INSTAGRAM') {
+        const now = Date.now();
+        const standardOpen =
+          Boolean(conversation.replyEligibleUntil) &&
+          new Date(conversation.replyEligibleUntil!).getTime() > now;
+        let humanAgentOpen = false;
+        if (
+          !standardOpen &&
+          conversation.channel.kind === 'FACEBOOK' &&
+          input.humanAgentEnabled === true
+        ) {
+          const windowRow = await sql<{ last_inbound_at: Date | null }>`
+            select last_inbound_at from messaging.conversations
+            where organization_id=${input.actor.organizationId}::uuid
+              and id=${input.conversationId}::uuid`.execute(tx);
+          const lastInboundAt = windowRow.rows[0]?.last_inbound_at ?? null;
+          humanAgentOpen =
+            lastInboundAt !== null && now - lastInboundAt.getTime() <= 7 * 24 * 60 * 60_000;
+        }
+        if (!standardOpen && !humanAgentOpen) {
+          throw new MessagingDomainError(
+            'REPLY_WINDOW_CLOSED',
+            `The ${conversation.channel.kind === 'FACEBOOK' ? 'Facebook' : 'Instagram'} customer-service reply window is closed.`,
+            {
+              eligibleUntil: conversation.replyEligibleUntil,
+              channelKind: conversation.channel.kind,
+            },
+          );
+        }
+      }
       if (
         (conversation.channel.kind === 'FACEBOOK' || conversation.channel.kind === 'INSTAGRAM') &&
-        (!conversation.replyEligibleUntil ||
-          new Date(conversation.replyEligibleUntil) <= new Date())
-      )
-        throw new MessagingDomainError(
-          'REPLY_WINDOW_CLOSED',
-          `The ${conversation.channel.kind === 'FACEBOOK' ? 'Facebook' : 'Instagram'} customer-service reply window is closed.`,
-          {
-            eligibleUntil: conversation.replyEligibleUntil,
-            channelKind: conversation.channel.kind,
-          },
-        );
-      if (
-        (conversation.channel.kind === 'FACEBOOK' || conversation.channel.kind === 'INSTAGRAM') &&
-        (attachmentIds.length > 1 || (text && attachmentIds.length))
+        (attachmentIds.length > 1 || (text && attachmentIds.length) || (hasProductCard && attachmentIds.length))
       )
         throw new MessagingDomainError(
           'CHANNEL_CAPABILITY_UNSUPPORTED',
-          `${conversation.channel.kind === 'FACEBOOK' ? 'Facebook' : 'Instagram'} replies support either one image or one text message per canonical message.`,
+          `${conversation.channel.kind === 'FACEBOOK' ? 'Facebook' : 'Instagram'} replies support either one image or one text/product message per canonical message.`,
         );
       if (
         !conversation.capabilities.replies ||
@@ -1248,8 +1299,12 @@ export async function acceptInboundMessage(
         );
       }
       for (const [offset, attachment] of providerAttachments.entries()) {
+        const providerMetadata = {
+          externalId: attachment.externalId ?? null,
+          ...(attachment.sourceUrl ? { sourceUrl: attachment.sourceUrl } : {}),
+        };
         await sql`insert into messaging.message_attachments(organization_id,message_id,media_asset_id,position,kind,filename,mime_type,byte_size,security_status,provider_metadata,expires_at)
-          values(${input.organizationId},${messageId},${attachment.mediaAssetId ?? null},${attachmentIds.length + offset},${attachment.kind},${attachment.fileName ?? null},${attachment.mimeType ?? null},${attachment.byteSize ?? null},${attachment.mediaAssetId ? 'QUARANTINED' : 'REMOTE_ONLY'},${JSON.stringify({ externalId: attachment.externalId ?? null, sourceUrl: attachment.sourceUrl ?? null })}::jsonb,now()+interval '7 days')`.execute(
+          values(${input.organizationId},${messageId},${attachment.mediaAssetId ?? null},${attachmentIds.length + offset},${attachment.kind},${attachment.fileName ?? null},${attachment.mimeType ?? null},${attachment.byteSize ?? null},${attachment.mediaAssetId ? 'QUARANTINED' : 'REMOTE_ONLY'},${JSON.stringify(providerMetadata)}::jsonb,now()+interval '7 days')`.execute(
           tx,
         );
       }

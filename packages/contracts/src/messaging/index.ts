@@ -269,6 +269,27 @@ export interface ConversationDetail extends ConversationSummary {
   readonly customerFollowUpRequested?: boolean;
 }
 
+export interface FacebookMessageReaction {
+  readonly emoji: string | null;
+  readonly reaction: string | null;
+  readonly updatedAt: string;
+}
+
+export interface FacebookMessageEditEntry {
+  readonly text: string | null;
+  readonly editedAt: string;
+  readonly editNumber: number;
+}
+
+export interface FacebookMessageMetadata {
+  readonly reactions?: Readonly<Record<string, FacebookMessageReaction>>;
+  readonly editHistory?: readonly FacebookMessageEditEntry[];
+  readonly replyToMid?: string;
+  readonly quickReplyPayload?: string;
+  readonly postbackPayload?: string | null;
+  readonly channel?: 'STANDBY';
+}
+
 export interface MessageView {
   readonly id: string;
   readonly conversationId: string;
@@ -281,8 +302,12 @@ export interface MessageView {
   };
   readonly type: 'TEXT' | 'ATTACHMENT' | 'MIXED' | 'SYSTEM_EVENT';
   readonly clientMessageId: string | null;
+  readonly replyToMessageId?: string | null;
   readonly text: string | null;
-  readonly structuredPayload?: { readonly productCard?: ChatProductCardPayload } | null;
+  readonly structuredPayload?: {
+    readonly productCard?: ChatProductCardPayload;
+    readonly facebook?: FacebookMessageMetadata;
+  } | null;
   readonly attachments: readonly AttachmentView[];
   readonly delivery: {
     readonly state: MessageDeliveryState;
@@ -475,6 +500,7 @@ export interface FacebookConnectionView {
   readonly policyUpdatedAt?: string | null;
   readonly rateLimitedUntil?: string | null;
   readonly usagePercent?: number | null;
+  readonly latestSyncId?: string | null;
   readonly readiness: {
     readonly authorization: 'READY' | 'INCOMPLETE' | 'NEEDS_REAUTHORIZATION';
     readonly webhook: 'READY' | 'NOT_SUBSCRIBED' | 'UNHEALTHY';
@@ -596,6 +622,16 @@ export interface InstagramConnectionView {
   readonly lastOutboundAt: string | null;
   readonly lastVerifiedAt: string | null;
   readonly lastErrorCode: string | null;
+  readonly lastErrorSubcode?: number | null;
+  readonly tokenExpiresAt?: string | null;
+  readonly dataAccessExpiresAt?: string | null;
+  readonly tokenLastDebuggedAt?: string | null;
+  readonly tokenIsValid?: boolean | null;
+  readonly policyStatus?: 'CLEAR' | 'WARNING' | 'BLOCKED';
+  readonly policyReason?: string | null;
+  readonly policyUpdatedAt?: string | null;
+  readonly rateLimitedUntil?: string | null;
+  readonly usagePercent?: number | null;
   readonly disconnectedAt: string | null;
   readonly latestSyncId: string | null;
   readonly readiness: {

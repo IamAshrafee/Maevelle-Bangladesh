@@ -1679,13 +1679,32 @@ export async function authorizeStaffMessagingAttachment(
     bucket: string;
     object_key: string;
     mime_type: string;
-  }>`select ma.original_filename,r.storage_provider provider,r.bucket_name bucket,r.object_key,r.mime_type
+  }>`select
+      coalesce(ma.original_filename, a.filename, 'attachment') original_filename,
+      coalesce(r.storage_provider, a.provider_metadata->'storage'->>'provider') provider,
+      coalesce(r.bucket_name, a.provider_metadata->'storage'->>'bucket') bucket,
+      coalesce(r.object_key, a.provider_metadata->'storage'->>'key') object_key,
+      coalesce(r.mime_type, a.mime_type, 'application/octet-stream') mime_type
     from messaging.message_attachments a
-    join media.media_assets ma on ma.organization_id=a.organization_id and ma.id=a.media_asset_id
-    join media.media_renditions r on r.organization_id=ma.organization_id and r.asset_id=ma.id and r.rendition_key='zoom'
+    left join media.media_assets ma
+      on ma.organization_id=a.organization_id and ma.id=a.media_asset_id
+    left join lateral (
+      select r2.storage_provider, r2.bucket_name, r2.object_key, r2.mime_type, r2.created_at
+      from media.media_renditions r2
+      where r2.organization_id=ma.organization_id and r2.asset_id=ma.id and r2.rendition_key='zoom'
+      order by r2.created_at desc limit 1
+    ) r on true
     where a.organization_id=${input.organizationId} and a.id=${input.attachmentId}
-      and a.security_status='AVAILABLE' and ma.status='READY'
-    order by r.created_at desc limit 1`.execute(db);
+      and a.security_status='AVAILABLE'
+      and (
+        (a.media_asset_id is not null and ma.status='READY' and r.object_key is not null)
+        or (a.media_asset_id is null
+          and jsonb_typeof(a.provider_metadata->'storage')='object'
+          and length(coalesce(a.provider_metadata->'storage'->>'provider',''))>0
+          and length(coalesce(a.provider_metadata->'storage'->>'bucket',''))>0
+          and length(coalesce(a.provider_metadata->'storage'->>'key',''))>0)
+      )
+    limit 1`.execute(db);
   const row = result.rows[0];
   if (!row) throw new MessagingDomainError('CONVERSATION_NOT_FOUND', 'Attachment was not found.');
   return {

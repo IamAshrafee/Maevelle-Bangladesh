@@ -474,6 +474,33 @@ function CustomerContext({
         </section>
       ) : null}
 
+      {context?.facebookReferral ? (
+        <section>
+          <SectionTitle>Ad &amp; referral attribution</SectionTitle>
+          <div className="space-y-1.5 rounded-xl border border-info/30 bg-info/10 p-3 text-xs">
+            <div className="flex items-center gap-1.5 font-medium text-foreground">
+              <Facebook className="size-3.5 shrink-0 text-info" aria-hidden="true" />
+              <span>{context.facebookReferral.adTitle ?? context.facebookReferral.source ?? 'Messenger Referral'}</span>
+            </div>
+            {context.facebookReferral.adId ? (
+              <p className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                Ad ID: {context.facebookReferral.adId}
+              </p>
+            ) : null}
+            {context.facebookReferral.ref ? (
+              <p className="break-all font-mono text-[11px] text-muted-foreground">
+                Ref: {context.facebookReferral.ref}
+              </p>
+            ) : null}
+            {context.facebookReferral.occurredAt ? (
+              <p className="font-mono text-[10px] tabular-nums text-muted-foreground">
+                Attributed {formatDateTime(context.facebookReferral.occurredAt)}
+              </p>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+
       {context?.crmProfile ? (
         <section>
           <SectionTitle>CRM relationship</SectionTitle>
