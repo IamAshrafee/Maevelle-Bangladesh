@@ -760,7 +760,10 @@ export async function prepareOutboundMessage(
     idempotencyKey: string;
     clientMessageId: string;
     text?: string;
-    structuredPayload?: { readonly productCard?: ChatProductCardPayload };
+    structuredPayload?: {
+      readonly productCard?: ChatProductCardPayload;
+      readonly facebook?: Readonly<Record<string, unknown>>;
+    };
     attachmentIds?: readonly string[];
     replyToMessageId?: string;
     requestId?: string;
@@ -1048,7 +1051,10 @@ export async function acceptInboundMessage(
     idempotencyKey: string;
     externalMessageId: string;
     text?: string;
-    structuredPayload?: { readonly productCard?: ChatProductCardPayload };
+    structuredPayload?: {
+      readonly productCard?: ChatProductCardPayload;
+      readonly facebook?: Readonly<Record<string, unknown>>;
+    };
     attachmentIds?: readonly string[];
     providerAttachments?: readonly {
       kind: 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE' | 'STICKER' | 'PROVIDER_SHARE';

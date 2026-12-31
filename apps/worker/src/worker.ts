@@ -437,6 +437,9 @@ export function createWorker(options: WorkerOptions): WorkerRuntime {
             `worker:${process.pid}`,
             20,
             options.mediaStorage ? { storage: options.mediaStorage } : undefined,
+            options.facebookConfig && options.encryptionKey
+              ? { config: options.facebookConfig, encryptionKey: options.encryptionKey }
+              : undefined,
           ),
         ),
         runJob(() => purgeExpiredFacebookResources(options.database.db)),

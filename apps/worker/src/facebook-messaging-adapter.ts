@@ -355,6 +355,7 @@ export async function processFacebookProviderEvents(
   workerId: string,
   limit = 20,
   media?: { storage: ObjectStoragePort; fetcher?: typeof fetch },
+  profile?: { config: FacebookWorkerConfig; encryptionKey: EncryptionKey; fetcher?: typeof fetch },
 ): Promise<number> {
   let processed = 0;
   for (let index = 0; index < limit; index++) {
@@ -380,6 +381,22 @@ export async function processFacebookProviderEvents(
             attemptCount: event.attemptCount,
             outcome: 'FAILED_FINAL',
             errorCode: 'MALFORMED_MESSAGE',
+          });
+          processed++;
+          continue;
+        }
+        if (message.is_deleted === true) {
+          await facebook.applyFacebookMessageDeleted(database.db, {
+            organizationId: event.organizationId,
+            connectionId: event.connectionId,
+            messageId: mid,
+            occurredAt: timestamp,
+          });
+          await facebook.completeFacebookProviderEvent(database.db, {
+            id: event.id,
+            leaseOwner: event.leaseOwner,
+            attemptCount: event.attemptCount,
+            outcome: 'PROCESSED',
           });
           processed++;
           continue;
@@ -481,14 +498,16 @@ export async function processFacebookProviderEvents(
           continue;
         }
         const quickReply = record(message.quick_reply);
+        const replyTo = record(message.reply_to);
         const isStandby = payload.__metaStandby === true;
         const facebookContext: Record<string, unknown> = {
           ...(quickReply && typeof quickReply.payload === 'string'
             ? { quickReplyPayload: quickReply.payload }
             : {}),
+          ...(replyTo && typeof replyTo.mid === 'string' ? { replyToMid: replyTo.mid } : {}),
           ...(isStandby ? { channel: 'STANDBY' } : {}),
         };
-        await facebook.ingestFacebookMessage(database.db, {
+        const ingested = await facebook.ingestFacebookMessage(database.db, {
           organizationId: event.organizationId,
           connectionId: event.connectionId,
           senderId,
@@ -499,7 +518,29 @@ export async function processFacebookProviderEvents(
           structuredPayload: Object.keys(facebookContext).length
             ? { facebook: facebookContext }
             : {},
+          ...(Object.keys(facebookContext).length ? { messageMetadata: facebookContext } : {}),
         });
+        if (ingested.needsProfileLookup && profile) {
+          try {
+            const cred = await facebook.loadFacebookCredential(database.db, {
+              connectionId: event.connectionId,
+              encryptionKey: profile.encryptionKey,
+            });
+            const profileClient = new MetaMessengerClient(profile.config, profile.fetcher);
+            const userProfile = await profileClient.getUserProfile(senderId, cred.pageAccessToken);
+            if (userProfile) {
+              await facebook.updateFacebookContactProfile(database.db, {
+                organizationId: event.organizationId,
+                connectionId: event.connectionId,
+                senderId,
+                displayName: userProfile.displayName,
+                avatarUrl: userProfile.profilePicUrl,
+              });
+            }
+          } catch {
+            // Profile enrichment is best-effort and must never fail message ingestion.
+          }
+        }
         await facebook.completeFacebookProviderEvent(database.db, {
           id: event.id,
           leaseOwner: event.leaseOwner,
@@ -518,6 +559,9 @@ export async function processFacebookProviderEvents(
             errorCode: 'MALFORMED_POSTBACK',
           });
         } else {
+          const postbackMeta = {
+            postbackPayload: typeof postback.payload === 'string' ? postback.payload : null,
+          };
           await facebook.ingestFacebookMessage(database.db, {
             organizationId: event.organizationId,
             connectionId: event.connectionId,
@@ -527,17 +571,110 @@ export async function processFacebookProviderEvents(
               (typeof postback.title === 'string' && postback.title.trim()) ||
               'Customer tapped a chat button.',
             providerCreatedAt: timestamp,
-            structuredPayload: {
-              facebook: {
-                postbackPayload: typeof postback.payload === 'string' ? postback.payload : null,
-              },
-            },
+            structuredPayload: { facebook: postbackMeta },
+            messageMetadata: postbackMeta,
+          });
+          const referral = record(postback.referral);
+          if (referral) {
+            await facebook.applyFacebookReferralEvent(database.db, {
+              organizationId: event.organizationId,
+              connectionId: event.connectionId,
+              senderId,
+              referral,
+              occurredAt: timestamp,
+              source: 'POSTBACK',
+            });
+          }
+          await facebook.completeFacebookProviderEvent(database.db, {
+            id: event.id,
+            leaseOwner: event.leaseOwner,
+            attemptCount: event.attemptCount,
+            outcome: 'PROCESSED',
+          });
+        }
+      } else if (event.eventType === 'REACTION' && senderId) {
+        const reaction = record(payload.reaction);
+        const mid = typeof reaction?.mid === 'string' ? reaction.mid : undefined;
+        const action =
+          reaction?.action === 'react' || reaction?.action === 'unreact'
+            ? reaction.action
+            : undefined;
+        if (mid && action) {
+          await facebook.applyFacebookReactionEvent(database.db, {
+            organizationId: event.organizationId,
+            connectionId: event.connectionId,
+            senderId,
+            messageId: mid,
+            action,
+            emoji: typeof reaction?.emoji === 'string' ? reaction.emoji : null,
+            reaction: typeof reaction?.reaction === 'string' ? reaction.reaction : null,
+            occurredAt: timestamp,
           });
           await facebook.completeFacebookProviderEvent(database.db, {
             id: event.id,
             leaseOwner: event.leaseOwner,
             attemptCount: event.attemptCount,
             outcome: 'PROCESSED',
+          });
+        } else {
+          await facebook.completeFacebookProviderEvent(database.db, {
+            id: event.id,
+            leaseOwner: event.leaseOwner,
+            attemptCount: event.attemptCount,
+            outcome: 'IGNORED',
+          });
+        }
+      } else if (event.eventType === 'MESSAGE_EDIT') {
+        const edit = record(payload.message_edit);
+        const mid = typeof edit?.mid === 'string' ? edit.mid : undefined;
+        const text = typeof edit?.text === 'string' ? edit.text : undefined;
+        if (mid && text) {
+          await facebook.applyFacebookMessageEdit(database.db, {
+            organizationId: event.organizationId,
+            connectionId: event.connectionId,
+            messageId: mid,
+            newText: text,
+            editNumber: typeof edit?.num_edit === 'number' ? edit.num_edit : 1,
+            occurredAt: timestamp,
+          });
+          await facebook.completeFacebookProviderEvent(database.db, {
+            id: event.id,
+            leaseOwner: event.leaseOwner,
+            attemptCount: event.attemptCount,
+            outcome: 'PROCESSED',
+          });
+        } else {
+          await facebook.completeFacebookProviderEvent(database.db, {
+            id: event.id,
+            leaseOwner: event.leaseOwner,
+            attemptCount: event.attemptCount,
+            outcome: 'IGNORED',
+          });
+        }
+      } else if ((event.eventType === 'REFERRAL' || event.eventType === 'OPTIN') && senderId) {
+        const referral =
+          event.eventType === 'REFERRAL' ? record(payload.referral) : record(payload.optin);
+        if (referral) {
+          await facebook.applyFacebookReferralEvent(database.db, {
+            organizationId: event.organizationId,
+            connectionId: event.connectionId,
+            senderId,
+            referral,
+            occurredAt: timestamp,
+            source: event.eventType === 'REFERRAL' ? 'REFERRAL' : 'OPTIN',
+          });
+          await facebook.completeFacebookProviderEvent(database.db, {
+            id: event.id,
+            leaseOwner: event.leaseOwner,
+            attemptCount: event.attemptCount,
+            outcome: 'PROCESSED',
+          });
+        } else {
+          await facebook.completeFacebookProviderEvent(database.db, {
+            id: event.id,
+            leaseOwner: event.leaseOwner,
+            attemptCount: event.attemptCount,
+            outcome: 'IGNORED',
           });
         }
       } else if (event.eventType === 'DELIVERY') {
@@ -709,42 +846,56 @@ export async function processFacebookHistoricalSyncs(input: {
     let cursor = job.cursor ?? {};
     let conversationId = cursor.conversationId;
     let participantId = cursor.participantId;
+    let participantName = cursor.participantName ?? null;
+    let pendingConversations = [...(cursor.pendingConversations ?? [])];
     let importedConversations = 0;
     if (!conversationId) {
-      const page = await client.listConversations(
-        credential.pageId,
-        credential.pageAccessToken,
-        cursor.conversationAfter,
-      );
-      const conversation = page.conversations[0];
-      if (!conversation) {
-        await facebook.advanceFacebookSyncJob(input.database.db, {
-          id: job.id,
-          leaseOwner: job.leaseOwner,
-          cursor: page.nextCursor ? { conversationAfter: page.nextCursor } : null,
-          complete: !page.nextCursor,
+      if (pendingConversations.length === 0) {
+        const page = await client.listConversations(
+          credential.pageId,
+          credential.pageAccessToken,
+          cursor.conversationAfter,
+          10,
+        );
+        pendingConversations = page.conversations.flatMap((candidate) => {
+          const participant = candidate.participants.find(
+            (person) => person.id !== credential.pageId,
+          );
+          if (!participant) return [];
+          return [
+            {
+              id: candidate.id,
+              participantId: participant.id,
+              participantName: participant.name,
+            },
+          ];
         });
-        return 1;
+        if (pendingConversations.length === 0) {
+          await facebook.advanceFacebookSyncJob(input.database.db, {
+            id: job.id,
+            leaseOwner: job.leaseOwner,
+            cursor: page.nextCursor ? { conversationAfter: page.nextCursor } : null,
+            complete: !page.nextCursor,
+          });
+          return 1;
+        }
+        cursor = {
+          ...(page.nextCursor ? { conversationAfter: page.nextCursor } : { endAfterCurrent: true }),
+          pendingConversations,
+        };
       }
-      const participant = conversation.participants.find(
-        (candidate) => candidate.id !== credential.pageId,
-      );
-      if (!participant) {
-        await facebook.advanceFacebookSyncJob(input.database.db, {
-          id: job.id,
-          leaseOwner: job.leaseOwner,
-          cursor: page.nextCursor ? { conversationAfter: page.nextCursor } : null,
-          complete: !page.nextCursor,
-        });
-        return 1;
-      }
-      conversationId = conversation.id;
-      participantId = participant.id;
+      const [next, ...remaining] = pendingConversations;
+      conversationId = next!.id;
+      participantId = next!.participantId;
+      participantName = next!.participantName;
+      pendingConversations = remaining;
       importedConversations = 1;
       cursor = {
-        ...(page.nextCursor ? { conversationAfter: page.nextCursor } : { endAfterCurrent: true }),
+        ...cursor,
         conversationId,
         participantId,
+        participantName,
+        pendingConversations,
       };
     }
     const messages = await client.listConversationMessages(
@@ -781,6 +932,7 @@ export async function processFacebookHistoricalSyncs(input: {
           organizationId: job.organizationId,
           connectionId: job.connectionId,
           senderId: participantId,
+          displayName: participantName,
           fromPage: message.fromId === credential.pageId,
           messageId: message.id,
           text:
@@ -805,6 +957,21 @@ export async function processFacebookHistoricalSyncs(input: {
         leaseOwner: job.leaseOwner,
         ...diagnostics,
         cursor: { ...cursor, messageAfter: messages.nextCursor },
+        importedConversations,
+        importedMessages,
+        duplicateMessages,
+      });
+    else if (pendingConversations.length > 0)
+      await facebook.advanceFacebookSyncJob(input.database.db, {
+        id: job.id,
+        leaseOwner: job.leaseOwner,
+        ...diagnostics,
+        cursor: {
+          ...(cursor.conversationAfter
+            ? { conversationAfter: cursor.conversationAfter }
+            : { endAfterCurrent: true }),
+          pendingConversations,
+        },
         importedConversations,
         importedMessages,
         duplicateMessages,

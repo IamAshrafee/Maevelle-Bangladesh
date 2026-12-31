@@ -623,6 +623,10 @@ export function registerFacebookMessagingRoutes(
           'messaging_policy_enforcement',
           'messaging_handovers',
           'standby',
+          'message_reactions',
+          'message_edits',
+          'messaging_referrals',
+          'messaging_optins',
         ]);
         const healthy =
           subscription.subscribed &&

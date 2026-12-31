@@ -356,4 +356,59 @@ describe('MetaMessengerClient', () => {
     ).resolves.toEqual({ id: 'page-1', name: 'Maevelle' });
     expect(onUsage).toHaveBeenCalledWith(expect.objectContaining({ maxUsagePercent: 42 }));
   });
+
+  it('fetches Messenger user profile and returns null on phone-only account error 2018218', async () => {
+    const okFetcher = vi.fn(async (url: string | URL | Request) => {
+      const parsed = new URL(String(url));
+      expect(parsed.searchParams.get('fields')).toBe('first_name,last_name,profile_pic');
+      return Response.json({
+        id: 'psid-1',
+        first_name: 'Nusrat',
+        last_name: 'Jahan',
+        profile_pic: 'https://platform-lookaside.fbsbx.com/pic.jpg',
+      });
+    }) as typeof fetch;
+
+    await expect(
+      new MetaMessengerClient(config, okFetcher).getUserProfile('psid-1', 'page-token'),
+    ).resolves.toEqual({
+      id: 'psid-1',
+      firstName: 'Nusrat',
+      lastName: 'Jahan',
+      displayName: 'Nusrat Jahan',
+      profilePicUrl: 'https://platform-lookaside.fbsbx.com/pic.jpg',
+    });
+
+    const missingFetcher = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              code: 100,
+              error_subcode: 2018218,
+              message: 'No profile available for this user',
+            },
+          }),
+          { status: 400, headers: { 'content-type': 'application/json' } },
+        ),
+    ) as typeof fetch;
+
+    await expect(
+      new MetaMessengerClient(config, missingFetcher).getUserProfile('psid-phone', 'page-token'),
+    ).resolves.toBeNull();
+  });
+
+  it('clamps listConversations batch limit between 1 and 25', async () => {
+    const fetcher = vi.fn(async (url: string | URL | Request) => {
+      expect(new URL(String(url)).searchParams.get('limit')).toBe('25');
+      return Response.json({ data: [] });
+    }) as typeof fetch;
+
+    await new MetaMessengerClient(config, fetcher).listConversations(
+      'page-1',
+      'page-token',
+      undefined,
+      100,
+    );
+  });
 });

@@ -93,9 +93,18 @@ export interface MetaMessagePage {
       mimeType: string | null;
       name: string | null;
       size: number | null;
+      url?: string | null;
     }[];
   }[];
   readonly nextCursor: string | null;
+}
+
+export interface MetaUserProfile {
+  readonly id: string;
+  readonly firstName: string | null;
+  readonly lastName: string | null;
+  readonly displayName: string | null;
+  readonly profilePicUrl: string | null;
 }
 
 export class MetaGraphError extends Error {
@@ -643,11 +652,13 @@ export class MetaMessengerClient {
     pageId: string,
     pageToken: string,
     after?: string,
+    limit = 10,
   ): Promise<MetaConversationPage> {
+    const safeLimit = Math.min(Math.max(1, Math.trunc(limit)), 25);
     const url = this.url(`/${encodeURIComponent(pageId)}/conversations`);
     url.searchParams.set('platform', 'messenger');
     url.searchParams.set('fields', 'id,participants');
-    url.searchParams.set('limit', '1');
+    url.searchParams.set('limit', String(safeLimit));
     if (after) url.searchParams.set('after', after);
     const response = object(await this.request(url, { headers: this.auth(pageToken) }));
     const data = Array.isArray(response.data) ? response.data : [];
@@ -673,13 +684,62 @@ export class MetaMessengerClient {
     };
   }
 
+  /**
+   * Fetches basic Messenger profile fields for a PSID. Returns `null` cleanly
+   * when Meta omits a profile (e.g. phone-number-only accounts error `2018218`,
+   * unavailable user `2018001`/`551`, or missing Business Asset User Profile Access).
+   */
+  public async getUserProfile(
+    psid: string,
+    pageToken: string,
+  ): Promise<MetaUserProfile | null> {
+    const url = this.url(`/${encodeURIComponent(psid)}`);
+    url.searchParams.set('fields', 'first_name,last_name,profile_pic');
+    try {
+      const response = object(await this.request(url, { headers: this.auth(pageToken) }));
+      const firstName =
+        typeof response.first_name === 'string' && response.first_name.trim()
+          ? response.first_name.trim()
+          : null;
+      const lastName =
+        typeof response.last_name === 'string' && response.last_name.trim()
+          ? response.last_name.trim()
+          : null;
+      const fullName = [firstName, lastName].filter(Boolean).join(' ') || null;
+      const profilePicUrl =
+        typeof response.profile_pic === 'string' && response.profile_pic.startsWith('https://')
+          ? response.profile_pic
+          : null;
+      return {
+        id: typeof response.id === 'string' ? response.id : psid,
+        firstName,
+        lastName,
+        displayName: fullName,
+        profilePicUrl,
+      };
+    } catch (error) {
+      if (
+        error instanceof MetaGraphError &&
+        (error.meta?.numericSubcode === 2018218 ||
+          error.category === 'RECIPIENT' ||
+          error.category === 'PERMISSION')
+      ) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
   public async listConversationMessages(
     conversationId: string,
     pageToken: string,
     after?: string,
   ): Promise<MetaMessagePage> {
     const url = this.url(`/${encodeURIComponent(conversationId)}/messages`);
-    url.searchParams.set('fields', 'id,created_time,from,message,attachments');
+    url.searchParams.set(
+      'fields',
+      'id,created_time,from,message,attachments{id,mime_type,name,size,image_data,file_url,video_data}',
+    );
     url.searchParams.set('limit', '50');
     if (after) url.searchParams.set('after', after);
     const response = object(await this.request(url, { headers: this.auth(pageToken) }));
@@ -697,11 +757,28 @@ export class MetaMessengerClient {
           text: typeof message.message === 'string' && message.message ? message.message : null,
           attachments: attachments.map((item) => {
             const attachment = object(item);
+            const imageData =
+              attachment.image_data && typeof attachment.image_data === 'object'
+                ? (attachment.image_data as Record<string, unknown>)
+                : undefined;
+            const videoData =
+              attachment.video_data && typeof attachment.video_data === 'object'
+                ? (attachment.video_data as Record<string, unknown>)
+                : undefined;
+            const sourceUrl =
+              typeof attachment.file_url === 'string'
+                ? attachment.file_url
+                : typeof imageData?.url === 'string'
+                  ? imageData.url
+                  : typeof videoData?.url === 'string'
+                    ? videoData.url
+                    : null;
             return {
               id: typeof attachment.id === 'string' ? attachment.id : null,
               mimeType: typeof attachment.mime_type === 'string' ? attachment.mime_type : null,
               name: typeof attachment.name === 'string' ? attachment.name : null,
               size: typeof attachment.size === 'number' ? attachment.size : null,
+              ...(sourceUrl ? { url: sourceUrl } : {}),
             };
           }),
         };

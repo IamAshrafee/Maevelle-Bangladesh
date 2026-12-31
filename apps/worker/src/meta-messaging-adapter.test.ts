@@ -472,7 +472,9 @@ describe('Facebook policy enforcement and error backpressure', () => {
       })
       .mockResolvedValueOnce(undefined);
     const applyHandover = vi.spyOn(facebook, 'applyFacebookHandoverEvent').mockResolvedValue();
-    const ingest = vi.spyOn(facebook, 'ingestFacebookMessage').mockResolvedValue();
+    const ingest = vi
+      .spyOn(facebook, 'ingestFacebookMessage')
+      .mockResolvedValue({ needsProfileLookup: false });
     const complete = vi.spyOn(facebook, 'completeFacebookProviderEvent').mockResolvedValue();
 
     await expect(processFacebookProviderEvents(database, 'worker', 5)).resolves.toBe(2);
@@ -495,6 +497,150 @@ describe('Facebook policy enforcement and error backpressure', () => {
       }),
     );
     expect(complete.mock.calls.map(([, input]) => input.outcome)).toEqual([
+      'PROCESSED',
+      'PROCESSED',
+    ]);
+  });
+
+  it('processes reactions, edits, referrals, unsent messages, and reply_to context', async () => {
+    const occurredAt = new Date('2026-10-21T10:10:00.000Z');
+    vi.spyOn(facebook, 'claimFacebookProviderEvent')
+      .mockResolvedValueOnce({
+        id: '10',
+        organizationId: command.organizationId,
+        connectionId: command.connectionId,
+        pageId: 'page-1',
+        eventType: 'REACTION',
+        payload: {
+          sender: { id: 'psid-1' },
+          recipient: { id: 'page-1' },
+          timestamp: occurredAt.getTime(),
+          reaction: { mid: 'mid.1', action: 'react', emoji: '❤️', reaction: 'love' },
+        },
+        receivedAt: occurredAt,
+        attemptCount: 1,
+        maxAttempts: 8,
+        leaseOwner: 'worker',
+      })
+      .mockResolvedValueOnce({
+        id: '11',
+        organizationId: command.organizationId,
+        connectionId: command.connectionId,
+        pageId: 'page-1',
+        eventType: 'MESSAGE_EDIT',
+        payload: {
+          sender: { id: 'psid-1' },
+          recipient: { id: 'page-1' },
+          timestamp: occurredAt.getTime(),
+          message_edit: { mid: 'mid.1', text: 'Updated size M', num_edit: 1 },
+        },
+        receivedAt: occurredAt,
+        attemptCount: 1,
+        maxAttempts: 8,
+        leaseOwner: 'worker',
+      })
+      .mockResolvedValueOnce({
+        id: '12',
+        organizationId: command.organizationId,
+        connectionId: command.connectionId,
+        pageId: 'page-1',
+        eventType: 'REFERRAL',
+        payload: {
+          sender: { id: 'psid-1' },
+          recipient: { id: 'page-1' },
+          timestamp: occurredAt.getTime(),
+          referral: { source: 'ADS', ad_id: 'ad-123', ref: 'kurti-eid' },
+        },
+        receivedAt: occurredAt,
+        attemptCount: 1,
+        maxAttempts: 8,
+        leaseOwner: 'worker',
+      })
+      .mockResolvedValueOnce({
+        id: '13',
+        organizationId: command.organizationId,
+        connectionId: command.connectionId,
+        pageId: 'page-1',
+        eventType: 'MESSAGE',
+        payload: {
+          sender: { id: 'psid-1' },
+          recipient: { id: 'page-1' },
+          timestamp: occurredAt.getTime(),
+          message: { mid: 'mid.deleted', is_deleted: true },
+        },
+        receivedAt: occurredAt,
+        attemptCount: 1,
+        maxAttempts: 8,
+        leaseOwner: 'worker',
+      })
+      .mockResolvedValueOnce({
+        id: '14',
+        organizationId: command.organizationId,
+        connectionId: command.connectionId,
+        pageId: 'page-1',
+        eventType: 'MESSAGE',
+        payload: {
+          sender: { id: 'psid-1' },
+          recipient: { id: 'page-1' },
+          timestamp: occurredAt.getTime(),
+          message: { mid: 'mid.reply', text: 'This one!', reply_to: { mid: 'mid.orig' } },
+        },
+        receivedAt: occurredAt,
+        attemptCount: 1,
+        maxAttempts: 8,
+        leaseOwner: 'worker',
+      })
+      .mockResolvedValueOnce(undefined);
+
+    const onReaction = vi.spyOn(facebook, 'applyFacebookReactionEvent').mockResolvedValue(true);
+    const onEdit = vi.spyOn(facebook, 'applyFacebookMessageEdit').mockResolvedValue(true);
+    const onReferral = vi.spyOn(facebook, 'applyFacebookReferralEvent').mockResolvedValue();
+    const onDeleted = vi.spyOn(facebook, 'applyFacebookMessageDeleted').mockResolvedValue(true);
+    const onIngest = vi
+      .spyOn(facebook, 'ingestFacebookMessage')
+      .mockResolvedValue({ needsProfileLookup: false });
+    const complete = vi.spyOn(facebook, 'completeFacebookProviderEvent').mockResolvedValue();
+
+    await expect(processFacebookProviderEvents(database, 'worker', 10)).resolves.toBe(5);
+    expect(onReaction).toHaveBeenCalledWith(database.db, {
+      organizationId: command.organizationId,
+      connectionId: command.connectionId,
+      senderId: 'psid-1',
+      messageId: 'mid.1',
+      action: 'react',
+      emoji: '❤️',
+      reaction: 'love',
+      occurredAt,
+    });
+    expect(onEdit).toHaveBeenCalledWith(database.db, {
+      organizationId: command.organizationId,
+      connectionId: command.connectionId,
+      messageId: 'mid.1',
+      newText: 'Updated size M',
+      editNumber: 1,
+      occurredAt,
+    });
+    expect(onReferral).toHaveBeenCalledWith(
+      database.db,
+      expect.objectContaining({ source: 'REFERRAL', referral: expect.objectContaining({ ad_id: 'ad-123' }) }),
+    );
+    expect(onDeleted).toHaveBeenCalledWith(database.db, {
+      organizationId: command.organizationId,
+      connectionId: command.connectionId,
+      messageId: 'mid.deleted',
+      occurredAt,
+    });
+    expect(onIngest).toHaveBeenCalledWith(
+      database.db,
+      expect.objectContaining({
+        messageId: 'mid.reply',
+        messageMetadata: { replyToMid: 'mid.orig' },
+      }),
+    );
+    expect(complete.mock.calls.map(([, input]) => input.outcome)).toEqual([
+      'PROCESSED',
+      'PROCESSED',
+      'PROCESSED',
       'PROCESSED',
       'PROCESSED',
     ]);
