@@ -1261,10 +1261,19 @@ export async function failInstagramSyncJob(
   );
 }
 
-export async function purgeExpiredInstagramResources(db: Db): Promise<number> {
+export async function purgeExpiredInstagramResources(db: Db, batchLimit = 500): Promise<number> {
+  const limit = Math.min(Math.max(1, Math.trunc(batchLimit)), 2_000);
   const result = await sql<{
     id: string;
-  }>`delete from messaging.instagram_oauth_attempts where expires_at<now()-interval '1 day' returning id`.execute(
+  }>`with target as(
+      select id from messaging.instagram_oauth_attempts
+      where expires_at<now()-interval '1 day'
+      order by expires_at,id
+      for update skip locked
+      limit ${limit}
+    ) delete from messaging.instagram_oauth_attempts attempt
+      using target where attempt.id=target.id
+      returning attempt.id`.execute(
     db,
   );
   return result.rows.length;

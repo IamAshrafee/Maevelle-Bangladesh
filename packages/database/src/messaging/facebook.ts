@@ -272,7 +272,8 @@ export async function connectFacebookPage(
       await sql`insert into integrations.provider_credentials(integration_account_id,organization_id,secret_ciphertext,secret_key_id) values(${prior.rows[0].integration_account_id},${input.organizationId},${encryptSecret(JSON.stringify({ pageAccessToken: page.accessToken }), input.encryptionKey)},${input.encryptionKey.id}) on conflict(integration_account_id) do update set secret_ciphertext=excluded.secret_ciphertext,secret_key_id=excluded.secret_key_id,credential_version=integrations.provider_credentials.credential_version+1,updated_at=now()`.execute(
         tx,
       );
-      await sql`update messaging.channel_connections set display_name=${page.name},status=${missingScopes.length ? 'DEGRADED' : 'ACTIVE'},last_error_code=null,updated_at=now(),version=version+1 where organization_id=${input.organizationId} and id=${prior.rows[0].channel_connection_id}`.execute(
+      // Keep channel_connections degraded until webhook subscription and routing are confirmed.
+      await sql`update messaging.channel_connections set display_name=${page.name},status='DEGRADED',last_error_code=null,updated_at=now(),version=version+1 where organization_id=${input.organizationId} and id=${prior.rows[0].channel_connection_id}`.execute(
         tx,
       );
       await sql`update messaging.facebook_connection_state set status=${status},graph_api_version=${input.graphApiVersion},granted_scopes=${attempt.granted_scopes}::text[],required_scopes=${input.requiredScopes}::text[],page_tasks=${page.tasks}::text[],credential_healthy=true,webhook_subscription_healthy=false,subscribed_fields='{}',authorized_meta_user_id=coalesce(${authorizedMetaUserId},authorized_meta_user_id),token_type=coalesce(${tokenMetadata?.tokenType ?? null},token_type),token_expires_at=${tokenMetadata?.tokenExpiresAt ?? null}::timestamptz,data_access_expires_at=${tokenMetadata?.dataAccessExpiresAt ?? null}::timestamptz,token_is_valid=coalesce(${tokenMetadata?.tokenIsValid ?? null}::boolean,true),token_last_debugged_at=${tokenMetadata?.tokenLastDebuggedAt ?? null}::timestamptz,routing_status=case when ${prior.rows[0].status}='DISCONNECTED' then 'UNVERIFIED' else routing_status end,routing_confirmed_at=case when ${prior.rows[0].status}='DISCONNECTED' then null else routing_confirmed_at end,routing_confirmed_by_actor_id=case when ${prior.rows[0].status}='DISCONNECTED' then null else routing_confirmed_by_actor_id end,operational_status=case when ${prior.rows[0].status}='DISCONNECTED' then 'NOT_RUN' else operational_status end,operational_checked_at=case when ${prior.rows[0].status}='DISCONNECTED' then null else operational_checked_at end,operational_checked_by_actor_id=case when ${prior.rows[0].status}='DISCONNECTED' then null else operational_checked_by_actor_id end,disconnected_at=null,disconnected_by_actor_id=null,last_error_code=null,updated_at=now(),version=version+1 where organization_id=${input.organizationId} and channel_connection_id=${prior.rows[0].channel_connection_id}`.execute(
@@ -306,9 +307,10 @@ export async function connectFacebookPage(
       tx,
     );
     const status = missingScopes.length ? 'LIMITED_PERMISSIONS' : 'WEBHOOK_INCOMPLETE';
+    // Keep channel_connections degraded until webhook subscription and routing are confirmed.
     const connection = await sql<{
       id: string;
-    }>`insert into messaging.channel_connections(organization_id,channel_kind,display_name,status,provider_account_id,integration_account_id,capability_snapshot,configuration) values(${input.organizationId},'FACEBOOK',${page.name},${missingScopes.length ? 'DEGRADED' : 'ACTIVE'},${page.id},${account.rows[0]!.id},${JSON.stringify({ text: true, attachments: true, replies: true, readReceipts: true, maximumTextLength: 2000 })}::jsonb,${JSON.stringify({ graphApiVersion: input.graphApiVersion })}::jsonb) returning id`.execute(
+    }>`insert into messaging.channel_connections(organization_id,channel_kind,display_name,status,provider_account_id,integration_account_id,capability_snapshot,configuration) values(${input.organizationId},'FACEBOOK',${page.name},'DEGRADED',${page.id},${account.rows[0]!.id},${JSON.stringify({ text: true, attachments: true, replies: true, readReceipts: true, maximumTextLength: 2000 })}::jsonb,${JSON.stringify({ graphApiVersion: input.graphApiVersion })}::jsonb) returning id`.execute(
       tx,
     );
     await sql`insert into messaging.facebook_connection_state(organization_id,channel_connection_id,integration_account_id,app_id,page_id,status,graph_api_version,granted_scopes,required_scopes,page_tasks,credential_healthy,authorized_meta_user_id,token_type,token_expires_at,data_access_expires_at,token_is_valid,token_last_debugged_at) values(${input.organizationId},${connection.rows[0]!.id},${account.rows[0]!.id},${input.appId},${page.id},${status},${input.graphApiVersion},${attempt.granted_scopes}::text[],${input.requiredScopes}::text[],${page.tasks}::text[],true,${authorizedMetaUserId},${tokenMetadata?.tokenType ?? null},${tokenMetadata?.tokenExpiresAt ?? null}::timestamptz,${tokenMetadata?.dataAccessExpiresAt ?? null}::timestamptz,${tokenMetadata?.tokenIsValid ?? true}::boolean,${tokenMetadata?.tokenLastDebuggedAt ?? null}::timestamptz)`.execute(
@@ -1649,20 +1651,43 @@ export async function claimFacebookSyncJob(
     id: string;
     organization_id: string;
     channel_connection_id: string;
-    cursor: string | null;
-  }>`with candidate as(select id from messaging.facebook_sync_jobs where status in('PENDING','PROCESSING') and available_at<=now() and (lease_expires_at is null or lease_expires_at<=now()) order by created_at for update skip locked limit 1) update messaging.facebook_sync_jobs job set status='PROCESSING',lease_owner=${workerId},lease_expires_at=now()+interval '60 seconds',started_at=coalesce(started_at,now()),updated_at=now() from candidate where job.id=candidate.id returning job.id,job.organization_id,job.channel_connection_id,job.cursor`.execute(
+    cursor: ClaimedFacebookSyncJob['cursor'] | string | null;
+  }>`with candidate as(
+      select job.id
+      from messaging.facebook_sync_jobs job
+      join messaging.facebook_connection_state state
+        on state.organization_id=job.organization_id
+       and state.channel_connection_id=job.channel_connection_id
+      where state.status not in('SUSPENDED','DISCONNECTED','NEEDS_REAUTHORIZATION')
+        and (state.rate_limited_until is null or state.rate_limited_until<=now())
+        and job.status in('PENDING','PROCESSING')
+        and job.available_at<=now()
+        and (job.lease_expires_at is null or job.lease_expires_at<=now())
+      order by job.created_at,job.id
+      for update of job skip locked
+      limit 1
+    ) update messaging.facebook_sync_jobs job
+      set status='PROCESSING',lease_owner=${workerId},lease_expires_at=now()+interval '60 seconds',
+          started_at=coalesce(started_at,now()),updated_at=now()
+      from candidate where job.id=candidate.id
+      returning job.id,job.organization_id,job.channel_connection_id,job.cursor`.execute(
     db,
   );
   const row = result.rows[0];
-  return row
-    ? {
-        id: row.id,
-        organizationId: row.organization_id,
-        connectionId: row.channel_connection_id,
-        cursor: row.cursor ? (JSON.parse(row.cursor) as ClaimedFacebookSyncJob['cursor']) : null,
-        leaseOwner: workerId,
-      }
-    : undefined;
+  if (!row) return undefined;
+  const cursor =
+    row.cursor === null
+      ? null
+      : typeof row.cursor === 'string'
+        ? (JSON.parse(row.cursor) as ClaimedFacebookSyncJob['cursor'])
+        : row.cursor;
+  return {
+    id: row.id,
+    organizationId: row.organization_id,
+    connectionId: row.channel_connection_id,
+    cursor,
+    leaseOwner: workerId,
+  };
 }
 export async function advanceFacebookSyncJob(
   db: Db,
@@ -1679,7 +1704,7 @@ export async function advanceFacebookSyncJob(
   },
 ): Promise<void> {
   await db.transaction().execute(async (tx) => {
-    const updated = await sql<{ organization_id: string; imported_messages: number }>`update messaging.facebook_sync_jobs set status=case when ${input.complete ?? false} then 'COMPLETED' else 'PROCESSING' end,cursor=${input.cursor ? JSON.stringify(input.cursor) : null},imported_conversations=imported_conversations+${input.importedConversations ?? 0},imported_messages=imported_messages+${input.importedMessages ?? 0},duplicate_messages=duplicate_messages+${input.duplicateMessages ?? 0},attachment_failures=attachment_failures+${input.attachmentFailures ?? 0},coverage_status=case when ${input.complete ?? false} then 'PROVIDER_EXHAUSTED' when coverage_status='UNKNOWN' then 'PARTIAL' else coverage_status end,error_count=error_count+${input.errorCode ? 1 : 0},last_error_code=${input.errorCode ?? null},available_at=now()+interval '5 seconds',lease_owner=null,lease_expires_at=null,completed_at=case when ${input.complete ?? false} then now() else null end,last_successful_at=now(),updated_at=now() where id=${input.id}::uuid and status='PROCESSING' and lease_owner=${input.leaseOwner} returning organization_id,imported_messages`.execute(tx);
+    const updated = await sql<{ organization_id: string; imported_messages: number }>`update messaging.facebook_sync_jobs set status=case when ${input.complete ?? false} then 'COMPLETED' else 'PROCESSING' end,cursor=${input.cursor ? JSON.stringify(input.cursor) : null}::jsonb,imported_conversations=imported_conversations+${input.importedConversations ?? 0},imported_messages=imported_messages+${input.importedMessages ?? 0},duplicate_messages=duplicate_messages+${input.duplicateMessages ?? 0},attachment_failures=attachment_failures+${input.attachmentFailures ?? 0},coverage_status=case when ${input.complete ?? false} then 'PROVIDER_EXHAUSTED' when coverage_status='UNKNOWN' then 'PARTIAL' else coverage_status end,error_count=error_count+${input.errorCode ? 1 : 0},last_error_code=${input.errorCode ?? null},available_at=now()+interval '5 seconds',lease_owner=null,lease_expires_at=null,completed_at=case when ${input.complete ?? false} then now() else null end,last_successful_at=now(),updated_at=now() where id=${input.id}::uuid and status='PROCESSING' and lease_owner=${input.leaseOwner} returning organization_id,imported_messages`.execute(tx);
     const job = updated.rows[0];
     if (job && input.importedMessages) {
       await appendRealtimeEvent(tx, {
@@ -1700,34 +1725,94 @@ export async function failFacebookSyncJob(
   retry: boolean,
   unavailable = false,
 ): Promise<void> {
-  await sql`update messaging.facebook_sync_jobs set status=case when ${retry} then 'PROCESSING' else 'FAILED' end,coverage_status=case when ${unavailable} then 'UNAVAILABLE' else coverage_status end,error_count=error_count+1,last_error_code=${code},available_at=now()+interval '1 minute',lease_owner=null,lease_expires_at=null,completed_at=case when ${retry} then null else now() end,updated_at=now() where id=${claim.id}::uuid and status='PROCESSING' and lease_owner=${claim.leaseOwner}`.execute(
+  await sql`update messaging.facebook_sync_jobs
+    set status=case when ${retry} and error_count+1<max_errors then 'PROCESSING' else 'FAILED' end,
+        coverage_status=case when ${unavailable} then 'UNAVAILABLE' else coverage_status end,
+        error_count=error_count+1,
+        last_error_code=${code},
+        available_at=now()+(least(900,power(2,least(error_count,5))*30)::text||' seconds')::interval,
+        lease_owner=null,
+        lease_expires_at=null,
+        completed_at=case when ${retry} and error_count+1<max_errors then null else now() end,
+        updated_at=now()
+    where id=${claim.id}::uuid and status='PROCESSING' and lease_owner=${claim.leaseOwner}`.execute(
     db,
   );
 }
 
-export async function purgeExpiredFacebookResources(db: Db): Promise<number> {
+/** Bounded cleanup per worker tick to avoid long row locks or worker stalls. */
+export async function purgeExpiredFacebookResources(db: Db, batchLimit = 500): Promise<number> {
+  const limit = Math.min(Math.max(1, Math.trunc(batchLimit)), 2_000);
   const result = await sql<{
     id: string;
-  }>`with oauth as(delete from messaging.facebook_oauth_attempts where expires_at<now()-interval '1 day' returning id),events as(delete from messaging.provider_events where expires_at<=now() returning id),attachments as(
+  }>`with oauth_target as(
+      select id from messaging.facebook_oauth_attempts
+      where expires_at<now()-interval '1 day'
+      order by expires_at,id
+      for update skip locked
+      limit ${limit}
+    ), oauth as(
+      delete from messaging.facebook_oauth_attempts target
+      using oauth_target where target.id=oauth_target.id
+      returning target.id
+    ), events_target as(
+      select id from messaging.provider_events
+      where expires_at<=now()
+      order by expires_at,id
+      for update skip locked
+      limit ${limit}
+    ), events as(
+      delete from messaging.provider_events target
+      using events_target where target.id=events_target.id
+      returning target.id
+    ), attachments_target as(
+      select attachment.id
+      from messaging.message_attachments attachment
+      join messaging.messages message
+        on message.organization_id=attachment.organization_id and message.id=attachment.message_id
+      join messaging.conversations conversation
+        on conversation.organization_id=message.organization_id and conversation.id=message.conversation_id
+      where conversation.channel_kind in('FACEBOOK','INSTAGRAM')
+        and attachment.expires_at<=now()
+        and attachment.provider_metadata ? 'sourceUrl'
+      order by attachment.expires_at,attachment.id
+      for update of attachment skip locked
+      limit ${limit}
+    ), attachments as(
       update messaging.message_attachments attachment set
         provider_metadata=attachment.provider_metadata-'sourceUrl',
         security_status=case when attachment.security_status='REMOTE_ONLY' then 'PURGED' else attachment.security_status end,
         purged_at=case when attachment.security_status='REMOTE_ONLY' then now() else attachment.purged_at end
-      from messaging.messages message join messaging.conversations conversation
-        on conversation.organization_id=message.organization_id and conversation.id=message.conversation_id
-      where attachment.organization_id=message.organization_id and attachment.message_id=message.id
-        and conversation.channel_kind in('FACEBOOK','INSTAGRAM') and attachment.expires_at<=now()
-        and attachment.provider_metadata ? 'sourceUrl' returning attachment.id
+      from attachments_target where attachment.id=attachments_target.id
+      returning attachment.id
     ) select id::text from oauth union all select id::text from events union all select id::text from attachments`.execute(
     db,
   );
   return result.rows.length;
 }
 
-export async function refreshFacebookAttachmentSecurity(db: Db): Promise<number> {
+export async function refreshFacebookAttachmentSecurity(db: Db, batchLimit = 200): Promise<number> {
+  const limit = Math.min(Math.max(1, Math.trunc(batchLimit)), 1_000);
   const result = await sql<{
     id: string;
-  }>`update messaging.message_attachments attachment set security_status=case asset.status when 'READY' then 'AVAILABLE' when 'FAILED' then 'REJECTED' else attachment.security_status end from media.media_assets asset,messaging.messages message,messaging.conversations conversation where attachment.media_asset_id=asset.id and attachment.organization_id=asset.organization_id and message.organization_id=attachment.organization_id and message.id=attachment.message_id and conversation.organization_id=message.organization_id and conversation.id=message.conversation_id and conversation.channel_kind='FACEBOOK' and attachment.security_status='QUARANTINED' and asset.status in('READY','FAILED') returning attachment.id`.execute(
+  }>`with candidate as(
+      select attachment.id,asset.status asset_status
+      from messaging.message_attachments attachment
+      join media.media_assets asset
+        on attachment.media_asset_id=asset.id and attachment.organization_id=asset.organization_id
+      join messaging.messages message
+        on message.organization_id=attachment.organization_id and message.id=attachment.message_id
+      join messaging.conversations conversation
+        on conversation.organization_id=message.organization_id and conversation.id=message.conversation_id
+      where conversation.channel_kind='FACEBOOK'
+        and attachment.security_status='QUARANTINED'
+        and asset.status in('READY','FAILED')
+      for update of attachment skip locked
+      limit ${limit}
+    ) update messaging.message_attachments attachment
+      set security_status=case candidate.asset_status when 'READY' then 'AVAILABLE' when 'FAILED' then 'REJECTED' else attachment.security_status end
+      from candidate where attachment.id=candidate.id
+      returning attachment.id`.execute(
     db,
   );
   return result.rows.length;
