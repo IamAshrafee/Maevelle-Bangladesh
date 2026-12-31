@@ -1198,6 +1198,7 @@ export function registerOperationalMessagingRoutes(
       const context = await authenticate(database, auth, request.headers, 'messaging.reports.view');
       if (!context) return forbidden(reply, request.id);
       try {
+        reply.header('Cache-Control', 'private, max-age=30');
         return {
           data: await messaging.getMessagingReportSummary(database.db, {
             ...(request.query as {

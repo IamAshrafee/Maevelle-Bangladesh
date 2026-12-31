@@ -224,10 +224,42 @@ export interface MessagingReportFeedbackSummary {
 export const MESSAGING_REPORT_TIMEZONE = 'Asia/Dhaka';
 export const MAX_MESSAGING_REPORT_DAYS = 366;
 
+export interface MessagingReportTotals {
+  readonly total: number;
+  readonly new: number;
+  readonly open: number;
+  readonly pending: number;
+  readonly resolved: number;
+  readonly closed: number;
+  readonly unanswered: number;
+  readonly inboundMessages: number;
+  readonly outboundMessages: number;
+  readonly providerReplies: number;
+  readonly reopened: number;
+  readonly pendingFollowUps: number;
+  readonly overdueFollowUps: number;
+}
+
 export interface MessagingReportDay {
   readonly date: string;
   readonly inboundMessages: number;
   readonly outboundMessages: number;
+}
+
+export interface MessagingReportHour {
+  readonly hour: number;
+  readonly inboundMessages: number;
+  readonly outboundMessages: number;
+}
+
+export interface MessagingReportComparison {
+  readonly previousFrom: string;
+  readonly previousTo: string;
+  readonly totalConversations: number;
+  readonly inboundMessages: number;
+  readonly outboundMessages: number;
+  readonly averageFirstResponseSeconds: number | null;
+  readonly averageResolutionSeconds: number | null;
 }
 
 export interface MessagingReportChannel {
@@ -240,25 +272,36 @@ export interface MessagingReportChannel {
   readonly averageFirstResponseSeconds: number | null;
 }
 
+export interface MessagingReportAgent {
+  readonly membershipId: string;
+  readonly displayName: string;
+  readonly assigned: number;
+  readonly outboundMessages: number;
+  readonly firstResponseCount?: number;
+  readonly averageFirstResponseSeconds?: number | null;
+  readonly resolvedCount?: number;
+}
+
 export interface MessagingReportSummary {
   readonly from: string;
   readonly to: string;
-  readonly totals: Readonly<Record<string, number>>;
+  readonly totals: MessagingReportTotals;
   readonly response: {
     readonly firstResponseCount: number;
     readonly averageFirstResponseSeconds: number | null;
+    readonly medianFirstResponseSeconds?: number | null;
+    readonly p90FirstResponseSeconds?: number | null;
     readonly resolutionCount: number;
     readonly averageResolutionSeconds: number | null;
+    readonly medianResolutionSeconds?: number | null;
+    readonly p90ResolutionSeconds?: number | null;
   };
   readonly byChannel: readonly MessagingReportChannel[];
   readonly dailyActivity: readonly MessagingReportDay[];
+  readonly hourlyActivity?: readonly MessagingReportHour[];
+  readonly comparison?: MessagingReportComparison;
   readonly assigneeOptions: readonly { readonly membershipId: string; readonly displayName: string }[];
-  readonly byAgent: readonly {
-    readonly membershipId: string;
-    readonly displayName: string;
-    readonly assigned: number;
-    readonly outboundMessages: number;
-  }[];
+  readonly byAgent: readonly MessagingReportAgent[];
   readonly feedback?: MessagingReportFeedbackSummary;
 }
 

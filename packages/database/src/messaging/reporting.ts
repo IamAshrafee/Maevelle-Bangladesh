@@ -51,7 +51,10 @@ export async function getMessagingReportSummary(
   const channelFilter = sql`(${input.channelKind ?? null}::text is null or c.channel_kind=${input.channelKind ?? null})`;
   const dimensions = sql`c.organization_id=${input.organizationId} and ${channelFilter}
     and (${input.assigneeMembershipId ?? null}::uuid is null or c.assignee_membership_id=${input.assigneeMembershipId ?? null}::uuid)`;
-  const { queue, agents, feedback, activity, cohort } = await db
+  const spanMs = to.getTime() - from.getTime();
+  const previousFrom = new Date(from.getTime() - spanMs);
+  const previousTo = from;
+  const { queue, agents, feedback, activity, cohort, previousActivity, previousCohort } = await db
     .transaction()
     .setIsolationLevel('repeatable read')
     .setAccessMode('read only')
@@ -85,6 +88,7 @@ export async function getMessagingReportSummary(
         ))) eligible
         from iam.organization_memberships membership where membership.organization_id=${input.organizationId}
         order by membership.display_name nulls last,membership.id`.execute(tx);
+      // CSAT feedback is collected on Website Live Chat; filter explicitly to match UI copy.
       const feedback = await sql<{ total: string; helpful: string; needs_follow_up: string; unhelpful: string }>`
         select count(*)::text total,
           count(*) filter(where f.rating='HELPFUL')::text helpful,
@@ -92,25 +96,35 @@ export async function getMessagingReportSummary(
           count(*) filter(where f.rating='UNHELPFUL')::text unhelpful
         from messaging.conversation_feedback f
         join messaging.conversations c on c.organization_id=f.organization_id and c.id=f.conversation_id
-        where ${dimensions} and f.created_at>=${from} and f.created_at<${to}`.execute(tx);
+        where ${dimensions} and c.channel_kind='WEBSITE' and f.created_at>=${from} and f.created_at<${to}`.execute(tx);
+      const previousActivity = await getMessagingActivity(tx, dimensions, previousFrom, previousTo);
+      const previousCohort = await getMessagingConversationCohort(tx, dimensions, previousFrom, previousTo);
       return {
         queue: queue.rows[0]!,
         agents: agents.rows,
         feedback: feedback.rows[0]!,
         activity: await getMessagingActivity(tx, dimensions, from, to),
         cohort: await getMessagingConversationCohort(tx, dimensions, from, to),
+        previousActivity,
+        previousCohort,
       };
     });
 
   const senderCounts = new Map(activity.by_sender.map((entry) => [entry.membershipId, entry.count]));
-  const assignmentCounts = new Map(cohort.assignments.map((entry) => [entry.membershipId, entry.count]));
-  const agentRows = agents.map((item) => ({
-    membershipId: item.membership_id,
-    displayName: item.display_name ?? 'Team member',
-    assigned: assignmentCounts.get(item.membership_id) ?? 0,
-    outboundMessages: senderCounts.get(item.membership_id) ?? 0,
-    eligible: item.eligible,
-  }));
+  const assignmentById = new Map(cohort.assignments.map((entry) => [entry.membershipId, entry]));
+  const agentRows = agents.map((item) => {
+    const assignment = assignmentById.get(item.membership_id);
+    return {
+      membershipId: item.membership_id,
+      displayName: item.display_name ?? 'Team member',
+      assigned: assignment?.count ?? 0,
+      outboundMessages: senderCounts.get(item.membership_id) ?? 0,
+      firstResponseCount: assignment?.firstResponseCount ?? 0,
+      averageFirstResponseSeconds: assignment?.averageFirstResponseSeconds ?? null,
+      resolvedCount: assignment?.resolvedCount ?? 0,
+      eligible: item.eligible,
+    };
+  });
   const channelActivity = new Map(activity.by_channel.map((entry) => [entry.channelKind, entry]));
   const channelCohorts = new Map(cohort.channels.map((entry) => [entry.channelKind, entry]));
   const channelKinds = new Set([...channelActivity.keys(), ...channelCohorts.keys()]);
@@ -152,18 +166,60 @@ export async function getMessagingReportSummary(
       firstResponseCount: Number(cohort.first_response_count),
       averageFirstResponseSeconds: cohort.average_first_response_seconds === null
         ? null : Number(cohort.average_first_response_seconds),
+      medianFirstResponseSeconds: cohort.median_first_response_seconds === null
+        ? null : Number(cohort.median_first_response_seconds),
+      p90FirstResponseSeconds: cohort.p90_first_response_seconds === null
+        ? null : Number(cohort.p90_first_response_seconds),
       resolutionCount: Number(cohort.resolution_count),
       averageResolutionSeconds: cohort.average_resolution_seconds === null
         ? null : Number(cohort.average_resolution_seconds),
+      medianResolutionSeconds: cohort.median_resolution_seconds === null
+        ? null : Number(cohort.median_resolution_seconds),
+      p90ResolutionSeconds: cohort.p90_resolution_seconds === null
+        ? null : Number(cohort.p90_resolution_seconds),
     },
     byChannel,
     dailyActivity: activity.daily_activity,
+    hourlyActivity: activity.hourly_activity,
+    comparison: {
+      previousFrom: previousFrom.toISOString(),
+      previousTo: previousTo.toISOString(),
+      totalConversations: Number(previousCohort.total),
+      inboundMessages: previousActivity.by_channel.reduce((sum, channel) => sum + channel.inboundMessages, 0),
+      outboundMessages: previousActivity.by_channel.reduce((sum, channel) => sum + channel.outboundMessages, 0),
+      averageFirstResponseSeconds: previousCohort.average_first_response_seconds === null
+        ? null : Number(previousCohort.average_first_response_seconds),
+      averageResolutionSeconds: previousCohort.average_resolution_seconds === null
+        ? null : Number(previousCohort.average_resolution_seconds),
+    },
     assigneeOptions: agentRows
       .filter((agent) => agent.eligible || agent.assigned || agent.membershipId === input.assigneeMembershipId)
       .map(({ membershipId, displayName }) => ({ membershipId, displayName })),
-    byAgent: agentRows.filter((agent) => agent.assigned > 0 || agent.outboundMessages > 0)
-      .map(({ membershipId, displayName, assigned, outboundMessages }) => ({
-        membershipId, displayName, assigned, outboundMessages,
+    byAgent: agentRows
+      .filter((agent) => agent.assigned > 0 || agent.outboundMessages > 0)
+      .toSorted((left, right) => {
+        if (right.outboundMessages !== left.outboundMessages) {
+          return right.outboundMessages - left.outboundMessages;
+        }
+        if (right.assigned !== left.assigned) return right.assigned - left.assigned;
+        return left.displayName.localeCompare(right.displayName);
+      })
+      .map(({
+        membershipId,
+        displayName,
+        assigned,
+        outboundMessages,
+        firstResponseCount,
+        averageFirstResponseSeconds,
+        resolvedCount,
+      }) => ({
+        membershipId,
+        displayName,
+        assigned,
+        outboundMessages,
+        firstResponseCount,
+        averageFirstResponseSeconds,
+        resolvedCount,
       })),
     feedback: {
       totalResponses: totalFeedback,

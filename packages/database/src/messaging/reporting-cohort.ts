@@ -18,10 +18,20 @@ export async function getMessagingConversationCohort(
     closed: string;
     first_response_count: string;
     average_first_response_seconds: string | null;
+    median_first_response_seconds: string | null;
+    p90_first_response_seconds: string | null;
     resolution_count: string;
     average_resolution_seconds: string | null;
+    median_resolution_seconds: string | null;
+    p90_resolution_seconds: string | null;
     channels: { channelKind: ChannelKind; count: number; firstResponseCount: number; averageFirstResponseSeconds: number | null }[];
-    assignments: { membershipId: string; count: number }[];
+    assignments: {
+      membershipId: string;
+      count: number;
+      firstResponseCount: number;
+      averageFirstResponseSeconds: number | null;
+      resolvedCount: number;
+    }[];
   }>`with cohort as (
     select c.id,c.organization_id,c.channel_kind,c.assignee_membership_id,c.status,
       c.resolved_at,c.closed_at,first_contact.started_at
@@ -48,18 +58,30 @@ export async function getMessagingConversationCohort(
     select channel_kind,count(*) total,count(first_response_seconds) replied,round(avg(first_response_seconds)) average_seconds
     from measurements group by channel_kind
   ), assignment_counts as (
-    select assignee_membership_id,count(*) total from cohort
-    where assignee_membership_id is not null group by assignee_membership_id
+    select assignee_membership_id,
+      count(*) total,
+      count(first_response_seconds) replied,
+      round(avg(first_response_seconds)) average_seconds,
+      count(*) filter(where status in ('RESOLVED','CLOSED')) resolved_count
+    from measurements
+    where assignee_membership_id is not null
+    group by assignee_membership_id
   )
   select count(*)::text total, count(*) filter(where status='NEW')::text new_count,
     count(*) filter(where status='OPEN')::text open_count,count(*) filter(where status='PENDING')::text pending,
     count(*) filter(where status='RESOLVED')::text resolved,count(*) filter(where status='CLOSED')::text closed,
-    count(first_response_seconds)::text first_response_count,round(avg(first_response_seconds))::text average_first_response_seconds,
+    count(first_response_seconds)::text first_response_count,
+    round(avg(first_response_seconds))::text average_first_response_seconds,
+    round(percentile_cont(0.5) within group (order by first_response_seconds))::text median_first_response_seconds,
+    round(percentile_cont(0.9) within group (order by first_response_seconds))::text p90_first_response_seconds,
     count(*) filter(where resolution_seconds>=0)::text resolution_count,
     round(avg(resolution_seconds) filter(where resolution_seconds>=0))::text average_resolution_seconds,
+    round(percentile_cont(0.5) within group (order by resolution_seconds) filter(where resolution_seconds>=0))::text median_resolution_seconds,
+    round(percentile_cont(0.9) within group (order by resolution_seconds) filter(where resolution_seconds>=0))::text p90_resolution_seconds,
     (select coalesce(jsonb_agg(jsonb_build_object('channelKind',channel_kind,'count',total,'firstResponseCount',replied,
       'averageFirstResponseSeconds',average_seconds)),'[]'::jsonb) from channel_counts) channels,
-    (select coalesce(jsonb_agg(jsonb_build_object('membershipId',assignee_membership_id,'count',total)),'[]'::jsonb)
+    (select coalesce(jsonb_agg(jsonb_build_object('membershipId',assignee_membership_id,'count',total,
+      'firstResponseCount',replied,'averageFirstResponseSeconds',average_seconds,'resolvedCount',resolved_count)),'[]'::jsonb)
       from assignment_counts) assignments
   from measurements`.execute(db);
   return result.rows[0]!;

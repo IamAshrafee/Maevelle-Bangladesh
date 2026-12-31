@@ -190,7 +190,18 @@ function MessagingWorkspaceContent() {
             inert={view !== 'reports'}
             className={cn('h-full min-h-0', view !== 'reports' && inactivePaneClass)}
           >
-            <ReportsView />
+            <ReportsView
+              onDrillDownInbox={(partial) => {
+                messaging.setFilters({
+                  scope: partial.scope ?? 'all',
+                  sort: partial.sort ?? 'newest',
+                  ...partial,
+                });
+                messaging.selectConversation(null);
+                setView('inbox');
+              }}
+              onOpenFollowUps={() => setView('follow-ups')}
+            />
           </div>
         ) : null}
         {mountedViews.has('settings') ? (

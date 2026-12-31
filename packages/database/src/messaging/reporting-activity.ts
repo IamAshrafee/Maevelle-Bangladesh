@@ -1,5 +1,10 @@
 import { sql, type Kysely, type RawBuilder } from 'kysely';
-import { MESSAGING_REPORT_TIMEZONE, type ChannelKind, type MessagingReportDay } from '@maevelle/contracts/messaging';
+import {
+  MESSAGING_REPORT_TIMEZONE,
+  type ChannelKind,
+  type MessagingReportDay,
+  type MessagingReportHour,
+} from '@maevelle/contracts/messaging';
 import type { DatabaseSchema } from '../index.js';
 
 export const recordedReplySentSql = sql`(message.direction='OUTBOUND'
@@ -17,6 +22,7 @@ export async function getMessagingActivity(
 ) {
   const result = await sql<{
     daily_activity: MessagingReportDay[];
+    hourly_activity: MessagingReportHour[];
     by_sender: { membershipId: string; count: number }[];
     by_channel: { channelKind: ChannelKind; inboundMessages: number; outboundMessages: number; providerReplies: number }[];
   }>`with activity as (
@@ -39,6 +45,13 @@ export async function getMessagingActivity(
       ((${to}::timestamptz - interval '1 microsecond') at time zone ${MESSAGING_REPORT_TIMEZONE})::date::timestamp,
       interval '1 day'
     ) as dates(generated_date)
+  ), hourly_counts as (
+    select extract(hour from (occurred_at at time zone ${MESSAGING_REPORT_TIMEZONE}))::int as activity_hour,
+      count(*) filter (where direction='INBOUND') inbound,
+      count(*) filter (where direction='OUTBOUND') outbound
+    from activity group by activity_hour
+  ), hours as (
+    select generated_hour::int as activity_hour from generate_series(0, 23) as hour_series(generated_hour)
   ), sender_counts as (
     select sender_membership_id, count(*) total from activity
     where direction='OUTBOUND' and sender_type='STAFF' and sender_membership_id is not null group by sender_membership_id
@@ -52,6 +65,10 @@ export async function getMessagingActivity(
     'date', to_char(days.activity_date,'YYYY-MM-DD'), 'inboundMessages', coalesce(daily_counts.inbound,0),
     'outboundMessages', coalesce(daily_counts.outbound,0)
   ) order by days.activity_date),'[]'::jsonb) from days left join daily_counts using(activity_date)) daily_activity,
+  (select coalesce(jsonb_agg(jsonb_build_object(
+    'hour', hours.activity_hour, 'inboundMessages', coalesce(hourly_counts.inbound,0),
+    'outboundMessages', coalesce(hourly_counts.outbound,0)
+  ) order by hours.activity_hour),'[]'::jsonb) from hours left join hourly_counts using(activity_hour)) hourly_activity,
   (select coalesce(jsonb_agg(jsonb_build_object('membershipId',sender_membership_id,'count',total)),'[]'::jsonb)
     from sender_counts) by_sender,
   (select coalesce(jsonb_agg(jsonb_build_object('channelKind',channel_kind,'inboundMessages',inbound,

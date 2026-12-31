@@ -25,11 +25,14 @@ it('keeps the report filters available with no message activity', () => {
     <>
       <ReportsControls
         draft={{ from: '2026-01-01', to: '2026-01-07', channelKind: '', assigneeMembershipId: '' }}
+        applied={{ from: '2026-01-01', to: '2026-01-07', channelKind: '', assigneeMembershipId: '' }}
         assignees={[{ membershipId: 'agent-a', displayName: 'Support Agent' }]}
         loading={false}
+        canExport={false}
         onChange={() => {}}
         onApply={() => {}}
         onRefresh={() => {}}
+        onExport={() => {}}
       />
       <MessagingActivityChart days={[]} />
     </>,
