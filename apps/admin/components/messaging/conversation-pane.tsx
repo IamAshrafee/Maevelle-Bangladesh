@@ -57,6 +57,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils';
 import * as api from './api';
 import { isSendKeyboardShortcut } from './client-state';
+import * as facebookApi from './facebook/facebook-api';
 import * as instagramApi from './instagram/instagram-api';
 import { instagramReplyCopy, instagramReplyDraftIssue } from './instagram/instagram-types';
 import { formatDateTime } from './format';
@@ -444,6 +445,10 @@ export function ConversationPane({ onOpenContext }: { onOpenContext: () => void 
         ) : null}
       </div>
 
+      {conversation.channel.kind === 'FACEBOOK' ? (
+        <FacebookConversationContext context={conversation.providerContext} />
+      ) : null}
+
       {conversation.channel.kind === 'INSTAGRAM' ? (
         <InstagramConversationContext context={conversation.providerContext} />
       ) : null}
@@ -461,6 +466,35 @@ function record(value: unknown): Readonly<Record<string, unknown>> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Readonly<Record<string, unknown>>)
     : null;
+}
+
+function FacebookConversationContext({ context }: { context: Readonly<Record<string, unknown>> }) {
+  const facebook = record(context.facebook);
+  if (!facebook) return null;
+  const referral = record(facebook.referral);
+  const handover = record(facebook.handover);
+  const details = [
+    facebook.channel === 'STANDBY' ? 'Received via standby' : null,
+    referral
+      ? `Ad / Ref: ${typeof referral.adId === 'string' ? referral.adId : typeof referral.ref === 'string' ? referral.ref : 'attributed'}`
+      : null,
+    handover && typeof handover.eventKind === 'string'
+      ? `Handover: ${handover.eventKind.toLowerCase().replaceAll('_', ' ')}`
+      : null,
+    typeof facebook.quickReplyPayload === 'string' ? 'Quick reply received' : null,
+    typeof facebook.postbackPayload === 'string' ? 'Postback received' : null,
+  ].filter((item): item is string => Boolean(item));
+  if (!details.length) return null;
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border bg-info/10 px-3 py-2 text-[11px] text-muted-foreground">
+      <Facebook className="size-3.5 text-info" aria-hidden="true" />
+      {details.map((detail) => (
+        <Badge key={detail} variant="outline" className="bg-card text-[10px]">
+          {detail}
+        </Badge>
+      ))}
+    </div>
+  );
 }
 
 function InstagramConversationContext({ context }: { context: Readonly<Record<string, unknown>> }) {
@@ -802,7 +836,11 @@ function Composer({
                 ) : (
                   <Facebook className="size-3.5 text-info" aria-hidden="true" />
                 )}
-                {isInstagram ? 'Instagram' : 'Messenger'} 24-hour reply window active
+                {isInstagram
+                  ? 'Instagram 24-hour reply window active'
+                  : (eligibility as FacebookReplyEligibility).windowMode === 'HUMAN_AGENT_7D'
+                    ? 'Messenger 7-day Human Agent window active'
+                    : 'Messenger 24-hour reply window active'}
               </span>
               {eligibility.eligibleUntil ? (
                 <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
@@ -954,12 +992,16 @@ function Composer({
             setSlashDismissed(false);
             setSlashIndex(0);
             if (
-              conversation?.channel.kind === 'WEBSITE' &&
               nextValue.trim() &&
               Date.now() - lastTypingEmitRef.current > 2_500
             ) {
-              lastTypingEmitRef.current = Date.now();
-              void api.sendTyping(conversation.id, true);
+              if (conversation?.channel.kind === 'WEBSITE') {
+                lastTypingEmitRef.current = Date.now();
+                void api.sendTyping(conversation.id, true);
+              } else if (conversation?.channel.kind === 'FACEBOOK' && !isMetaBlocked) {
+                lastTypingEmitRef.current = Date.now();
+                void facebookApi.sendFacebookSenderAction(conversation.id, 'typing_on').catch(() => undefined);
+              }
             }
           }}
           onKeyDown={(event) => {
@@ -1010,7 +1052,7 @@ function Composer({
                 : 'Reply to the customer…'
           }
           aria-label="Customer reply"
-          maxLength={conversation?.capabilities.maximumTextLength ?? (isMeta ? 1000 : 10000)}
+          maxLength={conversation?.capabilities.maximumTextLength ?? (isInstagram ? 1000 : isFacebook ? 2000 : 10000)}
           className="min-h-20 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0 disabled:cursor-not-allowed"
         />
         {selectedProduct ? (
@@ -1108,7 +1150,7 @@ function Composer({
                 />
               </Button>
             ) : null}
-            {conversation?.channel.kind === 'WEBSITE' ? (
+            {conversation?.channel.kind === 'WEBSITE' || conversation?.channel.kind === 'FACEBOOK' ? (
               <Popover open={productOpen} onOpenChange={setProductOpen}>
                 <PopoverTrigger
                   render={
@@ -1240,26 +1282,40 @@ function Composer({
               </PopoverContent>
             </Popover>
           </div>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  disabled={
-                    (!text.trim() && !attachmentIds.length && !selectedProduct) ||
-                    uploading ||
-                    sending ||
-                    isMetaBlocked ||
-                    instagramMixedPayload
-                  }
-                  onClick={() => void submit()}
-                />
-              }
-            >
-              <Send className="size-4" />
-              <span>Send</span>
-            </TooltipTrigger>
-            <TooltipContent>Send message (Enter)</TooltipContent>
-          </Tooltip>
+          <div className="flex items-center gap-2">
+            {isMeta ? (
+              <span
+                className={cn(
+                  'font-mono text-[10px] tabular-nums min-w-[7ch] text-right',
+                  text.length >= (conversation?.capabilities.maximumTextLength ?? (isInstagram ? 1000 : 2000)) * 0.9
+                    ? 'text-warning'
+                    : 'text-muted-foreground',
+                )}
+              >
+                {text.length}/{conversation?.capabilities.maximumTextLength ?? (isInstagram ? 1000 : 2000)}
+              </span>
+            ) : null}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    disabled={
+                      (!text.trim() && !attachmentIds.length && !selectedProduct) ||
+                      uploading ||
+                      sending ||
+                      isMetaBlocked ||
+                      instagramMixedPayload
+                    }
+                    onClick={() => void submit()}
+                  />
+                }
+              >
+                <Send className="size-4" />
+                <span>Send</span>
+              </TooltipTrigger>
+              <TooltipContent>Send message (Enter)</TooltipContent>
+            </Tooltip>
+          </div>
         </div>
       </div>
       <p className="mt-1 text-center text-[10px] text-muted-foreground">

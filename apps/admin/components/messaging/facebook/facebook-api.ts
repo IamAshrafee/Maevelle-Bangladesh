@@ -151,3 +151,27 @@ export const createFacebookSyncJob = (connectionId: string) =>
  */
 export const getFacebookSyncJob = (syncId: string, signal?: AbortSignal) =>
   fetchApiData<FacebookSyncView>(`${base}/syncs/${syncId}`, signalInit(signal));
+
+/**
+ * Send a Messenger sender action (`mark_seen`, `typing_on`, `typing_off`).
+ */
+export const sendFacebookSenderAction = (
+  conversationId: string,
+  action: 'mark_seen' | 'typing_on' | 'typing_off',
+) =>
+  apiRequest<void>(`/admin/messaging/conversations/${conversationId}/facebook-sender-action`, {
+    method: 'POST',
+    body: JSON.stringify({ action }),
+  });
+
+/**
+ * Add or remove a Page reaction on a specific Messenger message.
+ */
+export const sendFacebookReaction = (
+  conversationId: string,
+  input: { messageId: string; action: 'react' | 'unreact'; reaction?: string },
+) =>
+  apiRequest<void>(`/admin/messaging/conversations/${conversationId}/facebook-reaction`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });

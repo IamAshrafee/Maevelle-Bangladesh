@@ -112,6 +112,41 @@ function AttachmentPreview({
     );
   }
 
+  if (attachment.kind === 'VIDEO' && !isQuarantined && href) {
+    return (
+      <div className="mt-1.5 overflow-hidden rounded-lg border border-border bg-card">
+        <video
+          src={href}
+          controls
+          preload="metadata"
+          className="max-h-72 w-full bg-black/90"
+        />
+        <div className="flex items-center justify-between gap-2 border-t border-border/60 px-2.5 py-1 text-[11px] text-muted-foreground">
+          <span className="truncate font-mono">{attachment.fileName ?? 'Video'}</span>
+          <a href={href} download={attachment.fileName ?? 'video.mp4'} title="Download video">
+            <Download className="size-3.5" />
+            <span className="sr-only">Download</span>
+          </a>
+        </div>
+      </div>
+    );
+  }
+
+  if (attachment.kind === 'AUDIO' && !isQuarantined && href) {
+    return (
+      <div className="mt-1.5 space-y-1 rounded-lg border border-border bg-card p-2">
+        <audio src={href} controls preload="metadata" className="h-9 w-full max-w-xs" />
+        <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+          <span className="truncate font-mono">{attachment.fileName ?? 'Audio'}</span>
+          <a href={href} download={attachment.fileName ?? 'audio.mp3'} title="Download audio">
+            <Download className="size-3.5" />
+            <span className="sr-only">Download</span>
+          </a>
+        </div>
+      </div>
+    );
+  }
+
   if (attachment.kind === 'PROVIDER_SHARE') {
     return (
       <div className="mt-1.5 flex items-start gap-2 rounded-lg border border-primary/20 bg-primary-subtle p-2.5 text-xs">
@@ -204,13 +239,24 @@ function DeliveryStatusIndicator({ delivery }: { delivery: MessageView['delivery
           title={delivery.failureCode ?? 'Delivery failed'}
         >
           <AlertCircle className="size-3" />
-          {delivery.failureCode === 'REPLY_WINDOW_CLOSED'
+          {delivery.failureCode === 'REPLY_WINDOW_CLOSED' ||
+          delivery.failureCode === 'META_10_2018278'
             ? 'Reply window closed'
-            : delivery.failureCode === 'CONNECTION_DISCONNECTED'
-              ? 'Disconnected'
-              : delivery.failureCode === 'PERMISSION_MISSING'
-                ? 'Permission missing'
-                : 'Failed'}
+            : delivery.failureCode === 'META_10_1893063' ||
+                delivery.failureCode === 'META_POLICY_BLOCK'
+              ? 'Page restricted by Meta'
+              : delivery.failureCode === 'META_551' ||
+                  delivery.failureCode === 'META_100_2018001'
+                ? 'User unavailable'
+                : delivery.failureCode === 'META_100_2018109'
+                  ? 'Attachment too large'
+                  : delivery.failureCode === 'META_RATE_LIMITED'
+                    ? 'Rate limited'
+                    : delivery.failureCode === 'CONNECTION_DISCONNECTED'
+                      ? 'Disconnected'
+                      : delivery.failureCode === 'PERMISSION_MISSING'
+                        ? 'Permission missing'
+                        : 'Failed'}
         </span>
       );
     case 'UNKNOWN':
@@ -379,7 +425,12 @@ export function TranscriptMessageItem({
             </div>
           ) : null}
           {message.text ? (
-            <p className="whitespace-pre-wrap break-words">
+            <p
+              className={cn(
+                'whitespace-pre-wrap break-words',
+                message.retractedAt && 'italic text-muted-foreground',
+              )}
+            >
               <HighlightedText text={message.text} query={searchQuery} />
             </p>
           ) : null}
@@ -394,6 +445,14 @@ export function TranscriptMessageItem({
         </div>
 
         <MessageFooter className="gap-2">
+          {message.editedAt ? (
+            <span
+              className="font-mono text-[10px] text-muted-foreground"
+              title={`Edited ${formatTime(message.editedAt)}`}
+            >
+              Edited
+            </span>
+          ) : null}
           {outbound ? <DeliveryStatusIndicator delivery={message.delivery} /> : null}
         </MessageFooter>
       </MessageContent>

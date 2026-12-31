@@ -276,6 +276,8 @@ export function FacebookSettingsPanel() {
             <div className="space-y-4">
               <FacebookHealthCard
                 connection={activeConnection}
+                availability={availability}
+                mode="overview"
                 onRefresh={loadData}
                 canManage={canManage}
               />
@@ -285,6 +287,7 @@ export function FacebookSettingsPanel() {
           {activeTab === 'diagnostics' ? (
             <FacebookHealthCard
               connection={activeConnection}
+              mode="diagnostics"
               onRefresh={loadData}
               canManage={canManage}
             />
