@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { sql, type Kysely } from 'kysely';
 
 import type {
+  ChatProductCardPayload,
   FacebookConnectionView,
   FacebookEligiblePage,
   FacebookOAuthStatusView,
@@ -550,6 +551,7 @@ export async function loadFacebookDeliveryContext(
   lastInboundAt?: Date | null;
   senderType?: string | null;
   replyToProviderMessageId?: string | null;
+  productCard?: ChatProductCardPayload | null;
   text: string | null;
   attachment: null | {
     provider: string;
@@ -567,6 +569,7 @@ export async function loadFacebookDeliveryContext(
     last_inbound_at: Date | null;
     sender_type: string;
     reply_to_provider_message_id: string | null;
+    product_card: ChatProductCardPayload | null;
     text_body: string | null;
     storage_provider: string | null;
     bucket_name: string | null;
@@ -582,6 +585,7 @@ export async function loadFacebookDeliveryContext(
          and ref.message_id=message.reply_to_message_id
          and ref.reference_type='PROVIDER_MESSAGE'
        limit 1) reply_to_provider_message_id,
+      message.structured_payload->'productCard' product_card,
       message.text_body,object.storage_provider,object.bucket_name,object.object_key,object.mime_type,attachment.media_asset_id,attachment.filename,attachment.kind
     from messaging.messages message
     join messaging.conversations conversation on conversation.organization_id=message.organization_id and conversation.id=message.conversation_id
@@ -607,6 +611,7 @@ export async function loadFacebookDeliveryContext(
     lastInboundAt: row.last_inbound_at,
     senderType: row.sender_type,
     replyToProviderMessageId: row.reply_to_provider_message_id,
+    productCard: row.product_card ?? null,
     text: row.text_body,
     attachment:
       row.storage_provider && row.bucket_name && row.object_key && row.mime_type

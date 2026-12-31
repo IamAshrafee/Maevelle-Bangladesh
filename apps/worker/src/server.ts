@@ -111,6 +111,7 @@ export async function startWorker(config: RuntimeConfig = loadConfig()): Promise
             oauthCallbackUrl: config.metaOAuthCallbackUrl,
             requestTimeoutMs: config.metaRequestTimeoutMs,
             humanAgentEnabled: config.metaHumanAgentEnabled,
+            storefrontBaseUrl: config.storefrontBaseUrl,
           },
         }
       : {}),

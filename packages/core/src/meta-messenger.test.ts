@@ -512,4 +512,65 @@ describe('MetaMessengerClient', () => {
       'page-token',
     );
   });
+
+  it('sends Generic Template product cards and Utility Message Templates', async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockImplementationOnce(async (_url, init) => {
+        const body = JSON.parse(String(init?.body));
+        expect(body.message.attachment.type).toBe('template');
+        expect(body.message.attachment.payload.template_type).toBe('generic');
+        const el = body.message.attachment.payload.elements[0];
+        expect(el.image_url).toBe('https://maevelle.bd/kurti.jpg');
+        expect(el.title.length).toBeLessThanOrEqual(80);
+        expect(el.buttons).toEqual([
+          { type: 'web_url', url: 'https://maevelle.bd/products/eid-kurti', title: 'View Product' },
+          { type: 'postback', title: 'Order via Chat', payload: 'ORDER_PRODUCT:p1:v1' },
+        ]);
+        return Response.json({ recipient_id: 'psid-1', message_id: 'mid.card' });
+      })
+      .mockImplementationOnce(async (_url, init) => {
+        const body = JSON.parse(String(init?.body));
+        expect(body.messaging_type).toBe('UTILITY');
+        expect(body.message.attachment.payload).toMatchObject({
+          template_type: 'utility',
+          name: 'order_confirmed',
+          language: { code: 'en_US' },
+        });
+        return Response.json({ recipient_id: 'psid-1', message_id: 'mid.util' });
+      });
+
+    const client = new MetaMessengerClient(config, fetcher);
+    await expect(
+      client.sendGenericTemplate(
+        'page-1',
+        'psid-1',
+        [
+          {
+            title: 'Eid Embroidered Kurti '.repeat(6),
+            subtitle: 'Size M · ৳2,450 · In stock',
+            imageUrl: 'https://maevelle.bd/kurti.jpg',
+            defaultActionUrl: 'https://maevelle.bd/products/eid-kurti',
+            buttons: [
+              { type: 'web_url', url: 'https://maevelle.bd/products/eid-kurti', title: 'View Product' },
+              { type: 'postback', title: 'Order via Chat', payload: 'ORDER_PRODUCT:p1:v1' },
+              { type: 'web_url', url: 'http://insecure.example/skip', title: 'Unsafe' },
+            ],
+          },
+        ],
+        'page-token',
+      ),
+    ).resolves.toEqual({ recipientId: 'psid-1', messageId: 'mid.card' });
+
+    await expect(
+      client.sendUtilityTemplate(
+        'page-1',
+        'psid-1',
+        'order_confirmed',
+        'en_US',
+        [{ type: 'body', parameters: [{ type: 'text', text: 'ORD-ABC1234' }] }],
+        'page-token',
+      ),
+    ).resolves.toEqual({ recipientId: 'psid-1', messageId: 'mid.util' });
+  });
 });

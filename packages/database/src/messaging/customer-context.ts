@@ -33,6 +33,31 @@ function maskedEmail(value: string): string {
   return `${local.slice(0, 1) || '•'}•••@${domain || '•••'}`;
 }
 
+function extractFacebookReferral(context: Readonly<Record<string, unknown>> | null | undefined) {
+  const fb =
+    context && typeof context === 'object' && context.facebook && typeof context.facebook === 'object'
+      ? (context.facebook as Record<string, unknown>)
+      : null;
+  const referral =
+    fb?.referral && typeof fb.referral === 'object' && !Array.isArray(fb.referral)
+      ? (fb.referral as Record<string, unknown>)
+      : null;
+  if (!referral) return null;
+  const ads =
+    referral.adsContextData && typeof referral.adsContextData === 'object'
+      ? (referral.adsContextData as Record<string, unknown>)
+      : null;
+  return {
+    source: typeof referral.source === 'string' ? referral.source : null,
+    providerSource: typeof referral.providerSource === 'string' ? referral.providerSource : null,
+    adId: typeof referral.adId === 'string' ? referral.adId : null,
+    ref: typeof referral.ref === 'string' ? referral.ref : null,
+    adTitle: typeof ads?.ad_title === 'string' ? ads.ad_title : null,
+    productId: typeof ads?.product_id === 'string' ? ads.product_id : null,
+    occurredAt: typeof referral.occurredAt === 'string' ? referral.occurredAt : null,
+  };
+}
+
 export async function getConversationCustomerContext(
   db: Db,
   input: { actor: MessagingActorContext; access: ConversationAccess; conversationId: string },
@@ -73,6 +98,7 @@ export async function getConversationCustomerContext(
       returns: [],
       crmProfile: null,
       linkedIdentities: [],
+      facebookReferral: extractFacebookReferral(conversation.providerContext),
       productContext: await getProductContext(db, input.actor.organizationId, conversation.id),
     };
   }
@@ -158,6 +184,7 @@ export async function getConversationCustomerContext(
     returns,
     crmProfile,
     linkedIdentities: identities.items,
+    facebookReferral: extractFacebookReferral(conversation.providerContext),
     productContext,
   };
 }

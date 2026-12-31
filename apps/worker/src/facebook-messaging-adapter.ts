@@ -17,6 +17,7 @@ export interface FacebookWorkerConfig {
   readonly oauthCallbackUrl: string;
   readonly requestTimeoutMs: number;
   readonly humanAgentEnabled?: boolean;
+  readonly storefrontBaseUrl?: string;
 }
 
 function safeFailureMessage(error: MetaGraphError): string {
@@ -151,7 +152,58 @@ export function createFacebookMessagingAdapter(input: {
             : {}),
         };
         let sent: { messageId: string };
-        if (context.attachment) {
+        if (context.productCard) {
+          const card = context.productCard;
+          const base = input.config.storefrontBaseUrl?.replace(/\/+$/u, '');
+          const productUrl = base ? `${base}/products/${encodeURIComponent(card.slug)}` : null;
+          const priceLabel = card.priceAmount
+            ? `${card.currency === 'BDT' ? '৳' : `${card.currency} `}${Number(card.priceAmount).toLocaleString('en-BD')}`
+            : 'Price on request';
+          const stockLabel =
+            card.inStock === false ? 'Out of stock' : card.inStock === true ? 'In stock' : null;
+          const subtitle = [card.variantLabel, priceLabel, stockLabel]
+            .filter(Boolean)
+            .join(' · ');
+          const postbackPayload = card.variantId
+            ? `ORDER_PRODUCT:${card.productId}:${card.variantId}`
+            : `ORDER_PRODUCT:${card.productId}`;
+          if (productUrl && productUrl.startsWith('https://')) {
+            sent = await client.sendGenericTemplate(
+              credential.pageId,
+              context.recipientId,
+              [
+                {
+                  title: card.title,
+                  subtitle,
+                  imageUrl: card.imageUrl,
+                  defaultActionUrl: productUrl,
+                  buttons: [
+                    { type: 'web_url', url: productUrl, title: 'View Product' },
+                    { type: 'postback', title: 'Order via Chat', payload: postbackPayload },
+                  ],
+                },
+              ],
+              credential.pageAccessToken,
+              sendOptions,
+            );
+          } else {
+            const fallbackText = [
+              context.text?.trim(),
+              card.title,
+              subtitle,
+              productUrl,
+            ]
+              .filter(Boolean)
+              .join('\n');
+            sent = await client.sendText(
+              credential.pageId,
+              context.recipientId,
+              fallbackText,
+              credential.pageAccessToken,
+              sendOptions,
+            );
+          }
+        } else if (context.attachment) {
           const metaType = context.attachment.kind.toLowerCase() as
             | 'image'
             | 'video'

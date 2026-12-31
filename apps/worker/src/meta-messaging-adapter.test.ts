@@ -760,4 +760,70 @@ describe('Facebook policy enforcement and error backpressure', () => {
       { messagingType: 'MESSAGE_TAG', tag: 'HUMAN_AGENT', replyToMid: 'mid.parent' },
     );
   });
+
+  it('sends a productCard as a Messenger Generic Template with View Product and Order via Chat buttons', async () => {
+    vi.spyOn(facebook, 'loadFacebookCredential').mockResolvedValue({
+      organizationId: command.organizationId,
+      pageId: 'page-1',
+      pageName: 'Page',
+      pageAccessToken: 'page-token',
+      graphApiVersion: 'v26.0',
+      status: 'CONNECTED',
+      grantedScopes: ['pages_messaging'],
+      pageTasks: ['MESSAGING'],
+      webhookSubscriptionHealthy: true,
+      routingStatus: 'OWNER_CONFIRMED',
+      lastInboundAt: new Date(),
+      policyStatus: 'CLEAR',
+      rateLimitedUntil: null,
+    });
+    vi.spyOn(facebook, 'loadFacebookDeliveryContext').mockResolvedValue({
+      recipientId: 'psid-1',
+      eligibleUntil: new Date(Date.now() + 60_000),
+      text: 'Check this out',
+      productCard: {
+        productId: 'prod-1',
+        slug: 'eid-kurti',
+        title: 'Eid Kurti',
+        variantId: 'var-1',
+        variantLabel: 'Size M',
+        priceAmount: '2450',
+        currency: 'BDT',
+        imageUrl: 'https://maevelle.bd/kurti.jpg',
+        inStock: true,
+      },
+      attachment: null,
+    });
+    const sendTemplate = vi
+      .spyOn(MetaMessengerClient.prototype, 'sendGenericTemplate')
+      .mockResolvedValue({ recipientId: 'psid-1', messageId: 'mid.template' });
+    vi.spyOn(facebook, 'recordFacebookSendSuccess').mockResolvedValue();
+
+    await expect(
+      createFacebookMessagingAdapter({
+        database,
+        encryptionKey,
+        storage,
+        config: { ...config, storefrontBaseUrl: 'https://maevelle.bd' },
+      }).deliver(command),
+    ).resolves.toEqual({ type: 'ACCEPTED', providerMessageId: 'mid.template' });
+    expect(sendTemplate).toHaveBeenCalledWith(
+      'page-1',
+      'psid-1',
+      [
+        expect.objectContaining({
+          title: 'Eid Kurti',
+          subtitle: 'Size M · ৳2,450 · In stock',
+          imageUrl: 'https://maevelle.bd/kurti.jpg',
+          defaultActionUrl: 'https://maevelle.bd/products/eid-kurti',
+          buttons: [
+            { type: 'web_url', url: 'https://maevelle.bd/products/eid-kurti', title: 'View Product' },
+            { type: 'postback', title: 'Order via Chat', payload: 'ORDER_PRODUCT:prod-1:var-1' },
+          ],
+        }),
+      ],
+      'page-token',
+      { messagingType: 'RESPONSE' },
+    );
+  });
 });

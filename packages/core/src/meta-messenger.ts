@@ -319,6 +319,28 @@ export interface MetaQuickReply {
   readonly payload: string;
 }
 
+export type MetaTemplateButton =
+  | { readonly type: 'web_url'; readonly url: string; readonly title: string }
+  | { readonly type: 'postback'; readonly title: string; readonly payload: string };
+
+export interface MetaGenericTemplateElement {
+  readonly title: string;
+  readonly subtitle?: string | null;
+  readonly imageUrl?: string | null;
+  readonly defaultActionUrl?: string | null;
+  readonly buttons?: readonly MetaTemplateButton[];
+}
+
+export interface MetaUtilityTemplateComponent {
+  readonly type: 'header' | 'body' | 'button';
+  readonly parameters: readonly {
+    readonly type: 'text';
+    readonly text: string;
+  }[];
+  readonly subType?: 'url' | 'quick_reply';
+  readonly index?: number;
+}
+
 export interface MetaSendOptions {
   readonly messagingType?: 'RESPONSE' | 'MESSAGE_TAG';
   readonly tag?: 'HUMAN_AGENT';
@@ -844,6 +866,103 @@ export class MetaMessengerClient {
       pageToken,
       buildSendEnvelope(recipientId, { text: message.slice(0, 2_000) }, options),
     );
+  }
+
+  /**
+   * Sends a Messenger Generic Template carousel (e.g. product cards with
+   * image, price/stock subtitle, "View Product" URL, and "Order via Chat" postback).
+   */
+  public async sendGenericTemplate(
+    pageId: string,
+    recipientId: string,
+    elements: readonly MetaGenericTemplateElement[],
+    pageToken: string,
+    options?: MetaSendOptions,
+  ) {
+    const safeElements = elements.slice(0, 10).map((element) => {
+      const safeImage =
+        element.imageUrl && element.imageUrl.startsWith('https://') ? element.imageUrl : undefined;
+      const safeDefaultUrl =
+        element.defaultActionUrl && element.defaultActionUrl.startsWith('https://')
+          ? element.defaultActionUrl
+          : undefined;
+      const safeButtons = (element.buttons ?? [])
+        .filter((button) => button.type === 'postback' || button.url.startsWith('https://'))
+        .slice(0, 3)
+        .map((button) =>
+          button.type === 'web_url'
+            ? { type: 'web_url', url: button.url, title: button.title.trim().slice(0, 20) }
+            : {
+                type: 'postback',
+                title: button.title.trim().slice(0, 20),
+                payload: button.payload.slice(0, 1000),
+              },
+        );
+      return {
+        title: element.title.trim().slice(0, 80),
+        ...(element.subtitle ? { subtitle: element.subtitle.trim().slice(0, 80) } : {}),
+        ...(safeImage ? { image_url: safeImage } : {}),
+        ...(safeDefaultUrl
+          ? { default_action: { type: 'web_url', url: safeDefaultUrl } }
+          : {}),
+        ...(safeButtons.length ? { buttons: safeButtons } : {}),
+      };
+    });
+    if (!safeElements.length) {
+      throw new MetaGraphError(
+        'VALIDATION',
+        'META_TEMPLATE_EMPTY',
+        'Generic template requires at least one element.',
+      );
+    }
+    return this.send(
+      pageId,
+      pageToken,
+      buildSendEnvelope(
+        recipientId,
+        {
+          attachment: {
+            type: 'template',
+            payload: { template_type: 'generic', elements: safeElements },
+          },
+        },
+        options,
+      ),
+    );
+  }
+
+  /**
+   * Sends a pre-approved Meta Utility Message Template (`pages_utility_messaging`)
+   * for transactional post-purchase/shipping updates outside the 24h window.
+   */
+  public async sendUtilityTemplate(
+    pageId: string,
+    recipientId: string,
+    templateName: string,
+    languageCode: string,
+    components: readonly MetaUtilityTemplateComponent[],
+    pageToken: string,
+  ) {
+    return this.send(pageId, pageToken, {
+      recipient: { id: recipientId },
+      messaging_type: 'UTILITY',
+      message: {
+        attachment: {
+          type: 'template',
+          payload: {
+            template_type: 'utility',
+            name: templateName,
+            language: { code: languageCode },
+            components: components.map((component) => ({
+              type: component.type,
+              ...(component.subType ? { sub_type: component.subType } : {}),
+              ...(component.index !== undefined ? { index: String(component.index) } : {}),
+              parameters: component.parameters,
+            })),
+          },
+        },
+      },
+    });
   }
 
   public async sendSenderAction(
