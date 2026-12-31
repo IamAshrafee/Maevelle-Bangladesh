@@ -8,7 +8,11 @@ import type { DatabaseClient } from '@maevelle/database';
 import * as instagram from '@maevelle/database/messaging';
 
 import { verifyMetaSignature } from './facebook-messaging.js';
-import { verifyMetaVerifyToken } from './meta-security.js';
+import {
+  extractSignedRequestFromBody,
+  parseAndVerifyMetaSignedRequest,
+  verifyMetaVerifyToken,
+} from './meta-security.js';
 import {
   authenticateMessagingAdmin,
   hasMessagingInboxAccess,
@@ -118,6 +122,66 @@ export function registerInstagramMessagingRoutes(
     return reply.code(200).send('EVENT_RECEIVED');
   });
 
+  app.post('/webhooks/meta/instagram/deauthorize', { bodyLimit: 65_536 }, async (request, reply) => {
+    if (!config.instagramAppId || !config.instagramAppSecret) {
+      return reply.code(503).send({
+        error: {
+          code: 'INSTAGRAM_NOT_CONFIGURED',
+          message: 'Instagram integration is not configured.',
+        },
+      });
+    }
+    const verified = parseAndVerifyMetaSignedRequest(
+      extractSignedRequestFromBody(request.body),
+      config.instagramAppSecret,
+    );
+    if (!verified) {
+      return reply.code(401).send({
+        error: { code: 'INVALID_SIGNED_REQUEST', message: 'Signed request verification failed.' },
+      });
+    }
+    await instagram.handleMetaDeauthorizeRequest(database.db, {
+      provider: 'META_INSTAGRAM',
+      appId: config.instagramAppId,
+      metaUserId: verified.userId,
+      issuedAt: verified.issuedAt ? new Date(verified.issuedAt * 1000) : null,
+    });
+    return reply.code(200).send({ ok: true });
+  });
+
+  app.post('/webhooks/meta/instagram/data-deletion', { bodyLimit: 65_536 }, async (request, reply) => {
+    if (!config.instagramAppId || !config.instagramAppSecret) {
+      return reply.code(503).send({
+        error: {
+          code: 'INSTAGRAM_NOT_CONFIGURED',
+          message: 'Instagram integration is not configured.',
+        },
+      });
+    }
+    const verified = parseAndVerifyMetaSignedRequest(
+      extractSignedRequestFromBody(request.body),
+      config.instagramAppSecret,
+    );
+    if (!verified) {
+      return reply.code(401).send({
+        error: { code: 'INVALID_SIGNED_REQUEST', message: 'Signed request verification failed.' },
+      });
+    }
+    const result = await instagram.handleMetaDataDeletionRequest(database.db, {
+      provider: 'META_INSTAGRAM',
+      appId: config.instagramAppId,
+      metaUserId: verified.userId,
+      issuedAt: verified.issuedAt ? new Date(verified.issuedAt * 1000) : null,
+    });
+    const statusOrigin = new URL(config.instagramOAuthCallbackUrl ?? config.authBaseUrl).origin;
+    const statusUrl = new URL('/webhooks/meta/messenger/data-deletion/status', statusOrigin);
+    statusUrl.searchParams.set('id', result.confirmationCode);
+    return reply.code(200).send({
+      url: statusUrl.toString(),
+      confirmation_code: result.confirmationCode,
+    });
+  });
+
   app.get(
     '/integrations/messaging/instagram/oauth/callback',
     {
@@ -140,7 +204,9 @@ export function registerInstagramMessagingRoutes(
         return reply.redirect(destination.toString(), 303);
       }
       try {
-        const userToken = await client.exchangeCode(query.code);
+        const shortLivedToken = await client.exchangeCode(query.code);
+        const longLived = await client.exchangeForLongLivedUserToken(shortLivedToken);
+        const userToken = longLived.accessToken;
         const [accounts, permissions] = await Promise.all([
           client.listInstagramAccounts(userToken),
           client.inspectPermissions(userToken),
@@ -481,6 +547,22 @@ export function registerInstagramMessagingRoutes(
           connectionId,
           encryptionKey: encryptionKey(config),
         });
+        const tokenDebug = await client.debugToken(credential.pageAccessToken).catch(() => null);
+        if (tokenDebug && !tokenDebug.isValid) {
+          await instagram.recordInstagramProviderFailure(database.db, {
+            organizationId: context.organizationId,
+            connectionId,
+            category: 'AUTHENTICATION',
+            code: 'TOKEN_INVALID',
+          });
+          return {
+            data: await instagram.getInstagramConnection(
+              database.db,
+              context.organizationId,
+              connectionId,
+            ),
+          };
+        }
         const [account, subscription] = await Promise.all([
           client.verifyInstagramAccount(credential.instagramAccountId, credential.pageAccessToken),
           client.inspectInstagramSubscription(

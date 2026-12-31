@@ -1,4 +1,4 @@
-import { MetaGraphError, MetaMessengerClient } from '@maevelle/core';
+import { isRetryableMetaCategory, MetaGraphError, MetaMessengerClient } from '@maevelle/core';
 import type { DatabaseClient } from '@maevelle/database';
 import * as instagram from '@maevelle/database/messaging';
 import type { ObjectStoragePort } from '@maevelle/media';
@@ -15,11 +15,28 @@ export interface InstagramWorkerConfig {
   readonly requestTimeoutMs: number;
 }
 
+function safeFailureMessage(error: MetaGraphError): string {
+  if (error.category === 'AUTHENTICATION' || error.category === 'PERMISSION')
+    return 'Instagram authorization must be renewed.';
+  if (error.category === 'POLICY') {
+    if (error.meta?.numericSubcode === 2018278)
+      return 'The Instagram 24-hour customer-service reply window is closed.';
+    if (error.meta?.numericSubcode === 1893063)
+      return 'Meta temporarily restricted messaging for this Instagram account.';
+    return 'Meta policy rejected this Instagram message.';
+  }
+  if (error.category === 'RECIPIENT')
+    return 'This Instagram user cannot receive messages right now.';
+  if (error.category === 'VALIDATION' && error.meta?.numericSubcode === 2018109)
+    return 'The attachment exceeds Meta size limits.';
+  return 'Instagram rejected this message.';
+}
+
 function outcome(error: unknown) {
   if (!(error instanceof MetaGraphError))
     return { type: 'TRANSIENT_FAILURE' as const, code: 'INSTAGRAM_ADAPTER_EXCEPTION' };
   if (error.category === 'UNKNOWN_OUTCOME') return { type: 'UNKNOWN' as const, code: error.code };
-  if (error.category === 'RATE_LIMIT' || error.category === 'TEMPORARY')
+  if (isRetryableMetaCategory(error.category))
     return {
       type: 'TRANSIENT_FAILURE' as const,
       code: error.code,
@@ -28,10 +45,7 @@ function outcome(error: unknown) {
   return {
     type: 'PERMANENT_FAILURE' as const,
     code: error.code,
-    safeMessage:
-      error.category === 'AUTHENTICATION' || error.category === 'PERMISSION'
-        ? 'Instagram authorization must be renewed.'
-        : 'Instagram rejected this message.',
+    safeMessage: safeFailureMessage(error),
   };
 }
 

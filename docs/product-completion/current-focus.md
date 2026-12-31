@@ -66,6 +66,23 @@ and delivery reconciliation share the provider message reference. Existing
 Facebook connections that lack `message_echoes` can enable it in Routing
 Assurance without disabling their current subscription.
 
+A 10-phase Facebook Messenger audit and hardening pass (with Instagram parity)
+added `appsecret_proof`, `fb_exchange_token` long-lived token exchange,
+`debug_token` health checks, `timingSafeEqual` verify-token checks, OAuth
+callback log redaction, signed Deauthorize/Data Deletion callbacks, subcode-first
+Meta error classification (`10/2018278` no longer invalidates credentials),
+`messaging_policy_enforcement` auto-pause, usage-header backpressure,
+bounded cleanup/refresh jobs, `facebook_sync_jobs.cursor` as `jsonb`,
+handover/`standby` customer capture, exact `read`/`delivery` watermarks,
+reactions/edits/unsends/referrals, User Profile API enrichment, batched sync,
+multi-media download retry + `attachment_id` caching, fail-closed `HUMAN_AGENT`
+gating, `reply_to`/sender actions/reactions, Messenger Generic Template product
+cards (`View Product` + `Order via Chat`), Utility Message Template API
+support, and Admin Health/Context/Composer/Transcript upgrades. See
+[Meta Messenger audit & runbook](../architecture/messaging/meta-messenger-audit-and-runbook.md).
+Migrations `3280`–`3283`, live Meta App Dashboard URL registration, App Review
+approvals, and authenticated browser checks remain environment-specific.
+
 ## Storefront Profile & Security
 
 The account area supports contact details, password changes, verified sign-in email changes, and
