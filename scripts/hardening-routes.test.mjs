@@ -33,6 +33,17 @@ test('checks every Admin handler, including imported capability guards', () => {
           if (!context) return reply.code(403).send();
           return { data: context.organizationId };
         });
+        const writeWorkspace = async (request, reply) => {
+          const context = await requireCapability(database, auth, request.headers, 'catalog.manage');
+          if (!context) return reply.code(403).send();
+          return { data: context.organizationId };
+        };
+        app.post('/admin/workspace', (request, reply) => writeWorkspace(request, reply));
+        app.get('/admin/status-guarded', async (request, reply) => {
+          const context = await requireCapability(database, auth, request.headers, 'sizing.view');
+          if ('status' in context) return reply.code(context.status).send();
+          return { data: context.organizationId };
+        });
         app.get('/admin/missing-capability', async (request, reply) => {
           const context = await requireCapability(database, auth, request.headers);
           if (!context) return reply.code(403).send();
@@ -52,7 +63,7 @@ test('checks every Admin handler, including imported capability guards', () => {
       }`,
     );
     const result = checkAdminRoutes([routes]);
-    assert.equal(result.count, 5);
+    assert.equal(result.count, 7);
     assert.equal(result.failures.length, 3);
     assert.ok(
       result.failures.some((finding) => finding.includes('/admin/contact-missing-capability')),

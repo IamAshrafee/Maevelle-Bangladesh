@@ -6,6 +6,13 @@ function records(value: unknown): Record<string, unknown>[] {
   );
 }
 
+function participantId(value: unknown): string | undefined {
+  if (typeof value === 'object' && value !== null && 'id' in value && typeof value.id === 'string') {
+    return value.id;
+  }
+  return undefined;
+}
+
 export function metaMessagingEvents(
   entry: Record<string, unknown>,
   accountId: string,
@@ -13,15 +20,10 @@ export function metaMessagingEvents(
 ): Record<string, unknown>[] {
   const standbyEvents = records(entry.standby)
     .filter((item) => {
-      if (options?.includeCustomerStandby) return true;
-      const { sender, message } = item;
-      return (
-        Boolean(message) &&
-        typeof sender === 'object' &&
-        sender !== null &&
-        'id' in sender &&
-        sender.id === accountId
-      );
+      if (participantId(item.sender) === accountId) {
+        return options?.includeCustomerStandby || Boolean(item.message);
+      }
+      return options?.includeCustomerStandby && participantId(item.recipient) === accountId;
     })
     .map((item) => ({ ...item, __metaStandby: true }));
   const changes = records(entry.changes)

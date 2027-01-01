@@ -1021,7 +1021,7 @@ export function registerCatalogRoutes(
     },
   );
 
-  async function writeWorkspace(request: FastifyRequest, reply: FastifyReply, productId?: string) {
+  const writeWorkspace = async (request: FastifyRequest, reply: FastifyReply, productId?: string) => {
     const context = await requireCapability(database, auth, request.headers, 'catalog.manage');
     if (!context) return reply.code(403).send({ error: 'FORBIDDEN' });
     const body = request.body as SaveCatalogProductWorkspaceDto;
@@ -1054,7 +1054,7 @@ export function registerCatalogRoutes(
     } catch (error) {
       return domainError(reply, error);
     }
-  }
+  };
 
   app.put('/admin/catalog/products/:productId/workspace', {
     schema: { params: Type.Object({ productId: workspaceUuid }), body: workspaceWriteBody, headers: workspaceWriteHeaders },

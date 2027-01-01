@@ -125,7 +125,7 @@ export function checkAdminRoutes(files) {
             const rejected =
               variable &&
               new RegExp(
-                `if\\s*\\(\\s*(?:!\\s*${variable}\\b|${variable}\\.error\\b|!\\s*${variable}\\.ok\\b|[\\x27"]error[\\x27"]\\s+in\\s+${variable}\\b)`,
+                `if\\s*\\(\\s*(?:!\\s*${variable}\\b|${variable}\\.error\\b|!\\s*${variable}\\.ok\\b|[\\x27"]error[\\x27"]\\s+in\\s+${variable}\\b|[\\x27"]status[\\x27"]\\s+in\\s+${variable}\\s*\\)\\s*(?:\\{\\s*)?return\\b)`,
                 'u',
               ).test(handler);
             const inlineReject = new RegExp(

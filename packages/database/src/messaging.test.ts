@@ -1359,6 +1359,17 @@ it.each(['FACEBOOK', 'INSTAGRAM'] as const)(
       changes: [{ field: channelKind === 'FACEBOOK' ? 'message_echoes' : 'messages', value: webhook }],
       standby: [webhook, { ...webhook, sender: { id: common.recipientId }, message: { mid: 'unowned' } }],
     }])).toMatchObject({ accepted: 1, duplicates: 1 });
+    if (channelKind === 'FACEBOOK') {
+      expect(await accept(database.db, [{
+        id: providerAccountId,
+        standby: [{
+          sender: { id: common.recipientId },
+          recipient: { id: providerAccountId },
+          timestamp: webhook.timestamp,
+          message: { mid: crypto.randomUUID(), text: 'Customer message on standby' },
+        }],
+      }])).toMatchObject({ accepted: 1, duplicates: 0 });
+    }
     const ingest = channelKind === 'FACEBOOK'
       ? messaging.ingestFacebookNativeReply
       : messaging.ingestInstagramNativeReply;
